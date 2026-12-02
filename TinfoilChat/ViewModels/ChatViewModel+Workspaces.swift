@@ -81,11 +81,7 @@ extension ChatViewModel {
               workspace?.orgId != self.workspace?.orgId else { return }
         if let workspace, !workspace.active || !ChatWorkspace.isOrganizationId(workspace.orgId) { return }
         isSwitchingWorkspace = true
-        speechPlayer.stop()
-        cancelMessageEdit()
-        cancelAudioRecording()
-        clearPendingAttachments()
-        clearProjectState()
+        endWorkspaceActivity()
         passkeySetupFailure = nil
         showCloudSyncOnboarding = false
         shouldShowKeyImport = false

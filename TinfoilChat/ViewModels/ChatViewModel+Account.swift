@@ -168,14 +168,20 @@ extension ChatViewModel {
         }
     }
 
-    func handleSignOut() async {
+    /// Ends what the user was doing in the open workspace, as it is left
+    /// for another workspace or account.
+    func endWorkspaceActivity() {
         speechPlayer.stop()
         cancelMessageEdit()
         cancelAudioRecording()
-        dictation.reset()
         clearPendingAttachments()
-        isAccountTeardownInProgress = true
         clearProjectState()
+    }
+
+    func handleSignOut() async {
+        endWorkspaceActivity()
+        dictation.reset()
+        isAccountTeardownInProgress = true
         signInTask?.cancel()
         signInTask = nil
         activeSignInToken = nil
