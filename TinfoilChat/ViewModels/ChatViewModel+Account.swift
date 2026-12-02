@@ -192,8 +192,13 @@ extension ChatViewModel {
 
     /// Removes what this device kept for the account: its chats, cloud
     /// settings, run receipt, prompt cache secret and dictation, and what
-    /// older clients kept for it.
+    /// older clients kept for it, and all of it for each organization's
+    /// workspace opened here.
     static func wipeDeviceChats(userId: String) {
+        for workspace in ChatWorkspaceStore.opened(userId: userId) {
+            wipeWorkspace(workspace, userId: userId)
+        }
+        ChatWorkspaceStore.forget(userId: userId)
         if let directory = try? DeviceThreadStore.directory(userId: userId) {
             try? FileManager.default.removeItem(at: directory)
         }
@@ -203,6 +208,32 @@ extension ChatViewModel {
         PromptCacheSecret.forget(userId: userId)
         RunReceiptStore(userId: userId).clear()
         LegacyStoragePurge.purge(userId: userId)
+    }
+
+    /// Removes what this device kept for an organization's workspace: its
+    /// chats, settings, run receipts, prompt cache secret, dictation,
+    /// content key and passkey records.
+    private static func wipeWorkspace(_ workspace: String, userId: String) {
+        let owner = ChatWorkspaceStore.scoped(userId, workspace: workspace)
+        if let directory = try? DeviceThreadStore.directory(userId: owner) {
+            try? FileManager.default.removeItem(at: directory)
+        }
+        DictationStore.wipe(userId: owner)
+        let settings = DeviceProfileStorage(workspace: workspace)
+        settings.clearCloudProfileCache(userId: owner)
+        settings.clearLocalProfile()
+        PromptCacheSecret.forget(userId: owner)
+        RunReceiptStore(userId: owner).clear()
+        EncryptionService.shared.clearKey(workspace: workspace)
+        PasskeyManager.forgetWorkspace(workspace)
+        let workspaceSettings = [
+            Constants.StorageKeys.Settings.cloudSyncEnabled,
+            Constants.StorageKeys.Settings.localOnlyModeEnabled,
+            Constants.StorageKeys.Settings.cloudSyncActiveTab,
+        ]
+        for key in workspaceSettings {
+            UserDefaults.standard.removeObject(forKey: ChatWorkspaceStore.scoped(key, workspace: workspace))
+        }
     }
 
     /// The account's subscription changed: its chat access is minted again,

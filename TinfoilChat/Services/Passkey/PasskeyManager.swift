@@ -174,8 +174,19 @@ final class PasskeyManager: ObservableObject {
     /// sidebar "unlock cloud sync" affordances.
     @Published private(set) var recoverySkipped: Bool = false
 
+    /// The organization whose workspace's key the passkeys back up, or nil
+    /// for the personal workspace's. Each workspace keeps the key id it
+    /// last saw and the recovery it skipped; the passkey made on this
+    /// device is the user's, in every workspace.
+    private(set) var workspace: String?
+
     private init() {
         recoverySkipped = dismissedRecoveryKeyId != nil
+    }
+
+    /// The name the bound workspace keeps a passkey record under.
+    private func workspaceKey(_ key: String) -> String {
+        ChatWorkspaceStore.scoped(key, workspace: workspace)
     }
 
     /// Remote keyId the user explicitly skipped, persisted so the
@@ -185,7 +196,7 @@ final class PasskeyManager: ObservableObject {
     /// not suppressed.
     private var dismissedRecoveryKeyId: String? {
         UserDefaults.standard.string(
-            forKey: Constants.StorageKeys.Secret.passkeyRecoveryDismissedKeyId
+            forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyRecoveryDismissedKeyId)
         )
     }
 
@@ -193,19 +204,41 @@ final class PasskeyManager: ObservableObject {
         if let keyId {
             UserDefaults.standard.set(
                 keyId,
-                forKey: Constants.StorageKeys.Secret.passkeyRecoveryDismissedKeyId
+                forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyRecoveryDismissedKeyId)
             )
         } else {
             UserDefaults.standard.removeObject(
-                forKey: Constants.StorageKeys.Secret.passkeyRecoveryDismissedKeyId
+                forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyRecoveryDismissedKeyId)
             )
         }
         recoverySkipped = keyId != nil
     }
 
+    /// Backs up the key of another workspace. Its passkey state loads as
+    /// its account signs in.
+    func bindWorkspace(_ workspace: String?) {
+        self.workspace = workspace
+        recoverySkipped = dismissedRecoveryKeyId != nil
+    }
+
     // MARK: - Sign-Out Reset
 
     func reset() async {
+        await stopAccountOperations()
+        setDismissedRecoveryKeyId(nil)
+        passkeyService.clearLocalCredential()
+        UserDefaults.standard.removeObject(forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyEnclaveKeyId))
+        UserDefaults.standard.removeObject(forKey: Constants.StorageKeys.Secret.passkeyEnclaveCredentialId)
+    }
+
+    /// Stops the passkey work of the workspace being left, a ceremony in
+    /// progress included, keeping what this device stored for it.
+    func suspendForWorkspaceSwitch() async {
+        passkeyService.cancelActiveCeremony()
+        await stopAccountOperations()
+    }
+
+    private func stopAccountOperations() async {
         accountOperationsEnabled = false
         accountGeneration &+= 1
         await accountOperationTracker.closeAndWait()
@@ -219,12 +252,15 @@ final class PasskeyManager: ObservableObject {
         passkeyAddDeviceAvailable = false
         showPasskeyRecoveryChoice = false
         pendingRecoveryKeyId = nil
-        setDismissedRecoveryKeyId(nil)
         onRecoveryComplete = nil
         onKeyRefreshedFromBackup = nil
-        passkeyService.clearLocalCredential()
-        UserDefaults.standard.removeObject(forKey: Constants.StorageKeys.Secret.passkeyEnclaveKeyId)
-        UserDefaults.standard.removeObject(forKey: Constants.StorageKeys.Secret.passkeyEnclaveCredentialId)
+    }
+
+    /// Forgets the key ids and skipped recovery an organization's workspace
+    /// kept, as when the account signs out.
+    static func forgetWorkspace(_ workspace: String) {
+        UserDefaults.standard.removeObject(forKey: ChatWorkspaceStore.scoped(Constants.StorageKeys.Secret.passkeyEnclaveKeyId, workspace: workspace))
+        UserDefaults.standard.removeObject(forKey: ChatWorkspaceStore.scoped(Constants.StorageKeys.Secret.passkeyRecoveryDismissedKeyId, workspace: workspace))
     }
 
     func resumeAccountOperations() {
@@ -1014,7 +1050,7 @@ final class PasskeyManager: ObservableObject {
         setDismissedRecoveryKeyId(nil)
         UserDefaults.standard.set(
             remoteKeyId,
-            forKey: Constants.StorageKeys.Secret.passkeyEnclaveKeyId
+            forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyEnclaveKeyId)
         )
     }
 
@@ -1149,7 +1185,7 @@ final class PasskeyManager: ObservableObject {
     /// persisted separately by `PasskeyService` after a successful
     /// WebAuthn ceremony, gated on `.platform` attachment.
     private func persistEnclaveKeyId(_ keyIdHex: String) {
-        UserDefaults.standard.set(keyIdHex, forKey: Constants.StorageKeys.Secret.passkeyEnclaveKeyId)
+        UserDefaults.standard.set(keyIdHex, forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyEnclaveKeyId))
         // A successful unlock clears any prior skip so a future genuine
         // mismatch can prompt again.
         pendingRecoveryKeyId = nil
@@ -1157,7 +1193,7 @@ final class PasskeyManager: ObservableObject {
     }
 
     private func cachedKeyIdHex() -> String? {
-        UserDefaults.standard.string(forKey: Constants.StorageKeys.Secret.passkeyEnclaveKeyId)
+        UserDefaults.standard.string(forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyEnclaveKeyId))
     }
 
     // MARK: - Periodic Key Check

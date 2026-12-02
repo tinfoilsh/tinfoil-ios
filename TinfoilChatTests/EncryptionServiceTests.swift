@@ -101,6 +101,49 @@ struct EncryptionServiceTests {
         #expect(try service.getAllKeys().alternatives.isEmpty)
     }
 
+    /// A workspace's key is kept apart from the personal key, which binding
+    /// the workspace must never take for another account's and remove.
+    @Test func aWorkspacesKeyIsKeptApartFromThePersonalKey() async throws {
+        let (service, name, cleanup) = try makeService()
+        defer { cleanup() }
+        let personal = service.generateKey()
+        let workspace = service.generateKey()
+
+        service.bind(userId: "user-a")
+        try await service.setKey(personal)
+        service.bind(userId: "user-a", workspace: "org_b")
+        #expect(service.getKey() == nil)
+        #expect(!service.hasEncryptionKey())
+        try await service.setKey(workspace)
+
+        service.bind(userId: "user-a")
+        #expect(service.getKey() == personal)
+        #expect(try service.getAllKeys().alternatives.isEmpty)
+        service.bind(userId: "user-a", workspace: "org_b")
+        #expect(service.getKey() == workspace)
+
+        // The personal key keeps the name it always had.
+        #expect(storedItem(account: keyAccount, keychainService: name) == Data(personal.utf8))
+        #expect(storedItem(account: keyAccount + Constants.Workspaces.storageSeparator + "org_b", keychainService: name) == Data(workspace.utf8))
+    }
+
+    @Test func clearingAWorkspacesKeyLeavesThePersonalKey() async throws {
+        let (service, _, cleanup) = try makeService()
+        defer { cleanup() }
+        let personal = service.generateKey()
+
+        service.bind(userId: "user-a")
+        try await service.setKey(personal)
+        service.bind(userId: "user-a", workspace: "org_b")
+        try await service.setKey(service.generateKey())
+
+        service.bind(userId: "user-a")
+        #expect(service.clearKey(workspace: "org_b"))
+        #expect(service.getKey() == personal)
+        service.bind(userId: "user-a", workspace: "org_b")
+        #expect(service.getKey() == nil)
+    }
+
     @Test func keyIsNotStoredWithoutAnAccount() async throws {
         let (service, _, cleanup) = try makeService()
         defer { cleanup() }
@@ -116,8 +159,24 @@ struct EncryptionServiceTests {
         let service = EncryptionService(keychainService: name, defaults: defaults)
         return (service, name, {
             service.clearKey()
+            SecItemDelete([
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: name,
+            ] as CFDictionary)
             defaults.removePersistentDomain(forName: name)
         })
+    }
+
+    private func storedItem(account: String, keychainService: String) -> Data? {
+        var result: AnyObject?
+        let status = SecItemCopyMatching([
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ] as CFDictionary, &result)
+        return status == errSecSuccess ? result as? Data : nil
     }
 
     /// Stores a key, and the keys it replaced, as installs did before keys

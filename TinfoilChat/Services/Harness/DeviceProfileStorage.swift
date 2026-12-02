@@ -3,7 +3,8 @@ import OSLog
 
 /// The settings this device keeps for the harness: a local profile in the
 /// keychain, with its bookkeeping in the defaults, and the models the last
-/// session offered, which are no secret, in the defaults too.
+/// session offered, which are no secret, in the defaults too. Each workspace
+/// keeps a local profile of its own.
 final class DeviceProfileStorage: ProfileStorage {
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TinfoilChat", category: "Harness")
 
@@ -15,11 +16,20 @@ final class DeviceProfileStorage: ProfileStorage {
     private let keychain: KeychainStore
     private let defaults: UserDefaults
     private let service = Constants.Harness.Profile.keychainService
+    /// The organization whose workspace's settings these are, or nil for the
+    /// personal workspace's.
+    private let workspace: String?
 
-    init(keychain: KeychainStore = KeychainHelper.shared, defaults: UserDefaults = .standard) {
+    init(keychain: KeychainStore = KeychainHelper.shared, defaults: UserDefaults = .standard, workspace: String? = nil) {
         self.keychain = keychain
         self.defaults = defaults
+        self.workspace = workspace
     }
+
+    private var localProfileKey: String { ChatWorkspaceStore.scoped(Constants.Harness.Profile.localProfileKey, workspace: workspace) }
+    private var localProfileChangesKey: String { ChatWorkspaceStore.scoped(Constants.Harness.Profile.localProfileChangesKey, workspace: workspace) }
+    private var localProfileUpgradedKey: String { ChatWorkspaceStore.scoped(Constants.Harness.Profile.localProfileUpgradedKey, workspace: workspace) }
+    private var pendingProfileMergeKey: String { ChatWorkspaceStore.scoped(Constants.Harness.Profile.pendingProfileMergeKey, workspace: workspace) }
 
     /// The first read imports the settings the previous client kept, once,
     /// and removes its profile once the import is kept; afterwards only the
@@ -29,7 +39,7 @@ final class DeviceProfileStorage: ProfileStorage {
     /// items outlive the app, so a profile stored by another install, or by
     /// none, is one a deleted install left: it is removed, and read as none.
     func loadLocalProfile() throws -> ProfileFields {
-        if let data = try keychain.load(for: Constants.Harness.Profile.localProfileKey, service: service) {
+        if let data = try keychain.load(for: localProfileKey, service: service) {
             guard let stored = Self.object(data) else {
                 Self.logger.error("The local settings could not be read")
                 return [:]
@@ -41,8 +51,10 @@ final class DeviceProfileStorage: ProfileStorage {
                 }
                 return profile
             }
-            keychain.delete(for: Constants.Harness.Profile.localProfileKey, service: service)
+            keychain.delete(for: localProfileKey, service: service)
         }
+        // The previous client's settings were the personal workspace's.
+        guard workspace == nil else { return [:] }
         let imported = try PreviousClientSettings.profile(keychain: keychain, defaults: defaults)
         if !imported.isEmpty {
             do {
@@ -62,41 +74,41 @@ final class DeviceProfileStorage: ProfileStorage {
         try write(profile)
         if !replace {
             let changed = Set(localProfileChanges()).union(patch.keys)
-            defaults.set(Array(changed).sorted(), forKey: Constants.Harness.Profile.localProfileChangesKey)
+            defaults.set(Array(changed).sorted(), forKey: localProfileChangesKey)
         }
         return profile
     }
 
     func localProfileChanges() -> [String] {
-        defaults.stringArray(forKey: Constants.Harness.Profile.localProfileChangesKey) ?? []
+        defaults.stringArray(forKey: localProfileChangesKey) ?? []
     }
 
     func clearLocalProfileChanges() {
-        defaults.removeObject(forKey: Constants.Harness.Profile.localProfileChangesKey)
+        defaults.removeObject(forKey: localProfileChangesKey)
     }
 
     /// Forgets the local profile and its bookkeeping, as when the account is
     /// removed.
     func clearLocalProfile() {
-        keychain.delete(for: Constants.Harness.Profile.localProfileKey, service: service)
-        keychain.delete(for: Constants.Harness.Profile.previousProfileKey, service: service)
+        keychain.delete(for: localProfileKey, service: service)
+        if workspace == nil { keychain.delete(for: Constants.Harness.Profile.previousProfileKey, service: service) }
         clearLocalProfileChanges()
         localProfileUpgraded = false
         pendingProfileMerge = nil
     }
 
     var localProfileUpgraded: Bool {
-        get { defaults.bool(forKey: Constants.Harness.Profile.localProfileUpgradedKey) }
-        set { defaults.set(newValue, forKey: Constants.Harness.Profile.localProfileUpgradedKey) }
+        get { defaults.bool(forKey: localProfileUpgradedKey) }
+        set { defaults.set(newValue, forKey: localProfileUpgradedKey) }
     }
 
     var pendingProfileMerge: String? {
-        get { defaults.string(forKey: Constants.Harness.Profile.pendingProfileMergeKey) }
+        get { defaults.string(forKey: pendingProfileMergeKey) }
         set {
             if let newValue {
-                defaults.set(newValue, forKey: Constants.Harness.Profile.pendingProfileMergeKey)
+                defaults.set(newValue, forKey: pendingProfileMergeKey)
             } else {
-                defaults.removeObject(forKey: Constants.Harness.Profile.pendingProfileMergeKey)
+                defaults.removeObject(forKey: pendingProfileMergeKey)
             }
         }
     }
@@ -146,7 +158,7 @@ final class DeviceProfileStorage: ProfileStorage {
 
     private func write(_ profile: ProfileFields) throws {
         let stored: ProfileFields = [Self.installMember: installId, Self.profileMember: profile]
-        guard let data = Self.data(stored), (try? keychain.save(data, for: Constants.Harness.Profile.localProfileKey, service: service)) != nil else {
+        guard let data = Self.data(stored), (try? keychain.save(data, for: localProfileKey, service: service)) != nil else {
             throw HarnessError(code: HarnessErrorCode.localSaveFailed, message: "Your settings could not be saved on this device.", action: .retry)
         }
     }

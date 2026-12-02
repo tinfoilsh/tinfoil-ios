@@ -18,7 +18,8 @@ struct EncryptedData: Codable {
 
 /// Keeps the account's content key, and the keys it replaced, in the
 /// Keychain. The key is stored with the account it belongs to, and is used
-/// only while that account is the one bound.
+/// only while that account is the one bound. Each of the account's
+/// workspaces keeps a key of its own, apart from the others'.
 class EncryptionService: ObservableObject, @unchecked Sendable {
     static let shared = EncryptionService()
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TinfoilChat", category: "Keys")
@@ -34,10 +35,29 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
 
     /// The signed-in account, whose key alone is read and stored.
     private var _owner: String?
+    /// The organization whose workspace's key is bound, or nil for the
+    /// personal workspace's.
+    private var _workspace: String?
 
-    private var owner: String? {
-        get { keychainLock.withLock { _owner } }
-        set { keychainLock.withLock { _owner = newValue } }
+    /// Where a workspace keeps its key, the keys it replaced, and whether it
+    /// set one up. The personal workspace keeps the names it always had.
+    private struct KeyNames {
+        let key: String
+        let history: String
+        let setUp: String
+    }
+
+    private func names(_ workspace: String?) -> KeyNames {
+        KeyNames(
+            key: ChatWorkspaceStore.scoped(keychainKey, workspace: workspace),
+            history: ChatWorkspaceStore.scoped(keychainHistoryKey, workspace: workspace),
+            setUp: ChatWorkspaceStore.scoped(encryptionKeySetupFlagKey, workspace: workspace)
+        )
+    }
+
+    /// The names of the bound workspace's key.
+    private var boundNames: KeyNames {
+        names(keychainLock.withLock { _workspace })
     }
 
     /// Primary key staged in memory but not yet written to the Keychain.
@@ -59,20 +79,25 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
 
     // MARK: - Account
 
-    /// Binds the key to the signed-in account, or to none when signed out.
-    /// A key stored for another account, or for none, is removed: keychain
+    /// Binds the key to the signed-in account, or to none when signed out,
+    /// in the given organization's workspace or the personal one. A key
+    /// stored for another account, or for none, is removed: keychain
     /// items outlive the app, so a key that records no account may be one
     /// a deleted install kept for someone else. The key an older version
     /// kept on this install records its account through
-    /// `claimUnownedKey(for:)` first.
-    func bind(userId: String?) {
+    /// `claimUnownedKey(for:)` first. Binding a workspace leaves every other
+    /// workspace's key as it is.
+    func bind(userId: String?, workspace: String? = nil) {
         stagedPrimaryKey = nil
-        owner = userId
+        keychainLock.withLock {
+            _owner = userId
+            _workspace = userId == nil ? nil : workspace
+        }
         guard let userId else { return }
         completeUnownedKeyClaim()
         let stored: StoredKey?
         do {
-            stored = try loadStoredKey()
+            stored = try loadStoredKey(account: boundNames.key)
         } catch {
             Self.logger.error("Failed to read the encryption key's account: \(error, privacy: .public)")
             return
@@ -95,7 +120,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         guard let claimant = defaults.string(forKey: unownedKeyClaimKey) else { return }
         let stored: StoredKey?
         do {
-            stored = try loadStoredKey()
+            stored = try loadStoredKey(account: keychainKey)
         } catch {
             Self.logger.error("Failed to read the encryption key's account: \(error, privacy: .public)")
             return
@@ -170,7 +195,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         if (try? loadKeyFromKeychain()) != nil {
             return true
         }
-        return defaults.bool(forKey: encryptionKeySetupFlagKey)
+        return defaults.bool(forKey: boundNames.setUp)
     }
 
     /// Get the primary key and all alternative (fallback) keys as a bundle.
@@ -263,10 +288,23 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     @discardableResult
     func clearKey() -> Bool {
         stagedPrimaryKey = nil
-        let keyStatus = deleteKeyFromKeychain()
-        let historyStatus = deleteKeyHistoryFromKeychain()
-        defaults.removeObject(forKey: encryptionKeySetupFlagKey)
-        defaults.removeObject(forKey: unownedKeyClaimKey)
+        let workspace = keychainLock.withLock { _workspace }
+        if workspace == nil { defaults.removeObject(forKey: unownedKeyClaimKey) }
+        return clear(names(workspace))
+    }
+
+    /// Remove an organization's workspace's key and the keys it replaced,
+    /// whichever workspace is bound, as when the account signs out.
+    @discardableResult
+    func clearKey(workspace: String) -> Bool {
+        if keychainLock.withLock({ _workspace }) == workspace { stagedPrimaryKey = nil }
+        return clear(names(workspace))
+    }
+
+    private func clear(_ slot: KeyNames) -> Bool {
+        let keyStatus = deleteKeyFromKeychain(slot.key)
+        let historyStatus = deleteKeyHistoryFromKeychain(slot.history)
+        defaults.removeObject(forKey: slot.setUp)
         let failures = [keyStatus, historyStatus].filter { $0 != errSecSuccess && $0 != errSecItemNotFound }
         for status in failures {
             Self.logger.error("Failed to remove the encryption key from the keychain: \(status, privacy: .public)")
@@ -324,7 +362,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     /// Throws when the Keychain cannot be read, as while the device is
     /// locked.
     private func loadKeyHistory() throws -> [String] {
-        var query = itemQuery(account: keychainHistoryKey)
+        var query = itemQuery(account: boundNames.history)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
@@ -345,8 +383,9 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     /// Stores the history in place, so a failed save leaves the previous
     /// one; an empty history removes it.
     private func saveKeyHistory(_ history: [String]) throws {
+        let account = boundNames.history
         if history.isEmpty {
-            let status = deleteKeyHistoryFromKeychain()
+            let status = deleteKeyHistoryFromKeychain(account)
             guard status == errSecSuccess || status == errSecItemNotFound else {
                 throw EncryptionError.keychainSaveFailed(status: status)
             }
@@ -354,7 +393,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         }
 
         let data = try JSONEncoder().encode(history)
-        let query = itemQuery(account: keychainHistoryKey)
+        let query = itemQuery(account: account)
         let attributes: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
@@ -369,8 +408,8 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         }
     }
 
-    private func deleteKeyHistoryFromKeychain() -> OSStatus {
-        SecItemDelete(itemQuery(account: keychainHistoryKey) as CFDictionary)
+    private func deleteKeyHistoryFromKeychain(_ account: String) -> OSStatus {
+        SecItemDelete(itemQuery(account: account) as CFDictionary)
     }
 
     private func itemQuery(account: String) -> [String: Any] {
@@ -432,7 +471,8 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         defer { keychainLock.unlock() }
 
         guard let owner = _owner else { throw EncryptionError.noAccount }
-        let query = itemQuery(account: keychainKey)
+        let slot = names(_workspace)
+        let query = itemQuery(account: slot.key)
         let attributes: [String: Any] = [
             kSecValueData as String: Data(key.utf8),
             kSecAttrGeneric as String: Data(owner.utf8),
@@ -449,15 +489,15 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
             throw EncryptionError.keychainSaveFailed(status: status)
         }
 
-        defaults.set(true, forKey: encryptionKeySetupFlagKey)
+        defaults.set(true, forKey: slot.setUp)
     }
 
     /// The bound account's primary key, or nil when none is stored or the
     /// stored one is another account's. Throws when the Keychain cannot be
     /// read, as while the device is locked.
     private func loadKeyFromKeychain() throws -> String? {
-        guard let stored = try loadStoredKey() else { return nil }
-        let owner = keychainLock.withLock { _owner }
+        let (owner, workspace) = keychainLock.withLock { (_owner, _workspace) }
+        guard let stored = try loadStoredKey(account: names(workspace).key) else { return nil }
         guard let owner, stored.owner == owner else { return nil }
         return stored.key
     }
@@ -468,11 +508,11 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         let owner: String?
     }
 
-    private func loadStoredKey() throws -> StoredKey? {
+    private func loadStoredKey(account: String) throws -> StoredKey? {
         keychainLock.lock()
         defer { keychainLock.unlock() }
 
-        var query = itemQuery(account: keychainKey)
+        var query = itemQuery(account: account)
         query[kSecReturnData as String] = true
         query[kSecReturnAttributes as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -491,8 +531,8 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         return StoredKey(key: key, owner: owner)
     }
     
-    private func deleteKeyFromKeychain() -> OSStatus {
-        SecItemDelete(itemQuery(account: keychainKey) as CFDictionary)
+    private func deleteKeyFromKeychain(_ account: String) -> OSStatus {
+        SecItemDelete(itemQuery(account: account) as CFDictionary)
     }
 }
 

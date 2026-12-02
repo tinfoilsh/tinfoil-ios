@@ -297,6 +297,12 @@ enum Constants {
             static let retryAfterHeader = "Retry-After"
         }
 
+        /// The organizations whose Tinfoil Chat workspace the user holds a
+        /// seat in.
+        enum Workspaces {
+            static let path = "/api/chat/workspaces"
+        }
+
         enum ErrorCode {
             /// Wire code returned with a 429 when a subscriber exceeds the
             /// per-account hourly inference-token cap.
@@ -398,6 +404,18 @@ enum Constants {
             static let serverErrorStatus = 500
             static let accountProvisioningCode = "ACCOUNT_PROVISIONING"
         }
+    }
+
+    /// The Tinfoil Chat workspaces organizations give the user seats in.
+    enum Workspaces {
+        /// An organization's id as a workspace names it, as the chat service
+        /// checks it: the prefix, then from one to the most ASCII letters
+        /// and digits.
+        static let organizationIdPrefix = "org_"
+        static let organizationIdMaxCharacters = 60
+        /// Joins a name the personal workspace keeps its data under to the
+        /// organization whose workspace keeps its own data under the result.
+        static let storageSeparator = "~"
     }
 
     enum Onboarding {
@@ -775,6 +793,15 @@ enum Constants {
             static let passkeyEnclaveKeyId = "tinfoil-secret-passkey-enclave-key-id"
             static let passkeyEnclaveCredentialId = "tinfoil-secret-passkey-enclave-credential-id"
             static let passkeyRecoveryDismissedKeyId = "tinfoil-secret-passkey-recovery-dismissed-key-id"
+        }
+
+        // MARK: - Workspaces
+        enum Workspace {
+            /// The workspace last open, by user.
+            static let selectedPrefix = "tinfoil-workspace-selected-"
+            /// Every organization's workspace opened on this device, by user,
+            /// whose data signing out removes.
+            static let openedPrefix = "tinfoil-workspace-opened-"
         }
 
         // MARK: - One-shot migration flags

@@ -152,6 +152,14 @@ final class PasskeyService {
         }
     }
 
+    /// Ends the passkey prompt in progress, as when the workspace it is for
+    /// is left.
+    func cancelActiveCeremony() {
+        if case .success(let keyManager) = keyManagerResult {
+            keyManager.cancelActiveCeremony()
+        }
+    }
+
     private func keyManager() throws -> PasskeyKeyManager {
         do {
             return try keyManagerResult.get()
