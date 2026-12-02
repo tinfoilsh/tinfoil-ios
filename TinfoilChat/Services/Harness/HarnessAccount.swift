@@ -16,7 +16,12 @@ typealias ProfileFields = [String: Any]
 final class HarnessAccount: ObservableObject {
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TinfoilChat", category: "Harness")
 
+    /// Who this device keeps the account's data for: the signed-in user, or
+    /// in an organization's workspace, the user in that workspace.
     let userId: String?
+    /// The organization whose workspace the account is, or nil for the
+    /// user's personal one.
+    let workspace: String?
     let client: HarnessClient
     let credentials: HarnessCredentialProvider
     /// The held content key, or nil when none is held. Throws when the key
@@ -75,6 +80,7 @@ final class HarnessAccount: ObservableObject {
 
     init(
         userId: String?,
+        workspace: String? = nil,
         client: HarnessClient,
         credentials: HarnessCredentialProvider,
         keyBytes: @escaping @MainActor () throws -> Data?,
@@ -82,6 +88,7 @@ final class HarnessAccount: ObservableObject {
         cloudSync: Bool
     ) {
         self.userId = userId
+        self.workspace = workspace
         self.client = client
         self.credentials = credentials
         self.keyBytes = keyBytes
@@ -179,7 +186,24 @@ final class HarnessAccount: ObservableObject {
         guard !disposed, keyless || generation == keyGeneration else { throw CancellationError() }
     }
 
+    /// An organization's workspace asks nothing about its data before the
+    /// harness opened a session naming the workspace, so the data of an
+    /// account the harness serves instead is never shown or changed.
+    private func confirmWorkspace(before route: HarnessRoute) async throws {
+        guard workspace != nil, route != .session, session == nil else { return }
+        _ = try await loadedSession()
+    }
+
+    /// A session serves the account when it names the account's workspace,
+    /// and none for the personal one.
+    private func confirmServes(_ session: HarnessSession) throws {
+        guard session.user.org == workspace else {
+            throw HarnessError(code: HarnessErrorCode.workspaceMismatch, message: "The chat service did not open this workspace.", action: .stop)
+        }
+    }
+
     func post<T: Decodable>(_ route: HarnessRoute, _ body: some Encodable = EmptyBody(), keyless: Bool = false, threadId: String? = nil) async throws -> T {
+        try await confirmWorkspace(before: route)
         let generation = keyGeneration
         let result: T = try await client.post(route, try keyed(body, keyless: keyless), threadId: threadId)
         try guardKey(generation, keyless: keyless)
@@ -187,6 +211,7 @@ final class HarnessAccount: ObservableObject {
     }
 
     func upload<T: Decodable>(_ route: HarnessRoute, file: Data, fileName: String, mimeType: String, fields: [String: String] = [:], keyless: Bool = false, original: MultipartForm.Original? = nil) async throws -> T {
+        try await confirmWorkspace(before: route)
         let generation = keyGeneration
         var fields = fields
         if !keyless, let key = try key() { fields["key"] = key }
@@ -196,6 +221,7 @@ final class HarnessAccount: ObservableObject {
     }
 
     func download(_ route: HarnessRoute, _ body: some Encodable, keyless: Bool = false) async throws -> Data {
+        try await confirmWorkspace(before: route)
         let generation = keyGeneration
         let data = try await client.download(route, try keyed(body, keyless: keyless))
         try guardKey(generation, keyless: keyless)
@@ -204,6 +230,7 @@ final class HarnessAccount: ObservableObject {
 
     /// A request whose answer streams, such as speech.
     func stream(_ route: HarnessRoute, _ body: some Encodable, keyless: Bool = false) async throws -> HarnessResponse {
+        try await confirmWorkspace(before: route)
         let generation = keyGeneration
         let response = try await client.stream(route, try keyed(body, keyless: keyless))
         try guardKey(generation, keyless: keyless)
@@ -214,6 +241,7 @@ final class HarnessAccount: ObservableObject {
     /// chat is stored.
     func events(_ route: HarnessRoute, _ body: some Encodable, threadId: String? = nil, lastEventId: Int? = nil) async throws -> AsyncThrowingStream<Frame, Error> {
         guard !disposed else { throw CancellationError() }
+        try await confirmWorkspace(before: route)
         return try await client.events(route, body, threadId: threadId, lastEventId: lastEventId)
     }
 
@@ -259,6 +287,7 @@ final class HarnessAccount: ObservableObject {
         if renew { await credentials.resetChatAccess() }
         let session: HarnessSession = try await post(.session, keyless: true)
         guard !disposed else { throw CancellationError() }
+        try confirmServes(session)
         self.session = session
         settings.keptModels = session.models
         error = nil
@@ -273,6 +302,7 @@ final class HarnessAccount: ObservableObject {
         if let session { return session }
         let loaded: HarnessSession = try await post(.session, keyless: true)
         guard !disposed else { throw CancellationError() }
+        try confirmServes(loaded)
         if session == nil {
             session = loaded
             settings.keptModels = loaded.models

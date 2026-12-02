@@ -2165,6 +2165,9 @@ extension Notification.Name {
     /// A request failed with an error that asks to sign in again: an account
     /// left without a session has to sign in again.
     static let chatAuthenticationRequired = Notification.Name("tinfoil.chatAuthenticationRequired")
+    /// An organization refused the user's seat in its workspace, which the
+    /// app leaves. The notification's object is the organization's id.
+    static let chatSeatRequired = Notification.Name("tinfoil.chatSeatRequired")
 }
 
 /// Hands the quota a mint reports to the account it is for.

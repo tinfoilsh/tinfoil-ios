@@ -20,6 +20,9 @@ protocol HarnessCredentials: Sendable {
 actor HarnessClient {
     private let credentials: HarnessCredentials
     private let transport: HarnessTransport
+    /// The organization whose workspace every request acts in, or nil for
+    /// the personal workspace.
+    private let workspace: String?
     private let languages: @Sendable () -> [String]
     /// The instance holding each chat's latest run, by chat, which requests
     /// about the chat's runs are routed to.
@@ -33,10 +36,12 @@ actor HarnessClient {
     init(
         credentials: HarnessCredentials,
         transport: HarnessTransport,
+        workspace: String? = nil,
         languages: @escaping @Sendable () -> [String] = { Locale.preferredLanguages }
     ) {
         self.credentials = credentials
         self.transport = transport
+        self.workspace = workspace
         self.languages = languages
     }
 
@@ -160,6 +165,8 @@ actor HarnessClient {
         try Task.checkCancellation()
         var token = try await credentials.identity(refresh: false)
         let anonymous = token == nil
+        // An organization's workspace is only ever a signed-in account's.
+        if anonymous, workspace != nil { throw HarnessError.unauthenticated }
         if anonymous { token = try await credentials.anonymousKey(refresh: false) }
         // A signed-in request carries the account's chat access. A request
         // that needs none still goes when the control plane refused it, as at
@@ -182,10 +189,14 @@ actor HarnessClient {
         for attempt in 0..<2 {
             try Task.checkCancellation()
             guard !disposed else { throw CancellationError() }
+            // A workspace's request goes only with the chat access minted for
+            // the workspace, never as the signed-in account alone.
+            if workspace != nil, credential == nil { throw seatNoted(refusal ?? HarnessError.unauthenticated) }
             var headers = ["Content-Type": contentType]
             let languages = languages()
             if !languages.isEmpty { headers["Accept-Language"] = languages.joined(separator: ",") }
             if let token { headers["Authorization"] = "Bearer \(token)" }
+            if let workspace { headers[HarnessHeader.workspace] = workspace }
             if let credential { headers[HarnessHeader.inferenceKey] = credential }
             if let instance { headers[HarnessHeader.instance] = instance }
             if let lastEventId { headers[HarnessHeader.lastEventId] = String(lastEventId) }
@@ -210,13 +221,22 @@ actor HarnessClient {
                 if token == nil { throw HarnessError.unauthenticated }
                 continue
             }
-            if needsCredential, let refusal { throw refusal }
+            if needsCredential, let refusal { throw seatNoted(refusal) }
             // Refused again with what the account just renewed: it is signed
             // in.
             if detail.action == .reauthenticate, !anonymous { throw HarnessError(HarnessErrorBody.signInUnconfirmed) }
-            throw HarnessError(detail, status: response.status)
+            throw seatNoted(HarnessError(detail, status: response.status))
         }
         throw HarnessError.unauthenticated
+    }
+
+    /// An error refusing the workspace's seat is announced, so the app
+    /// leaves the workspace.
+    private func seatNoted(_ error: Error) -> Error {
+        if let workspace, (error as? HarnessError)?.code == HarnessErrorCode.seatRequired {
+            NotificationCenter.default.post(name: .chatSeatRequired, object: workspace)
+        }
+        return error
     }
 
     /// Sends a request, and once more when one that only reads lost its
