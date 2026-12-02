@@ -7,7 +7,7 @@ import Foundation
 struct ChatWorkspace: Codable, Equatable, Hashable, Identifiable, Sendable {
     let orgId: String
     let name: String
-    let slug: String
+    let slug: String?
     /// The seat grants access now. A workspace whose seat lapsed is listed,
     /// but cannot be opened.
     let active: Bool

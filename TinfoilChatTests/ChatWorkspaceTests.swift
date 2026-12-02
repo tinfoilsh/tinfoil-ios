@@ -101,14 +101,14 @@ struct ChatWorkspaceTests {
         let plane = RecordingControlPlane(status: 200, body: #"""
         {"workspaces":[
             {"org_id":"org_acme","name":"Acme","slug":"acme","active":true},
-            {"org_id":"org_beta","name":"Beta","slug":"beta","active":false},
+            {"org_id":"org_beta","name":"Beta","slug":null,"active":false},
             {"org_id":"../org","name":"Bad","slug":"bad","active":true}
         ]}
         """#)
 
         let listed = try await ChatWorkspaceList.fetch(from: plane, identity: "jwt")
 
-        #expect(listed == [acme, ChatWorkspace(orgId: "org_beta", name: "Beta", slug: "beta", active: false)])
+        #expect(listed == [acme, ChatWorkspace(orgId: "org_beta", name: "Beta", slug: nil, active: false)])
         #expect(await plane.paths == [Constants.API.Workspaces.path])
         #expect(await plane.identities == ["jwt"])
     }
