@@ -294,11 +294,13 @@ extension ChatViewModel {
         let defaultsPrefixes = [Constants.Harness.runReceiptKeyPrefix, Constants.StorageKeys.Secret.knownPasskeyCredentialIdsPrefix]
         owners += UserDefaults.standard.dictionaryRepresentation().keys.compactMap { owner(of: $0, after: defaultsPrefixes) }
         let userPrefix = userId + Constants.Workspaces.storageSeparator
-        return Set(owners.compactMap { owner in
-            guard owner.hasPrefix(userPrefix) else { return nil }
-            let organization = String(owner.dropFirst(userPrefix.count))
-            return ChatWorkspace.isOrganizationId(organization) ? organization : nil
-        })
+        var organizations = owners.compactMap { owner in
+            owner.hasPrefix(userPrefix) ? String(owner.dropFirst(userPrefix.count)) : nil
+        }
+        // A workspace's local profile is kept under the workspace alone.
+        let localProfilePrefix = Constants.Harness.Profile.localProfileKey + Constants.Workspaces.storageSeparator
+        organizations += profileKeys.compactMap { owner(of: $0, after: [localProfilePrefix]) }
+        return Set(organizations.filter(ChatWorkspace.isOrganizationId))
     }
 
     private static func owner(of key: String, after prefixes: [String]) -> String? {

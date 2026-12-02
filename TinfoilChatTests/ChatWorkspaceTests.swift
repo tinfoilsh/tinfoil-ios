@@ -71,19 +71,24 @@ struct ChatWorkspaceTests {
 
     /// A reinstall, or a removal that failed, can leave a workspace's data
     /// this device has no record of opening: signing out finds and removes
-    /// it too.
+    /// it too, with a workspace's local profile, kept under the workspace
+    /// alone.
     @MainActor
     @Test func signingOutRemovesWorkspaceDataThisDeviceHasNoRecordOf() throws {
         let userId = "user-\(UUID().uuidString)"
         let owner = ChatWorkspaceStore.scoped(userId, workspace: "org_left")
         let directory = try DeviceThreadStore.directory(userId: owner)
         #expect(PromptCacheSecret.secret(userId: owner) != nil)
+        let profiled = Constants.Workspaces.organizationIdPrefix + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        _ = try DeviceProfileStorage(workspace: profiled).saveLocalProfile(["nickname": "Ada"], replace: true)
+        let profileKey = ChatWorkspaceStore.scoped(Constants.Harness.Profile.localProfileKey, workspace: profiled)
         #expect(ChatWorkspaceStore.opened(userId: userId).isEmpty)
 
         ChatViewModel.wipeDeviceChats(userId: userId)
 
         #expect(!FileManager.default.fileExists(atPath: directory.path))
         #expect(try KeychainHelper.shared.loadString(for: Constants.Harness.promptCacheSecretKeyPrefix + owner) == nil)
+        #expect(try KeychainHelper.shared.load(for: profileKey, service: Constants.Harness.Profile.keychainService) == nil)
         #expect(ChatWorkspaceStore.opened(userId: userId).isEmpty)
     }
 
