@@ -254,6 +254,12 @@ actor HarnessClient {
         throw HarnessError.unauthenticated
     }
 
+    /// A run that ended refused, as when the workspace's seat was, is noted
+    /// as a refused request is.
+    func noteRunRefusal(_ error: HarnessErrorBody) async {
+        _ = await seatNoted(HarnessError(error))
+    }
+
     /// An error refusing the workspace's seat takes away the chat access
     /// minted for the workspace, and is announced, so the app leaves the
     /// workspace.

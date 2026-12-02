@@ -149,6 +149,17 @@ struct HarnessClientTests {
         }
     }
 
+    /// A run refused its workspace's seat takes the access minted for the
+    /// workspace away, as a refused request does; another refusal keeps it.
+    @Test func aRunRefusedItsSeatTakesTheWorkspacesAccessAway() async throws {
+        let credentials = ScriptedCredentials(gate: "org-token")
+        let client = Self.client(ScriptedTransport([]), credentials, workspace: "org_b")
+        await client.noteRunRefusal(HarnessErrorBody(code: HarnessErrorCode.quotaExhausted, message: "hourly cap", action: .wait))
+        #expect(await credentials.gate == "org-token")
+        await client.noteRunRefusal(HarnessErrorBody(code: HarnessErrorCode.seatRequired, message: "no seat", action: .stop))
+        #expect(await credentials.gate == nil)
+    }
+
     @Test func aWorkspaceNoOrganizationsIdNamesIsNeverAsked() async throws {
         let transport = ScriptedTransport([])
         let credentials = ScriptedCredentials(identities: ["jwt"], access: [.success("org-token")])

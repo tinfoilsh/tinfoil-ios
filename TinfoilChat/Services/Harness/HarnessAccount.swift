@@ -624,8 +624,9 @@ final class HarnessAccount: ObservableObject {
     /// A run the workspace's seat was refused for ends with the refusal,
     /// which leaves the workspace as a refused request does.
     func noteSeatRequired(_ error: HarnessErrorBody) {
-        guard let workspace, error.code == HarnessErrorCode.seatRequired else { return }
-        NotificationCenter.default.post(name: .chatSeatRequired, object: workspace)
+        guard workspace != nil, error.code == HarnessErrorCode.seatRequired else { return }
+        let client = client
+        Task { await client.noteRunRefusal(error) }
     }
 }
 
