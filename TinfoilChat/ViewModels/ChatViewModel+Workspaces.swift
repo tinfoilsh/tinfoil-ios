@@ -14,6 +14,12 @@ extension ChatViewModel {
         currentUserId != nil && (workspace != nil || workspaces.contains(where: \.active))
     }
 
+    /// Premium is offered for sale, as it never is in an organization's
+    /// workspace.
+    var offersUpgrade: Bool {
+        PremiumProjectPolicy.offersUpgrade(workspace: workspace)
+    }
+
     /// Who the open workspace's data is kept for, which changes as the
     /// account or its workspace does.
     var workspaceOwnerId: String? {

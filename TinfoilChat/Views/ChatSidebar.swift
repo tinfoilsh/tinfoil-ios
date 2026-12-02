@@ -886,10 +886,11 @@ struct ChatSidebar: View, Equatable {
     }
 
     /// Mirrors the webapp's sidebar upsell: hidden while auth is still
-    /// resolving or once the user has Premium; signed-out users are asked
+    /// resolving, once the user has Premium, or in an organization's
+    /// workspace; signed-out users are asked
     /// to create an account, signed-in free users to subscribe.
     private var upsellVariant: UpsellVariant? {
-        if authManager.isLoading || authManager.hasActiveSubscription { return nil }
+        if authManager.isLoading || authManager.hasActiveSubscription || !viewModel.offersUpgrade { return nil }
         return authManager.isAuthenticated ? .premium : .account
     }
 

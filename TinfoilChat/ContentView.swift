@@ -226,6 +226,9 @@ struct ContentView: View {
             guard canSend, !intentCoordinator.pendingActions.isEmpty else { return }
             performPendingIntentActionsIfReady()
         }
+        .onChange(of: chatViewModel.workspace) { _, _ in
+            refreshHomeScreenQuickActions()
+        }
         .onChange(of: authManager.hasActiveSubscription) { _, hasSubscription in
             refreshHomeScreenQuickActions()
             // Update available models when subscription status changes
@@ -330,7 +333,8 @@ struct ContentView: View {
         HomeScreenQuickActionSceneDelegate.refreshQuickActions(
             hasPremiumAccess: PremiumProjectPolicy.hasAccess(
                 isAuthenticated: authManager.isAuthenticated,
-                hasActiveSubscription: authManager.hasActiveSubscription
+                hasActiveSubscription: authManager.hasActiveSubscription,
+                workspace: chatViewModel.workspace
             )
         )
     }

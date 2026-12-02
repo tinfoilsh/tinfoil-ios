@@ -258,7 +258,13 @@ class ChatViewModel: ObservableObject {
     @Published var imageViewerImages: [Attachment] = []
     @Published var imageViewerIndex: Int = 0
     @Published var showImageViewer: Bool = false
-    @Published var showRateLimitPaywall: Bool = false
+    @Published private var rateLimitPaywallRequested = false
+    /// The paywall shows only where Premium is offered: never in an
+    /// organization's workspace.
+    var showRateLimitPaywall: Bool {
+        get { rateLimitPaywallRequested && offersUpgrade }
+        set { rateLimitPaywallRequested = newValue && offersUpgrade }
+    }
     @Published var actionFailure: ChatActionFailure?
     @Published var verifierView: VerifierView?
     @Published var shouldShowKeyImport: Bool = false
@@ -459,7 +465,7 @@ class ChatViewModel: ObservableObject {
     }
 
     var hasPremiumAccess: Bool {
-        PremiumProjectPolicy.hasAccess(isAuthenticated: authManager?.isAuthenticated == true, hasActiveSubscription: authManager?.hasActiveSubscription == true)
+        PremiumProjectPolicy.hasAccess(isAuthenticated: authManager?.isAuthenticated == true, hasActiveSubscription: authManager?.hasActiveSubscription == true, workspace: workspace)
     }
 
     /// Opens the chat service for the current account, in the workspace it
@@ -1860,7 +1866,7 @@ class ChatViewModel: ObservableObject {
     /// A free account that used up its requests is offered an upgrade
     /// instead of sending.
     private var needsUpgradeToSend: Bool {
-        guard let rateLimit, rateLimit.kind == .freeDaily, rateLimit.exhausted else { return false }
+        guard offersUpgrade, let rateLimit, rateLimit.kind == .freeDaily, rateLimit.exhausted else { return false }
         return authManager?.hasActiveSubscription != true
     }
 

@@ -216,6 +216,13 @@ struct SettingsView: View {
         }
     }
     
+    /// Signing out clears the keys of the organizations' workspaces opened
+    /// on this device too, whose backups the open workspace's cannot show.
+    private var hasWorkspacesOnDevice: Bool {
+        guard let userId = authManager.localUserId else { return false }
+        return !ChatWorkspaceStore.opened(userId: userId).isEmpty
+    }
+
     /// Shared destructive cleanup used by both "Delete Everything" and "Delete Account".
     private func performFullDataCleanup() async {
         ProfileManager.shared.clearLocalProfileForAccountRemoval()
@@ -366,7 +373,9 @@ struct SettingsView: View {
                 }
             }
         } message: {
-            if settings.isLocalOnlyModeEnabled {
+            if hasWorkspacesOnDevice {
+                Text("All local data will be cleared from your personal workspace and every organization's workspace on this device. You will need each workspace's passkey backup or encryption key to recover its chats, and chats kept only on this device will be deleted forever.")
+            } else if settings.isLocalOnlyModeEnabled {
                 Text(passkeyManager.passkeyActive
                     ? "All local data will be cleared. You can recover your chats by signing back in.\n\n⚠️ Your local chats will be deleted forever."
                     : "All local data will be cleared. You will need your encryption key to recover your chats.\n\n⚠️ Your local chats will be deleted forever.")
@@ -748,7 +757,15 @@ struct SettingsView: View {
 
     private var subscriptionSection: some View {
         Section {
-            if authManager.hasActiveSubscription {
+            if let workspace = chatViewModel.workspace {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Plan provided by \(workspace.name)")
+                        .foregroundColor(.primary)
+                    Text("Seats are managed by your organization's admins.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            } else if authManager.hasActiveSubscription {
                 Button(action: {
                     let isRevenueCat = checkIfRevenueCat()
                     let url = isRevenueCat

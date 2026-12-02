@@ -819,7 +819,7 @@ struct MessageView: View, Equatable {
                         details: failure.message,
                         occurredAt: context.failureAt,
                         isDarkMode: isDarkMode,
-                        onUpgrade: { viewModel.showRateLimitPaywall = true },
+                        onUpgrade: viewModel.offersUpgrade ? { viewModel.showRateLimitPaywall = true } : nil,
                         onUnlock: { Task { await viewModel.reattemptPasskeyRecovery() } },
                         retry: streamErrorRetryButton(resends: presentation.resends)
                     )
