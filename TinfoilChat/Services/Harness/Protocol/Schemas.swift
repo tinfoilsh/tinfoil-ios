@@ -364,6 +364,7 @@ extension Components {
                 case runLogFull = "RUN_LOG_FULL"
                 case runNotFound = "RUN_NOT_FOUND"
                 case searchIndexFailed = "SEARCH_INDEX_FAILED"
+                case seatRequired = "SEAT_REQUIRED"
                 case serviceBusy = "SERVICE_BUSY"
                 case syncOutcomeUnknown = "SYNC_OUTCOME_UNKNOWN"
                 case tempSpaceBusy = "TEMP_SPACE_BUSY"
@@ -462,21 +463,29 @@ extension Components {
                 internal var id: Swift.String
                 /// - Remark: Generated from `#/components/schemas/Session/user/anonymous`.
                 internal var anonymous: Swift.Bool
+                /// The organization whose workspace the session serves, as X-Tinfoil-Workspace named it. Absent in the personal workspace.
+                ///
+                /// - Remark: Generated from `#/components/schemas/Session/user/org`.
+                internal var org: Swift.String?
                 /// Creates a new `UserPayload`.
                 ///
                 /// - Parameters:
                 ///   - id: Empty for a signed-out caller.
                 ///   - anonymous:
+                ///   - org: The organization whose workspace the session serves, as X-Tinfoil-Workspace named it. Absent in the personal workspace.
                 internal init(
                     id: Swift.String,
-                    anonymous: Swift.Bool
+                    anonymous: Swift.Bool,
+                    org: Swift.String? = nil
                 ) {
                     self.id = id
                     self.anonymous = anonymous
+                    self.org = org
                 }
                 internal enum CodingKeys: String, CodingKey {
                     case id
                     case anonymous
+                    case org
                 }
             }
             /// - Remark: Generated from `#/components/schemas/Session/user`.
