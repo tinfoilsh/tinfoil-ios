@@ -301,6 +301,29 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         return clear(names(workspace))
     }
 
+    /// Remove every content key this device keeps, with the keys each
+    /// replaced, of every account and workspace, whichever is bound, as when
+    /// the account signs out. The keychain service holds nothing else.
+    /// Returns whether all are gone; a failure is logged.
+    @discardableResult
+    func clearAllKeys() -> Bool {
+        stagedPrimaryKey = nil
+        let status = SecItemDelete([
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+        ] as CFDictionary)
+        let workspaceSetUpPrefix = encryptionKeySetupFlagKey + Constants.Workspaces.storageSeparator
+        for key in defaults.dictionaryRepresentation().keys where key == encryptionKeySetupFlagKey || key.hasPrefix(workspaceSetUpPrefix) {
+            defaults.removeObject(forKey: key)
+        }
+        defaults.removeObject(forKey: unownedKeyClaimKey)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            Self.logger.error("Failed to remove the encryption keys from the keychain: \(status, privacy: .public)")
+            return false
+        }
+        return true
+    }
+
     private func clear(_ slot: KeyNames) -> Bool {
         let keyStatus = deleteKeyFromKeychain(slot.key)
         let historyStatus = deleteKeyHistoryFromKeychain(slot.history)

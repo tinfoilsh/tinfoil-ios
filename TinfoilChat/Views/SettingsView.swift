@@ -228,7 +228,7 @@ struct SettingsView: View {
         ProfileManager.shared.clearLocalProfileForAccountRemoval()
         await chatViewModel.clearAllChatsFromDevice()
         await PasskeyManager.shared.reset()
-        EncryptionService.shared.clearKey()
+        EncryptionService.shared.clearAllKeys()
         await DeviceEncryptionService.shared.clearKey()
         UserDefaults.standard.removeObject(forKey: Constants.StorageKeys.Settings.hasLaunchedBefore)
         settings.clearAllSettings()

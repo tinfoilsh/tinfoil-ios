@@ -521,7 +521,7 @@ class AuthManager: ObservableObject {
             // the UI wired one up); wipe the files directly.
             ChatViewModel.wipeDeviceChats(userId: localUserId)
         }
-        EncryptionService.shared.clearKey()
+        EncryptionService.shared.clearAllKeys()
         await DeviceEncryptionService.shared.clearKey()
         SharedImportCoordinator.shared.discardPendingImports()
         cancelSubscriptionExpiration()
