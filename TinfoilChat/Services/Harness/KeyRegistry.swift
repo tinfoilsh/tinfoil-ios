@@ -164,9 +164,12 @@ final class KeyRegistry {
     func current() async throws -> KeyState {
         let account = self.account
         let state = KeyState(try await post(.keysCurrent, EmptyBody()) as Components.Schemas.KeyCurrent)
+        // A read that ends after its flow was cancelled, or its account
+        // closed, as by a sign-out, records nothing for it.
+        try Task.checkCancellation()
         // A key made for another workspace is wrapped under a passkey this
         // one already uses.
-        if let owner = account?.userId { KnownPasskeys.remember(state, owner: owner) }
+        if let account, !account.disposed, let owner = account.userId { KnownPasskeys.remember(state, owner: owner) }
         return state
     }
 
