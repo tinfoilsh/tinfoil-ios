@@ -501,6 +501,15 @@ enum Constants {
         static let maxChats = 50
     }
 
+    /// The open chat's title in the top bar, and the prompt it opens to
+    /// rename the chat.
+    enum ChatTitle {
+        static let renameHint = "Renames the chat"
+        static let renamePromptTitle = "Rename Chat"
+        static let renameFieldPlaceholder = "Chat Title"
+        static let renameSaveLabel = "Save"
+    }
+
     enum AddToChatSheet {
         static let height: CGFloat = 324
         static let heightWithContext: CGFloat = 368
