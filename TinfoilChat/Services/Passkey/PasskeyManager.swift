@@ -179,6 +179,9 @@ final class PasskeyManager: ObservableObject {
     /// last saw and the recovery it skipped; the passkey made on this
     /// device is the user's, in every workspace.
     private(set) var workspace: String?
+    /// The user holds a seat in an organization's workspace, whose key the
+    /// user's passkey wraps too.
+    var userHasWorkspaces = false
 
     private init() {
         recoverySkipped = dismissedRecoveryKeyId != nil
@@ -346,7 +349,7 @@ final class PasskeyManager: ObservableObject {
                 passkeySetupAvailable = true
                 return .manualRecoveryRequired
             }
-            let result = await attemptNewUserPasskeySetup()
+            let result = await attemptNewUserPasskeySetup(registry: current)
             if case .failure = result {
                 // No enclave key exists at all, so a leftover
                 // "passkey active" flag from a prior session is stale.
@@ -467,16 +470,20 @@ final class PasskeyManager: ObservableObject {
         return true
     }
 
-    /// Auto-generate a key and create a passkey for a brand new user.
+    /// Auto-generate a key and create a passkey for a brand new user, or
+    /// wrap it under the passkey the user has.
     @discardableResult
     private func attemptNewUserPasskeySetup(
-        createdVia: KeyOrigin = .passkey
+        createdVia: KeyOrigin = .passkey,
+        registry state: KeyState? = nil
     ) async -> PasskeyBackupResult {
         guard let user = userInfo() else { return .failure(.registerFailed) }
+        guard let source = passkeySource(registry: state) else { return .failure(.noRemoteBundle) }
 
         let result = await PasskeyKeyFlow.registerNewKeyWithPasskey(
             user: user,
-            createdVia: createdVia
+            createdVia: createdVia,
+            source: source
         )
         guard canMutateAccountKey else { return .failure(.userCancelled) }
         switch result {
@@ -862,11 +869,13 @@ final class PasskeyManager: ObservableObject {
         do {
             let state = try await KeyRegistry.shared.current()
             guard canMutateAccountKey else { return .failure(.userCancelled) }
+            guard let source = passkeySource(registry: state) else { return .failure(.noRemoteBundle) }
             if state.keyId == nil {
                 let result = await PasskeyKeyFlow.registerExistingKeyWithPasskey(
                     existingCek: cek,
                     user: user,
-                    createdVia: .recovery
+                    createdVia: .recovery,
+                    source: source
                 )
                 guard canMutateAccountKey else { return .failure(.userCancelled) }
                 switch result {
@@ -883,7 +892,8 @@ final class PasskeyManager: ObservableObject {
             let result = await PasskeyKeyFlow.addBundleForCurrentKey(
                 cek: cek,
                 keyIdHex: keyIdHex,
-                user: user
+                user: user,
+                source: source
             )
             guard canMutateAccountKey else { return .failure(.userCancelled) }
             switch result {
@@ -1021,6 +1031,20 @@ final class PasskeyManager: ObservableObject {
     private var localCredentialId: String? {
         UserDefaults.standard.string(
             forKey: Constants.StorageKeys.Secret.passkeyEnclaveCredentialId
+        )
+    }
+
+    /// The passkey a new bundle of the bound workspace's key is wrapped
+    /// under, given the registry state read for it, or nil when none may be
+    /// made and none is known.
+    private func passkeySource(registry state: KeyState?) -> PasskeySource? {
+        guard let userId = Clerk.shared.user?.id else { return nil }
+        return PasskeySource.choose(
+            inWorkspace: workspace != nil,
+            sharesWithWorkspaces: userHasWorkspaces || !ChatWorkspaceStore.opened(userId: userId).isEmpty,
+            localCredentialId: localCredentialId,
+            personalCredentialIds: PersonalPasskeys.credentialIds(userId: userId),
+            registryCredentialIds: state.map { $0.bundles.values.map(\.credentialId).sorted() } ?? []
         )
     }
 

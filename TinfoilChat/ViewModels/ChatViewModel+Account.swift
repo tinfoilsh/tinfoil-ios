@@ -171,6 +171,7 @@ extension ChatViewModel {
         EncryptionService.shared.bind(userId: nil)
         SettingsManager.shared.bindWorkspace(nil)
         passkeyManager.bindWorkspace(nil)
+        passkeyManager.userHasWorkspaces = false
         workspace = nil
         workspaces = []
         passkeySetupFailure = nil
@@ -204,6 +205,7 @@ extension ChatViewModel {
             wipeWorkspace(workspace, userId: userId)
         }
         ChatWorkspaceStore.forget(userId: userId)
+        PersonalPasskeys.forget(userId: userId)
         if let directory = try? DeviceThreadStore.directory(userId: userId) {
             try? FileManager.default.removeItem(at: directory)
         }

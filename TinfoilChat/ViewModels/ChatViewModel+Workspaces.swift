@@ -47,6 +47,7 @@ extension ChatViewModel {
         }
         guard currentUserId == userId else { return }
         workspaces = listed
+        passkeyManager.userHasWorkspaces = !listed.isEmpty
         guard let workspace, !isSwitchingWorkspace else { return }
         guard let current = listed.first(where: { $0.orgId == workspace.orgId }), current.active else {
             leaveWorkspaceWithoutSeat(workspace.orgId)

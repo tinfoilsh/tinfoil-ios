@@ -460,6 +460,62 @@ struct PasskeyCompositionTests {
         #expect(PasskeyKeyFlow.failureFromRegistryError(HarnessError.unauthenticated) == .registerFailed)
     }
 
+    /// A passkey made for the user replaces the one they have, stranding
+    /// every key wrapped under it: a workspace wraps its key under the
+    /// user's passkey instead.
+    @Test func aWorkspacesKeyIsWrappedUnderAPasskeyTheUserHas() {
+        #expect(PasskeySource.choose(
+            inWorkspace: true, sharesWithWorkspaces: true, localCredentialId: "AQ",
+            personalCredentialIds: ["Ag", "AQ"], registryCredentialIds: ["Aw"]
+        ) == .existing(["AQ", "Ag", "Aw"]))
+        #expect(PasskeySource.choose(
+            inWorkspace: true, sharesWithWorkspaces: false, localCredentialId: nil,
+            personalCredentialIds: ["Ag"], registryCredentialIds: []
+        ) == .existing(["Ag"]))
+    }
+
+    @Test func aWorkspaceMakesAPasskeyOnlyForAUserKnownToHaveNone() {
+        #expect(PasskeySource.choose(
+            inWorkspace: true, sharesWithWorkspaces: true, localCredentialId: nil,
+            personalCredentialIds: [], registryCredentialIds: []
+        ) == .create)
+        // The personal key's passkeys were never read on this device.
+        #expect(PasskeySource.choose(
+            inWorkspace: true, sharesWithWorkspaces: true, localCredentialId: nil,
+            personalCredentialIds: nil, registryCredentialIds: []
+        ) == nil)
+    }
+
+    @Test func thePersonalWorkspaceSharesThePasskeyOnlyWithWorkspaces() {
+        #expect(PasskeySource.choose(
+            inWorkspace: false, sharesWithWorkspaces: false, localCredentialId: "AQ",
+            personalCredentialIds: ["AQ"], registryCredentialIds: ["AQ"]
+        ) == .create)
+        #expect(PasskeySource.choose(
+            inWorkspace: false, sharesWithWorkspaces: true, localCredentialId: "AQ",
+            personalCredentialIds: nil, registryCredentialIds: []
+        ) == .existing(["AQ"]))
+        #expect(PasskeySource.choose(
+            inWorkspace: false, sharesWithWorkspaces: true, localCredentialId: nil,
+            personalCredentialIds: nil, registryCredentialIds: []
+        ) == .create)
+    }
+
+    @Test func thePersonalKeysPasskeysAreRememberedForEachUser() throws {
+        let suiteName = "PasskeyCompositionTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        #expect(PersonalPasskeys.credentialIds(userId: "user-a", defaults: defaults) == nil)
+        PersonalPasskeys.remember(currentKeyState(keyId: nil, credentialIds: []), userId: "user-a", defaults: defaults)
+        #expect(PersonalPasskeys.credentialIds(userId: "user-a", defaults: defaults) == [])
+        PersonalPasskeys.remember(currentKeyState(keyId: "k", credentialIds: ["Ag", "AQ"]), userId: "user-a", defaults: defaults)
+        #expect(PersonalPasskeys.credentialIds(userId: "user-a", defaults: defaults) == ["AQ", "Ag"])
+        #expect(PersonalPasskeys.credentialIds(userId: "user-b", defaults: defaults) == nil)
+        PersonalPasskeys.forget(userId: "user-a", defaults: defaults)
+        #expect(PersonalPasskeys.credentialIds(userId: "user-a", defaults: defaults) == nil)
+    }
+
     @Test func accountGenerationRejectsPasskeyCompletionFromPriorAccount() {
         var fence = AccountOperationFence()
         let passkeyOperation = fence.begin(userId: "user-a")

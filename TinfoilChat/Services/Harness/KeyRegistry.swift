@@ -140,7 +140,14 @@ final class KeyRegistry {
     /// The current key and its bundles. An account without a key is an
     /// ordinary state, not a failure.
     func current() async throws -> KeyState {
-        KeyState(try await post(.keysCurrent, EmptyBody()) as Components.Schemas.KeyCurrent)
+        let account = self.account
+        let state = KeyState(try await post(.keysCurrent, EmptyBody()) as Components.Schemas.KeyCurrent)
+        // The passkeys of the personal key are those an organization's
+        // workspace wraps its own key under.
+        if let account, account.workspace == nil, let userId = account.userId {
+            PersonalPasskeys.remember(state, userId: userId)
+        }
+        return state
     }
 
     /// Registers a key, as the account's first or in place of the current

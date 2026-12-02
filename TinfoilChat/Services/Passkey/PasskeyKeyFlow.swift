@@ -10,7 +10,8 @@
 //  management. `current` lists every bundle of the current key, so
 //  this layer's contract is:
 //
-//    - registerNewKeyWithPasskey: create a passkey, generate a fresh
+//    - registerNewKeyWithPasskey: create a passkey, or use one the
+//      user has (`PasskeySource`), generate a fresh
 //      CEK, wrap it under the passkey-PRF KEK, register the key +
 //      initial bundle with the registry. Treats the registry's key
 //      mismatch refusal as "remote key already exists, fall through
@@ -20,8 +21,8 @@
 //      `current` reports, derive the KEK, unwrap the bundle, and
 //      verify the key_id binding before adopting anything.
 //
-//    - addBundleForCurrentKey: enroll a brand-new passkey for an
-//      existing key (multi-device flow).
+//    - addBundleForCurrentKey: enroll a brand-new passkey, or one the
+//      user has, for an existing key (multi-device flow).
 //
 //  The CEK is held only in memory at the call site until the caller
 //  stores it in the Keychain.
@@ -75,6 +76,57 @@ struct PasskeyUserInfo {
     let displayName: String
 }
 
+/// The passkey a new bundle wraps a key under: one made for it, or one of
+/// those the user already has. Every passkey made for the user carries the
+/// user's id, so one made while another exists replaces it in the
+/// authenticator, and every key wrapped under the one replaced is lost.
+enum PasskeySource: Equatable {
+    case create
+    case existing([String])
+
+    /// A key is wrapped under a passkey the user has whenever one is known:
+    /// in an organization's workspace, and in the personal workspace of a
+    /// user with workspaces, whose keys share the passkey. A passkey is made
+    /// only for a user known to have none: nil when an organization's
+    /// workspace cannot tell, as before the personal key's passkeys were
+    /// read on this device.
+    static func choose(
+        inWorkspace: Bool,
+        sharesWithWorkspaces: Bool,
+        localCredentialId: String?,
+        personalCredentialIds: [String]?,
+        registryCredentialIds: [String]
+    ) -> PasskeySource? {
+        guard inWorkspace || sharesWithWorkspaces else { return .create }
+        let known = [localCredentialId].compactMap { $0 } + (personalCredentialIds ?? []) + registryCredentialIds
+        var credentialIds: [String] = []
+        for id in known where !credentialIds.contains(id) {
+            credentialIds.append(id)
+        }
+        if !credentialIds.isEmpty { return .existing(credentialIds) }
+        if inWorkspace, personalCredentialIds == nil { return nil }
+        return .create
+    }
+}
+
+/// The passkeys the user's personal key is wrapped under, as this device
+/// last read them, which an organization's workspace wraps its own key
+/// under too. Credential ids are no secret: the key registry lists them.
+enum PersonalPasskeys {
+    static func credentialIds(userId: String, defaults: UserDefaults = .standard) -> [String]? {
+        defaults.stringArray(forKey: Constants.StorageKeys.Secret.personalPasskeyCredentialIdsPrefix + userId)
+    }
+
+    static func remember(_ state: KeyState, userId: String, defaults: UserDefaults = .standard) {
+        let credentialIds = state.bundles.values.map(\.credentialId).sorted()
+        defaults.set(credentialIds, forKey: Constants.StorageKeys.Secret.personalPasskeyCredentialIdsPrefix + userId)
+    }
+
+    static func forget(userId: String, defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: Constants.StorageKeys.Secret.personalPasskeyCredentialIdsPrefix + userId)
+    }
+}
+
 @MainActor
 enum PasskeyKeyFlow {
 
@@ -82,7 +134,8 @@ enum PasskeyKeyFlow {
 
     static func registerNewKeyWithPasskey(
         user: PasskeyUserInfo,
-        createdVia: KeyOrigin = .passkey
+        createdVia: KeyOrigin = .passkey,
+        source: PasskeySource
     ) async -> PasskeyFlowResult {
         let cek: Data
         do {
@@ -93,7 +146,8 @@ enum PasskeyKeyFlow {
         let result = await registerKeyWithPasskey(
             user: user,
             cek: cek,
-            createdVia: createdVia
+            createdVia: createdVia,
+            source: source
         )
         // A key mismatch means another device won the register race, so the
         // documented contract is to fall through to a normal unlock
@@ -109,14 +163,16 @@ enum PasskeyKeyFlow {
     }
 
     /// Shared core of the two "register the first CEK + initial
-    /// bundle" entry points. Creates the passkey, derives the
+    /// bundle" entry points. Creates the passkey, or asks for one the
+    /// user has, derives the
     /// key_id, wraps the CEK under the PRF-derived KEK, and calls
     /// `register-key`. The caller decides where the CEK comes from
     /// (freshly generated vs. an existing local one).
     private static func registerKeyWithPasskey(
         user: PasskeyUserInfo,
         cek: Data,
-        createdVia: KeyOrigin
+        createdVia: KeyOrigin,
+        source: PasskeySource
     ) async -> PasskeyFlowResult {
         guard cek.count == ContentKeyBundle.cekByteCount else {
             return .failure(.registerFailed, message: "CEK is the wrong size")
@@ -124,12 +180,7 @@ enum PasskeyKeyFlow {
 
         let created: CreatedWrappedKey
         do {
-            created = try await PasskeyService.shared.createAndWrapKey(
-                userId: user.userId,
-                userEmail: user.userEmail,
-                displayName: user.displayName,
-                key: cek
-            )
+            created = try await wrap(cek, user: user, source: source)
         } catch let err {
             return .failure(failureFromPasskeyError(err), message: err.localizedDescription)
         }
@@ -382,12 +433,14 @@ enum PasskeyKeyFlow {
     static func registerExistingKeyWithPasskey(
         existingCek: Data,
         user: PasskeyUserInfo,
-        createdVia: KeyOrigin = .recovery
+        createdVia: KeyOrigin = .recovery,
+        source: PasskeySource
     ) async -> PasskeyFlowResult {
         return await registerKeyWithPasskey(
             user: user,
             cek: existingCek,
-            createdVia: createdVia
+            createdVia: createdVia,
+            source: source
         )
     }
 
@@ -396,16 +449,12 @@ enum PasskeyKeyFlow {
     static func addBundleForCurrentKey(
         cek: Data,
         keyIdHex: String,
-        user: PasskeyUserInfo
+        user: PasskeyUserInfo,
+        source: PasskeySource
     ) async -> PasskeyFlowResult {
         let created: CreatedWrappedKey
         do {
-            created = try await PasskeyService.shared.createAndWrapKey(
-                userId: user.userId,
-                userEmail: user.userEmail,
-                displayName: user.displayName,
-                key: cek
-            )
+            created = try await wrap(cek, user: user, source: source)
         } catch let err {
             return .failure(failureFromPasskeyError(err), message: err.localizedDescription)
         }
@@ -443,6 +492,31 @@ enum PasskeyKeyFlow {
         credentialId: String
     ) async throws {
         try await KeyRegistry.shared.removeBundle(keyId: keyIdHex, key: cek.base64EncodedString(), credentialId: credentialId)
+    }
+
+    /// Wraps a key under a passkey made for it, or under one of the user's
+    /// passkeys, which the user picks.
+    private static func wrap(_ cek: Data, user: PasskeyUserInfo, source: PasskeySource) async throws -> CreatedWrappedKey {
+        switch source {
+        case .create:
+            return try await PasskeyService.shared.createAndWrapKey(
+                userId: user.userId,
+                userEmail: user.userEmail,
+                displayName: user.displayName,
+                key: cek
+            )
+        case .existing(let credentialIds):
+            let evaluated = try await PasskeyService.shared.evaluateCredential(
+                credentialIds: credentialIds,
+                immediatelyAvailable: false
+            )
+            let wrappedKey = try PasskeyService.shared.wrapKeyWithPRFResult(
+                key: cek,
+                credentialId: evaluated.credentialId,
+                prfResult: evaluated.prfResult
+            )
+            return CreatedWrappedKey(credentialId: evaluated.credentialId, wrappedKey: wrappedKey)
+        }
     }
 
     // MARK: - Mapping
