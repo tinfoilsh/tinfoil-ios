@@ -12,6 +12,13 @@ protocol HarnessCredentials: Sendable {
     /// its refusal, as a HarnessError. The access held is minted again once
     /// it enters its renewal window; refreshing mints again at once.
     func chatAccess(identity: String, refresh: Bool) async throws -> String
+    /// In an organization's workspace, the chat access last minted for it,
+    /// expired or not, which a request carries while new access is refused;
+    /// nil before any was minted, and in the personal workspace.
+    func workspaceGate() async -> String?
+    /// The workspace's seat was refused, which takes away the chat access
+    /// minted for it.
+    func forgetWorkspaceGate() async
 }
 
 /// The one client of the harness: it verifies the enclave, says who is
@@ -173,9 +180,13 @@ actor HarnessClient {
         // an hourly cap; one that needs it fails with that refusal.
         var credential: String?
         var refusal: Error?
+        // The request carries the chat access last minted for its
+        // workspace, as new access was refused.
+        var gated = false
         func mint(refresh: Bool) async throws {
             credential = nil
             refusal = nil
+            gated = false
             guard let token else { return }
             do {
                 credential = try await credentials.chatAccess(identity: token, refresh: refresh)
@@ -189,9 +200,18 @@ actor HarnessClient {
         for attempt in 0..<2 {
             try Task.checkCancellation()
             guard !disposed else { throw CancellationError() }
-            // A workspace's request goes only with the chat access minted for
-            // the workspace, never as the signed-in account alone.
-            if workspace != nil, credential == nil { throw seatNoted(refusal ?? HarnessError.unauthenticated) }
+            // A workspace's request goes only with chat access minted for the
+            // workspace, never as the signed-in account alone. While new access
+            // is refused for another reason than the seat, as at the
+            // workspace's hourly cap, the access last minted still reads it.
+            if workspace != nil, credential == nil {
+                let seatRefused = (refusal as? HarnessError)?.code == HarnessErrorCode.seatRequired
+                guard !seatRefused, let gate = await credentials.workspaceGate() else {
+                    throw await seatNoted(refusal ?? HarnessError.unauthenticated)
+                }
+                credential = gate
+                gated = true
+            }
             var headers = ["Content-Type": contentType]
             let languages = languages()
             if !languages.isEmpty { headers["Accept-Language"] = languages.joined(separator: ",") }
@@ -209,6 +229,9 @@ actor HarnessClient {
             let detail = (try? JSONDecoder().decode(ErrorEnvelope.self, from: answer))?.error
                 ?? HarnessErrorBody.invalidResponse
             let needsCredential = detail.code == HarnessErrorCode.credentialRequired
+            // A request that needs fresh chat access fails with the refusal
+            // of new access.
+            if needsCredential, gated, let refusal { throw await seatNoted(refusal) }
             if detail.action == .reauthenticate, attempt == 0 {
                 if anonymous {
                     token = try await credentials.anonymousKey(refresh: true)
@@ -221,19 +244,21 @@ actor HarnessClient {
                 if token == nil { throw HarnessError.unauthenticated }
                 continue
             }
-            if needsCredential, let refusal { throw seatNoted(refusal) }
+            if needsCredential, let refusal { throw await seatNoted(refusal) }
             // Refused again with what the account just renewed: it is signed
             // in.
             if detail.action == .reauthenticate, !anonymous { throw HarnessError(HarnessErrorBody.signInUnconfirmed) }
-            throw seatNoted(HarnessError(detail, status: response.status))
+            throw await seatNoted(HarnessError(detail, status: response.status))
         }
         throw HarnessError.unauthenticated
     }
 
-    /// An error refusing the workspace's seat is announced, so the app
-    /// leaves the workspace.
-    private func seatNoted(_ error: Error) -> Error {
+    /// An error refusing the workspace's seat takes away the chat access
+    /// minted for the workspace, and is announced, so the app leaves the
+    /// workspace.
+    private func seatNoted(_ error: Error) async -> Error {
         if let workspace, (error as? HarnessError)?.code == HarnessErrorCode.seatRequired {
+            await credentials.forgetWorkspaceGate()
             NotificationCenter.default.post(name: .chatSeatRequired, object: workspace)
         }
         return error

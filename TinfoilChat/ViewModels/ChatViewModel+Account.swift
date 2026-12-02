@@ -230,6 +230,7 @@ extension ChatViewModel {
         settings.clearCloudProfileCache(userId: owner)
         settings.clearLocalProfile()
         PromptCacheSecret.forget(userId: owner)
+        KeychainWorkspaceTokenStore(owner: owner).save(nil)
         RunReceiptStore(userId: owner).clear()
         EncryptionService.shared.clearKey(workspace: workspace)
         PasskeyManager.forgetWorkspace(workspace)

@@ -403,6 +403,9 @@ enum Constants {
             static let unavailableStatus = 503
             static let serverErrorStatus = 500
             static let accountProvisioningCode = "ACCOUNT_PROVISIONING"
+            /// Where an organization's workspace keeps the chat token last
+            /// minted for it, by the workspace's account.
+            static let workspaceTokenKeyPrefix = "tinfoil-harness-workspace-chat-token-"
         }
     }
 

@@ -593,7 +593,10 @@ class ChatViewModel: ObservableObject {
         // The quota a mint reports goes to the account, which is made after
         // its chat access.
         let quota = MintedQuotaRelay()
-        let chatAccess = ChatAccessCache(controlPlane: controlPlane, workspace: workspace?.orgId) { limit in
+        let owner = userId.map { ChatWorkspaceStore.scoped($0, workspace: workspace?.orgId) }
+        var gateStore: WorkspaceTokenStore?
+        if workspace != nil, let owner { gateStore = KeychainWorkspaceTokenStore(owner: owner) }
+        let chatAccess = ChatAccessCache(controlPlane: controlPlane, workspace: workspace?.orgId, gateStore: gateStore) { limit in
             Task { @MainActor in quota.account?.reportMintedRateLimit(limit) }
         }
         let credentials = HarnessCredentialProvider(
@@ -612,7 +615,7 @@ class ChatViewModel: ObservableObject {
         let transport = try SealedTransport()
         let client = HarnessClient(credentials: credentials, transport: transport, workspace: workspace?.orgId)
         let account = HarnessAccount(
-            userId: userId.map { ChatWorkspaceStore.scoped($0, workspace: workspace?.orgId) },
+            userId: owner,
             workspace: workspace?.orgId,
             client: client,
             credentials: credentials,

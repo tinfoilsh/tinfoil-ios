@@ -30,6 +30,14 @@ private final class Reported: @unchecked Sendable {
     var limits: [HarnessRateLimit] = []
 }
 
+/// A workspace token store in memory, which outlives the cache it is given
+/// to as the keychain outlives a launch.
+private final class MemoryTokenStore: WorkspaceTokenStore, @unchecked Sendable {
+    var token: String?
+    func load() -> String? { token }
+    func save(_ token: String?) { self.token = token }
+}
+
 /// A clock a test moves.
 private final class Clock: @unchecked Sendable {
     var now: Date
@@ -41,9 +49,15 @@ struct ChatAccessTests {
     private let now = ChatAccessCache.date(of: "2027-01-15T00:00:00Z")!
     private let inAnHour = "2027-01-15T01:00:00Z"
 
-    private func cache(_ controlPlane: ScriptedControlPlane, workspace: String? = nil, reported: Reported = Reported(), clock: Clock? = nil) -> ChatAccessCache {
+    private func cache(
+        _ controlPlane: ScriptedControlPlane,
+        workspace: String? = nil,
+        gateStore: WorkspaceTokenStore? = nil,
+        reported: Reported = Reported(),
+        clock: Clock? = nil
+    ) -> ChatAccessCache {
         let clock = clock ?? Clock(now)
-        return ChatAccessCache(controlPlane: controlPlane, workspace: workspace, onRateLimit: { reported.limits.append($0) }, now: { clock.now })
+        return ChatAccessCache(controlPlane: controlPlane, workspace: workspace, gateStore: gateStore, onRateLimit: { reported.limits.append($0) }, now: { clock.now })
     }
 
     @Test func aSubscribersTokenIsMintedOnceAndReportsItsQuota() async throws {
@@ -99,6 +113,45 @@ struct ChatAccessTests {
         let again = await failure { _ = try await access.get(identity: "jwt") }
         #expect(again == refused)
         #expect(await plane.calls.map(\.path) == [Constants.API.SessionToken.chatPath])
+    }
+
+    /// The token last minted for a workspace outlasts its expiry, an hourly
+    /// cap, a refresh and a relaunch, so the workspace can still be read.
+    @Test func aWorkspacesLastTokenOutlastsItsCapAndARelaunch() async throws {
+        let plane = ScriptedControlPlane([
+            answer(200, #"{"key":"tok_org","expires_at":"\#(inAnHour)"}"#),
+            answer(429, #"{"code":"HOURLY_LIMIT_REACHED","error":"Hourly limit reached"}"#),
+        ])
+        let store = MemoryTokenStore()
+        let clock = Clock(now)
+        let access = cache(plane, workspace: "org_b", gateStore: store, clock: clock)
+        #expect(await access.workspaceGate() == nil)
+        #expect(try await access.get(identity: "jwt") == "tok_org")
+        clock.now = ChatAccessCache.date(of: inAnHour)!.addingTimeInterval(1)
+        await access.reset()
+        let capped = await failure { _ = try await access.get(identity: "jwt") }
+        #expect(capped?.code == HarnessErrorCode.quotaExhausted)
+        #expect(await access.workspaceGate() == "tok_org")
+        let relaunched = cache(ScriptedControlPlane([]), workspace: "org_b", gateStore: store)
+        #expect(await relaunched.workspaceGate() == "tok_org")
+        #expect(await cache(ScriptedControlPlane([]), gateStore: store).workspaceGate() == nil)
+    }
+
+    @Test(arguments: [
+        (402, #"{"error":"no active seat","code":"CHAT_SEAT_REQUIRED"}"#),
+        (403, #"{"error":"suspended"}"#),
+    ])
+    func aRefusedSeatOrASuspensionTakesTheWorkspacesTokenAway(_ status: Int, _ body: String) async throws {
+        let plane = ScriptedControlPlane([
+            answer(200, #"{"key":"tok_org","expires_at":"\#(inAnHour)"}"#),
+            answer(status, body),
+        ])
+        let store = MemoryTokenStore()
+        let access = cache(plane, workspace: "org_b", gateStore: store)
+        #expect(try await access.get(identity: "jwt") == "tok_org")
+        _ = await failure { _ = try await access.get(identity: "jwt", refresh: true) }
+        #expect(await access.workspaceGate() == nil)
+        #expect(store.token == nil)
     }
 
     @Test func aFreeKeyIsNeverAWorkspacesAccess() async throws {

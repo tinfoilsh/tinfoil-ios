@@ -89,6 +89,33 @@ enum ControlPlaneQuota {
     }
 }
 
+/// Where an organization's workspace keeps the chat token last minted for
+/// it between launches.
+protocol WorkspaceTokenStore: Sendable {
+    func load() -> String?
+    func save(_ token: String?)
+}
+
+/// A workspace's last chat token in the keychain, under the workspace's
+/// account on this device.
+struct KeychainWorkspaceTokenStore: WorkspaceTokenStore {
+    let owner: String
+
+    private var key: String { Constants.Harness.ChatAccess.workspaceTokenKeyPrefix + owner }
+
+    func load() -> String? {
+        (try? KeychainHelper.shared.loadString(for: key)) ?? nil
+    }
+
+    func save(_ token: String?) {
+        if let token {
+            try? KeychainHelper.shared.save(token, for: key)
+        } else {
+            KeychainHelper.shared.delete(for: key)
+        }
+    }
+}
+
 /// The chat access a signed-in account's harness requests carry: a
 /// subscriber's chat token, or the account's free key. The app mints it from
 /// the control plane, as the account's own client, and the harness verifies
@@ -114,17 +141,44 @@ actor ChatAccessCache {
     /// does not, so an account at its hourly cap does not ask with every
     /// request.
     private var refused: (error: HarnessError, until: Date)?
+    /// In a workspace, the chat token last minted for it, expired or not,
+    /// which the harness takes on a request that needs no chat access of its
+    /// own: while new access is refused, as at the workspace's hourly cap,
+    /// it still reads the workspace. Only a refused seat or a suspension
+    /// takes it away.
+    private var gate: String?
+    private let gateStore: WorkspaceTokenStore?
 
     init(
         controlPlane: ControlPlaneTransport,
         workspace: String? = nil,
+        gateStore: WorkspaceTokenStore? = nil,
         onRateLimit: @escaping @Sendable (HarnessRateLimit) -> Void,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.controlPlane = controlPlane
         self.workspace = workspace
+        self.gateStore = gateStore
         self.onRateLimit = onRateLimit
         self.now = now
+        gate = workspace == nil ? nil : gateStore?.load()
+    }
+
+    /// The chat token last minted for the workspace, expired or not; nil in
+    /// the personal workspace and before one was minted.
+    func workspaceGate() -> String? {
+        gate
+    }
+
+    /// The workspace's seat was refused: the token minted for it goes too.
+    func forgetGate() {
+        setGate(nil)
+    }
+
+    private func setGate(_ token: String?) {
+        guard workspace != nil, gate != token else { return }
+        gate = token
+        gateStore?.save(token)
     }
 
     /// The access held, minted again once it enters its renewal window, or
@@ -198,6 +252,7 @@ actor ChatAccessCache {
         refused = nil
         let credential = Credential(key: key, expiresAt: expiresAt, kind: kind)
         cached = credential
+        setGate(key)
         return credential
     }
 
@@ -210,6 +265,7 @@ actor ChatAccessCache {
     /// again.
     private func seatRefused(_ answer: ControlPlaneAnswer) -> HarnessError {
         cached = nil
+        setGate(nil)
         let error = HarnessError(
             code: HarnessErrorCode.seatRequired,
             message: "Your organization's Tinfoil Chat seat is no longer active.",
@@ -274,6 +330,7 @@ actor ChatAccessCache {
             ), status: answer.status)
         }
         if answer.status == access.forbiddenStatus || error.code == HarnessErrorCode.quotaExhausted { cached = nil }
+        if answer.status == access.forbiddenStatus { setGate(nil) }
         if let until, until > now() { refused = (error, until) }
         return error
     }
@@ -390,6 +447,14 @@ final class HarnessCredentialProvider: HarnessCredentials {
 
     func chatAccess(identity: String, refresh: Bool) async throws -> String {
         try await chatAccess.get(identity: identity, refresh: refresh)
+    }
+
+    func workspaceGate() async -> String? {
+        await chatAccess.workspaceGate()
+    }
+
+    func forgetWorkspaceGate() async {
+        await chatAccess.forgetGate()
     }
 
     /// Mints the account's chat access again, as when its subscription
