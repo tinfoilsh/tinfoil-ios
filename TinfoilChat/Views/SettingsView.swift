@@ -220,7 +220,7 @@ struct SettingsView: View {
     /// on this device too, whose backups the open workspace's cannot show.
     private var hasWorkspacesOnDevice: Bool {
         guard let userId = authManager.localUserId else { return false }
-        return !ChatWorkspaceStore.opened(userId: userId).isEmpty
+        return !ChatViewModel.workspacesOnDevice(userId: userId).isEmpty
     }
 
     /// Shared destructive cleanup used by both "Delete Everything" and "Delete Account".

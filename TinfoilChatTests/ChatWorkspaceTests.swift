@@ -83,6 +83,7 @@ struct ChatWorkspaceTests {
         _ = try DeviceProfileStorage(workspace: profiled).saveLocalProfile(["nickname": "Ada"], replace: true)
         let profileKey = ChatWorkspaceStore.scoped(Constants.Harness.Profile.localProfileKey, workspace: profiled)
         #expect(ChatWorkspaceStore.opened(userId: userId).isEmpty)
+        #expect(ChatViewModel.workspacesOnDevice(userId: userId).isSuperset(of: ["org_left", profiled]))
 
         ChatViewModel.wipeDeviceChats(userId: userId)
 

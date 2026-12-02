@@ -219,7 +219,7 @@ extension ChatViewModel {
     /// a removal that failed leaves. A workspace whose data could not all be
     /// removed stays recorded, so the next sign-out removes it.
     static func wipeDeviceChats(userId: String) {
-        let workspaces = Set(ChatWorkspaceStore.opened(userId: userId)).union(workspacesKeepingData(userId: userId))
+        let workspaces = workspacesOnDevice(userId: userId)
         var unwiped = Set(workspaces.filter { !wipeWorkspace($0, userId: userId) })
         unwiped.formUnion(workspacesKeepingData(userId: userId))
         ChatWorkspaceStore.forget(userId: userId, keeping: unwiped.sorted())
@@ -273,6 +273,12 @@ extension ChatViewModel {
             UserDefaults.standard.removeObject(forKey: ChatWorkspaceStore.scoped(key, workspace: workspace))
         }
         return wiped
+    }
+
+    /// The organizations whose workspace this device opened for the user,
+    /// or keeps data of, which signing out removes.
+    static func workspacesOnDevice(userId: String) -> Set<String> {
+        Set(ChatWorkspaceStore.opened(userId: userId)).union(workspacesKeepingData(userId: userId))
     }
 
     /// The organizations whose workspace keeps data of the user's on this
