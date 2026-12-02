@@ -577,13 +577,19 @@ class ChatViewModel: ObservableObject {
             self?.session?.list.reload()
             Task { await self?.loadProjects() }
         }.store(in: &sessionCancellables)
-        await migrateMemoryChats(into: store)
+        // The chats a signed-out caller kept are the user's own, which their
+        // personal workspace keeps, whichever workspace opens.
+        if workspace == nil {
+            await migrateMemoryChats(into: store)
+        } else if let userId {
+            await migrateMemoryChats(into: DeviceThreadStore(directory: try? DeviceThreadStore.directory(userId: userId)))
+        }
         guard self.session === session else { return }
         session.newChat(local: activeStorageTab == .local)
         session.list.reloadDevice()
         // The stored chats listed last time show while the account loads.
         session.list.reload()
-        if let keptOpenChatId { selectChat(id: keptOpenChatId, isLocalOnly: true) }
+        if let keptOpenChatId, workspace == nil { selectChat(id: keptOpenChatId, isLocalOnly: true) }
         do {
             try await account.refresh(credentials: true)
             guard self.session === session else { return }
