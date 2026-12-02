@@ -62,7 +62,7 @@ struct HarnessUploadsTests {
             let prepared = try await HarnessUploads.prepare(heic, fileName: name, mimeType: "image/heic", groups: Self.harnessGroups)
             #expect(prepared.fileName == uploaded)
             #expect(prepared.mimeType == "image/jpeg")
-            let original = try #require(HarnessUploads.originalPhoto(heic, named: name, prepared: prepared, groups: Self.harnessGroups, enabled: true))
+            let original = try #require(try HarnessUploads.originalPhoto(heic, named: name, prepared: prepared, groups: Self.harnessGroups, enabled: true))
             #expect(original.data == heic && original.fileName == name)
             let form = MultipartForm(fields: [:], file: prepared.data, fileName: prepared.fileName, mimeType: prepared.mimeType, original: original)
             let preview = try #require(form.body.range(of: prepared.data))
