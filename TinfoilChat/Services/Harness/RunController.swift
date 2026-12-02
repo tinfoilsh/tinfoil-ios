@@ -329,6 +329,7 @@ final class RunController: ObservableObject {
                             reportQuota(event)
                             if case .runError(let failed) = event {
                                 if let widgetRetry { widgetRetry.failure = failed.error } else if shown { errorAt = Date() }
+                                account.noteSeatRequired(failed.error)
                             }
                         }
                         if event.isTerminal {

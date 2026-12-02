@@ -63,15 +63,16 @@ extension ChatViewModel {
     /// passkey or the user, and loads its chats.
     private func performSignIn(token: AccountOperationFence.Token, userId: String) async {
         guard isCurrentSignIn(token, userId: userId) else { return }
-        EncryptionService.shared.bind(userId: userId)
+        bindWorkspaceStorage(userId: userId, workspace: ChatWorkspaceStore.selected(userId: userId))
         isAccountTeardownInProgress = false
         passkeyManager.resumeAccountOperations()
         await openSession()
         guard isCurrentSignIn(token, userId: userId) else { return }
+        Task { await refreshWorkspaces() }
         // Local chats with messages turn the Local tab on, unless the user
         // chose otherwise.
         if session?.list.deviceListed.contains(where: { $0.messageCount > 0 }) == true,
-           UserDefaults.standard.object(forKey: Constants.StorageKeys.Settings.localOnlyModeEnabled) == nil {
+           UserDefaults.standard.object(forKey: SettingsManager.shared.workspaceKey(Constants.StorageKeys.Settings.localOnlyModeEnabled)) == nil {
             SettingsManager.shared.isLocalOnlyModeEnabled = true
         }
         // If no cloud key exists, try passkey recovery before falling back
@@ -127,7 +128,7 @@ extension ChatViewModel {
         registerHeldKey(token: token, userId: userId)
         await keyChanged()
         guard isCurrentSignIn(token, userId: userId) else { return }
-        if SettingsManager.shared.isCloudSyncEnabled, let saved = UserDefaults.standard.string(forKey: Constants.StorageKeys.Settings.cloudSyncActiveTab).flatMap(ChatStorageTab.init(rawValue:)) {
+        if SettingsManager.shared.isCloudSyncEnabled, let saved = UserDefaults.standard.string(forKey: SettingsManager.shared.workspaceKey(Constants.StorageKeys.Settings.cloudSyncActiveTab)).flatMap(ChatStorageTab.init(rawValue:)) {
             activeStorageTab = saved
         } else if !SettingsManager.shared.isCloudSyncEnabled {
             activeStorageTab = .local
@@ -168,6 +169,10 @@ extension ChatViewModel {
         session?.account.dispose()
         session = nil
         EncryptionService.shared.bind(userId: nil)
+        SettingsManager.shared.bindWorkspace(nil)
+        passkeyManager.bindWorkspace(nil)
+        workspace = nil
+        workspaces = []
         passkeySetupFailure = nil
         await passkeyManager.reset()
         activeStorageTab = .cloud

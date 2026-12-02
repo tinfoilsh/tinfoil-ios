@@ -143,7 +143,7 @@ struct ChatSidebar: View, Equatable {
     }
 
     private var searchUserId: String? {
-        authManager.localUserId
+        viewModel.workspaceOwnerId
     }
 
     // Timer to update relative time strings

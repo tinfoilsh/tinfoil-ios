@@ -620,6 +620,13 @@ final class HarnessAccount: ObservableObject {
         guard let error = cause as? HarnessError, error.action == .reauthenticate else { return }
         NotificationCenter.default.post(name: .chatAuthenticationRequired, object: nil)
     }
+
+    /// A run the workspace's seat was refused for ends with the refusal,
+    /// which leaves the workspace as a refused request does.
+    func noteSeatRequired(_ error: HarnessErrorBody) {
+        guard let workspace, error.code == HarnessErrorCode.seatRequired else { return }
+        NotificationCenter.default.post(name: .chatSeatRequired, object: workspace)
+    }
 }
 
 /// Where this device keeps the settings the harness does not hold for an

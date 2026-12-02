@@ -1,0 +1,118 @@
+import Foundation
+import OSLog
+
+extension ChatViewModel {
+    // MARK: - Workspaces
+
+    /// Where the workspaces are listed from, made once rather than with each
+    /// listing: each one holds a URL session open until the app ends.
+    private static let workspaceControlPlane = Result { try URLSessionControlPlane() }
+
+    /// The switcher shows once the user holds a seat in an organization's
+    /// workspace, and while one is open.
+    var showsWorkspaceSwitcher: Bool {
+        currentUserId != nil && (workspace != nil || workspaces.contains(where: \.active))
+    }
+
+    /// Who the open workspace's data is kept for, which changes as the
+    /// account or its workspace does.
+    var workspaceOwnerId: String? {
+        currentUserId.map { ChatWorkspaceStore.scoped($0, workspace: workspace?.orgId) }
+    }
+
+    /// Binds what this device keeps apart for each of the user's
+    /// workspaces, before the workspace's session opens: its content key,
+    /// cloud sync settings and passkey records.
+    func bindWorkspaceStorage(userId: String, workspace: ChatWorkspace?) {
+        if let workspace { ChatWorkspaceStore.remember(workspace.orgId, userId: userId) }
+        self.workspace = workspace
+        EncryptionService.shared.bind(userId: userId, workspace: workspace?.orgId)
+        SettingsManager.shared.bindWorkspace(workspace?.orgId)
+        passkeyManager.bindWorkspace(workspace?.orgId)
+    }
+
+    /// Lists the workspaces the user holds a seat in again. A workspace open
+    /// whose seat the list no longer shows active is left; a list that
+    /// cannot be read leaves everything as it was.
+    func refreshWorkspaces() async {
+        guard let userId = currentUserId else { return }
+        let listed: [ChatWorkspace]
+        do {
+            guard let identity = try await ClerkIdentity.token(refresh: false),
+                  await ClerkIdentity.userId() == userId else { return }
+            listed = try await ChatWorkspaceList.fetch(from: Self.workspaceControlPlane.get(), identity: identity)
+        } catch {
+            Self.logger.error("Failed to list the workspaces: \(error, privacy: .public)")
+            return
+        }
+        guard currentUserId == userId else { return }
+        workspaces = listed
+        guard let workspace, !isSwitchingWorkspace else { return }
+        guard let current = listed.first(where: { $0.orgId == workspace.orgId }), current.active else {
+            leaveWorkspaceWithoutSeat(workspace.orgId)
+            return
+        }
+        if current != workspace {
+            self.workspace = current
+            ChatWorkspaceStore.select(current, userId: userId)
+        }
+    }
+
+    /// Opens another of the user's workspaces, or the personal one, in place
+    /// of the one open, as if another account signed in on this device.
+    /// Nothing either workspace keeps here is removed.
+    func switchWorkspace(to workspace: ChatWorkspace?) async {
+        guard let userId = currentUserId, !isAccountTeardownInProgress, !isSwitchingWorkspace,
+              workspace?.orgId != self.workspace?.orgId else { return }
+        if let workspace, !workspace.active || !ChatWorkspace.isOrganizationId(workspace.orgId) { return }
+        isSwitchingWorkspace = true
+        speechPlayer.stop()
+        cancelMessageEdit()
+        cancelAudioRecording()
+        clearPendingAttachments()
+        clearProjectState()
+        passkeySetupFailure = nil
+        showCloudSyncOnboarding = false
+        readyForAccountActionsUserId = nil
+        // What the workspace left was doing for its key ends before another
+        // workspace's key is bound.
+        let signIn = signInTask
+        signIn?.cancel()
+        signInTask = nil
+        activeSignInToken = nil
+        accountOperationFence.invalidate()
+        let registration = heldKeyRegistrationTask
+        registration?.cancel()
+        heldKeyRegistrationTask = nil
+        await passkeyManager.suspendForWorkspaceSwitch()
+        await accountOperationTracker.closeAndWait()
+        await signIn?.value
+        await registration?.value
+        // The workspace opening may be refused its seat as it opens, which
+        // leaves it again.
+        isSwitchingWorkspace = false
+        // An account signing out meanwhile keeps its operations closed.
+        guard currentUserId == userId, !isAccountTeardownInProgress else { return }
+        accountOperationTracker.reopen()
+        ChatWorkspaceStore.select(workspace, userId: userId)
+        activeStorageTab = .cloud
+        isViewingProjectChat = false
+        await openSession()
+        handleSignIn()
+    }
+
+    /// The open workspace's seat is no longer active: the user is told, and
+    /// the personal workspace opens in its place. What the workspace keeps
+    /// stays, for when the seat returns.
+    func leaveWorkspaceWithoutSeat(_ organization: String?) {
+        guard let workspace, workspace.orgId == organization, !isSwitchingWorkspace else { return }
+        actionFailure = ChatActionFailure(
+            title: "Workspace Unavailable",
+            message: "Your seat in \(workspace.name) is no longer active, so your personal workspace is open. \(workspace.name)'s chats are kept and return if your seat does."
+        )
+        Task {
+            await switchWorkspace(to: nil)
+            await refreshWorkspaces()
+        }
+    }
+}
