@@ -461,59 +461,55 @@ struct PasskeyCompositionTests {
     }
 
     /// A passkey made for the user replaces the one they have, stranding
-    /// every key wrapped under it: a workspace wraps its key under the
-    /// user's passkey instead.
-    @Test func aWorkspacesKeyIsWrappedUnderAPasskeyTheUserHas() {
+    /// every key wrapped under it: any workspace's key is wrapped under a
+    /// passkey the user has, once one is known.
+    @Test func aKeyIsWrappedUnderAPasskeyTheUserHasWheneverOneIsKnown() {
         #expect(PasskeySource.choose(
-            inWorkspace: true, sharesWithWorkspaces: true, localCredentialId: "AQ",
-            personalCredentialIds: ["Ag", "AQ"], registryCredentialIds: ["Aw"]
+            localCredentialId: "AQ", requiredRegistries: [["Ag", "AQ"], nil],
+            otherCredentialIds: ["Aw"], workspacesListed: false
         ) == .existing(["AQ", "Ag", "Aw"]))
         #expect(PasskeySource.choose(
-            inWorkspace: true, sharesWithWorkspaces: false, localCredentialId: nil,
-            personalCredentialIds: ["Ag"], registryCredentialIds: []
+            localCredentialId: nil, requiredRegistries: [[], ["Ag"]],
+            otherCredentialIds: [], workspacesListed: true
         ) == .existing(["Ag"]))
+        // A key of a workspace no longer listed, whose bundles stay.
+        #expect(PasskeySource.choose(
+            localCredentialId: nil, requiredRegistries: [[]],
+            otherCredentialIds: ["Aw"], workspacesListed: true
+        ) == .existing(["Aw"]))
     }
 
-    @Test func aWorkspaceMakesAPasskeyOnlyForAUserKnownToHaveNone() {
+    @Test func aPasskeyIsMadeOnlyForAUserKnownToHaveNone() {
         #expect(PasskeySource.choose(
-            inWorkspace: true, sharesWithWorkspaces: true, localCredentialId: nil,
-            personalCredentialIds: [], registryCredentialIds: []
+            localCredentialId: nil, requiredRegistries: [[], []],
+            otherCredentialIds: [], workspacesListed: true
         ) == .create)
-        // The personal key's passkeys were never read on this device.
+        // The workspaces could not be listed.
         #expect(PasskeySource.choose(
-            inWorkspace: true, sharesWithWorkspaces: true, localCredentialId: nil,
-            personalCredentialIds: nil, registryCredentialIds: []
+            localCredentialId: nil, requiredRegistries: [[]],
+            otherCredentialIds: [], workspacesListed: false
+        ) == nil)
+        // A listed workspace's registry was never read on this device.
+        #expect(PasskeySource.choose(
+            localCredentialId: nil, requiredRegistries: [[], nil],
+            otherCredentialIds: [], workspacesListed: true
         ) == nil)
     }
 
-    @Test func thePersonalWorkspaceSharesThePasskeyOnlyWithWorkspaces() {
-        #expect(PasskeySource.choose(
-            inWorkspace: false, sharesWithWorkspaces: false, localCredentialId: "AQ",
-            personalCredentialIds: ["AQ"], registryCredentialIds: ["AQ"]
-        ) == .create)
-        #expect(PasskeySource.choose(
-            inWorkspace: false, sharesWithWorkspaces: true, localCredentialId: "AQ",
-            personalCredentialIds: nil, registryCredentialIds: []
-        ) == .existing(["AQ"]))
-        #expect(PasskeySource.choose(
-            inWorkspace: false, sharesWithWorkspaces: true, localCredentialId: nil,
-            personalCredentialIds: nil, registryCredentialIds: []
-        ) == .create)
-    }
-
-    @Test func thePersonalKeysPasskeysAreRememberedForEachUser() throws {
+    @Test func eachKeysPasskeysAreRememberedByTheAccountWhoseKeyItIs() throws {
         let suiteName = "PasskeyCompositionTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
-        #expect(PersonalPasskeys.credentialIds(userId: "user-a", defaults: defaults) == nil)
-        PersonalPasskeys.remember(currentKeyState(keyId: nil, credentialIds: []), userId: "user-a", defaults: defaults)
-        #expect(PersonalPasskeys.credentialIds(userId: "user-a", defaults: defaults) == [])
-        PersonalPasskeys.remember(currentKeyState(keyId: "k", credentialIds: ["Ag", "AQ"]), userId: "user-a", defaults: defaults)
-        #expect(PersonalPasskeys.credentialIds(userId: "user-a", defaults: defaults) == ["AQ", "Ag"])
-        #expect(PersonalPasskeys.credentialIds(userId: "user-b", defaults: defaults) == nil)
-        PersonalPasskeys.forget(userId: "user-a", defaults: defaults)
-        #expect(PersonalPasskeys.credentialIds(userId: "user-a", defaults: defaults) == nil)
+        #expect(KnownPasskeys.credentialIds(owner: "user-a", defaults: defaults) == nil)
+        KnownPasskeys.remember(currentKeyState(keyId: nil, credentialIds: []), owner: "user-a", defaults: defaults)
+        #expect(KnownPasskeys.credentialIds(owner: "user-a", defaults: defaults) == [])
+        KnownPasskeys.remember(currentKeyState(keyId: "k", credentialIds: ["Ag", "AQ"]), owner: "user-a~org_b", defaults: defaults)
+        #expect(KnownPasskeys.credentialIds(owner: "user-a~org_b", defaults: defaults) == ["AQ", "Ag"])
+        #expect(KnownPasskeys.credentialIds(owner: "user-a", defaults: defaults) == [])
+        #expect(KnownPasskeys.credentialIds(owner: "user-b", defaults: defaults) == nil)
+        KnownPasskeys.forget(owner: "user-a~org_b", defaults: defaults)
+        #expect(KnownPasskeys.credentialIds(owner: "user-a~org_b", defaults: defaults) == nil)
     }
 
     @Test func accountGenerationRejectsPasskeyCompletionFromPriorAccount() {

@@ -45,6 +45,8 @@ enum PasskeyFlowFailure: String, Sendable {
     case presentationUnavailable
     case remoteKeyExists
     case keyIdMismatch
+    /// Whether the user has a passkey could not be told, so none was made.
+    case unknownPasskeys
 }
 
 enum PasskeyFlowResult: Sendable {
@@ -84,46 +86,49 @@ enum PasskeySource: Equatable {
     case create
     case existing([String])
 
-    /// A key is wrapped under a passkey the user has whenever one is known:
-    /// in an organization's workspace, and in the personal workspace of a
-    /// user with workspaces, whose keys share the passkey. A passkey is made
-    /// only for a user known to have none: nil when an organization's
-    /// workspace cannot tell, as before the personal key's passkeys were
-    /// read on this device.
+    /// A key is wrapped under a passkey the user has whenever one is known,
+    /// in any workspace. A passkey is made only for a user known to have
+    /// none: nil when that cannot be told, as when the workspaces could not
+    /// be listed, or a registry that may wrap a key under a passkey this
+    /// device does not know was never read here.
+    /// - Parameters:
+    ///   - requiredRegistries: The passkeys of the personal key and of each
+    ///     listed workspace's key, nil for a registry never read here.
+    ///   - otherCredentialIds: The passkeys of other keys read here, as of a
+    ///     workspace no longer listed, and of the registry state at hand.
     static func choose(
-        inWorkspace: Bool,
-        sharesWithWorkspaces: Bool,
         localCredentialId: String?,
-        personalCredentialIds: [String]?,
-        registryCredentialIds: [String]
+        requiredRegistries: [[String]?],
+        otherCredentialIds: [String],
+        workspacesListed: Bool
     ) -> PasskeySource? {
-        guard inWorkspace || sharesWithWorkspaces else { return .create }
-        let known = [localCredentialId].compactMap { $0 } + (personalCredentialIds ?? []) + registryCredentialIds
+        let known = [localCredentialId].compactMap { $0 } + requiredRegistries.compactMap { $0 }.flatMap { $0 } + otherCredentialIds
         var credentialIds: [String] = []
         for id in known where !credentialIds.contains(id) {
             credentialIds.append(id)
         }
         if !credentialIds.isEmpty { return .existing(credentialIds) }
-        if inWorkspace, personalCredentialIds == nil { return nil }
+        guard workspacesListed, !requiredRegistries.contains(where: { $0 == nil }) else { return nil }
         return .create
     }
 }
 
-/// The passkeys the user's personal key is wrapped under, as this device
-/// last read them, which an organization's workspace wraps its own key
-/// under too. Credential ids are no secret: the key registry lists them.
-enum PersonalPasskeys {
-    static func credentialIds(userId: String, defaults: UserDefaults = .standard) -> [String]? {
-        defaults.stringArray(forKey: Constants.StorageKeys.Secret.personalPasskeyCredentialIdsPrefix + userId)
+/// The passkeys each of the user's keys is wrapped under, by the account
+/// whose key it is, as this device last read its registry. A key made for
+/// one workspace is wrapped under a passkey another already uses. Credential
+/// ids are no secret: the key registry lists them.
+enum KnownPasskeys {
+    static func credentialIds(owner: String, defaults: UserDefaults = .standard) -> [String]? {
+        defaults.stringArray(forKey: Constants.StorageKeys.Secret.knownPasskeyCredentialIdsPrefix + owner)
     }
 
-    static func remember(_ state: KeyState, userId: String, defaults: UserDefaults = .standard) {
+    static func remember(_ state: KeyState, owner: String, defaults: UserDefaults = .standard) {
         let credentialIds = state.bundles.values.map(\.credentialId).sorted()
-        defaults.set(credentialIds, forKey: Constants.StorageKeys.Secret.personalPasskeyCredentialIdsPrefix + userId)
+        defaults.set(credentialIds, forKey: Constants.StorageKeys.Secret.knownPasskeyCredentialIdsPrefix + owner)
     }
 
-    static func forget(userId: String, defaults: UserDefaults = .standard) {
-        defaults.removeObject(forKey: Constants.StorageKeys.Secret.personalPasskeyCredentialIdsPrefix + userId)
+    static func forget(owner: String, defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: Constants.StorageKeys.Secret.knownPasskeyCredentialIdsPrefix + owner)
     }
 }
 

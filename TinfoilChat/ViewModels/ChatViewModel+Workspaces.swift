@@ -49,11 +49,13 @@ extension ChatViewModel {
             listed = try await ChatWorkspaceList.fetch(from: Self.workspaceControlPlane.get(), identity: identity)
         } catch {
             Self.logger.error("Failed to list the workspaces: \(error, privacy: .public)")
+            // A passkey may wrap the key of a workspace this list would name.
+            if currentUserId == userId { passkeyManager.listedWorkspaces = nil }
             return
         }
         guard currentUserId == userId else { return }
         workspaces = listed
-        passkeyManager.userHasWorkspaces = !listed.isEmpty
+        passkeyManager.listedWorkspaces = listed.map(\.orgId)
         guard let workspace, !isSwitchingWorkspace else { return }
         guard let current = listed.first(where: { $0.orgId == workspace.orgId }), current.active else {
             leaveWorkspaceWithoutSeat(workspace.orgId)

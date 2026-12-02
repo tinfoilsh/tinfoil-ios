@@ -798,8 +798,9 @@ enum Constants {
             static let passkeyEnclaveKeyId = "tinfoil-secret-passkey-enclave-key-id"
             static let passkeyEnclaveCredentialId = "tinfoil-secret-passkey-enclave-credential-id"
             static let passkeyRecoveryDismissedKeyId = "tinfoil-secret-passkey-recovery-dismissed-key-id"
-            /// The passkeys the personal key is wrapped under, by user.
-            static let personalPasskeyCredentialIdsPrefix = "tinfoil-secret-passkey-personal-credential-ids-"
+            /// The passkeys each key is wrapped under, by the account whose
+            /// key it is.
+            static let knownPasskeyCredentialIdsPrefix = "tinfoil-secret-passkey-credential-ids-"
         }
 
         // MARK: - Workspaces

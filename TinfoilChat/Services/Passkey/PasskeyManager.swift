@@ -59,6 +59,9 @@ struct PasskeySetupFailurePresentation: Equatable, Sendable {
         case .userCancelled:
             title = "Passkey Setup Canceled"
             message = "Passkey setup was canceled. Try again when you're ready."
+        case .unknownPasskeys:
+            title = "Couldn't Check Your Passkeys"
+            message = "Tinfoil checks which passkey your workspaces use before setting one up. Check your connection, open each of your workspaces once, and try again."
         case .noRemoteBundle, .noRemoteKey, .bundleDecryptFailed, .registerFailed, .remoteKeyExists, .keyIdMismatch:
             title = "Couldn't Enable Cloud Sync"
             message = "Passkey setup failed. Please try again."
@@ -179,9 +182,10 @@ final class PasskeyManager: ObservableObject {
     /// last saw and the recovery it skipped; the passkey made on this
     /// device is the user's, in every workspace.
     private(set) var workspace: String?
-    /// The user holds a seat in an organization's workspace, whose key the
-    /// user's passkey wraps too.
-    var userHasWorkspaces = false
+    /// The organizations whose workspace the user holds a seat in, as the
+    /// control plane last listed them, whose keys the user's passkeys wrap
+    /// too; nil when they could not be listed.
+    var listedWorkspaces: [String]?
 
     private init() {
         recoverySkipped = dismissedRecoveryKeyId != nil
@@ -478,7 +482,7 @@ final class PasskeyManager: ObservableObject {
         registry state: KeyState? = nil
     ) async -> PasskeyBackupResult {
         guard let user = userInfo() else { return .failure(.registerFailed) }
-        guard let source = passkeySource(registry: state) else { return .failure(.noRemoteBundle) }
+        guard let source = passkeySource(registry: state) else { return .failure(.unknownPasskeys) }
 
         let result = await PasskeyKeyFlow.registerNewKeyWithPasskey(
             user: user,
@@ -869,7 +873,7 @@ final class PasskeyManager: ObservableObject {
         do {
             let state = try await KeyRegistry.shared.current()
             guard canMutateAccountKey else { return .failure(.userCancelled) }
-            guard let source = passkeySource(registry: state) else { return .failure(.noRemoteBundle) }
+            guard let source = passkeySource(registry: state) else { return .failure(.unknownPasskeys) }
             if state.keyId == nil {
                 let result = await PasskeyKeyFlow.registerExistingKeyWithPasskey(
                     existingCek: cek,
@@ -1039,12 +1043,15 @@ final class PasskeyManager: ObservableObject {
     /// made and none is known.
     private func passkeySource(registry state: KeyState?) -> PasskeySource? {
         guard let userId = Clerk.shared.user?.id else { return nil }
+        let listed = listedWorkspaces ?? []
+        let required = [userId] + listed.map { ChatWorkspaceStore.scoped(userId, workspace: $0) }
+        let unlisted = ChatWorkspaceStore.opened(userId: userId).filter { !listed.contains($0) }
+        let others = unlisted.flatMap { KnownPasskeys.credentialIds(owner: ChatWorkspaceStore.scoped(userId, workspace: $0)) ?? [] }
         return PasskeySource.choose(
-            inWorkspace: workspace != nil,
-            sharesWithWorkspaces: userHasWorkspaces || !ChatWorkspaceStore.opened(userId: userId).isEmpty,
             localCredentialId: localCredentialId,
-            personalCredentialIds: PersonalPasskeys.credentialIds(userId: userId),
-            registryCredentialIds: state.map { $0.bundles.values.map(\.credentialId).sorted() } ?? []
+            requiredRegistries: required.map { KnownPasskeys.credentialIds(owner: $0) },
+            otherCredentialIds: others + (state.map { $0.bundles.values.map(\.credentialId).sorted() } ?? []),
+            workspacesListed: listedWorkspaces != nil
         )
     }
 

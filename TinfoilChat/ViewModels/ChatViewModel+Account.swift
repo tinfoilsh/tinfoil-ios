@@ -68,7 +68,10 @@ extension ChatViewModel {
         passkeyManager.resumeAccountOperations()
         await openSession()
         guard isCurrentSignIn(token, userId: userId) else { return }
-        Task { await refreshWorkspaces() }
+        // The workspaces are listed before a passkey may be set up, as the
+        // user's passkey may already wrap their keys.
+        await refreshWorkspaces()
+        guard isCurrentSignIn(token, userId: userId) else { return }
         // Local chats with messages turn the Local tab on, unless the user
         // chose otherwise.
         if session?.list.deviceListed.contains(where: { $0.messageCount > 0 }) == true,
@@ -171,7 +174,7 @@ extension ChatViewModel {
         EncryptionService.shared.bind(userId: nil)
         SettingsManager.shared.bindWorkspace(nil)
         passkeyManager.bindWorkspace(nil)
-        passkeyManager.userHasWorkspaces = false
+        passkeyManager.listedWorkspaces = nil
         workspace = nil
         workspaces = []
         passkeySetupFailure = nil
@@ -205,7 +208,7 @@ extension ChatViewModel {
             wipeWorkspace(workspace, userId: userId)
         }
         ChatWorkspaceStore.forget(userId: userId)
-        PersonalPasskeys.forget(userId: userId)
+        KnownPasskeys.forget(owner: userId)
         if let directory = try? DeviceThreadStore.directory(userId: userId) {
             try? FileManager.default.removeItem(at: directory)
         }
@@ -234,6 +237,7 @@ extension ChatViewModel {
         RunReceiptStore(userId: owner).clear()
         EncryptionService.shared.clearKey(workspace: workspace)
         PasskeyManager.forgetWorkspace(workspace)
+        KnownPasskeys.forget(owner: owner)
         let workspaceSettings = [
             Constants.StorageKeys.Settings.cloudSyncEnabled,
             Constants.StorageKeys.Settings.localOnlyModeEnabled,
