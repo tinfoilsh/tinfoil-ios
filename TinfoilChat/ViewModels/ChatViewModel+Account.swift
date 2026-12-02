@@ -138,13 +138,19 @@ extension ChatViewModel {
         registerHeldKey(token: token, userId: userId)
         await keyChanged()
         guard isCurrentSignIn(token, userId: userId) else { return }
+        restoreStorageTab()
+        if currentChat == nil || currentChat?.id.isEmpty == true { createNewChat(focusInput: false) }
+        finishSignIn(token, userId: userId)
+    }
+
+    /// Shows the chats of the tab the bound workspace last showed, or its
+    /// device chats when it does not sync.
+    func restoreStorageTab() {
         if SettingsManager.shared.isCloudSyncEnabled, let saved = UserDefaults.standard.string(forKey: SettingsManager.shared.workspaceKey(Constants.StorageKeys.Settings.cloudSyncActiveTab)).flatMap(ChatStorageTab.init(rawValue:)) {
             activeStorageTab = saved
         } else if !SettingsManager.shared.isCloudSyncEnabled {
             activeStorageTab = .local
         }
-        if currentChat == nil || currentChat?.id.isEmpty == true { createNewChat(focusInput: false) }
-        finishSignIn(token, userId: userId)
     }
 
     /// The content key was set, recovered or rotated: the account's chats and

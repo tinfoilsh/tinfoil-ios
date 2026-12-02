@@ -521,6 +521,8 @@ class ChatViewModel: ObservableObject {
         // before its sign-in runs.
         if let userId {
             bindWorkspaceStorage(userId: userId, workspace: workspace)
+            // The workspace's first chat is made where its settings say.
+            restoreStorageTab()
         } else {
             self.workspace = nil
         }
