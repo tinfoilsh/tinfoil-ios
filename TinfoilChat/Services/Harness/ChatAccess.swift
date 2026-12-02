@@ -172,6 +172,7 @@ actor ChatAccessCache {
 
     /// The workspace's seat was refused: the token minted for it goes too.
     func forgetGate() {
+        cached = nil
         setGate(nil)
     }
 

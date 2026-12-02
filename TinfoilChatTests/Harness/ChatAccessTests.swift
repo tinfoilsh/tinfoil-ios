@@ -154,6 +154,23 @@ struct ChatAccessTests {
         #expect(store.token == nil)
     }
 
+    /// A seat the harness refused takes the token held away too: the next
+    /// request asks the control plane again rather than reusing it.
+    @Test func aSeatTheHarnessRefusedTakesTheTokenHeldAway() async throws {
+        let plane = ScriptedControlPlane([
+            answer(200, #"{"key":"tok_org","expires_at":"\#(inAnHour)"}"#),
+            answer(402, #"{"error":"no active seat","code":"CHAT_SEAT_REQUIRED"}"#),
+        ])
+        let store = MemoryTokenStore()
+        let access = cache(plane, workspace: "org_b", gateStore: store)
+        #expect(try await access.get(identity: "jwt") == "tok_org")
+        await access.forgetGate()
+        let refused = await failure { _ = try await access.get(identity: "jwt") }
+        #expect(refused?.code == HarnessErrorCode.seatRequired)
+        #expect(await access.workspaceGate() == nil)
+        #expect(store.token == nil)
+    }
+
     @Test func aFreeKeyIsNeverAWorkspacesAccess() async throws {
         let plane = ScriptedControlPlane([
             answer(200, #"{"key":"free_1","is_free_tier":true,"expires_at":"\#(inAnHour)"}"#),
