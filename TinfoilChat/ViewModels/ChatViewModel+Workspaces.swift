@@ -143,7 +143,8 @@ extension ChatViewModel {
             message: "Your seat in \(workspace.name) is no longer active, so your personal workspace is open. \(workspace.name)'s chats are kept and return if your seat does."
         )
         Task {
-            await switchWorkspace(to: nil)
+            // Another workspace opened meanwhile is not the one refused.
+            if self.workspace?.orgId == organization { await switchWorkspace(to: nil) }
             await refreshWorkspaces()
         }
     }
