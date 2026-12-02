@@ -354,8 +354,12 @@ class ChatViewModel: ObservableObject {
     /// The workspaces the user holds a seat in, as the control plane last
     /// listed them.
     @Published var workspaces: [ChatWorkspace] = []
-    /// The workspace open is being left for another.
+    /// The workspace open is being left for another, until the other's
+    /// session opens.
     @Published var isSwitchingWorkspace = false
+    /// The organization that refused its seat while the workspace changed,
+    /// which the workspace open then leaves if it is that one.
+    var pendingSeatLoss: String?
 
     @Published var authManager: AuthManager? {
         didSet {
@@ -536,6 +540,8 @@ class ChatViewModel: ObservableObject {
         ProfileManager.shared.bind(account)
         KeyRegistry.shared.bind(account)
         await LinkMetadataService.shared.bind(account)
+        // A session opened meanwhile replaced this one.
+        guard self.session === session else { return }
         session.objectWillChange.sink { [weak self] _ in self?.sessionChanged() }.store(in: &sessionCancellables)
         session.$open.map(\.id).removeDuplicates().dropFirst().sink { [weak self] _ in
             self?.cancelFileDownload()
@@ -568,6 +574,7 @@ class ChatViewModel: ObservableObject {
             Task { await self?.loadProjects() }
         }.store(in: &sessionCancellables)
         await migrateMemoryChats(into: store)
+        guard self.session === session else { return }
         session.newChat(local: activeStorageTab == .local)
         session.list.reloadDevice()
         // The stored chats listed last time show while the account loads.

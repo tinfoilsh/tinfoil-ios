@@ -97,24 +97,40 @@ extension ChatViewModel {
         await accountOperationTracker.closeAndWait()
         await signIn?.value
         await registration?.value
-        // The workspace opening may be refused its seat as it opens, which
-        // leaves it again.
-        isSwitchingWorkspace = false
         // An account signing out meanwhile keeps its operations closed.
-        guard currentUserId == userId, !isAccountTeardownInProgress else { return }
+        guard currentUserId == userId, !isAccountTeardownInProgress else {
+            finishSwitchingWorkspace()
+            return
+        }
         accountOperationTracker.reopen()
         ChatWorkspaceStore.select(workspace, userId: userId)
         activeStorageTab = .cloud
         isViewingProjectChat = false
         await openSession()
+        finishSwitchingWorkspace()
+        guard currentUserId == userId, !isAccountTeardownInProgress else { return }
         handleSignIn()
+    }
+
+    /// The switch ends, and a seat refused while it ran leaves the
+    /// workspace it was refused for, if that one is open now.
+    private func finishSwitchingWorkspace() {
+        isSwitchingWorkspace = false
+        guard let organization = pendingSeatLoss else { return }
+        pendingSeatLoss = nil
+        leaveWorkspaceWithoutSeat(organization)
     }
 
     /// The open workspace's seat is no longer active: the user is told, and
     /// the personal workspace opens in its place. What the workspace keeps
-    /// stays, for when the seat returns.
+    /// stays, for when the seat returns. A seat refused while the workspace
+    /// changes is acted on once the change ends.
     func leaveWorkspaceWithoutSeat(_ organization: String?) {
-        guard let workspace, workspace.orgId == organization, !isSwitchingWorkspace else { return }
+        guard !isSwitchingWorkspace else {
+            pendingSeatLoss = organization
+            return
+        }
+        guard let workspace, workspace.orgId == organization else { return }
         actionFailure = ChatActionFailure(
             title: "Workspace Unavailable",
             message: "Your seat in \(workspace.name) is no longer active, so your personal workspace is open. \(workspace.name)'s chats are kept and return if your seat does."
