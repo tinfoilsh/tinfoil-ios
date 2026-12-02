@@ -144,6 +144,17 @@ struct EncryptionServiceTests {
         #expect(service.getKey() == nil)
     }
 
+    @Test func aWorkspaceNoOrganizationsIdNamesKeepsNoKey() async throws {
+        let (service, _, cleanup) = try makeService()
+        defer { cleanup() }
+
+        service.bind(userId: "user-a", workspace: "../org_b")
+        await #expect(throws: EncryptionError.self) {
+            try await service.setKey(service.generateKey())
+        }
+        #expect(!service.clearKey(workspace: "../org_b"))
+    }
+
     /// Signing out removes every workspace's key, whichever is bound.
     @Test func signingOutRemovesEveryWorkspacesKey() async throws {
         let (service, _, cleanup) = try makeService()

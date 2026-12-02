@@ -170,6 +170,7 @@ actor HarnessClient {
         lastEventId: Int? = nil
     ) async throws -> HarnessResponse {
         try Task.checkCancellation()
+        if let workspace, !ChatWorkspace.isOrganizationId(workspace) { throw HarnessError.invalidWorkspace }
         var token = try await credentials.identity(refresh: false)
         let anonymous = token == nil
         // An organization's workspace is only ever a signed-in account's.

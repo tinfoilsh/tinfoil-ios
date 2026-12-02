@@ -226,6 +226,7 @@ actor ChatAccessCache {
     }
 
     private func mint(identity: String, generation: Int) async throws -> Credential {
+        if let workspace, !ChatWorkspace.isOrganizationId(workspace) { throw HarnessError.invalidWorkspace }
         let query = workspace.map { [URLQueryItem(name: Constants.API.SessionToken.workspaceQuery, value: $0)] } ?? []
         var answer = try await controlPlane.get(Constants.API.SessionToken.chatPath, query: query, identity: identity)
         try superseded(generation)

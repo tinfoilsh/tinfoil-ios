@@ -156,6 +156,14 @@ struct HarnessError: Error, Equatable {
         action: .reauthenticate,
         status: 401
     )
+
+    /// A workspace named by an id no organization's id can be, which no
+    /// request goes to.
+    static let invalidWorkspace = HarnessError(
+        code: HarnessErrorCode.configuration,
+        message: "This workspace cannot be opened.",
+        action: .stop
+    )
 }
 
 extension HarnessError: LocalizedError {

@@ -149,6 +149,14 @@ struct HarnessClientTests {
         }
     }
 
+    @Test func aWorkspaceNoOrganizationsIdNamesIsNeverAsked() async throws {
+        let transport = ScriptedTransport([])
+        let credentials = ScriptedCredentials(identities: ["jwt"], access: [.success("org-token")])
+        let error = await Self.failure { let _: Ok = try await Self.client(transport, credentials, workspace: "org_b\r\nX-Other: 1").post(.list, Input(threadId: "t")) }
+        #expect(error == HarnessError.invalidWorkspace)
+        #expect(await transport.requests.isEmpty)
+    }
+
     @Test func aWorkspaceIsNeverOpenedSignedOut() async throws {
         let transport = ScriptedTransport([])
         let credentials = ScriptedCredentials(identities: [nil], anonymousKeys: ["free_1"])

@@ -58,7 +58,12 @@ enum ChatWorkspaceStore {
     /// personal workspace.
     static func scoped(_ name: String, workspace: String?) -> String {
         guard let workspace else { return name }
-        return name + Constants.Workspaces.storageSeparator + workspace
+        // An id no organization's id can be never names a path, nor the data
+        // of a workspace an organization's id names.
+        let safe = ChatWorkspace.isOrganizationId(workspace)
+            ? workspace
+            : workspace.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        return name + Constants.Workspaces.storageSeparator + safe
     }
 
     /// The workspace the user last opened on this device, or nil for the
@@ -89,6 +94,7 @@ enum ChatWorkspaceStore {
     /// Records a workspace before it keeps anything on this device, so
     /// signing out finds its data.
     static func remember(_ orgId: String, userId: String, defaults: UserDefaults = .standard) {
+        guard ChatWorkspace.isOrganizationId(orgId) else { return }
         var orgIds = opened(userId: userId, defaults: defaults)
         guard !orgIds.contains(orgId) else { return }
         orgIds.append(orgId)

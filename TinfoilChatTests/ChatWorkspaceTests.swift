@@ -97,6 +97,21 @@ struct ChatWorkspaceTests {
         #expect(!ChatWorkspace.isOrganizationId("org_" + String(repeating: "a", count: Constants.Workspaces.organizationIdMaxCharacters + 1)))
     }
 
+    /// An id no organization's can be names no path, and no data of the
+    /// personal workspace or of another workspace.
+    @Test func anIdNoOrganizationsCanBeNamesNoPathOrOtherData() throws {
+        let scoped = ChatWorkspaceStore.scoped("user_a", workspace: "../org_b")
+        #expect(!scoped.contains("/"))
+        #expect(!scoped.contains(".."))
+        #expect(scoped != "user_a")
+        #expect(scoped != ChatWorkspaceStore.scoped("user_a", workspace: "org_b"))
+
+        let (defaults, suiteName) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        ChatWorkspaceStore.remember("../org_b", userId: "user_a", defaults: defaults)
+        #expect(ChatWorkspaceStore.opened(userId: "user_a", defaults: defaults).isEmpty)
+    }
+
     @Test func theListedWorkspacesAreReadAsTheControlPlaneNamesThem() async throws {
         let plane = RecordingControlPlane(status: 200, body: #"""
         {"workspaces":[

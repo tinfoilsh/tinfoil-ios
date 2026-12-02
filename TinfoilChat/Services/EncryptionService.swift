@@ -89,11 +89,14 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     /// workspace's key as it is.
     func bind(userId: String?, workspace: String? = nil) {
         stagedPrimaryKey = nil
+        // A workspace no organization's id names keeps no key: nothing is
+        // read or stored for it.
+        let validWorkspace = workspace.map(ChatWorkspace.isOrganizationId) ?? true
         keychainLock.withLock {
-            _owner = userId
+            _owner = validWorkspace ? userId : nil
             _workspace = userId == nil ? nil : workspace
         }
-        guard let userId else { return }
+        guard let userId, validWorkspace else { return }
         completeUnownedKeyClaim()
         let stored: StoredKey?
         do {
@@ -297,6 +300,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     /// whichever workspace is bound, as when the account signs out.
     @discardableResult
     func clearKey(workspace: String) -> Bool {
+        guard ChatWorkspace.isOrganizationId(workspace) else { return false }
         if keychainLock.withLock({ _workspace }) == workspace { stagedPrimaryKey = nil }
         return clear(names(workspace))
     }
