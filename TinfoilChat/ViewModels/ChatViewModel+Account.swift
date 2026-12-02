@@ -236,17 +236,17 @@ extension ChatViewModel {
     private static func wipeWorkspace(_ workspace: String, userId: String) -> Bool {
         let owner = ChatWorkspaceStore.scoped(userId, workspace: workspace)
         var wiped = true
-        if let directory = try? DeviceThreadStore.directory(userId: owner) {
-            do {
-                try FileManager.default.removeItem(at: directory)
-            } catch {
-                Self.logger.error("Failed to remove a workspace's chats: \(error, privacy: .public)")
-                wiped = false
-            }
+        // Chats or dictation that cannot be found may still be kept, so the
+        // workspace counts as wiped only once they are found gone.
+        do {
+            try FileManager.default.removeItem(at: DeviceThreadStore.directory(userId: owner))
+        } catch {
+            Self.logger.error("Failed to remove a workspace's chats: \(error, privacy: .public)")
+            wiped = false
         }
         DictationStore.wipe(userId: owner)
-        if let dictation = try? DictationStore.directory(userId: owner, create: false),
-           FileManager.default.fileExists(atPath: dictation.path) {
+        let dictation = try? DictationStore.directory(userId: owner, create: false)
+        if dictation.map({ FileManager.default.fileExists(atPath: $0.path) }) ?? true {
             wiped = false
         }
         let settings = DeviceProfileStorage(workspace: workspace)
