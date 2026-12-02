@@ -10,9 +10,17 @@ private struct FreeKeyControlPlane: ControlPlaneTransport {
     }
 }
 
-/// A control plane that mints a chat token for an organization's workspace.
+/// A control plane that mints a chat token for an organization's workspace,
+/// and only for that organization.
 private struct WorkspaceTokenControlPlane: ControlPlaneTransport {
+    let organization: String
+
     func get(_ path: String, query: [URLQueryItem], identity: String?) async throws -> ControlPlaneAnswer {
+        guard path == Constants.API.SessionToken.chatPath,
+              query == [URLQueryItem(name: Constants.API.SessionToken.workspaceQuery, value: organization)] else {
+            Issue.record("a workspace asked for access other than its organization's chat token: \(path) \(query)")
+            throw HarnessError(code: HarnessErrorCode.connection, message: "unexpected", action: .stop)
+        }
         let body = #"{"key":"tok_org","is_free_tier":false,"expires_at":"2999-01-01T00:00:00Z"}"#
         return ControlPlaneAnswer(status: 200, headers: [:], body: Data(body.utf8))
     }
@@ -51,10 +59,10 @@ private func makeAccount(
     let key = key ?? HeldKey()
     let transport = ScriptedTransport(answers)
     let controlPlane: ControlPlaneTransport
-    if workspace == nil {
-        controlPlane = FreeKeyControlPlane()
+    if let workspace {
+        controlPlane = WorkspaceTokenControlPlane(organization: workspace)
     } else {
-        controlPlane = WorkspaceTokenControlPlane()
+        controlPlane = FreeKeyControlPlane()
     }
     // An account whose session ended still holds the token last issued, and
     // is issued no other.
