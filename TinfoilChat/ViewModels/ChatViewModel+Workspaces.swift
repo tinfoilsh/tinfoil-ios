@@ -89,6 +89,7 @@ extension ChatViewModel {
         passkeySetupFailure = nil
         showCloudSyncOnboarding = false
         shouldShowKeyImport = false
+        showRateLimitPaywall = false
         readyForAccountActionsUserId = nil
         // What the workspace left was doing for its key ends before another
         // workspace's key is bound.
