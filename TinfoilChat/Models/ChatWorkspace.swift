@@ -95,8 +95,14 @@ enum ChatWorkspaceStore {
         defaults.set(orgIds, forKey: Constants.StorageKeys.Workspace.openedPrefix + userId)
     }
 
-    static func forget(userId: String, defaults: UserDefaults = .standard) {
+    /// Forgets the user's workspaces, but for those whose data could not
+    /// all be removed, which a later sign-out removes.
+    static func forget(userId: String, keeping unwiped: [String] = [], defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: Constants.StorageKeys.Workspace.selectedPrefix + userId)
-        defaults.removeObject(forKey: Constants.StorageKeys.Workspace.openedPrefix + userId)
+        if unwiped.isEmpty {
+            defaults.removeObject(forKey: Constants.StorageKeys.Workspace.openedPrefix + userId)
+        } else {
+            defaults.set(unwiped, forKey: Constants.StorageKeys.Workspace.openedPrefix + userId)
+        }
     }
 }

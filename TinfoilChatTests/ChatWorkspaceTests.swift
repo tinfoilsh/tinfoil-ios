@@ -62,8 +62,29 @@ struct ChatWorkspaceTests {
         // The workspace left keeps its data, which signing out finds.
         #expect(ChatWorkspaceStore.opened(userId: "user_a", defaults: defaults) == ["org_acme"])
 
+        ChatWorkspaceStore.remember("org_beta", userId: "user_a", defaults: defaults)
+        ChatWorkspaceStore.forget(userId: "user_a", keeping: ["org_beta"], defaults: defaults)
+        #expect(ChatWorkspaceStore.opened(userId: "user_a", defaults: defaults) == ["org_beta"])
         ChatWorkspaceStore.forget(userId: "user_a", defaults: defaults)
         #expect(ChatWorkspaceStore.opened(userId: "user_a", defaults: defaults).isEmpty)
+    }
+
+    /// A reinstall, or a removal that failed, can leave a workspace's data
+    /// this device has no record of opening: signing out finds and removes
+    /// it too.
+    @MainActor
+    @Test func signingOutRemovesWorkspaceDataThisDeviceHasNoRecordOf() throws {
+        let userId = "user-\(UUID().uuidString)"
+        let owner = ChatWorkspaceStore.scoped(userId, workspace: "org_left")
+        let directory = try DeviceThreadStore.directory(userId: owner)
+        #expect(PromptCacheSecret.secret(userId: owner) != nil)
+        #expect(ChatWorkspaceStore.opened(userId: userId).isEmpty)
+
+        ChatViewModel.wipeDeviceChats(userId: userId)
+
+        #expect(!FileManager.default.fileExists(atPath: directory.path))
+        #expect(try KeychainHelper.shared.loadString(for: Constants.Harness.promptCacheSecretKeyPrefix + owner) == nil)
+        #expect(ChatWorkspaceStore.opened(userId: userId).isEmpty)
     }
 
     @Test func onlyAnOrganizationsIdNamesAWorkspace() {

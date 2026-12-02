@@ -209,12 +209,14 @@ extension ChatViewModel {
     /// Removes what this device kept for the account: its chats, cloud
     /// settings, run receipt, prompt cache secret and dictation, and what
     /// older clients kept for it, and all of it for each organization's
-    /// workspace opened here.
+    /// workspace opened here, or found to keep data here, as a reinstall or
+    /// a removal that failed leaves. A workspace whose data could not all be
+    /// removed stays recorded, so the next sign-out removes it.
     static func wipeDeviceChats(userId: String) {
-        for workspace in ChatWorkspaceStore.opened(userId: userId) {
-            wipeWorkspace(workspace, userId: userId)
-        }
-        ChatWorkspaceStore.forget(userId: userId)
+        let workspaces = Set(ChatWorkspaceStore.opened(userId: userId)).union(workspacesKeepingData(userId: userId))
+        var unwiped = Set(workspaces.filter { !wipeWorkspace($0, userId: userId) })
+        unwiped.formUnion(workspacesKeepingData(userId: userId))
+        ChatWorkspaceStore.forget(userId: userId, keeping: unwiped.sorted())
         KnownPasskeys.forget(owner: userId)
         if let directory = try? DeviceThreadStore.directory(userId: userId) {
             try? FileManager.default.removeItem(at: directory)
@@ -229,20 +231,31 @@ extension ChatViewModel {
 
     /// Removes what this device kept for an organization's workspace: its
     /// chats, settings, run receipts, prompt cache secret, dictation,
-    /// content key and passkey records.
-    private static func wipeWorkspace(_ workspace: String, userId: String) {
+    /// content key and passkey records. Returns whether its chats,
+    /// dictation and content key are gone.
+    private static func wipeWorkspace(_ workspace: String, userId: String) -> Bool {
         let owner = ChatWorkspaceStore.scoped(userId, workspace: workspace)
+        var wiped = true
         if let directory = try? DeviceThreadStore.directory(userId: owner) {
-            try? FileManager.default.removeItem(at: directory)
+            do {
+                try FileManager.default.removeItem(at: directory)
+            } catch {
+                Self.logger.error("Failed to remove a workspace's chats: \(error, privacy: .public)")
+                wiped = false
+            }
         }
         DictationStore.wipe(userId: owner)
+        if let dictation = try? DictationStore.directory(userId: owner, create: false),
+           FileManager.default.fileExists(atPath: dictation.path) {
+            wiped = false
+        }
         let settings = DeviceProfileStorage(workspace: workspace)
         settings.clearCloudProfileCache(userId: owner)
         settings.clearLocalProfile()
         PromptCacheSecret.forget(userId: owner)
         KeychainWorkspaceTokenStore(owner: owner).save(nil)
         RunReceiptStore(userId: owner).clear()
-        EncryptionService.shared.clearKey(workspace: workspace)
+        if !EncryptionService.shared.clearKey(workspace: workspace) { wiped = false }
         PasskeyManager.forgetWorkspace(workspace)
         KnownPasskeys.forget(owner: owner)
         let workspaceSettings = [
@@ -253,6 +266,37 @@ extension ChatViewModel {
         for key in workspaceSettings {
             UserDefaults.standard.removeObject(forKey: ChatWorkspaceStore.scoped(key, workspace: workspace))
         }
+        return wiped
+    }
+
+    /// The organizations whose workspace keeps data of the user's on this
+    /// device, found where each kind of it is kept, whether or not this
+    /// device recorded opening the workspace.
+    private static func workspacesKeepingData(userId: String) -> Set<String> {
+        var owners: [String] = []
+        let folders = [
+            try? DeviceThreadStore.directory(userId: userId).deletingLastPathComponent(),
+            try? DictationStore.directory(userId: userId, create: false).deletingLastPathComponent(),
+        ]
+        for folder in folders.compactMap({ $0 }) {
+            owners += (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        }
+        let keychainPrefixes = [Constants.Harness.promptCacheSecretKeyPrefix, Constants.Harness.ChatAccess.workspaceTokenKeyPrefix]
+        owners += ((try? KeychainHelper.shared.keys(service: nil)) ?? []).compactMap { owner(of: $0, after: keychainPrefixes) }
+        let profileKeys = (try? KeychainHelper.shared.keys(service: Constants.Harness.Profile.keychainService)) ?? []
+        owners += profileKeys.compactMap { owner(of: $0, after: [Constants.Harness.Profile.cloudProfileCacheKeyPrefix]) }
+        let defaultsPrefixes = [Constants.Harness.runReceiptKeyPrefix, Constants.StorageKeys.Secret.knownPasskeyCredentialIdsPrefix]
+        owners += UserDefaults.standard.dictionaryRepresentation().keys.compactMap { owner(of: $0, after: defaultsPrefixes) }
+        let userPrefix = userId + Constants.Workspaces.storageSeparator
+        return Set(owners.compactMap { owner in
+            guard owner.hasPrefix(userPrefix) else { return nil }
+            let organization = String(owner.dropFirst(userPrefix.count))
+            return ChatWorkspace.isOrganizationId(organization) ? organization : nil
+        })
+    }
+
+    private static func owner(of key: String, after prefixes: [String]) -> String? {
+        prefixes.first { key.hasPrefix($0) }.map { String(key.dropFirst($0.count)) }
     }
 
     /// The account's subscription changed: its chat access is minted again,
