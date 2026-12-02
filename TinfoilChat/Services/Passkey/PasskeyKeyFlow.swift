@@ -182,6 +182,9 @@ enum PasskeyKeyFlow {
         guard cek.count == ContentKeyBundle.cekByteCount else {
             return .failure(.registerFailed, message: "CEK is the wrong size")
         }
+        // The key is registered with the workspace it was made for, whose
+        // registry stays the one bound now through the passkey prompt.
+        let registry = KeyRegistry.shared.pinnedToBoundAccount()
 
         let created: CreatedWrappedKey
         do {
@@ -207,7 +210,7 @@ enum PasskeyKeyFlow {
         var ifMatch = KeyRegistry.noKey
         if createdVia == .startFresh {
             do {
-                let current = try await KeyRegistry.shared.current()
+                let current = try await registry.current()
                 if current.keyId != nil, let etag = current.etag {
                     ifMatch = etag
                 }
@@ -218,7 +221,7 @@ enum PasskeyKeyFlow {
         }
 
         do {
-            _ = try await KeyRegistry.shared.register(
+            _ = try await registry.register(
                 key: cek.base64EncodedString(),
                 ifMatch: ifMatch,
                 createdVia: createdVia,
@@ -457,6 +460,7 @@ enum PasskeyKeyFlow {
         user: PasskeyUserInfo,
         source: PasskeySource
     ) async -> PasskeyFlowResult {
+        let registry = KeyRegistry.shared.pinnedToBoundAccount()
         let created: CreatedWrappedKey
         do {
             created = try await wrap(cek, user: user, source: source)
@@ -467,7 +471,7 @@ enum PasskeyKeyFlow {
         let bundle = TinfoilWrappedKeyAdapter.bundleBody(created.wrappedKey)
 
         do {
-            try await KeyRegistry.shared.addBundle(
+            try await registry.addBundle(
                 keyId: keyIdHex,
                 key: cek.base64EncodedString(),
                 KeyBundleInput(credentialId: bundle.credentialId, kekIv: bundle.kekIvHex, encryptedKeys: bundle.wrappedKeyHex)
@@ -496,7 +500,7 @@ enum PasskeyKeyFlow {
         keyIdHex: String,
         credentialId: String
     ) async throws {
-        try await KeyRegistry.shared.removeBundle(keyId: keyIdHex, key: cek.base64EncodedString(), credentialId: credentialId)
+        try await KeyRegistry.shared.pinnedToBoundAccount().removeBundle(keyId: keyIdHex, key: cek.base64EncodedString(), credentialId: credentialId)
     }
 
     /// Wraps a key under a passkey made for it, or under one of the user's

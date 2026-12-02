@@ -71,12 +71,13 @@ final class CloudKeyAuthorizationStore {
     /// surfaces "try again" instead of stranding a local-only key the
     /// registry never accepted.
     func registerStartFreshKeyIfNeeded() async throws {
+        let registry = KeyRegistry.shared.pinnedToBoundAccount()
         let cek = try EncryptionService.shared.getKeyBytesOrThrow()
         let keyB64 = cek.base64EncodedString()
 
         let current: KeyState
         do {
-            current = try await KeyRegistry.shared.current()
+            current = try await registry.current()
         } catch {
             throw CloudKeyAuthorizationError.validationFailed(
                 CloudKeyPreflightValidator.unknownRemoteStateMessage
@@ -89,7 +90,7 @@ final class CloudKeyAuthorizationStore {
             return
         }
 
-        _ = try await KeyRegistry.shared.register(key: keyB64, ifMatch: current.etag ?? KeyRegistry.noKey, createdVia: .startFresh)
+        _ = try await registry.register(key: keyB64, ifMatch: current.etag ?? KeyRegistry.noKey, createdVia: .startFresh)
     }
 
     /// Makes the held key the account's where the registry has none, and
@@ -100,9 +101,10 @@ final class CloudKeyAuthorizationStore {
     /// resealing once asked. Once no row sealed under another key remains,
     /// the keys the held one replaced are dropped.
     func registerHeldKeyIfNeeded() async throws {
+        let registry = KeyRegistry.shared.pinnedToBoundAccount()
         let held = try EncryptionService.shared.getAllKeys()
         guard let primary = held.primary, let primaryBytes = try? EncryptionService.shared.getAlternativeKeyBytes(primary) else { return }
-        let current = try await KeyRegistry.shared.current()
+        let current = try await registry.current()
         let target = primaryBytes.base64EncodedString()
         if let keyId = current.keyId {
             guard keyId == (try? ContentKeyBundle.deriveKeyIdHex(cek: primaryBytes)) else { return }
@@ -113,7 +115,7 @@ final class CloudKeyAuthorizationStore {
                 return
             }
         } else {
-            _ = try await KeyRegistry.shared.register(key: target, ifMatch: KeyRegistry.noKey, createdVia: current.hasData ? .recovery : .manual)
+            _ = try await registry.register(key: target, ifMatch: KeyRegistry.noKey, createdVia: current.hasData ? .recovery : .manual)
             guard current.hasData else { return }
         }
         // Every key this device holds may have sealed a row.
@@ -122,7 +124,7 @@ final class CloudKeyAuthorizationStore {
             guard let bytes = try? EncryptionService.shared.getAlternativeKeyBytes(alternative) else { continue }
             keys.append(bytes.base64EncodedString())
         }
-        try await KeyRegistry.shared.migrateAll(keys: keys, target: target)
+        try await registry.migrateAll(keys: keys, target: target)
     }
 
     /// Keeps the key just set when the registry accepts it, and otherwise

@@ -244,7 +244,11 @@ class ChatViewModel: ObservableObject {
     @Published var showDocumentScanner: Bool = false
     @Published var showMessageSheet: Bool = false
     @Published var showSidebarSettings: Bool = false
-    @Published var showCloudSyncOnboarding: Bool = false
+    @Published var showCloudSyncOnboarding: Bool = false {
+        didSet { if showCloudSyncOnboarding, !oldValue { cloudSyncOnboardingWorkspace = workspace?.orgId } }
+    }
+    /// The workspace whose key the cloud sync onboarding shown sets up.
+    private(set) var cloudSyncOnboardingWorkspace: String?
     @Published var cloudSyncOnboardingMode: CloudSyncOnboardingMode = .setup
     @Published var passkeySetupFailure: PasskeyFlowFailure?
     @Published var shouldExpandProjectsInSidebar: Bool = false

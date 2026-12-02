@@ -20,6 +20,12 @@ extension ChatViewModel {
         PremiumProjectPolicy.offersUpgrade(workspace: workspace)
     }
 
+    /// The organization whose workspace the user last chose, which the
+    /// session opens, or nil for the personal one.
+    var selectedWorkspaceId: String? {
+        currentUserId.flatMap { ChatWorkspaceStore.selected(userId: $0)?.orgId }
+    }
+
     /// Who the open workspace's data is kept for, which changes as the
     /// account or its workspace does.
     var workspaceOwnerId: String? {
@@ -82,6 +88,7 @@ extension ChatViewModel {
         clearProjectState()
         passkeySetupFailure = nil
         showCloudSyncOnboarding = false
+        shouldShowKeyImport = false
         readyForAccountActionsUserId = nil
         // What the workspace left was doing for its key ends before another
         // workspace's key is bound.

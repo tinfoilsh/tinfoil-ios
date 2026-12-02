@@ -736,9 +736,11 @@ final class PasskeyManager: ObservableObject {
     }
 
     /// Remove a passkey bundle from the enclave's current key, then
-    /// re-evaluate the local passkey state.
-    func removePasskeyBundle(credentialId: String) async throws -> PasskeyBundleRemovalResult {
-        guard accountOperationsEnabled else { throw CancellationError() }
+    /// re-evaluate the local passkey state. The bundle is removed only from
+    /// the key of the workspace whose inventory listed it: the same passkey
+    /// may wrap every workspace's key.
+    func removePasskeyBundle(credentialId: String, workspace expected: String?) async throws -> PasskeyBundleRemovalResult {
+        guard accountOperationsEnabled, workspace == expected else { throw CancellationError() }
         let operationTask: Task<PasskeyBundleRemovalResult, Error> = Task {
             try Task.checkCancellation()
             let currentState: KeyState
@@ -749,7 +751,7 @@ final class PasskeyManager: ObservableObject {
                 throw Self.passkeyBundleRemovalError(from: error)
             }
             try Task.checkCancellation()
-            guard accountOperationsEnabled else { throw CancellationError() }
+            guard accountOperationsEnabled, workspace == expected else { throw CancellationError() }
 
             guard currentState.bundles.values.contains(where: { $0.credentialId == credentialId }) else {
                 let localKeyId: String? = localKeyIdHex()
@@ -817,7 +819,7 @@ final class PasskeyManager: ObservableObject {
                 outcome = .alreadyMissing
             }
             try Task.checkCancellation()
-            guard accountOperationsEnabled else { throw CancellationError() }
+            guard accountOperationsEnabled, workspace == expected else { throw CancellationError() }
             let updatedState = Self.removingPasskeyBundle(
                 credentialId: credentialId,
                 from: currentState

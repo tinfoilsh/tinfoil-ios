@@ -514,10 +514,10 @@ struct PasskeyCompositionTests {
 
     @Test func accountGenerationRejectsPasskeyCompletionFromPriorAccount() {
         var fence = AccountOperationFence()
-        let passkeyOperation = fence.begin(userId: "user-a")
-        _ = fence.begin(userId: "user-b")
+        let passkeyOperation = fence.begin(userId: "user-a", workspace: nil)
+        _ = fence.begin(userId: "user-b", workspace: nil)
 
-        #expect(!fence.isCurrent(passkeyOperation, currentUserId: "user-b"))
+        #expect(!fence.isCurrent(passkeyOperation, currentUserId: "user-b", currentWorkspace: nil))
     }
 
     private func bundle(id: String, wrappedByteCount: Int) -> KeyState.Bundle {

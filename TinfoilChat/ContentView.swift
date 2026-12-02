@@ -20,6 +20,8 @@ struct ContentView: View {
     @Environment(\.scenePhase) var scenePhase
     @Environment(\.requestReview) private var requestReview
     @State private var showKeyInputModal = false
+    /// The workspace whose key the key import shown sets.
+    @State private var keyImportWorkspace: String?
 
     private struct SafeguardsRefreshID: Equatable {
         let userId: String?
@@ -88,7 +90,7 @@ struct ContentView: View {
         .sheet(isPresented: $showKeyInputModal) {
             EncryptionKeyInputView(isPresented: $showKeyInputModal) { importedKey in
                 do {
-                    try await chatViewModel.setEncryptionKey(importedKey, mode: .recoverExisting)
+                    try await chatViewModel.setEncryptionKey(importedKey, mode: .recoverExisting, workspace: keyImportWorkspace)
                     await MainActor.run {
                         chatViewModel.handleSignIn()
                     }
@@ -124,7 +126,7 @@ struct ContentView: View {
                 mode: chatViewModel.cloudSyncOnboardingMode,
                 onSetupComplete: { key, activationMode in
                     do {
-                        try await chatViewModel.setEncryptionKey(key, mode: activationMode)
+                        try await chatViewModel.setEncryptionKey(key, mode: activationMode, workspace: chatViewModel.cloudSyncOnboardingWorkspace)
                         await MainActor.run {
                             chatViewModel.showCloudSyncOnboarding = false
                         }
@@ -166,6 +168,7 @@ struct ContentView: View {
             if shouldShow {
                 // Dismiss keyboard then present key import sheet
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                keyImportWorkspace = chatViewModel.workspace?.orgId
                 showKeyInputModal = true
                 // Reset the trigger on the next runloop to avoid re-entry
                 DispatchQueue.main.async {
@@ -228,6 +231,10 @@ struct ContentView: View {
         }
         .onChange(of: chatViewModel.workspace) { _, _ in
             refreshHomeScreenQuickActions()
+        }
+        // A key entered for one workspace is never set for another.
+        .onChange(of: chatViewModel.workspaceOwnerId) { _, _ in
+            showKeyInputModal = false
         }
         .onChange(of: authManager.hasActiveSubscription) { _, hasSubscription in
             refreshHomeScreenQuickActions()
