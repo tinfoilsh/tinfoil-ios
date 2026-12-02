@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 /// A control plane answer, as the caches read it.
 struct ControlPlaneAnswer: Sendable {
@@ -99,6 +100,8 @@ protocol WorkspaceTokenStore: Sendable {
 /// A workspace's last chat token in the keychain, under the workspace's
 /// account on this device.
 struct KeychainWorkspaceTokenStore: WorkspaceTokenStore {
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TinfoilChat", category: "Harness")
+
     let owner: String
 
     private var key: String { Constants.Harness.ChatAccess.workspaceTokenKeyPrefix + owner }
@@ -107,11 +110,17 @@ struct KeychainWorkspaceTokenStore: WorkspaceTokenStore {
         (try? KeychainHelper.shared.loadString(for: key)) ?? nil
     }
 
+    /// The cache holds the current token in memory either way, so a keychain
+    /// failure is only logged.
     func save(_ token: String?) {
         if let token {
-            try? KeychainHelper.shared.save(token, for: key)
-        } else {
-            KeychainHelper.shared.delete(for: key)
+            do {
+                try KeychainHelper.shared.save(token, for: key)
+            } catch {
+                Self.logger.error("Failed to keep a workspace's chat token: \(error, privacy: .public)")
+            }
+        } else if !KeychainHelper.shared.delete(for: key) {
+            Self.logger.error("Failed to remove a workspace's chat token")
         }
     }
 }
