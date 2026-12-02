@@ -416,6 +416,8 @@ enum Constants {
         /// Joins a name the personal workspace keeps its data under to the
         /// organization whose workspace keeps its own data under the result.
         static let storageSeparator = "~"
+        static let personalName = "Personal"
+        static let switcherSpacing: CGFloat = 8
     }
 
     enum Onboarding {

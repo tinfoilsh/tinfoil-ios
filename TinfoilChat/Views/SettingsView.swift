@@ -240,6 +240,19 @@ struct SettingsView: View {
                 NavigationLink(destination: manageAccountPage) {
                     accountSummaryRow
                 }
+                if chatViewModel.showsWorkspaceSwitcher {
+                    NavigationLink {
+                        WorkspaceSwitcherView(viewModel: chatViewModel) { dismiss() }
+                    } label: {
+                        HStack {
+                            Text("Workspace")
+                            Spacer()
+                            Text(chatViewModel.workspace?.name ?? Constants.Workspaces.personalName)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
             } else {
                 Button(action: {
                     showAuthView = true
