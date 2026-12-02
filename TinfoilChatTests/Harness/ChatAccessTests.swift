@@ -4,7 +4,7 @@ import Testing
 
 /// A control plane that answers each path from a script, in order.
 private actor ScriptedControlPlane: ControlPlaneTransport {
-    struct Call: Equatable { let path: String; let identity: String? }
+    struct Call: Equatable { let path: String; var query: [URLQueryItem] = []; let identity: String? }
     private(set) var calls: [Call] = []
     private var answers: [ControlPlaneAnswer]
 
@@ -12,8 +12,8 @@ private actor ScriptedControlPlane: ControlPlaneTransport {
         self.answers = answers
     }
 
-    func get(_ path: String, identity: String?) async throws -> ControlPlaneAnswer {
-        calls.append(Call(path: path, identity: identity))
+    func get(_ path: String, query: [URLQueryItem], identity: String?) async throws -> ControlPlaneAnswer {
+        calls.append(Call(path: path, query: query, identity: identity))
         guard !answers.isEmpty else {
             Issue.record("unscripted control plane request to \(path)")
             throw HarnessError(code: HarnessErrorCode.connection, message: "unscripted", action: .stop)
@@ -41,9 +41,9 @@ struct ChatAccessTests {
     private let now = ChatAccessCache.date(of: "2027-01-15T00:00:00Z")!
     private let inAnHour = "2027-01-15T01:00:00Z"
 
-    private func cache(_ controlPlane: ScriptedControlPlane, reported: Reported = Reported(), clock: Clock? = nil) -> ChatAccessCache {
+    private func cache(_ controlPlane: ScriptedControlPlane, workspace: String? = nil, reported: Reported = Reported(), clock: Clock? = nil) -> ChatAccessCache {
         let clock = clock ?? Clock(now)
-        return ChatAccessCache(controlPlane: controlPlane, onRateLimit: { reported.limits.append($0) }, now: { clock.now })
+        return ChatAccessCache(controlPlane: controlPlane, workspace: workspace, onRateLimit: { reported.limits.append($0) }, now: { clock.now })
     }
 
     @Test func aSubscribersTokenIsMintedOnceAndReportsItsQuota() async throws {
@@ -70,6 +70,44 @@ struct ChatAccessTests {
         #expect(await plane.calls.map(\.path) == [Constants.API.SessionToken.chatPath, Constants.Harness.ChatAccess.freeKeyPath])
         #expect(reported.limits.first?.kind?.value1 == .freeDaily)
         #expect(reported.limits.first?.remaining == 19)
+    }
+
+    @Test func aWorkspacesTokenIsMintedForItsOrganization() async throws {
+        let plane = ScriptedControlPlane([
+            answer(200, #"{"key":"tok_org","is_free_tier":false,"expires_at":"\#(inAnHour)"}"#),
+        ])
+        let access = cache(plane, workspace: "org_b")
+        #expect(try await access.get(identity: "jwt") == "tok_org")
+        #expect(await plane.calls == [.init(
+            path: Constants.API.SessionToken.chatPath,
+            query: [URLQueryItem(name: Constants.API.SessionToken.workspaceQuery, value: "org_b")],
+            identity: "jwt"
+        )])
+    }
+
+    @Test func aWorkspaceWithoutASeatNeverFallsBackToTheFreeKey() async throws {
+        let plane = ScriptedControlPlane([
+            answer(402, #"{"error":"no active seat","code":"CHAT_SEAT_REQUIRED"}"#),
+            answer(200, #"{"key":"free_1","is_free_tier":true,"expires_at":"\#(inAnHour)"}"#),
+        ])
+        let access = cache(plane, workspace: "org_b")
+        let refused = await failure { _ = try await access.get(identity: "jwt") }
+        #expect(refused?.code == HarnessErrorCode.seatRequired)
+        #expect(refused?.action == .stop)
+        // The refusal answers again without asking the control plane, and
+        // never for the free key.
+        let again = await failure { _ = try await access.get(identity: "jwt") }
+        #expect(again == refused)
+        #expect(await plane.calls.map(\.path) == [Constants.API.SessionToken.chatPath])
+    }
+
+    @Test func aFreeKeyIsNeverAWorkspacesAccess() async throws {
+        let plane = ScriptedControlPlane([
+            answer(200, #"{"key":"free_1","is_free_tier":true,"expires_at":"\#(inAnHour)"}"#),
+        ])
+        let access = cache(plane, workspace: "org_b")
+        let refused = await failure { _ = try await access.get(identity: "jwt") }
+        #expect(refused?.code == HarnessErrorCode.upstreamRefused)
     }
 
     @Test func anHourlyCapIsKeptUntilItResets() async throws {

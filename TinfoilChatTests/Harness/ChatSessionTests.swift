@@ -4,7 +4,7 @@ import Testing
 
 /// A control plane that issues one free key.
 private struct FreeKeyControlPlane: ControlPlaneTransport {
-    func get(_ path: String, identity: String?) async throws -> ControlPlaneAnswer {
+    func get(_ path: String, query: [URLQueryItem], identity: String?) async throws -> ControlPlaneAnswer {
         let body = #"{"key":"free_test","is_free_tier":true,"expires_at":"2999-01-01T00:00:00Z"}"#
         return ControlPlaneAnswer(status: 200, headers: [:], body: Data(body.utf8))
     }

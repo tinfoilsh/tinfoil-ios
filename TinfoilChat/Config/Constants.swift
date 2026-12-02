@@ -291,6 +291,9 @@ enum Constants {
 
         enum SessionToken {
             static let chatPath = "/api/chat/token"
+            /// Names the organization whose workspace a chat token is minted
+            /// for.
+            static let workspaceQuery = "org_id"
             static let retryAfterHeader = "Retry-After"
         }
 
