@@ -54,6 +54,18 @@ struct EncryptionServiceTests {
         #expect(service.getKey() == nil)
     }
 
+    /// The keys a key replaced record no account: with no key beside them,
+    /// they may be another account's.
+    @Test func replacedKeysWithoutTheirKeyAreRemoved() throws {
+        let (service, name, cleanup) = try makeService()
+        defer { cleanup() }
+        addItem(try JSONEncoder().encode([service.generateKey()]), account: historyAccount, keychainService: name)
+
+        service.bind(userId: "user-a")
+
+        #expect(try service.getAllKeys().alternatives.isEmpty)
+    }
+
     @Test func keyClaimedForAnAccountIsKeptOnlyForIt() throws {
         let (service, name, cleanup) = try makeService()
         defer { cleanup() }

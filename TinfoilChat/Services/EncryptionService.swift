@@ -105,7 +105,16 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
             Self.logger.error("Failed to read the encryption key's account: \(error, privacy: .public)")
             return
         }
-        guard let stored, stored.owner != userId else { return }
+        guard let stored else {
+            // The keys a key replaced record no account, so without that key
+            // they may be another account's.
+            let status = deleteKeyHistoryFromKeychain(boundNames.history)
+            if status != errSecSuccess, status != errSecItemNotFound {
+                Self.logger.error("Failed to remove replaced keys without their key: \(status, privacy: .public)")
+            }
+            return
+        }
+        guard stored.owner != userId else { return }
         clearKey()
     }
 
