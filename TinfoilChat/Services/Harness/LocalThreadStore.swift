@@ -61,15 +61,17 @@ actor DeviceThreadStore: LocalThreadStore {
     }
 
     /// The chats newest first in the order asked for. A chat without a
-    /// creation time lists as the oldest, and chats as new list by id, the
-    /// later first.
+    /// creation time lists as created at its latest activity, as the view
+    /// dates it, and chats as new list by id, the later first.
     func list(order: ChatListOrder = .activity) async throws -> [ThreadSummary] {
         let listed = try await loadSummaries().values
         switch order {
         case .activity:
             return listed.sorted { $0.activityAt > $1.activityAt || ($0.activityAt == $1.activityAt && $0.id > $1.id) }
         case .created:
-            let created = { (summary: ThreadSummary) in summary.createdAt.flatMap(ChatAccessCache.date(of:)) ?? .distantPast }
+            let created = { (summary: ThreadSummary) in
+                summary.createdAt.flatMap(ChatAccessCache.date(of:)) ?? ChatAccessCache.date(of: summary.activityAt) ?? .distantPast
+            }
             return listed.sorted { created($0) > created($1) || (created($0) == created($1) && $0.id > $1.id) }
         }
     }
