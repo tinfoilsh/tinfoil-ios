@@ -34,10 +34,14 @@ struct CodeBlockCopyTests {
         }.joined()
     }
 
-    /// The text with each line indented as the content of a numbered list
-    /// item is.
-    private static func indentedForAList(_ text: String) -> String {
-        let indentation = "   "
+    /// Markers of numbered list items, whose content is indented three
+    /// spaces and four.
+    private static let listMarkers = ["1. ", "10. "]
+
+    /// The text with each line indented as the content of a list item with
+    /// this marker is.
+    private static func indented(_ text: String, under marker: String) -> String {
+        let indentation = String(repeating: " ", count: marker.count)
         var indented = indentation
         for character in text {
             indented.append(character)
@@ -84,10 +88,14 @@ struct CodeBlockCopyTests {
         #expect(Self.shownCode(of: pieces, fence: fence) == code + "\n")
     }
 
-    @Test("A split code block in a list is shown and copied without the list's indentation")
-    func splitCodeBlockInAListLeavesOutItsIndentation() {
+    @Test(
+        "A split code block in a list is shown and copied without the list's indentation",
+        arguments: listMarkers
+    )
+    func splitCodeBlockInAListLeavesOutItsIndentation(marker: String) {
         let code = Self.longCode(named: "step")
-        let pieces = Self.pieces(of: "1. Run it:\n\n   ```swift\n\(Self.indentedForAList(code))\n   ```\n\n2. Rest.")
+        let opening = Self.indented("```swift", under: marker)
+        let pieces = Self.pieces(of: "\(marker)Run it:\n\n\(opening)\n\(Self.indented(code, under: marker))\n\(Self.indented("```", under: marker))\n\nThat is all.")
 
         #expect(pieces.count > 2)
         #expect(pieces.first?.codeBlockPiece == .first(code: code))
@@ -107,10 +115,13 @@ struct CodeBlockCopyTests {
         #expect(copied == [first, second])
     }
 
-    @Test("A code block in a list of a long reply copies its code without the list's indentation")
-    func codeBlockInAListOfALongReplyCopiesItsCode() {
+    @Test(
+        "A code block in a list of a long reply copies its code without the list's indentation",
+        arguments: listMarkers
+    )
+    func codeBlockInAListOfALongReplyCopiesItsCode(marker: String) {
         let prose = String(repeating: "A paragraph of the reply.\n\n", count: Constants.Rendering.maxMarkdownSegmentCharacters / 20)
-        let listed = "1. Run it:\n\n   ```python\n   print(\"hi\")\n   ```\n\n"
+        let listed = "\(marker)Run it:\n\n\(Self.indented("```python\nprint(\"hi\")\n```", under: marker))\n\n"
         let segments = LaTeXMarkdownView.parseContent(prose + listed + prose)
 
         #expect(segments.count > 1)
