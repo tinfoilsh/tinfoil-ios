@@ -26,9 +26,15 @@ struct Project: Identifiable, Equatable, Codable {
         [activityAt, updatedAt].compactMap { $0.flatMap(ChatAccessCache.date(of:)) }.max()
     }
 
-    init(_ listed: ListedProject) {
-        self.init(listed.project)
-        activityAt = listed.activityAt
+    init(_ project: ListedProject) {
+        id = project.id
+        name = project.name
+        color = project.color
+        description = project.description
+        systemInstructions = project.systemInstructions
+        createdAt = project.createdAt
+        updatedAt = project.updatedAt
+        activityAt = project.activityAt
     }
 
     init(_ project: Components.Schemas.Project) {
