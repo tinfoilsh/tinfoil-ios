@@ -639,6 +639,7 @@ struct ChatContainer: View {
                     .accessibilityHint(Constants.ChatTitle.renameHint)
                     .accessibleHitTarget()
                     .opacity(isSidebarOpen || isBadgeExpanded ? 0 : 1)
+                    .allowsHitTesting(!(isSidebarOpen || isBadgeExpanded))
                     .accessibilityHidden(isSidebarOpen || isBadgeExpanded)
                 }
             }
