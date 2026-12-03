@@ -148,6 +148,7 @@ struct LaTeXMarkdownView: View, Equatable {
     // Any standard markdown link whose href matches one of these URLs is rewritten
     // to [domain](url) so it matches the visual style of legacy #cite- citations.
     let citationUrls: Set<String>?
+    @Environment(\.chatFont) private var chatFont
 
     // Pre-compiled regex patterns (compiled once, reused across all renders)
     private nonisolated static let codeBlockRegex = try? NSRegularExpression(pattern: "```[\\s\\S]*?```", options: [])
@@ -193,6 +194,11 @@ struct LaTeXMarkdownView: View, Equatable {
         }
         .padding(.horizontal, horizontalPadding)
         .frame(maxWidth: horizontalPadding > 0 ? .infinity : nil, alignment: maxWidthAlignment)
+        // The system font is left as Textual's own default, which it sizes
+        // text from without resolving a font.
+        .if(chatFont.faceName != nil) { view in
+            view.font(chatFont.font(.body))
+        }
         .transaction { transaction in
             transaction.animation = nil
         }

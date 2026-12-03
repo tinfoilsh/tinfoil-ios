@@ -43,6 +43,10 @@ extension Color {
     static let userMessageBackgroundLight = chatSurfaceLight
     static let userMessageForegroundDark = Color.white
     static let userMessageForegroundLight = Color.black
+    // The background Textual's GitHub style gives inline code, which a
+    // reply set in a bundled font repeats.
+    static let inlineCodeBackgroundDark = Color(hex: "25262A")
+    static let inlineCodeBackgroundLight = Color(hex: "F7F7F9")
 
 
     // Adaptive accent color for buttons/links that works in both light and dark mode

@@ -1156,13 +1156,13 @@ enum UserMessagePresentation {
     }
 }
 
-private func userMessageAttributedText(content: String, isDarkMode: Bool) -> NSAttributedString {
+func userMessageAttributedText(content: String, isDarkMode: Bool, chatFont: ChatFont) -> NSAttributedString {
     var parsed = (try? AttributedString(
         markdown: content,
         options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
     )) ?? AttributedString(content)
     let runs = parsed.runs.map { ($0.range, $0.inlinePresentationIntent) }
-    let bodyFont = UIFont.preferredFont(forTextStyle: .body)
+    let bodyFont = chatFont.uiFont(forTextStyle: .body)
     let paragraphStyle = NSMutableParagraphStyle()
     paragraphStyle.lineSpacing = 2
 
@@ -1181,9 +1181,8 @@ private func userMessageAttributedText(content: String, isDarkMode: Bool) -> NSA
             var traits: UIFontDescriptor.SymbolicTraits = []
             if intent.contains(.stronglyEmphasized) { traits.insert(.traitBold) }
             if intent.contains(.emphasized) { traits.insert(.traitItalic) }
-            if !traits.isEmpty,
-               let descriptor = bodyFont.fontDescriptor.withSymbolicTraits(traits) {
-                parsed[range].uiKit.font = UIFont(descriptor: descriptor, size: bodyFont.pointSize)
+            if !traits.isEmpty {
+                parsed[range].uiKit.font = chatFont.uiFont(forTextStyle: .body, traits: traits)
             }
         }
         if intent.contains(.strikethrough) {
@@ -1197,11 +1196,13 @@ private struct LongUserMessagePreview: View {
     let content: String
     let isDarkMode: Bool
     let openAction: () -> Void
+    @Environment(\.chatFont) private var chatFont
 
     private var attributedPreview: AttributedString {
         AttributedString(userMessageAttributedText(
             content: UserMessagePresentation.preview(for: content),
-            isDarkMode: isDarkMode
+            isDarkMode: isDarkMode,
+            chatFont: chatFont
         ))
     }
 
@@ -1264,6 +1265,7 @@ private struct AttributedSelectableUserTextView: UIViewRepresentable {
     let content: String
     let isDarkMode: Bool
     let activateSelection: Bool
+    @Environment(\.chatFont) private var chatFont
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -1281,10 +1283,11 @@ private struct AttributedSelectableUserTextView: UIViewRepresentable {
     }
 
     func updateUIView(_ textView: UITextView, context: Context) {
-        if context.coordinator.needsTextUpdate(content: content, isDarkMode: isDarkMode) {
+        if context.coordinator.needsTextUpdate(content: content, isDarkMode: isDarkMode, chatFont: chatFont) {
             textView.attributedText = userMessageAttributedText(
                 content: content,
-                isDarkMode: isDarkMode
+                isDarkMode: isDarkMode,
+                chatFont: chatFont
             )
             textView.linkTextAttributes = [
                 .foregroundColor: UIColor(Color.userMessageForeground(isDarkMode: isDarkMode)),
@@ -1305,11 +1308,13 @@ private struct AttributedSelectableUserTextView: UIViewRepresentable {
         var didActivateSelection = false
         private var lastContent: String?
         private var lastIsDarkMode: Bool?
+        private var lastChatFont: ChatFont?
 
-        func needsTextUpdate(content: String, isDarkMode: Bool) -> Bool {
-            guard lastContent != content || lastIsDarkMode != isDarkMode else { return false }
+        func needsTextUpdate(content: String, isDarkMode: Bool, chatFont: ChatFont) -> Bool {
+            guard lastContent != content || lastIsDarkMode != isDarkMode || lastChatFont != chatFont else { return false }
             lastContent = content
             lastIsDarkMode = isDarkMode
+            lastChatFont = chatFont
             return true
         }
     }
@@ -1615,6 +1620,7 @@ private struct InlineSelectableUserText: UIViewRepresentable {
     let isDarkMode: Bool
     let selectionRequestID: Int
     let bubbleContextMenuEnabled: Bool
+    @Environment(\.chatFont) private var chatFont
 
     func makeCoordinator() -> Coordinator {
         Coordinator(selectionRequestID: selectionRequestID)
@@ -1680,12 +1686,12 @@ private struct InlineSelectableUserText: UIViewRepresentable {
 
         return CGSize(
             width: measuredWidth,
-            height: ceil(max(finalRect.height, UIFont.preferredFont(forTextStyle: .body).lineHeight))
+            height: ceil(max(finalRect.height, context.environment.chatFont.uiFont(forTextStyle: .body).lineHeight))
         )
     }
 
     private func makeAttributedText() -> NSAttributedString {
-        userMessageAttributedText(content: content, isDarkMode: isDarkMode)
+        userMessageAttributedText(content: content, isDarkMode: isDarkMode, chatFont: chatFont)
     }
 
     final class Coordinator: NSObject, UITextViewDelegate {
@@ -1728,6 +1734,7 @@ private final class InlineSelectableUITextView: UITextView {
 struct ThinkingChunkView: View, Equatable {
     let chunk: ThinkingChunk
     let isDarkMode: Bool
+    @Environment(\.chatFont) private var chatFont
 
     static func == (lhs: ThinkingChunkView, rhs: ThinkingChunkView) -> Bool {
         if lhs.chunk.isComplete && rhs.chunk.isComplete {
@@ -1740,7 +1747,7 @@ struct ThinkingChunkView: View, Equatable {
 
     var body: some View {
         Text(chunk.content)
-            .font(.system(.body))
+            .font(chatFont.font(.body))
             .foregroundColor(isDarkMode ? .white.opacity(0.9) : Color.black.opacity(0.8))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, Constants.UI.WorkSteps.thoughtParagraphSpacing)

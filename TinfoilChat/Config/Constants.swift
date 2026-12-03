@@ -192,6 +192,9 @@ enum Constants {
         /// Thinking/reasoning chunks larger than this are hard-split so no
         /// single Text view forces an unbounded CoreText layout pass.
         static let maxThinkingChunkCharacters = 8_000
+        /// How much smaller than the text around it Textual's GitHub style
+        /// sets inline code, which a reply set in a bundled font repeats.
+        static let inlineCodeFontScale: CGFloat = 0.85
     }
 
     enum Observability {
