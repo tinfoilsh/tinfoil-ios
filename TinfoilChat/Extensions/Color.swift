@@ -47,6 +47,8 @@ extension Color {
     // reply set in a bundled font repeats.
     static let inlineCodeBackgroundDark = Color(hex: "25262A")
     static let inlineCodeBackgroundLight = Color(hex: "F7F7F9")
+    static let codeBlockBackgroundDark = Color(hex: "25262A")
+    static let codeBlockBackgroundLight = Color(hex: "F7F7F9")
 
 
     // Adaptive accent color for buttons/links that works in both light and dark mode
@@ -95,5 +97,9 @@ extension Color {
 
     static func userMessageForeground(isDarkMode: Bool) -> Color {
         isDarkMode ? userMessageForegroundDark : userMessageForegroundLight
+    }
+
+    static func codeBlockBackground(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? codeBlockBackgroundDark : codeBlockBackgroundLight
     }
 }
