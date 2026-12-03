@@ -13,14 +13,45 @@ enum ChatManagementPolicy {
     /// of a chat that may be renamed, is not temporary, and has a title of
     /// its own rather than the placeholder of one still being generated.
     static func rename(of chat: Chat?, isAuthenticated: Bool) -> ChatRename? {
-        guard let chat,
-              canManage(isAuthenticated: isAuthenticated, isBlankChat: chat.isBlankChat),
-              !chat.isTemporary,
-              chat.titleState != .placeholder,
-              !chat.title.isEmpty else {
+        guard let chat else { return nil }
+        return rename(
+            chatId: chat.id,
+            title: chat.title,
+            titleState: chat.titleState,
+            isBlankChat: chat.isBlankChat,
+            isTemporary: chat.isTemporary,
+            isAuthenticated: isAuthenticated
+        )
+    }
+
+    /// The rename a chat's row offers, of the same chats the top bar offers
+    /// one of.
+    static func rename(of chat: ChatListSummary, isAuthenticated: Bool) -> ChatRename? {
+        rename(
+            chatId: chat.id,
+            title: chat.title,
+            titleState: chat.titleState,
+            isBlankChat: chat.isBlankChat,
+            isTemporary: chat.isTemporary,
+            isAuthenticated: isAuthenticated
+        )
+    }
+
+    private static func rename(
+        chatId: String,
+        title: String,
+        titleState: Chat.TitleState,
+        isBlankChat: Bool,
+        isTemporary: Bool,
+        isAuthenticated: Bool
+    ) -> ChatRename? {
+        guard canManage(isAuthenticated: isAuthenticated, isBlankChat: isBlankChat),
+              !isTemporary,
+              titleState != .placeholder,
+              !title.isEmpty else {
             return nil
         }
-        return ChatRename(chatId: chat.id, originalTitle: chat.title, title: chat.title)
+        return ChatRename(chatId: chatId, originalTitle: title, title: title)
     }
 }
 

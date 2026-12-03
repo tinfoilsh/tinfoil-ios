@@ -61,6 +61,26 @@ struct ChatManagementPolicyTests {
         #expect(ChatManagementPolicy.rename(of: temporary, isAuthenticated: true) == nil)
     }
 
+    @Test func aChatsRowOffersTheRenameTheChatDoes() throws {
+        let chats = [
+            try Self.chat(titleState: "generated"),
+            try Self.chat(titleState: "manual"),
+            try Self.chat(title: Chat.placeholderTitle, titleState: "placeholder"),
+            try Self.chat(messageCount: 0),
+            try Self.chat(title: ""),
+            try Self.chat(temporary: true),
+        ]
+        for chat in chats {
+            for isAuthenticated in [true, false] {
+                let row = ChatListSummary(from: chat)
+                #expect(
+                    ChatManagementPolicy.rename(of: row, isAuthenticated: isAuthenticated)
+                        == ChatManagementPolicy.rename(of: chat, isAuthenticated: isAuthenticated)
+                )
+            }
+        }
+    }
+
     @Test func savingAnEmptyOrUnchangedTitleSendsNothing() throws {
         let chat = try Self.chat()
         var rename = try #require(ChatManagementPolicy.rename(of: chat, isAuthenticated: true))

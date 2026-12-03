@@ -11,10 +11,13 @@ import TinfoilIcons
 
 struct ProjectPage: View {
     @Environment(\.colorScheme) private var colorScheme
+    @EnvironmentObject private var authManager: AuthManager
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
 
     @State private var deletingChatId: String?
     @State private var showDeleteChatAlert = false
+    @State private var chatRename: ChatRename?
+    @State private var showChatRenameAlert = false
     @State private var editingName: String = ""
     @FocusState private var isNameFieldFocused: Bool
 
@@ -157,6 +160,18 @@ struct ProjectPage: View {
                 deletingChatId = nil
             }
         }
+        .alert(Constants.ChatTitle.renamePromptTitle, isPresented: $showChatRenameAlert) {
+            TextField(Constants.ChatTitle.renameFieldPlaceholder, text: Binding(
+                get: { chatRename?.title ?? "" },
+                set: { chatRename?.title = $0 }
+            ))
+            Button("Cancel", role: .cancel) {
+                chatRename = nil
+            }
+            Button(Constants.ChatTitle.renameSaveLabel) {
+                saveChatRename()
+            }
+        }
     }
 
     private func syncEditingName() {
@@ -232,6 +247,14 @@ struct ProjectPage: View {
                 Label("Remove", tinfoil: .detach)
             }
             .tint(.orange)
+            if let rename = offeredRename(of: chat) {
+                Button {
+                    startChatRename(rename)
+                } label: {
+                    Label(Constants.ChatTitle.renameActionLabel, tinfoil: .writing)
+                }
+                .tint(.gray)
+            }
         }
         .contextMenu {
             if viewModel.canPinChat(chat) || viewModel.isChatPinned(chat.id) {
@@ -261,6 +284,47 @@ struct ProjectPage: View {
                     await viewModel.moveChatToProject(chatId: chat.id, projectId: destination.id)
                 }
             }
+
+            if canManageChat(chat) {
+                Divider()
+                if let rename = offeredRename(of: chat) {
+                    Button {
+                        startChatRename(rename)
+                    } label: {
+                        Label(Constants.ChatTitle.renameActionLabel, tinfoil: .writing)
+                    }
+                }
+                Button(role: .destructive) {
+                    deletingChatId = chat.id
+                    showDeleteChatAlert = true
+                } label: {
+                    Label("Delete", tinfoil: .trash)
+                }
+            }
+        }
+    }
+
+    private func canManageChat(_ chat: ChatListSummary) -> Bool {
+        ChatManagementPolicy.canManage(isAuthenticated: authManager.isAuthenticated, isBlankChat: chat.isBlankChat)
+    }
+
+    private func offeredRename(of chat: ChatListSummary) -> ChatRename? {
+        ChatManagementPolicy.rename(of: chat, isAuthenticated: authManager.isAuthenticated)
+    }
+
+    private func startChatRename(_ rename: ChatRename) {
+        chatRename = rename
+        showChatRenameAlert = true
+    }
+
+    /// Renames the chat the prompt was opened for. A title left empty or as
+    /// it was changes nothing.
+    private func saveChatRename() {
+        guard let rename = chatRename else { return }
+        chatRename = nil
+        guard let title = rename.newTitle else { return }
+        Task {
+            await viewModel.updateChatTitle(rename.chatId, newTitle: title)
         }
     }
 
