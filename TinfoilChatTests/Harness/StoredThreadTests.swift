@@ -274,6 +274,26 @@ struct DeviceThreadStoreTests {
         #expect(try await store.list().isEmpty)
     }
 
+    @Test func listsChatsByCreationWhenAsked() async throws {
+        let store = DeviceThreadStore(directory: nil)
+        // An old chat with the latest message, two created together, and
+        // one that says nothing of its creation.
+        for (id, created, active) in [
+            ("old", "2026-01-01T00:00:00Z", "2026-01-09T00:00:00Z"),
+            ("twin-a", "2026-01-03T00:00:00Z", "2026-01-03T00:00:00Z"),
+            ("twin-b", "2026-01-03T00:00:00Z", "2026-01-03T00:00:00Z"),
+            ("undated", nil, "2026-01-10T00:00:00Z"),
+        ] {
+            var fields: [String: Any] = ["id": id, "title": id, "titleState": "generated", "model": "auto", "messages": [
+                ["id": "\(id)-m", "role": "user", "createdAt": active, "content": "hi"],
+            ]]
+            fields["createdAt"] = created
+            _ = try await store.add(try #require(StoredThread(json: fields)))
+        }
+        #expect(try await store.list(order: .activity).map(\.id) == ["undated", "old", "twin-b", "twin-a"])
+        #expect(try await store.list(order: .created).map(\.id) == ["twin-b", "twin-a", "old", "undated"])
+    }
+
     @Test func overlappingUpdatesOfOneChatKeepEachOthersChanges() async throws {
         let store = DeviceThreadStore(directory: nil)
         _ = try await store.add(thread("a", at: "2026-01-01T00:00:00Z"))

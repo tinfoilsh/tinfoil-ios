@@ -5,7 +5,7 @@ import OSLog
 /// a thread in the harness's format, sent with each turn, and replaced by
 /// the thread the run's final event returns.
 protocol LocalThreadStore: AnyObject, Sendable {
-    func list() async throws -> [ThreadSummary]
+    func list(order: ChatListOrder) async throws -> [ThreadSummary]
     func get(_ id: String) async throws -> StoredThread?
     /// Reads, changes, and writes one thread at a time, so concurrent runs
     /// of the same chat cannot lose each other's messages. Returning nil
@@ -60,8 +60,18 @@ actor DeviceThreadStore: LocalThreadStore {
         return url
     }
 
-    func list() async throws -> [ThreadSummary] {
-        try await loadSummaries().values.sorted { $0.activityAt > $1.activityAt || ($0.activityAt == $1.activityAt && $0.id > $1.id) }
+    /// The chats newest first in the order asked for. A chat without a
+    /// creation time lists as the oldest, and chats as new list by id, the
+    /// later first.
+    func list(order: ChatListOrder = .activity) async throws -> [ThreadSummary] {
+        let listed = try await loadSummaries().values
+        switch order {
+        case .activity:
+            return listed.sorted { $0.activityAt > $1.activityAt || ($0.activityAt == $1.activityAt && $0.id > $1.id) }
+        case .created:
+            let created = { (summary: ThreadSummary) in summary.createdAt.flatMap(ChatAccessCache.date(of:)) ?? .distantPast }
+            return listed.sorted { created($0) > created($1) || (created($0) == created($1) && $0.id > $1.id) }
+        }
     }
 
     func get(_ id: String) async throws -> StoredThread? {
