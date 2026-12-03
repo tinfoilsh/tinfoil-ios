@@ -21,6 +21,40 @@ struct CodeBlockCopyTests {
         LaTeXMarkdownView.parseContent(reply).filter { $0.codeBlockPiece != nil }
     }
 
+    /// What the pieces of a split code block show between their fences,
+    /// together.
+    private static func shownCode(of pieces: [ContentSegment], fence: String) -> String {
+        pieces.map { piece -> Substring in
+            guard case .markdown(let markdown) = piece.kind,
+                  markdown.hasPrefix(fence + "\n"), markdown.hasSuffix("\n```") else {
+                Issue.record("Each piece must be the code between the block's own fences")
+                return ""
+            }
+            return markdown.dropFirst(fence.count + 1).dropLast(3)
+        }.joined()
+    }
+
+    /// The text with each line indented as the content of a numbered list
+    /// item is.
+    private static func indentedForAList(_ text: String) -> String {
+        let indentation = "   "
+        var indented = indentation
+        for character in text {
+            indented.append(character)
+            if character.isNewline { indented += indentation }
+        }
+        return indented
+    }
+
+    /// The code that each code block of the Markdown gives its style, which
+    /// is what the header of a block that is not split copies.
+    private static func renderedCode(of markdown: String) -> [String] {
+        let recorder = CodeRecorder()
+        _ = ImageRenderer(content: StructuredText(markdown: markdown)
+            .textual.codeBlockStyle(RecordingCodeBlockStyle(recorder: recorder))).cgImage
+        return recorder.codes
+    }
+
     private static let narrowWidth: CGFloat = 320
 
     /// The size a code block takes in a narrow chat.
@@ -47,15 +81,17 @@ struct CodeBlockCopyTests {
 
         // What the pieces show between their fences is, together, the code
         // the first one copies.
-        let shown = pieces.map { piece -> Substring in
-            guard case .markdown(let markdown) = piece.kind,
-                  markdown.hasPrefix(fence + "\n"), markdown.hasSuffix("\n```") else {
-                Issue.record("Each piece must be the code between the block's own fences")
-                return ""
-            }
-            return markdown.dropFirst(fence.count + 1).dropLast(3)
-        }.joined()
-        #expect(shown == code + "\n")
+        #expect(Self.shownCode(of: pieces, fence: fence) == code + "\n")
+    }
+
+    @Test("A split code block in a list is shown and copied without the list's indentation")
+    func splitCodeBlockInAListLeavesOutItsIndentation() {
+        let code = Self.longCode(named: "step")
+        let pieces = Self.pieces(of: "1. Run it:\n\n   ```swift\n\(Self.indentedForAList(code))\n   ```\n\n2. Rest.")
+
+        #expect(pieces.count > 2)
+        #expect(pieces.first?.codeBlockPiece == .first(code: code))
+        #expect(Self.shownCode(of: pieces, fence: "```swift") == code + "\n")
     }
 
     @Test("Each split code block of a reply copies its own code")
@@ -71,16 +107,21 @@ struct CodeBlockCopyTests {
         #expect(copied == [first, second])
     }
 
-    @Test("A code block that fits a segment is left to copy the code it shows")
-    func codeBlockWithinASegmentIsNotAPiece() {
-        // Only the Markdown renderer knows such a block's code, which in a
-        // list is not the indented text between its fences.
+    @Test("A code block in a list of a long reply copies its code without the list's indentation")
+    func codeBlockInAListOfALongReplyCopiesItsCode() {
         let prose = String(repeating: "A paragraph of the reply.\n\n", count: Constants.Rendering.maxMarkdownSegmentCharacters / 20)
         let listed = "1. Run it:\n\n   ```python\n   print(\"hi\")\n   ```\n\n"
         let segments = LaTeXMarkdownView.parseContent(prose + listed + prose)
 
         #expect(segments.count > 1)
+        // The block fits a segment, so its header copies the code its own
+        // segment gives the renderer.
         #expect(segments.allSatisfy { $0.codeBlockPiece == nil })
+        let code = segments.flatMap { segment -> [String] in
+            guard case .markdown(let markdown) = segment.kind else { return [] }
+            return Self.renderedCode(of: markdown)
+        }
+        #expect(code == ["print(\"hi\")"])
     }
 
     @Test("A second copy keeps its mark when the first copy's time is up")
@@ -129,5 +170,26 @@ struct CodeBlockCopyTests {
 
         #expect(long.width <= Self.narrowWidth)
         #expect(long.height == short.height)
+    }
+}
+
+@MainActor
+private final class CodeRecorder {
+    private(set) var codes: [String] = []
+
+    func record(_ code: String) {
+        codes.append(code)
+    }
+}
+
+/// A code block style that records the code each block gives it. It draws
+/// that code as plain text, so no syntax highlighting starts.
+private struct RecordingCodeBlockStyle: StructuredText.CodeBlockStyle {
+    let recorder: CodeRecorder
+
+    func makeBody(configuration: Configuration) -> some View {
+        let code = configuration.codeBlock.code
+        let _ = recorder.record(code)
+        Text(verbatim: code)
     }
 }

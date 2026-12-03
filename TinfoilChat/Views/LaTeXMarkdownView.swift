@@ -627,6 +627,7 @@ struct LaTeXMarkdownView: View, Equatable {
             }
             segments.append(contentsOf: splitOversizedCodeBlock(
                 String(content[swiftRange]),
+                indentation: fenceIndentation(before: swiftRange.lowerBound, in: content),
                 baseId: "\(baseId)_code_\(match.range.location)"
             ))
             lastIndex = swiftRange.upperBound
@@ -644,10 +645,10 @@ struct LaTeXMarkdownView: View, Equatable {
     /// chunk stays valid Markdown while no single segment forces an
     /// unbounded CoreText measurement pass.
     private nonisolated static func splitOversizedCodeBlock(
-        _ block: String, baseId: String
+        _ block: String, indentation: Int, baseId: String
     ) -> [ContentSegment] {
         let cap = Constants.Rendering.maxMarkdownSegmentCharacters
-        guard block.count > cap,
+        guard block.count > cap || indentation > 0,
               block.hasSuffix("```"),
               let headerEnd = block.firstIndex(of: "\n") else {
             return [ContentSegment(id: baseId, kind: .markdown(block))]
@@ -655,12 +656,19 @@ struct LaTeXMarkdownView: View, Equatable {
         let openingFence = String(block[..<headerEnd])
         let bodyStart = block.index(after: headerEnd)
         let bodyEnd = block.index(block.endIndex, offsetBy: -3)
-        guard bodyStart < bodyEnd else {
+        // The lines of a fence nested in a list are indented as far as the
+        // fence. That indentation is no part of the code, but in a segment
+        // of its own, out of the list, the block would show and copy it.
+        let wholeBody = dedented(block[bodyStart..<bodyEnd], by: indentation)
+        guard !wholeBody.isEmpty else {
             return [ContentSegment(id: baseId, kind: .markdown(block))]
+        }
+        guard block.count > cap else {
+            return [ContentSegment(id: baseId, kind: .markdown("\(openingFence)\n\(wholeBody)```"))]
         }
 
         var pieces: [Substring] = []
-        var remainder = block[bodyStart..<bodyEnd]
+        var remainder = wholeBody[...]
         while let capIndex = remainder.index(
             remainder.startIndex, offsetBy: cap, limitedBy: remainder.endIndex
         ), capIndex != remainder.endIndex {
@@ -678,8 +686,7 @@ struct LaTeXMarkdownView: View, Equatable {
 
         // The first piece's header copies the whole block: its code without
         // the line break that ends the last line.
-        let wholeBody = block[bodyStart..<bodyEnd]
-        let code = String(wholeBody.last?.isNewline == true ? wholeBody.dropLast() : wholeBody)
+        let code = String(wholeBody.last?.isNewline == true ? wholeBody.dropLast() : wholeBody[...])
 
         return pieces.enumerated().map { index, piece in
             let body = piece.hasSuffix("\n") ? String(piece) : String(piece) + "\n"
@@ -689,6 +696,29 @@ struct LaTeXMarkdownView: View, Equatable {
                 codeBlockPiece: index == 0 ? .first(code: code) : .continuation
             )
         }
+    }
+
+    /// How far the fence that starts at `index` is indented: the spaces
+    /// before it on its line, or none when other text comes before it there.
+    private nonisolated static func fenceIndentation(before index: String.Index, in content: String) -> Int {
+        let lineStart = content[..<index].lastIndex(where: \.isNewline).map { content.index(after: $0) } ?? content.startIndex
+        let leading = content[lineStart..<index]
+        return leading.allSatisfy { $0 == " " } ? leading.count : 0
+    }
+
+    /// The text with up to `width` spaces taken from the start of each line.
+    private nonisolated static func dedented(_ text: Substring, by width: Int) -> String {
+        var result = ""
+        var spacesToTake = width
+        for character in text {
+            if character == " ", spacesToTake > 0 {
+                spacesToTake -= 1
+                continue
+            }
+            result.append(character)
+            spacesToTake = character.isNewline ? width : 0
+        }
+        return result
     }
 
     private nonisolated static func splitMarkdownSegment(_ text: String, baseId: String) -> [ContentSegment] {
