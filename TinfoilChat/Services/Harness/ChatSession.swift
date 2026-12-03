@@ -397,12 +397,22 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         let shown = controller.track()
         do {
             guard var result = try await cloudStore.get(id) else { return false }
-            let wanted = state.messages.count
-            while result.window.hasOlder, result.window.messages.count < wanted {
-                let older = try await cloudStore.older(id, before: result.window.messages.first?.id)
-                if older.messages.isEmpty { break }
-                result.window.messages.insert(contentsOf: older.messages, at: 0)
-                result.window.hasOlder = older.hasOlder
+            // The chat is read back as far as the first message the view
+            // shows, with the compaction marker above it, and no further: the
+            // messages above the reader stay as they were.
+            if let first = state.messages.first?.id {
+                while result.window.hasOlder, !result.window.messages.contains(where: { $0.id == first }) {
+                    let before = result.window.messages.first?.id
+                    let older = try await cloudStore.older(id, before: before)
+                    guard let next = older.messages.first?.id, next != before else { break }
+                    result.window.messages.insert(contentsOf: older.messages, at: 0)
+                    result.window.hasOlder = older.hasOlder
+                }
+                if let start = result.window.messages.firstIndex(where: { $0.id == first }),
+                   let above = result.window.messages[..<start].lastIndex(where: \.isShown) {
+                    result.window.messages.removeFirst(above + 1)
+                    result.window.hasOlder = true
+                }
             }
             guard shown(), state.status == .idle else { return false }
             // The compaction the chat points out outlives the chat read

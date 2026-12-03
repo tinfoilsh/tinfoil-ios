@@ -1018,6 +1018,72 @@ struct ChatSessionTests {
         #expect(await fixture.transport.requests.map { $0.json["before"] as? String } == [nil, "u3", "n2"])
     }
 
+    @Test func aStoredChatReadAgainAfterAReplyLoadsNoMessagesBeforeThoseShown() async throws {
+        func question(_ id: String, _ content: String) -> [String: Any] {
+            ["id": id, "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": content]
+        }
+        func reply(_ id: String, _ content: String) -> [String: Any] {
+            ["id": id, "role": "assistant", "createdAt": "2026-01-01T00:00:01Z", "timeline": [["id": "\(id)_content_0", "type": "content", "content": content]]]
+        }
+        let marker: [String: Any] = [
+            "id": "c1", "role": "compaction", "createdAt": "2026-01-01T00:00:02Z", "content": "## Goals and context\nOne question.",
+            "compaction": ["messages": 2, "startedAt": 1767225600000, "endedAt": 1767225601000, "model": "gpt-oss-120b", "version": 2],
+        ]
+        let (u2, a2, u3) = (question("u2", "second question"), reply("a2", "second answer"), question("u3", "third question"))
+        let stored = [question("u1", "first question"), reply("a1", "first answer"), marker, u2, a2, u3, reply("msg_3", "Third answer.")]
+        // The harness once the reply is stored, which reports the change. It
+        // shows the chat in windows of its latest three messages, and the
+        // messages before one in pages of three.
+        let harness: ScriptedTransport.Answer = { request in
+            switch request.route {
+            case .list:
+                return try Answers.json(["threads": [summary(messageCount: 6)], "nextCursor": NSNull()])(request)
+            case .changes:
+                return try Answers.json(["chats": "c2", "profile": "p2", "projects": "j2"])(request)
+            case .profileGet:
+                return try Answers.json([:])(request)
+            default:
+                let before = request.json["before"] as? String
+                let end = before.flatMap { id in stored.firstIndex { $0["id"] as? String == id } } ?? stored.count
+                return try Answers.json(summary(messageCount: 6).merging([
+                    "revision": "rev-2", "presetId": NSNull(), "flagged": false,
+                    "messages": Array(stored[max(0, end - 3)..<end]), "hasOlder": end > 3,
+                ]) { $1 })(request)
+            }
+        }
+        let fixture = Fixture(userId: "user-1", answers: [
+            Answers.json(signedInSession), Answers.json([:]),
+            Answers.json(summary(messageCount: 4).merging([
+                "revision": "rev-1", "presetId": NSNull(), "flagged": false, "messages": [marker, u2, a2], "hasOlder": true,
+            ]) { $1 }),
+        ])
+        try await fixture.account.refresh()
+        try #require(fixture.account.keyReady)
+        let session = fixture.session
+        #expect(try await session.openChat(threadId, local: false) == .opened)
+        await fixture.transport.push(Answers.events([
+            ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_3", "instance": "i"],
+            ["type": "MESSAGES_SNAPSHOT", "messages": [u2, a2, u3], "hasOlder": true],
+            ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_3", "role": "assistant", "delta": "Third answer."],
+            ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_3", "metadata": ["messages": [["id": "msg_3", "isInterrupted": false]]]],
+        ]))
+        // The chats are listed as the reply ends and again once the change
+        // is reported, around the chat's two reads.
+        for _ in 0..<6 { await fixture.transport.push(harness) }
+        #expect(await session.send(TurnFields(kind: .send, content: "third question")))
+        try #require(session.state.messages.map(\.id) == ["u2", "a2", "u3", "msg_3"])
+
+        await fixture.account.checkChanges()
+        try #require(fixture.account.chatRevision == "c2")
+        await session.refreshIfChanged()
+
+        #expect(session.state.messages.map(\.id) == ["u2", "a2", "u3", "msg_3"])
+        #expect(session.state.markers.mapValues(\.id) == ["u2": "c1"])
+        #expect(session.state.hasOlder)
+        let reads = await fixture.transport.requests.filter { $0.route == .get }.dropFirst()
+        #expect(reads.map { $0.json["before"] as? String } == [nil, "a2"])
+    }
+
     @Test(arguments: [false, true], [false, true])
     func deletingAReplyDoesNotMarkTheRemainingQuestionAsFailed(local: Bool, failedReply: Bool) async throws {
         let question: [String: Any] = ["id": "u1", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "Keep this question"]
