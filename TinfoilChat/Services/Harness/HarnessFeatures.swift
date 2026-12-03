@@ -21,7 +21,7 @@ struct ProjectView: Decodable, Equatable, Sendable {
 }
 
 private struct ProjectListPage: Decodable {
-    var projects: [Components.Schemas.Project]
+    var projects: [ListedProject]
     var nextCursor: String
 }
 
@@ -54,8 +54,8 @@ private struct Deleted: Decodable {
 /// The projects the harness keeps for an account, and their documents.
 @MainActor
 enum HarnessProjects {
-    static func list(_ account: HarnessAccount) async throws -> [Components.Schemas.Project] {
-        var projects: [Components.Schemas.Project] = []
+    static func list(_ account: HarnessAccount) async throws -> [ListedProject] {
+        var projects: [ListedProject] = []
         var cursor: String?
         repeat {
             let page: ProjectListPage = try await account.post(.projectsList, ListRequest(cursor: cursor))

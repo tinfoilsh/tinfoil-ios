@@ -1123,7 +1123,7 @@ struct ChatSidebar: View, Equatable {
             .buttonStyle(.plain)
             .sidebarRow(top: 10)
 
-            ForEach(viewModel.projects) { project in
+            ForEach(viewModel.projectsByActivity) { project in
                 Button {
                     Task {
                         await viewModel.enterProject(projectId: project.id)

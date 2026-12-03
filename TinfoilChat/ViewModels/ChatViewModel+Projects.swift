@@ -126,7 +126,8 @@ extension ChatViewModel {
         do {
             let loaded = try await HarnessProjects.get(session.account, id: projectId)
             guard generation == projectLoadGeneration, self.session === session, canUseProjects else { return false }
-            let project = Project(loaded)
+            var project = Project(loaded)
+            project.activityAt = projects.first { $0.id == project.id }?.activityAt
             projects = projects.map { $0.id == project.id ? project : $0 }
             if !projects.contains(where: { $0.id == project.id }) { projects.insert(project, at: 0) }
             isViewingProjectChat = false
@@ -164,11 +165,31 @@ extension ChatViewModel {
         isViewingProjectChat = true
     }
 
+    /// The projects the sidebar lists, the most recently active first, as
+    /// recent as the chats listed of each.
+    var projectsByActivity: [Project] {
+        Project.newestFirst(projects, chats: chats + projectListChats)
+    }
+
+    /// When the active project or one of the chats listed of it was last
+    /// active.
+    var activeProjectLastActive: Date? {
+        guard let activeProject else { return nil }
+        return Project.newestFirst([activeProject], chats: chats + projectListChats).first?.lastActive
+    }
+
+    /// The chats the active project's own list loaded, the latest active
+    /// first, which may hold some the list of every chat has not loaded.
+    private var projectListChats: [Chat] {
+        guard let session, let listed = session.list.project else { return [] }
+        return newestFirst(listed.cloudListed.map { ChatViewMapping.chat($0, local: false) }, in: session, by: listed.order)
+    }
+
     /// The stored chats of the active project, the latest active first, as
     /// the project's own list loads them.
     var activeProjectChats: [ChatListSummary] {
-        guard let projectId = activeProject?.id, let session, let listed = session.list.project else { return [] }
-        return newestFirst(listed.cloudListed.map { ChatViewMapping.chat($0, local: false) }, in: session, by: listed.order)
+        guard let projectId = activeProject?.id else { return [] }
+        return projectListChats
             .filter { $0.projectId == projectId && !$0.isTemporary && !$0.isBlankChat }
             .map(ChatListSummary.init)
     }
@@ -185,7 +206,7 @@ extension ChatViewModel {
         guard let session, canUseProjects, let project = activeProject else { return }
         projectError = nil
         do {
-            let updated = Project(try await HarnessProjects.update(
+            var updated = Project(try await HarnessProjects.update(
                 session.account,
                 id: project.id,
                 name: name,
@@ -194,6 +215,7 @@ extension ChatViewModel {
                 color: color.map(Nullable.value)
             ))
             guard self.session === session else { return }
+            updated.activityAt = (projects.first { $0.id == updated.id } ?? project).activityAt
             projects = projects.map { $0.id == updated.id ? updated : $0 }
             keepProjectList()
             if activeProject?.id == updated.id { activeProject = updated }

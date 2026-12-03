@@ -313,7 +313,9 @@ struct ChatListTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let cache = ChatListCache(directory: directory)
         #expect(await cache.readProjects() == nil)
-        let projects = [Project(Components.Schemas.Project(id: "p1", name: "Taxes", description: "Receipts", systemInstructions: "Be brief", color: "blue"))]
+        var project = Project(Components.Schemas.Project(id: "p1", name: "Taxes", description: "Receipts", systemInstructions: "Be brief", color: "blue"))
+        project.activityAt = "2026-01-09T00:00:00Z"
+        let projects = [project]
         await cache.writeProjects(projects)
         #expect(await cache.readProjects() == projects)
         let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)

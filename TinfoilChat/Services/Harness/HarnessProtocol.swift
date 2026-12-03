@@ -25,6 +25,9 @@ typealias WidgetAnswers = Components.Schemas.WidgetAnswers
 /// An artifact a reply in a stored chat drew, as a list holds it: where it
 /// is and what its card shows, without its source.
 typealias ListedArtifact = Components.Schemas.Artifact
+/// A project as the list of projects holds it, with when it or one of its
+/// chats was last active.
+typealias ListedProject = Components.Schemas.ListedProject
 /// The fonts a profile can name for the conversation.
 typealias ChatFont = Components.Schemas.Profile.ChatFontPayload.Value1Payload
 

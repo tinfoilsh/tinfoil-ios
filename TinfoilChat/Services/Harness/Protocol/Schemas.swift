@@ -6668,6 +6668,69 @@ extension Components {
                 case updatedAt
             }
         }
+        /// A project as a list shows it.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ListedProject`.
+        internal struct ListedProject: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ListedProject/id`.
+            internal var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ListedProject/name`.
+            internal var name: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ListedProject/description`.
+            internal var description: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ListedProject/systemInstructions`.
+            internal var systemInstructions: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ListedProject/color`.
+            internal var color: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ListedProject/createdAt`.
+            internal var createdAt: Components.Schemas.Timestamp?
+            /// - Remark: Generated from `#/components/schemas/ListedProject/updatedAt`.
+            internal var updatedAt: Components.Schemas.Timestamp?
+            /// When the project or one of its chats was last active, by which the list is ordered, newest first.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ListedProject/activityAt`.
+            internal var activityAt: Components.Schemas.Timestamp
+            /// Creates a new `ListedProject`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - name:
+            ///   - description:
+            ///   - systemInstructions:
+            ///   - color:
+            ///   - createdAt:
+            ///   - updatedAt:
+            ///   - activityAt: When the project or one of its chats was last active, by which the list is ordered, newest first.
+            internal init(
+                id: Swift.String,
+                name: Swift.String,
+                description: Swift.String,
+                systemInstructions: Swift.String,
+                color: Swift.String? = nil,
+                createdAt: Components.Schemas.Timestamp? = nil,
+                updatedAt: Components.Schemas.Timestamp? = nil,
+                activityAt: Components.Schemas.Timestamp
+            ) {
+                self.id = id
+                self.name = name
+                self.description = description
+                self.systemInstructions = systemInstructions
+                self.color = color
+                self.createdAt = createdAt
+                self.updatedAt = updatedAt
+                self.activityAt = activityAt
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case name
+                case description
+                case systemInstructions
+                case color
+                case createdAt
+                case updatedAt
+                case activityAt
+            }
+        }
         /// A document's extracted text, which every chat of its project reads.
         ///
         /// - Remark: Generated from `#/components/schemas/ProjectDocument`.

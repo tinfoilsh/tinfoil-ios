@@ -620,7 +620,7 @@ struct ProjectSettingsView: View {
             if let project {
                 Section("Project info") {
                     if let created = relativeDate(project.createdAt) { LabeledContent("Created", value: created) }
-                    if let updated = relativeDate(project.updatedAt) { LabeledContent("Updated", value: updated) }
+                    if let updated = viewModel.activeProjectLastActive { LabeledContent("Updated", value: relativeDate(updated)) }
                     LabeledContent("Documents", value: "\(viewModel.projectDocuments.count)")
                     LabeledContent("Chats", value: "\(viewModel.activeProjectChats.count)")
                 }
@@ -658,6 +658,10 @@ struct ProjectSettingsView: View {
     /// A date relative to now, or nil for one the harness did not give.
     private func relativeDate(_ iso: String?) -> String? {
         guard let iso, let date = ChatAccessCache.date(of: iso) else { return nil }
+        return relativeDate(date)
+    }
+
+    private func relativeDate(_ date: Date) -> String {
         let style = RelativeDateTimeFormatter()
         style.unitsStyle = .abbreviated
         return style.localizedString(for: date, relativeTo: Date())
