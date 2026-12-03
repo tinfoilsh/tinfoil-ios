@@ -88,6 +88,7 @@ struct MessageRowContext: Equatable {
     var isSafeguardFlagged = false
     var canDelete = false
     var canFork = false
+    var canQuote = false
     var canUseReadAloud = false
     var chatId: String?
     var genUIRetryStates: [String: GenUIRetryState] = [:]
@@ -107,6 +108,7 @@ struct MessageRowContext: Equatable {
         isSafeguardFlagged = viewModel.isCurrentChatSafeguardFlagged
         canDelete = viewModel.canDeleteMessage(id: message.id)
         canFork = viewModel.canForkMessage(at: messageIndex)
+        canQuote = viewModel.canQuote
         canUseReadAloud = viewModel.canUseReadAloud
         chatId = viewModel.currentChat?.id
         for toolCall in message.toolCalls {
@@ -252,6 +254,17 @@ struct MessageView: View, Equatable {
         case nil:
             return nil
         }
+    }
+
+    /// What a selection of the reply's text offers besides copying and
+    /// sharing it: quoting it for the next message, where one can be sent.
+    private var selectionActions: [TextSelectionAction] {
+        guard message.role == .assistant, context.canQuote else { return [] }
+        return [
+            TextSelectionAction(Constants.Quote.actionLabel, image: UIImage(tinfoil: Constants.Quote.icon)) { [viewModel] selection in
+                viewModel.quote(selection)
+            }
+        ]
     }
 
     private var showsAssistantActionSection: Bool {
@@ -621,6 +634,17 @@ struct MessageView: View, Equatable {
             }
 
             VStack(alignment: .trailing, spacing: 4) {
+            // The text a message quotes shows above everything it sent.
+            if message.role == .user, let quote = message.quote, !quote.isEmpty {
+                MessageQuoteView(quote: quote, isDarkMode: isDarkMode, expansion: stepExpansion)
+                    .modifier(MessageBubbleModifier(isUserMessage: true))
+                    .if(message.content.isEmpty && canDeleteMessage) { view in
+                        view.contextMenu {
+                            deleteMessageButton
+                        }
+                    }
+            }
+
             // Show attachment indicators above the message bubble
             if message.role == .user && !message.attachments.isEmpty {
                 MessageAttachmentIndicator(
@@ -1055,6 +1079,7 @@ struct MessageView: View, Equatable {
         .onChange(of: isAnyMessageSheetPresented) { _, value in
             viewModel.showMessageSheet = value
         }
+        .textual.textSelectionActions(selectionActions)
         .environment(\.openURL, OpenURLAction { url in
             if url.scheme == "cite" {
                 let path = url.absoluteString.dropFirst(5)

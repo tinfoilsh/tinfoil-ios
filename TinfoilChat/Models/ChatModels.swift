@@ -331,15 +331,19 @@ struct GenUIToolCall: Equatable, Identifiable {
 struct QueuedMessage: Identifiable, Equatable {
     let id: String
     let text: String
+    /// The text of a reply the message is sent with as its quote.
+    let quote: String?
     let attachments: [Attachment]
 
     init(
         id: String = UUID().uuidString.lowercased(),
         text: String,
+        quote: String? = nil,
         attachments: [Attachment] = []
     ) {
         self.id = id
         self.text = text
+        self.quote = quote
         self.attachments = attachments
     }
 }
@@ -380,6 +384,8 @@ struct Message: Identifiable, Equatable {
     var webSearchSummary = ""
     /// The answers to questions widgets a question sent the model.
     var answers: [WidgetAnswers] = []
+    /// The text of a reply a question was sent with as its quote.
+    var quote: String? = nil
     /// Why the reply ended before it finished, if it did.
     var replyStop: ReplyStop? = nil
     /// The compaction marker that sits before the message, shown above it.

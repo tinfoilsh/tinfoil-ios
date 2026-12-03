@@ -858,6 +858,26 @@ class ChatViewModel: ObservableObject {
         session?.setResearch(enabled)
     }
 
+    /// The text quoted from a reply of the open chat, which its next message
+    /// is sent with.
+    var pendingQuote: String? { session?.open.quote }
+
+    /// A reply's text can be quoted where a message can be sent, and not
+    /// while a message is edited: an edit keeps the quote its message had.
+    var canQuote: Bool { canSendInCurrentContext && messageEditSession == nil }
+
+    /// Quotes the text selected in a reply for the next message, in place of
+    /// any quoted before, and brings up the composer to write it.
+    func quote(_ selection: String) {
+        guard let session, canQuote, let quote = MessageQuote.text(ofSelection: selection) else { return }
+        session.setQuote(quote)
+        shouldFocusInput = true
+    }
+
+    func removePendingQuote() {
+        session?.setQuote(nil)
+    }
+
     // MARK: - Safeguards
 
     private func bindSafeguardsStore() {
@@ -896,6 +916,7 @@ class ChatViewModel: ObservableObject {
             cancelMessageEdit()
             cancelAudioRecording()
             clearPendingAttachments()
+            removePendingQuote()
             if isChatStreaming { cancelGeneration() }
         }
     }
@@ -1242,9 +1263,7 @@ class ChatViewModel: ObservableObject {
     }
 
     var queuedMessages: [QueuedMessage] {
-        (session?.state.snapshot.queue ?? []).map { item in
-            QueuedMessage(id: item.queueId, text: item.content ?? "", attachments: ChatViewMapping.queuedAttachments(item))
-        }
+        (session?.state.snapshot.queue ?? []).map(ChatViewMapping.queuedMessage)
     }
 
     var isMessageQueueFull: Bool {
@@ -1896,7 +1915,7 @@ class ChatViewModel: ObservableObject {
     func sendMessage(text: String) -> Bool {
         guard let session, canGenerateInCurrentChat else { return false }
         let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !content.isEmpty || !pendingAttachments.isEmpty else { return false }
+        guard !content.isEmpty || pendingQuote != nil || !pendingAttachments.isEmpty else { return false }
         guard attachmentsAreReadyToSend(pendingAttachments) else { return false }
         // A message the chat cannot take now stays in the composer.
         guard session.acceptsTurn else { return false }
@@ -1912,7 +1931,7 @@ class ChatViewModel: ObservableObject {
         uploadedAttachments = [:]
         attachmentError = nil
         acknowledgeSharedImports(in: acknowledged)
-        let fields = TurnFields(kind: .send, content: content, attachments: sent.isEmpty ? nil : sent, options: turnOptions)
+        let fields = TurnFields(kind: .send, content: content, quote: session.takeQuote(), attachments: sent.isEmpty ? nil : sent, options: turnOptions)
         // A message queued behind a reply keeps the keyboard up for the next.
         if !session.running {
             dismissKeyboard()
@@ -2047,6 +2066,7 @@ class ChatViewModel: ObservableObject {
     func beginMessageEdit(at messageIndex: Int) {
         guard let edit = MessageEditSessionTransition.begin(chatId: currentChat?.id, messages: messages, messageIndex: messageIndex, canUseActions: canUseCurrentChatActions, isLoading: isOpeningChat) else { return }
         clearPendingAttachments()
+        removePendingQuote()
         messageEditSession = edit
     }
 

@@ -278,6 +278,13 @@ enum Constants {
         /// Extra height for a collapsed compaction marker above or under a
         /// message.
         static let compactionHeight: CGFloat = 36
+        /// Approximate height of one wrapped line of the quote above a
+        /// message, and of the control under a long quote that opens it.
+        static let quoteLineHeight: CGFloat = 20
+        /// Horizontal space the quote's icon takes beside its text.
+        static let quoteHorizontalChrome: CGFloat = 18
+        /// Vertical space between a quote and what its message shows next.
+        static let quoteVerticalChrome: CGFloat = 4
         /// Approximate height contributed by each image attachment.
         static let attachmentHeight: CGFloat = 220
         /// Smallest estimate we ever return for a populated row.
@@ -851,6 +858,26 @@ enum Constants {
         static let previewMaxLength = 240
         static let previewLineLimit = 2
         static let imageThumbnailSize: CGFloat = 48
+    }
+
+    enum Quote {
+        /// The fewest characters a selection holds to be quoted; mirrors the
+        /// webapp's MIN_SELECTION_LENGTH.
+        static let minSelectionLength = 2
+        /// Longest quote shown whole; a longer one shows this much of its
+        /// start. Mirrors the webapp's QUOTE_PREVIEW_MAX_LENGTH.
+        static let previewMaxLength = 240
+        /// The lines the quote above the composer shows at most.
+        static let previewLineLimit = 3
+        static let actionLabel = "Quote"
+        /// What a queued message holding only a quote is called; mirrors the
+        /// webapp's queue.
+        static let queuedLabel = "Quoted reply"
+        static let icon: TinfoilIcon = .quote
+        static let showMoreLabel = "Show more"
+        static let showLessLabel = "Show less"
+        /// The row a message's quote is, among those its row opens.
+        static let expansionRowId = "quote"
     }
 
     enum Attachments {

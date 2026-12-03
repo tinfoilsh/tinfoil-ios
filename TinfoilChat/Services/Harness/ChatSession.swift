@@ -24,6 +24,9 @@ struct OpenChat: Equatable {
     var projectId: String?
     /// The user turned deep research on for the chat's next question.
     var research = false
+    /// The text the user quoted from a reply, which the chat's next message
+    /// is sent with.
+    var quote: String?
 
     var onDevice: Bool { local || temporary }
 }
@@ -252,6 +255,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             $0.modelChosen = false
             $0.webSearch = nil
             $0.research = false
+            $0.quote = nil
         }
     }
 
@@ -900,6 +904,20 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
 
     func setResearch(_ enabled: Bool) {
         patch { $0.research = enabled }
+    }
+
+    /// Quotes text for the open chat's next message, in place of any quoted
+    /// before, or quotes none.
+    func setQuote(_ quote: String?) {
+        patch { $0.quote = quote }
+    }
+
+    /// The text quoted for the open chat's next message, which the message
+    /// being sent takes: the quote goes with that message alone.
+    func takeQuote() -> String? {
+        guard let quote = open.quote else { return nil }
+        setQuote(nil)
+        return quote
     }
 
     func setTemporary(_ temporary: Bool) {

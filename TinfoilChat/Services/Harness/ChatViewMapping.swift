@@ -27,6 +27,7 @@ enum ChatViewMapping {
         }
         message.attachments = wire.attachments?.map(attachment) ?? []
         message.answers = wire.answers ?? []
+        message.quote = wire.quote
         message.isResearch = wire.research != nil
         guard role == .assistant else { return message }
 
@@ -226,6 +227,11 @@ enum ChatViewMapping {
             guard let id = queued.id, let kind = queued.kind, let fileName = queued.fileName else { return nil }
             return attachment(Components.Schemas.AttachmentView(id: id, kind: kind, fileName: fileName, mimeType: queued.mimeType ?? "", size: queued.size, thumbnail: queued.thumbnail))
         }
+    }
+
+    /// A queued turn as the queue shows it, with the text it quotes.
+    static func queuedMessage(_ item: QueueItem) -> QueuedMessage {
+        QueuedMessage(id: item.queueId, text: item.content ?? "", quote: item.quote, attachments: queuedAttachments(item))
     }
 
     /// A chat waiting for its generated title shows the default one.

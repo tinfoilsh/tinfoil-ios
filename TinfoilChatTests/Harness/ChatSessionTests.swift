@@ -1572,6 +1572,143 @@ struct ChatSessionTests {
         #expect(!(await editing.value))
     }
 
+    /// A session that shows a device chat holding one exchange, whose reply
+    /// can be quoted.
+    private static func answeredChat() async throws -> Fixture {
+        let fixture = Fixture(answers: [])
+        let stored = try #require(StoredThread(json: record(messages: [questionRecord("u1"), replyRecord("a1")])))
+        _ = try await fixture.session.device.add(stored, originals: [:])
+        fixture.session.list.reloadDevice()
+        #expect(try await fixture.session.openChat(threadId, local: true) == .opened)
+        return fixture
+    }
+
+    @Test func aMessageIsSentWithTheTextQuotedForItWhichGoesWithItAlone() async throws {
+        let fixture = try await Self.answeredChat()
+        let session = fixture.session
+        session.setQuote("answer")
+        // Quoting again quotes the new text instead.
+        session.setQuote("answer a1")
+        await fixture.transport.push(answeringRun)
+        await fixture.transport.hold()
+
+        // A quote alone is a message.
+        let sending = Task { await session.send(TurnFields(kind: .send, content: "", quote: session.takeQuote())) }
+        await fixture.transport.arrived()
+
+        #expect(session.open.quote == nil)
+        let turn = try #require(await fixture.transport.requests.last).json
+        #expect(turn["kind"] as? String == "send")
+        #expect(turn["content"] as? String == "")
+        #expect(turn["quote"] as? String == "answer a1")
+        // The message shows what it quotes as soon as it is sent.
+        let sent = try #require(session.state.messages.last)
+        #expect(sent.id == turn["clientRequestId"] as? String)
+        #expect(ChatViewMapping.message(sent).quote == "answer a1")
+        await fixture.transport.release()
+        #expect(await sending.value)
+
+        // The message after it quotes nothing.
+        await fixture.transport.push(Answers.refusal(429, code: "QUOTA_EXHAUSTED", action: "wait"))
+        #expect(!(await session.send(TurnFields(kind: .send, content: "And then?", quote: session.takeQuote()))))
+        let next = try #require(await fixture.transport.requests.last).json
+        #expect(next["content"] as? String == "And then?")
+        #expect(next["quote"] == nil)
+    }
+
+    @Test func aQuoteStaysBehindWhenAnotherChatOrANewOneOpens() async throws {
+        let otherId = "0000000000002_00000000-0000-4000-8000-000000000002"
+        let fixture = try await Self.answeredChat()
+        let session = fixture.session
+        let other = try #require(StoredThread(json: record(id: otherId, messages: [Self.questionRecord("u2"), Self.replyRecord("a2")])))
+        _ = try await session.device.add(other, originals: [:])
+        session.list.reloadDevice()
+
+        session.setQuote("answer a1")
+        #expect(try await session.openChat(otherId, local: true) == .opened)
+        #expect(session.open.quote == nil)
+
+        session.setQuote("answer a2")
+        session.newChat()
+        #expect(session.open.quote == nil)
+        // Nothing of either chat is sent with the new chat's first message.
+        await fixture.transport.push(Answers.refusal(429, code: "QUOTA_EXHAUSTED", action: "wait"))
+        #expect(!(await session.send(TurnFields(kind: .send, content: "hello", quote: session.takeQuote()))))
+        #expect(try #require(await fixture.transport.requests.last).json["quote"] == nil)
+    }
+
+    @Test func anEditedQuestionKeepsTheTextItQuoted() async throws {
+        let fixture = Fixture(answers: [])
+        let session = fixture.session
+        let quoting = try #require(StoredThread(json: record(messages: [
+            Self.questionRecord("u1"), Self.replyRecord("a1"),
+            ["id": "u2", "role": "user", "createdAt": "2026-01-01T00:00:02Z", "content": "Why?", "quote": "answer a1"],
+            Self.replyRecord("a2"),
+        ])))
+        _ = try await session.device.add(quoting, originals: [:])
+        session.list.reloadDevice()
+        #expect(try await session.openChat(threadId, local: true) == .opened)
+        await fixture.transport.push(Answers.refusal(429, code: "QUOTA_EXHAUSTED", action: "wait"))
+        await fixture.transport.hold()
+
+        let editing = Task { await session.send(TurnFields(kind: .edit, content: "Why exactly?", messageId: "u2")) }
+        await fixture.transport.arrived()
+
+        // The edit names no quote, and its message shows the one it had.
+        #expect(try #require(await fixture.transport.requests.last).json["quote"] == nil)
+        let edited = try #require(session.state.messages.last)
+        #expect(edited.content == "Why exactly?")
+        #expect(ChatViewMapping.message(edited).quote == "answer a1")
+        await fixture.transport.release()
+        #expect(!(await editing.value))
+    }
+
+    @Test func aMessageQueuedBehindAReplyKeepsTheTextItQuotes() async throws {
+        let fixture = try await Self.answeredChat()
+        let session = fixture.session
+        let first = [Self.questionRecord("u1"), Self.replyRecord("a1")]
+        let second = first + [Self.questionRecord("u2"), Self.replyRecord("a2")]
+        let quoting: [String: Any] = ["id": "u3", "role": "user", "createdAt": "2026-01-01T00:00:04Z", "content": "", "quote": "answer a1"]
+        let third = second + [quoting, Self.replyRecord("a3")]
+        let (secondEnd, endSecond) = AsyncStream<Void>.makeStream()
+        await fixture.transport.push(heldRun([
+            ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_2", "instance": "i"],
+            ["type": "TEXT_MESSAGE_CHUNK", "messageId": "a2", "role": "assistant", "delta": "answer"],
+        ], then: [
+            ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_2", "metadata": ["thread": record(messages: second)]],
+        ], until: secondEnd))
+        let replying = Task { await session.send(TurnFields(kind: .send, content: "question u2")) }
+        for await state in session.controller.$view.values where state.status == .streaming { break }
+
+        // The harness lists the turn it queued with what the turn quotes.
+        session.setQuote("answer a1")
+        let queued: [String: Any] = ["queueId": "run_3", "kind": "send", "content": "", "quote": "answer a1", "attachments": [], "createdAt": "2026-01-01T00:00:04Z"]
+        let (thirdEnd, endThird) = AsyncStream<Void>.makeStream()
+        await fixture.transport.push(heldRun([
+            ["type": "STATE_DELTA", "threadId": threadId, "runId": "run_3", "delta": [["op": "add", "path": "/queue/-", "value": queued]]],
+        ], then: [
+            ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_3", "instance": "i"],
+            ["type": "MESSAGES_SNAPSHOT", "messages": second + [quoting], "hasOlder": false],
+            ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_3", "metadata": ["thread": record(messages: third)]],
+        ], until: thirdEnd))
+        let queueing = Task { await session.send(TurnFields(kind: .send, content: "", quote: session.takeQuote())) }
+        for await state in session.controller.$view.values where !state.snapshot.queue.isEmpty { break }
+
+        #expect(try #require(await fixture.transport.requests.last).json["quote"] as? String == "answer a1")
+        #expect(session.open.quote == nil)
+        // It waits in the queue with its quote, rather than among the messages.
+        let waiting = session.state.snapshot.queue.map(ChatViewMapping.queuedMessage)
+        #expect(waiting.map(\.id) == ["run_3"])
+        #expect(waiting.map(\.quote) == ["answer a1"])
+        #expect(!session.state.messages.contains { $0.quote != nil })
+
+        endSecond.yield(())
+        _ = await replying.value
+        endThird.yield(())
+        _ = await queueing.value
+        #expect(session.state.messages.compactMap(\.quote) == ["answer a1"])
+    }
+
     /// The marker of a compaction that summarized a chat's first exchange.
     private static let compactionMarker: [String: Any] = [
         "id": "c", "role": "compaction", "createdAt": "2026-01-01T00:00:02Z", "content": "## Goals and context\nA first question.",
