@@ -80,6 +80,9 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// The turns that ask a question, which research it while deep research
     /// is on.
     private static let researchKinds: Set<Turn.Kind> = [.send, .edit, .regenerate, .retry]
+    /// The session feature under which the harness keeps the favorites when
+    /// it deletes every stored chat.
+    private static let keepPinnedFeature = "keepPinned"
 
     let account: HarnessAccount
     let controller: RunController
@@ -1050,13 +1053,21 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         controller.forgetReceipt(of: threadId)
     }
 
+    /// Every chat can be deleted but the favorites: only stored chats are
+    /// favorites, and the harness keeps them.
+    var canKeepFavorites: Bool {
+        account.cloud && account.session?.features.additionalProperties[Self.keepPinnedFeature] == true
+    }
+
     /// Deletes every chat the user can see here: the harness's stored chats
-    /// with cloud sync, and the chats kept on this device.
-    func removeAll() async throws {
+    /// with cloud sync, and the chats kept on this device. The favorites
+    /// stay stored and listed when they are to be kept and can be.
+    func removeAll(keepingFavorites: Bool = false) async throws {
         for move in moving.values { _ = try? await move.value }
+        let keepPinned = keepingFavorites && canKeepFavorites
         var cloudDeleted = false
         if account.cloud {
-            let _: Deleted = try await account.post(.deleteAll)
+            let _: Deleted = try await account.post(.deleteAll, DeleteAllRequest(keepPinned: keepPinned ? true : nil))
             cloudDeleted = true
         }
         try await device.deleteAll()
@@ -1072,8 +1083,9 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             }
         }
         reset()
-        list.clearCloud(confirmedEmpty: cloudDeleted)
+        list.clearCloud(confirmedEmpty: cloudDeleted && !keepPinned, keepingFavorites: keepPinned)
         list.reloadDevice()
+        if keepPinned { await list.reload().value }
     }
 
     /// Forks the open chat from a message into a new chat holding the

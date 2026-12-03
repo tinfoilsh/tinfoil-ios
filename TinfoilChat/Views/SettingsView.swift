@@ -162,6 +162,7 @@ struct SettingsView: View {
     @State private var accountDeletionError: String? = nil
     @State private var showDeleteAllChatsConfirm = false
     @State private var isDeletingAllChats = false
+    @State private var keepFavorites = true
     @State private var showDeleteAllProjectsConfirm = false
     @State private var isDeletingAllProjects = false
     @State private var dataActionMessage: String? = nil
@@ -654,6 +655,20 @@ struct SettingsView: View {
                 }
                 .disabled(isDeletingAllChats)
 
+                if chatViewModel.canKeepFavoritesOnDeleteAll {
+                    Toggle(isOn: $keepFavorites) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Keep Favorites")
+                            Text("Leave your favorite chats when deleting all chats.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.leading)
+                    }
+                    .tint(Color.accentPrimary)
+                    .disabled(isDeletingAllChats)
+                }
+
                 if authManager.isAuthenticated && settings.isCloudSyncEnabled {
                     Button(action: {
                         showDeleteAllProjectsConfirm = true
@@ -689,7 +704,9 @@ struct SettingsView: View {
                 confirmDeleteAllChats()
             }
         } message: {
-            Text("This permanently deletes every chat and cannot be undone.")
+            Text(keepsFavoritesOnDeleteAll
+                 ? "This permanently deletes every chat except your favorites and cannot be undone."
+                 : "This permanently deletes every chat and cannot be undone.")
         }
         .alert("Delete All Projects", isPresented: $showDeleteAllProjectsConfirm) {
             Button("Cancel", role: .cancel) { }
@@ -709,12 +726,17 @@ struct SettingsView: View {
         }
     }
 
+    private var keepsFavoritesOnDeleteAll: Bool {
+        keepFavorites && chatViewModel.canKeepFavoritesOnDeleteAll
+    }
+
     private func confirmDeleteAllChats() {
+        let keepingFavorites = keepsFavoritesOnDeleteAll
         bulkDelete(
-            itemsName: "chats",
+            itemsName: keepingFavorites ? "chats except your favorites" : "chats",
             setDeleting: { isDeletingAllChats = $0 }
         ) {
-            try await chatViewModel.deleteAllChats()
+            try await chatViewModel.deleteAllChats(keepingFavorites: keepingFavorites)
         }
     }
 

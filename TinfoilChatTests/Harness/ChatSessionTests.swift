@@ -321,6 +321,39 @@ struct ChatSessionTests {
         #expect(everything.json["key"] == nil)
     }
 
+    @Test(arguments: [true, false])
+    func deletingEveryChatKeepsTheFavoritesOnlyOnAHarnessThatKeepsThem(harnessKeeps: Bool) async throws {
+        let favoriteId = "0000000000002_00000000-0000-4000-8000-000000000002"
+        let favorite = summary(id: favoriteId).merging(["pinned": true]) { $1 }
+        let opened = signedInSession.merging(["features": harnessKeeps ? ["keepPinned": true] : [:]]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [
+            Answers.json(opened), Answers.json([:]),
+            Answers.json(["threads": [summary(), favorite], "pinned": [favorite], "nextCursor": NSNull()]),
+        ])
+        try await fixture.account.refresh()
+        let session = fixture.session
+        try await session.list.refresh()
+        try #require(session.list.pinnedListed.map(\.id) == [favoriteId])
+        #expect(session.canKeepFavorites == harnessKeeps)
+
+        // Once the chats are deleted the harness lists the favorite it kept.
+        // It hears of the device's deletion meanwhile.
+        let harness: ScriptedTransport.Answer = { request in
+            guard request.route == .list else { return try Answers.json(["deleted": 1])(request) }
+            return try Answers.json(["threads": [favorite], "pinned": [favorite], "nextCursor": NSNull()])(request)
+        }
+        for _ in 0..<3 { await fixture.transport.push(harness) }
+        try await session.removeAll(keepingFavorites: true)
+
+        let deletion = try #require(await fixture.transport.requests.first { $0.route == .deleteAll })
+        #expect(deletion.json["key"] as? String == Data(repeating: 7, count: 32).base64EncodedString())
+        #expect(deletion.json["local"] == nil)
+        #expect(deletion.json["keepPinned"] as? Bool == (harnessKeeps ? true : nil))
+        let kept = harnessKeeps ? [favoriteId] : []
+        #expect(session.list.pinnedListed.map(\.id) == kept)
+        #expect(session.list.cloudListed.map(\.id) == kept)
+    }
+
     @Test func aChatOpenedOnAnUnansweredMessageAsksTheHarnessToAnswerIt() async throws {
         let fixture = Fixture(answers: [])
         let session = fixture.session
