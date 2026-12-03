@@ -22,6 +22,13 @@ enum ChatListOrder: String, CaseIterable, Codable, Sendable {
     case activity
     case created
 
+    var label: String {
+        switch self {
+        case .activity: return "Most recent"
+        case .created: return "Date created"
+        }
+    }
+
     /// Chats newest first in this order. Chats as new keep the order they
     /// were listed in.
     func newestFirst(_ chats: [Chat]) -> [Chat] {

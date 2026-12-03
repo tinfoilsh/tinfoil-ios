@@ -1220,6 +1220,18 @@ struct ChatSidebar: View, Equatable {
         .accessibilityAddTraits(.isHeader)
         .accessibilityValue(isChatsExpanded ? "Expanded" : "Collapsed")
         .accessibilityHint(isChatsExpanded ? "Collapses the chat list" : "Expands the chat list")
+        // The sort button sits before the header's chevron, whose hidden
+        // copy keeps its place.
+        .overlay(alignment: .trailing) {
+            if viewModel.canChooseChatListOrder {
+                HStack {
+                    ChatListOrderMenu(order: Binding(get: { viewModel.chatListOrder }, set: viewModel.setChatListOrder))
+                    Image(tinfoil: .chevronDown)
+                        .font(.caption)
+                        .hidden()
+                }
+            }
+        }
     }
     
     private var cloudLocalTabSwitcher: some View {

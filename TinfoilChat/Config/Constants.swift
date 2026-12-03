@@ -71,6 +71,8 @@ enum Constants {
         static let composerActionSpacing: CGFloat = 4
         static let modelSelectorLayoutPriority: Double = 1
         static let chatTitleActionHitTargetSize: CGFloat = 44
+        /// The sort button in a chat list's header.
+        static let chatListOrderHitTargetSize: CGFloat = 44
 
         /// A user's message bubble, which hugs its text against the
         /// trailing edge of its row.
@@ -789,6 +791,8 @@ enum Constants {
             static let thinkingEnabled = "tinfoil-settings-thinking-enabled"
             static let cloudSyncEnabled = "tinfoil-settings-cloud-sync-enabled"
             static let cloudSyncActiveTab = "tinfoil-settings-cloud-sync-active-tab"
+            /// The order every chat list on this device shows its chats in.
+            static let chatListOrder = "tinfoil-settings-chat-list-order"
             static let localOnlyModeEnabled = "tinfoil-settings-local-only-mode-enabled"
             static let hasLaunchedBefore = "tinfoil-settings-has-launched-before"
             static let hasSeenPasskeyIntro = "tinfoil-settings-has-seen-passkey-intro"

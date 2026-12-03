@@ -125,7 +125,13 @@ struct ProjectPage: View {
                         }
                     }
                 } header: {
-                    Text("Project chats")
+                    HStack {
+                        Text("Project chats")
+                        Spacer()
+                        if viewModel.canChooseChatListOrder {
+                            ChatListOrderMenu(order: Binding(get: { viewModel.chatListOrder }, set: viewModel.setChatListOrder))
+                        }
+                    }
                 }
                 .listRowBackground(Color.cardSurface(for: colorScheme))
             }

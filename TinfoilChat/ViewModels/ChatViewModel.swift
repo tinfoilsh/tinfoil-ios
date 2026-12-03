@@ -164,6 +164,8 @@ class ChatViewModel: ObservableObject {
     // MARK: - Open chat
 
     @Published var activeStorageTab: ChatStorageTab = .cloud
+    /// The order every chat list on this device shows its chats in.
+    @Published private(set) var chatListOrder: ChatListOrder = .activity
     @Published private(set) var messageEditSession: MessageEditSession?
     private var previousChatIdBeforeTemporary: String?
     @Published private(set) var forkingChatId: String?
@@ -459,6 +461,7 @@ class ChatViewModel: ObservableObject {
         if defaults.object(forKey: Constants.StorageKeys.Settings.thinkingEnabled) != nil { thinkingEnabled = defaults.bool(forKey: Constants.StorageKeys.Settings.thinkingEnabled) }
         if let level = defaults.string(forKey: Constants.StorageKeys.Settings.autoIntelligence).flatMap(AutoIntelligence.init(rawValue:)) { autoIntelligence = level }
         if let tab = defaults.string(forKey: Constants.StorageKeys.Settings.cloudSyncActiveTab).flatMap(ChatStorageTab.init(rawValue:)) { activeStorageTab = tab }
+        if let order = defaults.string(forKey: Constants.StorageKeys.Settings.chatListOrder).flatMap(ChatListOrder.init(rawValue:)) { chatListOrder = order }
     }
 
     // MARK: - The account's session
@@ -535,7 +538,7 @@ class ChatViewModel: ObservableObject {
         }
         let directory = owner.flatMap { try? DeviceThreadStore.directory(userId: $0) }
         let store = DeviceThreadStore(directory: directory)
-        let session = ChatSession(account: account, device: store, cache: ChatListCache(directory: directory), receipts: RunReceiptStore(userId: owner))
+        let session = ChatSession(account: account, device: store, cache: ChatListCache(directory: directory), receipts: RunReceiptStore(userId: owner), listOrder: chatListOrder)
         self.session = session
         // The account's dictation is transcribed through it, and what an
         // earlier launch left of it is transcribed again.
@@ -1542,6 +1545,22 @@ class ChatViewModel: ObservableObject {
 
     func loadMoreChats() async {
         await session?.list.loadMore()?.value
+    }
+
+    /// The chat lists offer a choice of order: this device lists its own
+    /// chats in either, and the chat service lists stored chats in either
+    /// once it says so.
+    var canChooseChatListOrder: Bool {
+        guard let session else { return false }
+        return !session.account.cloud || session.list.sortsStoredChats
+    }
+
+    /// Shows every chat list on this device in another order, which the
+    /// device keeps across launches and sign-outs.
+    func setChatListOrder(_ order: ChatListOrder) {
+        chatListOrder = order
+        UserDefaults.standard.set(order.rawValue, forKey: Constants.StorageKeys.Settings.chatListOrder)
+        session?.list.setOrder(order)
     }
 
     // MARK: - Navigation
