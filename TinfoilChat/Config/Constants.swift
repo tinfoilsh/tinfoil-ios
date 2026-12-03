@@ -571,6 +571,8 @@ enum Constants {
         static let renamePromptTitle = "Rename Chat"
         static let renameFieldPlaceholder = "Chat Title"
         static let renameSaveLabel = "Save"
+        /// The action on a chat's row that opens the rename prompt.
+        static let renameActionLabel = "Rename"
     }
 
     enum AddToChatSheet {
