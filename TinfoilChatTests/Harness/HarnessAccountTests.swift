@@ -191,7 +191,7 @@ struct HarnessAccountTests {
             "threadId": "thread-1", "threadTitle": "Plans", "projectId": "project-1", "messageId": "msg-1", "toolCallId": "call-1",
             "title": "Plan", "sourceType": "markdown", "createdAt": "2026-01-01T00:00:00Z",
         ]
-        let arguments = #"{"title":"Plan","source":{"type":"markdown","markdown":"# Plan"}}"#
+        let arguments = ##"{"title":"Plan","source":{"type":"markdown","markdown":"# Plan"}}"##
         let (account, transport) = makeAccount(userId: "user-1", answers: [Answers.json(["artifact": stored, "arguments": arguments])])
         let listed = try JSONDecoder().decode(ListedArtifact.self, from: JSONSerialization.data(withJSONObject: stored))
         #expect(listed.kind == .markdown)

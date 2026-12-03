@@ -60,8 +60,9 @@ struct RunControllerTests {
 
     /// A controller for a signed-out account whose requests go to transport,
     /// and whose waits before rejoining a run go to waits.
-    private static func controller(_ transport: ScriptedTransport, waits: Waits = Waits()) -> RunController {
-        RunController(account: account(transport), receipts: nil) { waits.wait($0) }
+    private static func controller(_ transport: ScriptedTransport, waits: Waits? = nil) -> RunController {
+        let waits = waits ?? Waits()
+        return RunController(account: account(transport), receipts: nil) { waits.wait($0) }
     }
 
     private static func turn() -> Turn {
