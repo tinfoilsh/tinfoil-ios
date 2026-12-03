@@ -25,6 +25,8 @@ typealias WidgetAnswers = Components.Schemas.WidgetAnswers
 /// An artifact a reply in a stored chat drew, as a list holds it: where it
 /// is and what its card shows, without its source.
 typealias ListedArtifact = Components.Schemas.Artifact
+/// The fonts a profile can name for the conversation.
+typealias ChatFont = Components.Schemas.Profile.ChatFontPayload.Value1Payload
 
 /// The harness's routes. Every one is a POST.
 enum HarnessRoute: String, CaseIterable, Sendable {

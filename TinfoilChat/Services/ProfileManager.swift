@@ -26,6 +26,7 @@ enum ProfileDefaults {
     static let webSearchAvailable = true
     static let piiCheckEnabled = true
     static let genUIEnabled = true
+    static let chatFont = ChatFont.system
 }
 
 /// A prompt the user saved, as the profile stores it. Field names are part
@@ -116,6 +117,7 @@ class ProfileManager: ObservableObject {
     @Published private(set) var piiCheckEnabled: Bool = ProfileDefaults.piiCheckEnabled
     @Published private(set) var genUIEnabled: Bool = ProfileDefaults.genUIEnabled
     @Published private(set) var readAloudSpeed: Double = Constants.Speech.voiceSpeed
+    @Published private(set) var chatFont: ChatFont = ProfileDefaults.chatFont
     /// Why the last change the chat service or this device refused was not
     /// saved, until the user has seen it.
     @Published var saveError: String?
@@ -123,7 +125,8 @@ class ProfileManager: ObservableObject {
     private weak var account: HarnessAccount?
     private var cancellable: AnyCancellable?
 
-    private init() {}
+    /// The app uses the shared one; a test makes its own.
+    init() {}
 
     /// Mirrors the account's profile, as its session keeps it.
     func bind(_ account: HarnessAccount?) {
@@ -156,6 +159,7 @@ class ProfileManager: ObservableObject {
         piiCheckEnabled = profile.piiCheckEnabled ?? ProfileDefaults.piiCheckEnabled
         genUIEnabled = profile.genUIEnabled ?? ProfileDefaults.genUIEnabled
         readAloudSpeed = ReadAloudSpeed.offered(profile.readAloudSpeed)
+        chatFont = ChatFont.shown(profile.chatFont)
     }
 
     /// Saves a change to the profile. The change shows at once through the
@@ -222,6 +226,12 @@ class ProfileManager: ObservableObject {
         guard speed != readAloudSpeed else { return }
         readAloudSpeed = speed
         save(["readAloudSpeed": speed])
+    }
+
+    func setChatFont(_ font: ChatFont) {
+        guard font != chatFont else { return }
+        chatFont = font
+        save(["chatFont": font.rawValue])
     }
 
     var personalizationDraft: PersonalizationDraft {

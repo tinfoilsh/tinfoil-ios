@@ -271,6 +271,9 @@ enum Constants {
         static let averageCharacterWidth: CGFloat = 7.2
         /// Approximate height of one wrapped line of body text.
         static let lineHeight: CGFloat = 20
+        /// Text whose width in a chat font, against its width in the system
+        /// font, says how much wider than the system font that font runs.
+        static let widthSample = "The quick brown fox jumps over the lazy dog"
         /// Vertical padding and chrome around a message's text.
         static let verticalChrome: CGFloat = 56
         /// Extra height for a collapsed reasoning/thoughts pill.
