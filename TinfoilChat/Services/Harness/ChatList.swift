@@ -29,11 +29,11 @@ enum ChatListOrder: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    /// Chats newest first in this order. Chats as new keep the order they
-    /// were listed in.
+    /// Chats newest first in this order. Chats as new list by id, the later
+    /// first, as the harness and this device's store list them.
     func newestFirst(_ chats: [Chat]) -> [Chat] {
         let date: KeyPath<Chat, Date> = self == .created ? \.createdAt : \.lastActivity
-        return chats.sorted { $0[keyPath: date] > $1[keyPath: date] }
+        return chats.sorted { $0[keyPath: date] > $1[keyPath: date] || ($0[keyPath: date] == $1[keyPath: date] && $0.id > $1.id) }
     }
 }
 
@@ -342,6 +342,8 @@ final class ChatList: ObservableObject {
         guard account.cloud else { return }
         listing += 1
         restored = false
+        // The other order's cursors continue only that order.
+        nextCursor = nil
         retryCursor = nil
         reload()
     }

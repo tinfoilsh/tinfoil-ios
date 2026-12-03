@@ -352,6 +352,10 @@ struct ChatListTests {
 
         await transport.push(ListPage.json(byCreation, pinned: []))
         list.setOrder(.created)
+        // Until the order's first page arrives, Load More has no cursor of
+        // that order to continue.
+        #expect(list.nextCursor == nil)
+        #expect(list.loadMore() == nil)
         try await until { list.cloudListed == byCreation && !list.loading }
 
         let requests = await listRequests(transport)
@@ -419,6 +423,15 @@ struct ChatListTests {
         #expect(shown(list) == ["new", "c", "b", "a"])
     }
 
+    @Test func chatsAsNewListByIdTheLaterFirstAsTheHarnessListsThem() {
+        // Listed the other way round, as when a run's report moves a chat to
+        // the top of the list.
+        let chats = [summary("a"), summary("b")].map { ChatViewMapping.chat($0, local: false) }
+        for order in ChatListOrder.allCases {
+            #expect(order.newestFirst(chats).map(\.id) == ["b", "a"])
+        }
+    }
+
     @Test func aHarnessThatListsInNoOtherOrderIsNeverAskedForOne() async throws {
         let (list, transport, _) = await makeListAndAccount(order: .created)
         await transport.push(sessionAnswer(features: [:]))
@@ -435,7 +448,7 @@ struct ChatListTests {
         #expect(list.order == .activity)
     }
 
-    @Test func eachOrderShowsItsOwnLastListingWhileItLoads() async throws {
+    @Test func eachOrderRestoresItsOwnCachedListing() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
