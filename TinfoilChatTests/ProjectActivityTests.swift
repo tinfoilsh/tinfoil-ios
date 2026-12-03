@@ -32,9 +32,12 @@ struct ProjectActivityTests {
             listed("d", activeAt: "2026-01-05T00:00:00Z"),
         ]
         let chats = [
-            try chat(of: "c", activeAt: "2026-01-10T00:00:00Z"),
+            // The list of every chat holds an older copy of the chat the
+            // project's own list shows since it was used.
+            try chat(of: "c", activeAt: "2026-01-06T00:00:00Z"),
             // A temporary chat is never stored, and moves no project.
             try chat(of: "d", activeAt: "2026-01-11T00:00:00Z", temporary: true),
+            try chat(of: "c", activeAt: "2026-01-10T00:00:00Z"),
         ]
 
         let shown = Project.newestFirst(projects, chats: chats)
