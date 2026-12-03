@@ -669,6 +669,9 @@ struct MessageTableView: UIViewRepresentable {
                 height += Constants.HeightEstimation.compactionHeight
             }
             height += CGFloat(message.attachments.count) * Constants.HeightEstimation.attachmentHeight
+            if message.quote?.isEmpty == false {
+                height += Constants.HeightEstimation.quoteHeight
+            }
 
             let result = max(height, Constants.HeightEstimation.minimumHeight)
             contentEstimateCache[message.id] = result
@@ -1141,6 +1144,7 @@ class ObservableMessageWrapper: ObservableObject {
                             self.message.compaction != message.compaction ||
                             self.message.compactionAfter != message.compactionAfter ||
                             self.message.isResearch != message.isResearch ||
+                            self.message.quote != message.quote ||
                             self.isDarkMode != isDarkMode
 
         let metadataChanged = self.isLastMessage != isLastMessage ||

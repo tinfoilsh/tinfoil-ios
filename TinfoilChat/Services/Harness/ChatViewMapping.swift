@@ -27,6 +27,7 @@ enum ChatViewMapping {
         }
         message.attachments = wire.attachments?.map(attachment) ?? []
         message.answers = wire.answers ?? []
+        message.quote = wire.quote
         message.isResearch = wire.research != nil
         guard role == .assistant else { return message }
 

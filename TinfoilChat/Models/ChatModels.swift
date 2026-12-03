@@ -380,6 +380,8 @@ struct Message: Identifiable, Equatable {
     var webSearchSummary = ""
     /// The answers to questions widgets a question sent the model.
     var answers: [WidgetAnswers] = []
+    /// The text of a reply a question was sent with as its quote.
+    var quote: String? = nil
     /// Why the reply ended before it finished, if it did.
     var replyStop: ReplyStop? = nil
     /// The compaction marker that sits before the message, shown above it.

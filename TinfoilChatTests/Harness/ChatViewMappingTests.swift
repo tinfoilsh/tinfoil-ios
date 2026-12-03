@@ -203,6 +203,14 @@ struct ChatViewMappingTests {
         #expect(shown.answers.first?.questions.first?.selected.map(\.label) == ["Paris"])
     }
 
+    @Test func aUserMessageKeepsTheTextItQuotes() throws {
+        let question: [String: Any] = ["id": "u", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "Why this one?"]
+        #expect(try ChatViewMapping.message(Self.message(question)).quote == nil)
+        let quoting = try ChatViewMapping.message(Self.message(question.merging(["quote": "Paris is the capital."]) { $1 }))
+        #expect(quoting.quote == "Paris is the capital.")
+        #expect(quoting.content == "Why this one?")
+    }
+
     @Test func aQuestionThatAskedForDeepResearchSaysSo() throws {
         let question: [String: Any] = ["id": "u", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "Compare lighthouses"]
         #expect(try !ChatViewMapping.message(Self.message(question)).isResearch)

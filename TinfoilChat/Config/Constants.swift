@@ -278,6 +278,8 @@ enum Constants {
         /// Extra height for a collapsed compaction marker above or under a
         /// message.
         static let compactionHeight: CGFloat = 36
+        /// Extra height for the quote above a message.
+        static let quoteHeight: CGFloat = 60
         /// Approximate height contributed by each image attachment.
         static let attachmentHeight: CGFloat = 220
         /// Smallest estimate we ever return for a populated row.
@@ -851,6 +853,17 @@ enum Constants {
         static let previewMaxLength = 240
         static let previewLineLimit = 2
         static let imageThumbnailSize: CGFloat = 48
+    }
+
+    enum Quote {
+        /// Longest quote shown whole; a longer one shows this much of its
+        /// start. Mirrors the webapp's QUOTE_PREVIEW_MAX_LENGTH.
+        static let previewMaxLength = 240
+        static let icon: TinfoilIcon = .quote
+        static let showMoreLabel = "Show more"
+        static let showLessLabel = "Show less"
+        /// The row a message's quote is, among those its row opens.
+        static let expansionRowId = "quote"
     }
 
     enum Attachments {

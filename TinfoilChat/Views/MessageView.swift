@@ -621,6 +621,17 @@ struct MessageView: View, Equatable {
             }
 
             VStack(alignment: .trailing, spacing: 4) {
+            // The text a message quotes shows above everything it sent.
+            if message.role == .user, let quote = message.quote, !quote.isEmpty {
+                MessageQuoteView(quote: quote, isDarkMode: isDarkMode, expansion: stepExpansion)
+                    .modifier(MessageBubbleModifier(isUserMessage: true))
+                    .if(message.content.isEmpty && canDeleteMessage) { view in
+                        view.contextMenu {
+                            deleteMessageButton
+                        }
+                    }
+            }
+
             // Show attachment indicators above the message bubble
             if message.role == .user && !message.attachments.isEmpty {
                 MessageAttachmentIndicator(
