@@ -278,8 +278,13 @@ enum Constants {
         /// Extra height for a collapsed compaction marker above or under a
         /// message.
         static let compactionHeight: CGFloat = 36
-        /// Extra height for the quote above a message.
-        static let quoteHeight: CGFloat = 60
+        /// Approximate height of one wrapped line of the quote above a
+        /// message, and of the control under a long quote that opens it.
+        static let quoteLineHeight: CGFloat = 20
+        /// Horizontal space the quote's icon takes beside its text.
+        static let quoteHorizontalChrome: CGFloat = 18
+        /// Vertical space between a quote and what its message shows next.
+        static let quoteVerticalChrome: CGFloat = 4
         /// Approximate height contributed by each image attachment.
         static let attachmentHeight: CGFloat = 220
         /// Smallest estimate we ever return for a populated row.

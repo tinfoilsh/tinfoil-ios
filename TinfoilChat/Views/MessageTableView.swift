@@ -644,7 +644,14 @@ struct MessageTableView: UIViewRepresentable {
             if let cached = contentEstimateCache[message.id] {
                 return cached
             }
+            let result = Self.rowHeightEstimate(for: message, width: width)
+            contentEstimateCache[message.id] = result
+            return result
+        }
 
+        /// The estimate itself, which the message and the table's width
+        /// alone decide.
+        static func rowHeightEstimate(for message: Message, width: CGFloat) -> CGFloat {
             let rowWidth = min(
                 width,
                 Constants.UI.messageColumnMaxWidth + 2 * Constants.UI.messageRowHorizontalPadding
@@ -652,11 +659,7 @@ struct MessageTableView: UIViewRepresentable {
             let contentWidth = max(120, rowWidth - Constants.HeightEstimation.horizontalChrome)
             let charsPerLine = max(1, contentWidth / Constants.HeightEstimation.averageCharacterWidth)
 
-            let wrappedLines = (CGFloat(message.content.count) / charsPerLine).rounded(.up)
-            let explicitLines = CGFloat(message.content.reduce(into: 1) { count, character in
-                if character == "\n" { count += 1 }
-            })
-            let lines = max(1, max(wrappedLines, explicitLines))
+            let lines = estimatedLines(of: message.content, charsPerLine: charsPerLine)
 
             var height = lines * Constants.HeightEstimation.lineHeight + Constants.HeightEstimation.verticalChrome
             if let thoughts = message.thoughts, !thoughts.isEmpty {
@@ -669,13 +672,34 @@ struct MessageTableView: UIViewRepresentable {
                 height += Constants.HeightEstimation.compactionHeight
             }
             height += CGFloat(message.attachments.count) * Constants.HeightEstimation.attachmentHeight
-            if message.quote?.isEmpty == false {
-                height += Constants.HeightEstimation.quoteHeight
+            if let quote = message.quote, !quote.isEmpty {
+                height += quoteHeightEstimate(for: quote, contentWidth: contentWidth)
             }
 
-            let result = max(height, Constants.HeightEstimation.minimumHeight)
-            contentEstimateCache[message.id] = result
-            return result
+            return max(height, Constants.HeightEstimation.minimumHeight)
+        }
+
+        /// The lines a text takes: those it wraps to, or those its line
+        /// breaks make when they are more.
+        private static func estimatedLines(of text: String, charsPerLine: CGFloat) -> CGFloat {
+            let wrappedLines = (CGFloat(text.count) / charsPerLine).rounded(.up)
+            let explicitLines = CGFloat(text.reduce(into: 1) { count, character in
+                if character == "\n" { count += 1 }
+            })
+            return max(1, max(wrappedLines, explicitLines))
+        }
+
+        /// Approximate height of the quote above a message, as it shows
+        /// before it is opened: the lines of its preview, which wraps beside
+        /// its icon in a bubble's share of the row, and one more for the
+        /// control that opens a long quote.
+        private static func quoteHeightEstimate(for quote: String, contentWidth: CGFloat) -> CGFloat {
+            let textWidth = contentWidth * Constants.UI.UserBubble.maximumWidthFraction
+                - Constants.HeightEstimation.quoteHorizontalChrome
+            let charsPerLine = max(1, textWidth / Constants.HeightEstimation.averageCharacterWidth)
+            var lines = estimatedLines(of: MessageQuote.preview(of: quote), charsPerLine: charsPerLine)
+            if MessageQuote.isLong(quote) { lines += 1 }
+            return lines * Constants.HeightEstimation.quoteLineHeight + Constants.HeightEstimation.quoteVerticalChrome
         }
 
         func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
