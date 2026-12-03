@@ -1272,7 +1272,8 @@ extension Components {
         /// without research. The client controls selected tabs and supplies a new
         /// executor identity and secret for each turn. The token is sent only in
         /// sealed bodies, never in prompts, events or persistent chat records.
-        /// Browser actions run sequentially, at most 40 per turn. Each waits at
+        /// Browser actions run sequentially, as many as the turn's task takes
+        /// within the run's time. Each waits at
         /// most five minutes for its executor; a timeout ends the run with
         /// BROWSER_TIMEOUT and leaves later actions unexecuted. Clients cancel a run when they
         /// relinquish browser control, and stop local dispatch immediately.
@@ -5907,6 +5908,9 @@ extension Components {
                     case serif = "serif"
                     case mono = "mono"
                     case dyslexic = "dyslexic"
+                    case hyperlegible = "hyperlegible"
+                    case book = "book"
+                    case code = "code"
                 }
                 /// - Remark: Generated from `#/components/schemas/Profile/chatFont/value1`.
                 internal var value1: Components.Schemas.Profile.ChatFontPayload.Value1Payload?
@@ -6221,6 +6225,9 @@ extension Components {
                     case serif = "serif"
                     case mono = "mono"
                     case dyslexic = "dyslexic"
+                    case hyperlegible = "hyperlegible"
+                    case book = "book"
+                    case code = "code"
                 }
                 /// - Remark: Generated from `#/components/schemas/ProfileView/chatFont/value1`.
                 internal var value1: Components.Schemas.ProfileView.ChatFontPayload.Value1Payload?

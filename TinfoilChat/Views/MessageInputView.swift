@@ -1949,6 +1949,7 @@ struct CustomTextEditor: UIViewRepresentable {
     var onPasteImage: ((Data, String) -> Void)? = nil
     var onPasteFile: ((ManagedStagedFile) -> Void)? = nil
     var onPasteFileError: ((String) -> Void)? = nil
+    @Environment(\.chatFont) private var chatFont
 
     func makeUIView(context: Context) -> UITextView {
         let textView = PastingTextView()
@@ -1958,7 +1959,7 @@ struct CustomTextEditor: UIViewRepresentable {
         textView.onPasteFile = onPasteFile
         textView.onPasteFileError = onPasteFileError
         textView.delegate = context.coordinator
-        textView.font = UIFont.preferredFont(forTextStyle: .body)
+        textView.font = chatFont.uiFont(forTextStyle: .body)
         textView.backgroundColor = .clear
         textView.isScrollEnabled = true
         textView.isEditable = true
@@ -1979,6 +1980,7 @@ struct CustomTextEditor: UIViewRepresentable {
 
         context.coordinator.textView = textView
         context.coordinator.currentTextSnapshot = text
+        context.coordinator.chatFont = chatFont
 
         textView.placeholder = placeholderText
         textView.text = text
@@ -2001,6 +2003,13 @@ struct CustomTextEditor: UIViewRepresentable {
             pastingView.onPasteFile = onPasteFile
             pastingView.onPasteFileError = onPasteFileError
             pastingView.placeholder = placeholderText
+        }
+        // Set only as the font changes: the field follows the system text
+        // size on its own.
+        if context.coordinator.chatFont != chatFont {
+            context.coordinator.chatFont = chatFont
+            uiView.font = chatFont.uiFont(forTextStyle: .body)
+            uiView.invalidateIntrinsicContentSize()
         }
         let isCurrentlyEditing = context.coordinator.isEditing
 
@@ -2090,7 +2099,8 @@ struct CustomTextEditor: UIViewRepresentable {
         /// editor and then resynced into the binding, undoing the clear.
         var clearedDraft: String?
         var draftReplacement: (replaced: String, replacement: String)?
-        private var lastMeasurement: (text: String, width: CGFloat, pointSize: CGFloat, showsPlaceholder: Bool, height: CGFloat)?
+        var chatFont = ProfileDefaults.chatFont
+        private var lastMeasurement: (text: String, width: CGFloat, font: UIFont?, showsPlaceholder: Bool, height: CGFloat)?
 
         init(_ parent: CustomTextEditor) {
             self.parent = parent
@@ -2131,12 +2141,12 @@ struct CustomTextEditor: UIViewRepresentable {
         /// measurement entirely.
         func measuredHeight(for textView: UITextView, width: CGFloat) -> CGFloat {
             let text = currentTextSnapshot
-            let pointSize = textView.font?.pointSize ?? 0
+            let font = textView.font
             // An empty editor is as tall as the placeholder it shows.
             let showsPlaceholder = (textView as? PastingTextView)?.showsPlaceholder ?? false
 
             if let last = lastMeasurement,
-               last.text == text, last.width == width, last.pointSize == pointSize, last.showsPlaceholder == showsPlaceholder {
+               last.text == text, last.width == width, last.font == font, last.showsPlaceholder == showsPlaceholder {
                 return last.height
             }
 
@@ -2148,7 +2158,7 @@ struct CustomTextEditor: UIViewRepresentable {
                 height = min(MessageInputView.Layout.maximumHeight, max(MessageInputView.Layout.minimumHeight, size.height))
             }
 
-            lastMeasurement = (text, width, pointSize, showsPlaceholder, height)
+            lastMeasurement = (text, width, font, showsPlaceholder, height)
             return height
         }
 

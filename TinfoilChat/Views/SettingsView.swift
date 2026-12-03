@@ -519,6 +519,15 @@ struct SettingsView: View {
                 }
             }
 
+            NavigationLink(destination: ChatFontPickerView()) {
+                HStack {
+                    Text("Chat Font")
+                    Spacer()
+                    Text(profileManager.chatFont.displayName)
+                        .foregroundColor(.secondary)
+                }
+            }
+
             if authManager.isAuthenticated {
                 NavigationLink {
                     CloudSyncSettingsView(
@@ -1005,6 +1014,39 @@ struct LanguagePickerView: View {
         .scrollContentBackground(.hidden)
         .background(Color.settingsBackground(for: colorScheme))
         .navigationTitle("Response Language")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// Chat Font Picker View
+struct ChatFontPickerView: View {
+    @ObservedObject private var profileManager = ProfileManager.shared
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        List(ChatFont.choices, id: \.self) { font in
+            Button(action: {
+                profileManager.setChatFont(font)
+                dismiss()
+            }) {
+                HStack {
+                    Text(font.displayName)
+                        .font(font.font(.body))
+                    Spacer()
+                    if profileManager.chatFont == font {
+                        Image(tinfoil: .checkmark)
+                            .foregroundColor(.accentColor)
+                    }
+                }
+            }
+            .foregroundColor(.primary)
+            .accessibilityAddTraits(profileManager.chatFont == font ? .isSelected : [])
+            .listRowBackground(Color.cardSurface(for: colorScheme))
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.settingsBackground(for: colorScheme))
+        .navigationTitle("Chat Font")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

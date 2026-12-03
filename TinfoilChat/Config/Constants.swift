@@ -192,6 +192,9 @@ enum Constants {
         /// Thinking/reasoning chunks larger than this are hard-split so no
         /// single Text view forces an unbounded CoreText layout pass.
         static let maxThinkingChunkCharacters = 8_000
+        /// How much smaller than the text around it Textual's GitHub style
+        /// sets inline code, which a reply set in a bundled font repeats.
+        static let inlineCodeFontScale: CGFloat = 0.85
     }
 
     enum Observability {
@@ -271,6 +274,9 @@ enum Constants {
         static let averageCharacterWidth: CGFloat = 7.2
         /// Approximate height of one wrapped line of body text.
         static let lineHeight: CGFloat = 20
+        /// Text whose width in a chat font, against its width in the system
+        /// font, says how much wider than the system font that font runs.
+        static let widthSample = "The quick brown fox jumps over the lazy dog"
         /// Vertical padding and chrome around a message's text.
         static let verticalChrome: CGFloat = 56
         /// Extra height for a collapsed reasoning/thoughts pill.

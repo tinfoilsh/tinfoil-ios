@@ -781,7 +781,7 @@ paths:
                   type: object
                   properties:
                     themeMode: {type: string, enum: [light, dark, system]}
-                    chatFont: {type: string, enum: [system, serif, mono, dyslexic]}
+                    chatFont: {type: string, enum: [system, serif, mono, dyslexic, hyperlegible, book, code]}
                     language: {type: string}
                     nickname: {type: string}
                     profession: {type: string}
@@ -1997,7 +1997,8 @@ components:
         without research. The client controls selected tabs and supplies a new
         executor identity and secret for each turn. The token is sent only in
         sealed bodies, never in prompts, events or persistent chat records.
-        Browser actions run sequentially, at most 40 per turn. Each waits at
+        Browser actions run sequentially, as many as the turn's task takes
+        within the run's time. Each waits at
         most five minutes for its executor; a timeout ends the run with
         BROWSER_TIMEOUT and leaves later actions unexecuted. Clients cancel a run when they
         relinquish browser control, and stop local dispatch immediately.
@@ -3022,7 +3023,7 @@ components:
         chatFont:
           description: A client applies its own default for a value it does not know, and keeps the value.
           anyOf:
-            - {type: string, enum: [system, serif, mono, dyslexic]}
+            - {type: string, enum: [system, serif, mono, dyslexic, hyperlegible, book, code]}
             - {type: string}
         language: {type: string}
         nickname: {type: string}
@@ -3062,7 +3063,7 @@ components:
         chatFont:
           description: A client applies its own default for a value it does not know, and keeps the value.
           anyOf:
-            - {type: string, enum: [system, serif, mono, dyslexic]}
+            - {type: string, enum: [system, serif, mono, dyslexic, hyperlegible, book, code]}
             - {type: string}
         language: {type: string}
         nickname: {type: string}
