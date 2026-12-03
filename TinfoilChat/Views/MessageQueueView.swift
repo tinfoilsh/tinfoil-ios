@@ -46,6 +46,9 @@ private struct QueuedMessageRow: View {
         if attachmentCount > 0 {
             return "\(attachmentCount) attachment\(attachmentCount == 1 ? "" : "s")"
         }
+        if item.quote?.isEmpty == false {
+            return Constants.Quote.queuedLabel
+        }
         return "Queued message"
     }
 
@@ -101,6 +104,21 @@ private struct QueuedMessageRow: View {
                             .truncationMode(.middle)
                     }
                     .foregroundColor(.secondary)
+                }
+                // The quote a message is sent with is listed too, so what
+                // was queued stays verifiable.
+                if let quote = item.quote, !quote.isEmpty {
+                    HStack(spacing: 4) {
+                        Image(tinfoil: Constants.Quote.icon)
+                            .font(.system(size: 11))
+                        Text(quote)
+                            .font(.system(size: 12))
+                            .italic()
+                            .lineLimit(1)
+                    }
+                    .foregroundColor(.secondary)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Quote: \(MessageQuote.preview(of: quote))")
                 }
                 if !previewText.isEmpty || item.attachments.isEmpty {
                     Text(previewText.isEmpty ? fallbackLabel : previewText)

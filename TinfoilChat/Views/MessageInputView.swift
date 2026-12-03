@@ -203,6 +203,8 @@ struct MessageInputView: View {
     private var hasSubmittableContent: Bool {
         guard attachmentsAreReadyToSend(viewModel.pendingAttachments) else { return false }
         return messageTextHasNonWhitespace
+            // A quote alone is enough to send, as in the webapp.
+            || viewModel.pendingQuote != nil
             || !viewModel.pendingAttachments.isEmpty
     }
 
@@ -219,7 +221,7 @@ struct MessageInputView: View {
     }
 
     private var hasDraftContent: Bool {
-        messageTextHasNonWhitespace || !viewModel.pendingAttachments.isEmpty
+        messageTextHasNonWhitespace || viewModel.pendingQuote != nil || !viewModel.pendingAttachments.isEmpty
     }
 
     /// The trailing button doubles as voice input while the draft is empty
@@ -726,6 +728,8 @@ struct MessageInputView: View {
 
                 dictationNotice
 
+                pendingQuotePreview
+
                 // Attachment preview bar
                 if !viewModel.pendingAttachments.isEmpty {
                     AttachmentPreviewBar(
@@ -763,6 +767,8 @@ struct MessageInputView: View {
 
                 dictationNotice
 
+                pendingQuotePreview
+
                 // Attachment preview bar
                 if !viewModel.pendingAttachments.isEmpty {
                     AttachmentPreviewBar(
@@ -792,6 +798,16 @@ struct MessageInputView: View {
             }
             .padding(.horizontal, 12)
             .padding(.bottom, inputBottomPadding)
+        }
+    }
+
+    /// The quote the next message is sent with, above what else it holds.
+    @ViewBuilder
+    private var pendingQuotePreview: some View {
+        if let quote = viewModel.pendingQuote {
+            PendingQuoteView(quote: quote, onRemove: viewModel.removePendingQuote)
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
         }
     }
 

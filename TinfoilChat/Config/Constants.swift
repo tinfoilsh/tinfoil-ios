@@ -856,9 +856,18 @@ enum Constants {
     }
 
     enum Quote {
+        /// The fewest characters a selection holds to be quoted; mirrors the
+        /// webapp's MIN_SELECTION_LENGTH.
+        static let minSelectionLength = 2
         /// Longest quote shown whole; a longer one shows this much of its
         /// start. Mirrors the webapp's QUOTE_PREVIEW_MAX_LENGTH.
         static let previewMaxLength = 240
+        /// The lines the quote above the composer shows at most.
+        static let previewLineLimit = 3
+        static let actionLabel = "Quote"
+        /// What a queued message holding only a quote is called; mirrors the
+        /// webapp's queue.
+        static let queuedLabel = "Quoted reply"
         static let icon: TinfoilIcon = .quote
         static let showMoreLabel = "Show more"
         static let showLessLabel = "Show less"

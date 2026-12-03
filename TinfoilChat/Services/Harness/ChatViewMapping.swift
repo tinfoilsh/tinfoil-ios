@@ -229,6 +229,11 @@ enum ChatViewMapping {
         }
     }
 
+    /// A queued turn as the queue shows it, with the text it quotes.
+    static func queuedMessage(_ item: QueueItem) -> QueuedMessage {
+        QueuedMessage(id: item.queueId, text: item.content ?? "", quote: item.quote, attachments: queuedAttachments(item))
+    }
+
     /// A chat waiting for its generated title shows the default one.
     static func title(_ summary: ThreadSummary) -> String {
         summary.titleState.value1 == .placeholder && summary.title == Constants.Harness.placeholderTitle ? Chat.defaultTitle : summary.title

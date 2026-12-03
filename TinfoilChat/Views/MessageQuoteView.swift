@@ -8,8 +8,16 @@
 import SwiftUI
 import TinfoilIcons
 
-/// How much of a quote shows before it is opened.
+/// What a selection quotes, and how much of a quote shows before it is
+/// opened.
 enum MessageQuote {
+    /// The text a selection quotes: the selection without the whitespace
+    /// around it, when enough of it is left to quote.
+    static func text(ofSelection selection: String) -> String? {
+        let text = selection.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.count >= Constants.Quote.minSelectionLength ? text : nil
+    }
+
     static func isLong(_ quote: String) -> Bool {
         quote.count > Constants.Quote.previewMaxLength
     }
@@ -69,5 +77,50 @@ struct MessageQuoteView: View {
             }
         }
         .foregroundColor(isDarkMode ? .white.opacity(0.65) : .black.opacity(0.65))
+    }
+}
+
+/// The quote the next message is sent with, above the composer's text.
+struct PendingQuoteView: View {
+    let quote: String
+    let onRemove: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    private var isDarkMode: Bool { colorScheme == .dark }
+
+    private var preview: String {
+        MessageQuote.preview(of: quote)
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(tinfoil: Constants.Quote.icon)
+                .font(.system(size: 14))
+                .padding(.top, 2)
+                .accessibilityHidden(true)
+
+            Text(preview)
+                .font(.system(size: 14))
+                .lineLimit(Constants.Quote.previewLineLimit)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("Quote: \(preview)")
+
+            Button(action: onRemove) {
+                Image(tinfoil: .xmarkCircle)
+                    .font(.system(size: 16))
+                    // Lays out at the icon's size; the hit area alone grows
+                    // toward the 44pt minimum.
+                    .contentShape(Rectangle().inset(by: -12))
+            }
+            .accessibilityLabel("Remove quote")
+        }
+        .foregroundColor(.secondary)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(isDarkMode ? Color.white.opacity(0.1) : Color.black.opacity(0.05))
+        )
     }
 }

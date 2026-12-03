@@ -331,15 +331,19 @@ struct GenUIToolCall: Equatable, Identifiable {
 struct QueuedMessage: Identifiable, Equatable {
     let id: String
     let text: String
+    /// The text of a reply the message is sent with as its quote.
+    let quote: String?
     let attachments: [Attachment]
 
     init(
         id: String = UUID().uuidString.lowercased(),
         text: String,
+        quote: String? = nil,
         attachments: [Attachment] = []
     ) {
         self.id = id
         self.text = text
+        self.quote = quote
         self.attachments = attachments
     }
 }
