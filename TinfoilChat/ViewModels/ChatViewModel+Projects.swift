@@ -165,6 +165,19 @@ extension ChatViewModel {
         isViewingProjectChat = true
     }
 
+    /// The projects the sidebar lists, the most recently active first, as
+    /// recent as the chats listed of each.
+    var projectsByActivity: [Project] {
+        Project.newestFirst(projects, chats: chats)
+    }
+
+    /// When the active project or one of the chats listed of it was last
+    /// active.
+    var activeProjectLastActive: Date? {
+        guard let activeProject else { return nil }
+        return Project.newestFirst([activeProject], chats: chats).first?.lastActive
+    }
+
     /// The stored chats of the active project, the latest active first, as
     /// the project's own list loads them.
     var activeProjectChats: [ChatListSummary] {

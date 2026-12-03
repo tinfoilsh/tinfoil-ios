@@ -56,6 +56,29 @@ struct Project: Identifiable, Equatable, Codable {
         createdAt = project.createdAt
         updatedAt = project.updatedAt
     }
+
+    /// The projects with the most recently active first. The chat service
+    /// says when each was last active as it lists them; a chat of one listed
+    /// since, and active after that, makes the project as recent. Projects as
+    /// recent keep their order.
+    static func newestFirst(_ projects: [Project], chats: [Chat]) -> [Project] {
+        var chatActivity: [String: Date] = [:]
+        for chat in chats where !chat.isBlankChat && !chat.isTemporary {
+            guard let projectId = chat.projectId else { continue }
+            chatActivity[projectId] = max(chatActivity[projectId] ?? .distantPast, chat.lastActivity)
+        }
+        let shown = projects.map { project in
+            var project = project
+            if let latest = chatActivity[project.id], latest > project.lastActive ?? .distantPast {
+                project.activityAt = StoredThread.timestamp(latest)
+            }
+            return project
+        }
+        let times = shown.map { $0.lastActive ?? .distantPast }
+        return shown.indices
+            .sorted { times[$0] > times[$1] || (times[$0] == times[$1] && $0 < $1) }
+            .map { shown[$0] }
+    }
 }
 
 struct ProjectDocument: Identifiable, Equatable {

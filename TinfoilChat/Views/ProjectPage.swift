@@ -556,7 +556,7 @@ struct ProjectSettingsView: View {
             if let project {
                 Section("Project info") {
                     if let created = relativeDate(project.createdAt) { LabeledContent("Created", value: created) }
-                    if let updated = project.lastActive { LabeledContent("Updated", value: relativeDate(updated)) }
+                    if let updated = viewModel.activeProjectLastActive { LabeledContent("Updated", value: relativeDate(updated)) }
                     LabeledContent("Documents", value: "\(viewModel.projectDocuments.count)")
                     LabeledContent("Chats", value: "\(viewModel.activeProjectChats.count)")
                 }
