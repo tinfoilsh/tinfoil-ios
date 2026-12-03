@@ -348,8 +348,9 @@ final class ChatList: ObservableObject {
         reload()
     }
 
-    /// The stored chats are not listed, as once cloud sync is off.
-    func clearCloud(confirmedEmpty: Bool = false) {
+    /// The stored chats are not listed, as once cloud sync is off. Favorites
+    /// that are kept stay listed until the stored chats are read again.
+    func clearCloud(confirmedEmpty: Bool = false, keepingFavorites: Bool = false) {
         listing += 1
         restored = false
         loaded = confirmedEmpty
@@ -358,9 +359,9 @@ final class ChatList: ObservableObject {
         cache.clear()
         order = chosenOrder
         cloudListed = []
-        pinnedListed = []
+        if !keepingFavorites { pinnedListed = [] }
         nextCursor = nil
-        project?.clearCloud(confirmedEmpty: confirmedEmpty)
+        project?.clearCloud(confirmedEmpty: confirmedEmpty, keepingFavorites: keepingFavorites)
     }
 
     private func persist() async {

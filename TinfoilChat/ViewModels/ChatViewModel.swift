@@ -1784,9 +1784,12 @@ class ChatViewModel: ObservableObject {
         }
     }
 
-    func deleteAllChats() async throws {
+    /// Deleting every chat can keep the favorites.
+    var canKeepFavoritesOnDeleteAll: Bool { session?.canKeepFavorites == true }
+
+    func deleteAllChats(keepingFavorites: Bool) async throws {
         guard let session else { return }
-        try await session.removeAll()
+        try await session.removeAll(keepingFavorites: keepingFavorites)
         createNewChat(focusInput: false)
     }
 

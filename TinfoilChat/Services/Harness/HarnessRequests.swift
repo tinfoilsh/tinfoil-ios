@@ -433,7 +433,9 @@ struct DeleteRequest: Encodable, Equatable, Sendable {
     var local: Bool?
 }
 
-/// Every chat this device deleted, which the harness drops what it keeps of.
+/// Every stored chat to delete, but the favorites when it keeps them, or
+/// every chat this device deleted, which the harness drops what it keeps of.
 struct DeleteAllRequest: Encodable, Equatable, Sendable {
-    var local: Bool
+    var local: Bool?
+    var keepPinned: Bool?
 }

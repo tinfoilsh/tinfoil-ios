@@ -161,17 +161,11 @@ struct SettingsView: View {
     @State private var showPremiumModal = false
     @State private var accountDeletionError: String? = nil
     @State private var showDeleteAllChatsConfirm = false
-    @State private var deleteAllChatsConfirmText = ""
     @State private var isDeletingAllChats = false
+    @State private var keepFavorites = true
     @State private var showDeleteAllProjectsConfirm = false
-    @State private var deleteAllProjectsConfirmText = ""
     @State private var isDeletingAllProjects = false
     @State private var dataActionMessage: String? = nil
-
-    /// Typed confirmation phrases gating the bulk deletions, matching the
-    /// webapp's safeguard for the same features.
-    private static let deleteAllChatsConfirmPhrase = "delete all chats"
-    private static let deleteAllProjectsConfirmPhrase = "delete all projects"
 
     // Complete list of languages based on ISO 639-1
     var languages: [String] {
@@ -661,6 +655,20 @@ struct SettingsView: View {
                 }
                 .disabled(isDeletingAllChats)
 
+                if chatViewModel.canKeepFavoritesOnDeleteAll {
+                    Toggle(isOn: $keepFavorites) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Keep Favorites")
+                            Text("Leave your favorite chats when deleting all chats.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.leading)
+                    }
+                    .tint(Color.accentPrimary)
+                    .disabled(isDeletingAllChats)
+                }
+
                 if authManager.isAuthenticated && settings.isCloudSyncEnabled {
                     Button(action: {
                         showDeleteAllProjectsConfirm = true
@@ -691,30 +699,22 @@ struct SettingsView: View {
         .navigationTitle("Manage Data")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Delete All Chats", isPresented: $showDeleteAllChatsConfirm) {
-            TextField(Self.deleteAllChatsConfirmPhrase, text: $deleteAllChatsConfirmText)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-            Button("Cancel", role: .cancel) {
-                deleteAllChatsConfirmText = ""
-            }
+            Button("Cancel", role: .cancel) { }
             Button("Delete", role: .destructive) {
                 confirmDeleteAllChats()
             }
         } message: {
-            Text("This permanently deletes every chat and cannot be undone. Type \"\(Self.deleteAllChatsConfirmPhrase)\" to confirm.")
+            Text(keepsFavoritesOnDeleteAll
+                 ? "This permanently deletes every chat except your favorites and cannot be undone."
+                 : "This permanently deletes every chat and cannot be undone.")
         }
         .alert("Delete All Projects", isPresented: $showDeleteAllProjectsConfirm) {
-            TextField(Self.deleteAllProjectsConfirmPhrase, text: $deleteAllProjectsConfirmText)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-            Button("Cancel", role: .cancel) {
-                deleteAllProjectsConfirmText = ""
-            }
+            Button("Cancel", role: .cancel) { }
             Button("Delete", role: .destructive) {
                 confirmDeleteAllProjects()
             }
         } message: {
-            Text("This permanently deletes every project and cannot be undone. Type \"\(Self.deleteAllProjectsConfirmPhrase)\" to confirm.")
+            Text("This permanently deletes every project and cannot be undone.")
         }
         .alert("Manage Data", isPresented: Binding(
             get: { dataActionMessage != nil },
@@ -726,25 +726,22 @@ struct SettingsView: View {
         }
     }
 
+    private var keepsFavoritesOnDeleteAll: Bool {
+        keepFavorites && chatViewModel.canKeepFavoritesOnDeleteAll
+    }
+
     private func confirmDeleteAllChats() {
-        let typed = deleteAllChatsConfirmText
-        deleteAllChatsConfirmText = ""
-        confirmBulkDelete(
-            typed: typed,
-            phrase: Self.deleteAllChatsConfirmPhrase,
-            itemsName: "chats",
+        let keepingFavorites = keepsFavoritesOnDeleteAll
+        bulkDelete(
+            itemsName: keepingFavorites ? "chats except your favorites" : "chats",
             setDeleting: { isDeletingAllChats = $0 }
         ) {
-            try await chatViewModel.deleteAllChats()
+            try await chatViewModel.deleteAllChats(keepingFavorites: keepingFavorites)
         }
     }
 
     private func confirmDeleteAllProjects() {
-        let typed = deleteAllProjectsConfirmText
-        deleteAllProjectsConfirmText = ""
-        confirmBulkDelete(
-            typed: typed,
-            phrase: Self.deleteAllProjectsConfirmPhrase,
+        bulkDelete(
             itemsName: "projects",
             setDeleting: { isDeletingAllProjects = $0 }
         ) {
@@ -752,19 +749,11 @@ struct SettingsView: View {
         }
     }
 
-    /// Re-checks the typed phrase before deleting, mirroring the webapp's
-    /// defense-in-depth gate on its bulk delete actions.
-    private func confirmBulkDelete(
-        typed: String,
-        phrase: String,
+    private func bulkDelete(
         itemsName: String,
         setDeleting: @escaping (Bool) -> Void,
         delete: @escaping () async throws -> Void
     ) {
-        guard typed.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == phrase else {
-            dataActionMessage = "Deletion cancelled: the confirmation phrase didn't match."
-            return
-        }
         setDeleting(true)
         Task {
             do {
