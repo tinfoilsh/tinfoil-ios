@@ -589,7 +589,7 @@ struct ChatSidebar: View, Equatable {
     /// Whether a row may be renamed or deleted, matching the inline
     /// edit/trash controls and the accessibility actions on the row.
     private func canManageChat(_ chat: ChatListSummary) -> Bool {
-        authManager.isAuthenticated && !chat.isBlankChat
+        ChatManagementPolicy.canManage(isAuthenticated: authManager.isAuthenticated, isBlankChat: chat.isBlankChat)
     }
 
     /// Swipe right to pin, swipe left to delete or rename, mirroring the

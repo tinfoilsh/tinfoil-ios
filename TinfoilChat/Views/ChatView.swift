@@ -36,6 +36,10 @@ struct ChatContainer: View {
     @State private var isVerificationBadgeExpanded = false
     @State private var isVerificationBadgeCollapsed = false
     @State private var sidebarNavigationRequest: ChatNavigationRequest?
+    /// The rename the prompt holds that the chat's title in the top bar
+    /// opens.
+    @State private var chatRename: ChatRename?
+    @State private var showChatRenameAlert = false
     /// The fold while it runs down the middle of the chat area, as when
     /// iPhone Duo is partly folded like a book.
     @State private var verticalFold: CGRect?
@@ -48,6 +52,11 @@ struct ChatContainer: View {
     private let sidebarWidth: CGFloat = 300
     private let toolbarPrimaryLabelHeight: CGFloat = 22
     private let sidebarLogoHeight: CGFloat = 28
+    /// The largest text size at which a chat's title fits the first line of
+    /// the top bar's label.
+    private let toolbarTitleMaxTypeSize: DynamicTypeSize = .xxxLarge
+    private let toolbarContextIconSize: CGFloat = 9
+    private let toolbarContextLabelSpacing: CGFloat = 4
 
     private let backgroundTimeThreshold: TimeInterval = 300 // 5 minutes in seconds
 
@@ -59,6 +68,8 @@ struct ChatContainer: View {
     /// temporary chat or the storage. In a vertical bar the ghost button
     /// shows a temporary chat, and beside the open sidebar the line shows
     /// only a project.
+    /// In a horizontal bar the line also shows the title of a chat that can
+    /// be renamed.
     private func showsPrimaryToolbarLabel(usesVerticalBar: Bool) -> Bool {
         if viewModel.activeProject != nil {
             return true
@@ -70,6 +81,9 @@ struct ChatContainer: View {
             return true
         }
         if isSidebarOpen {
+            return true
+        }
+        if toolbarChatRename(usesVerticalBar: usesVerticalBar) != nil {
             return true
         }
         return authManager.isAuthenticated
@@ -86,6 +100,28 @@ struct ChatContainer: View {
 
     private var activePromptPreset: PromptPreset? {
         profileManager.promptPreset(for: viewModel.currentChat?.promptPresetId)
+    }
+
+    /// The rename the label's first line offers, as the open chat's title:
+    /// a button that renames the chat. A vertical bar keeps the label it
+    /// has, and a project's page shows no chat.
+    private func toolbarChatRename(usesVerticalBar: Bool) -> ChatRename? {
+        guard !usesVerticalBar, !isShowingProjectLanding else { return nil }
+        return ChatManagementPolicy.rename(of: viewModel.currentChat, isAuthenticated: authManager.isAuthenticated)
+    }
+
+    /// Whether the chat's title has the label's first line, which beside the
+    /// open sidebar is the logo's or the project's.
+    private func showsToolbarChatTitle(usesVerticalBar: Bool) -> Bool {
+        toolbarChatRename(usesVerticalBar: usesVerticalBar) != nil && !isSidebarOpen
+    }
+
+    /// Whether the label's second line shows the project or the storage the
+    /// chat is in, which the chat's title takes the first line from. The
+    /// shorter bar of a short window has room for the title alone.
+    private func showsToolbarTitleContext(usesVerticalBar: Bool, isBadgeExpanded: Bool) -> Bool {
+        showsToolbarChatTitle(usesVerticalBar: usesVerticalBar) && !isBadgeExpanded
+            && verticalSizeClass != .compact
     }
 
     /// Whether the label's second line shows the chat's prompt. The shorter
@@ -191,6 +227,18 @@ struct ChatContainer: View {
             Button("OK", role: .cancel) { }
         } message: {
             Text(viewModel.actionFailure?.message ?? "")
+        }
+        .alert(Constants.ChatTitle.renamePromptTitle, isPresented: $showChatRenameAlert) {
+            TextField(Constants.ChatTitle.renameFieldPlaceholder, text: Binding(
+                get: { chatRename?.title ?? "" },
+                set: { chatRename?.title = $0 }
+            ))
+            Button("Cancel", role: .cancel) {
+                chatRename = nil
+            }
+            Button(Constants.ChatTitle.renameSaveLabel) {
+                saveChatRename()
+            }
         }
         .sheet(isPresented: $viewModel.showVerifierSheet) {
             if let verifierView = viewModel.verifierView {
@@ -530,6 +578,9 @@ struct ChatContainer: View {
     /// The chat's label in the middle of the top bar: the logo beside the
     /// open sidebar, or the project, temporary chat, storage and prompt the
     /// chat is in.
+    /// A chat that can be renamed shows its title on the first line, as a
+    /// button that renames it, and on the second line the first of the
+    /// project, the storage and the prompt it is in.
     private func toolbarLabel(usesVerticalBar: Bool, isBadgeExpanded: Bool) -> some View {
         VStack(spacing: 1) {
             ZStack {
@@ -541,7 +592,7 @@ struct ChatContainer: View {
                     .accessibilityLabel("Tinfoil")
                     .accessibilityHidden(!showsSidebarLogo)
 
-                if showsStorageLabel {
+                if showsStorageLabel && toolbarChatRename(usesVerticalBar: usesVerticalBar) == nil {
                     chatStorageLabel
                         .opacity(isSidebarOpen || isBadgeExpanded ? 0 : 1)
                         .accessibilityHidden(isSidebarOpen || isBadgeExpanded)
@@ -556,10 +607,10 @@ struct ChatContainer: View {
                             .lineLimit(1)
                             .foregroundColor(toolbarContentColor)
                     }
-                    .opacity(isBadgeExpanded ? 0 : 1)
+                    .opacity(isBadgeExpanded || showsToolbarChatTitle(usesVerticalBar: usesVerticalBar) ? 0 : 1)
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("Project: \(activeProject.name)")
-                    .accessibilityHidden(isBadgeExpanded)
+                    .accessibilityHidden(isBadgeExpanded || showsToolbarChatTitle(usesVerticalBar: usesVerticalBar))
                 }
 
                 if viewModel.isTemporaryMode && viewModel.activeProject == nil && !usesVerticalBar {
@@ -575,10 +626,45 @@ struct ChatContainer: View {
                     .accessibilityLabel("Temporary chat")
                     .accessibilityHidden(isSidebarOpen || isBadgeExpanded)
                 }
+
+                if let rename = toolbarChatRename(usesVerticalBar: usesVerticalBar) {
+                    Button {
+                        startChatRename(rename)
+                    } label: {
+                        Text(rename.originalTitle)
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .lineLimit(1)
+                            .foregroundColor(toolbarContentColor)
+                            .dynamicTypeSize(...toolbarTitleMaxTypeSize)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(Constants.ChatTitle.renameHint)
+                    .accessibleHitTarget()
+                    .opacity(isSidebarOpen || isBadgeExpanded ? 0 : 1)
+                    .allowsHitTesting(!(isSidebarOpen || isBadgeExpanded))
+                    .accessibilityHidden(isSidebarOpen || isBadgeExpanded)
+                }
             }
             .frame(height: showsPrimaryToolbarLabel(usesVerticalBar: usesVerticalBar) ? (showsSidebarLogo ? sidebarLogoHeight : toolbarPrimaryLabelHeight) : 0)
 
-            if let preset = activePromptPreset,
+            if let activeProject = viewModel.activeProject,
+               showsToolbarTitleContext(usesVerticalBar: usesVerticalBar, isBadgeExpanded: isBadgeExpanded) {
+                HStack(spacing: toolbarContextLabelSpacing) {
+                    Image(tinfoil: .folder)
+                        .font(.system(size: toolbarContextIconSize, weight: .semibold))
+                        .foregroundColor(Color.projectColor(activeProject.color))
+                    Text(activeProject.name)
+                        .font(.system(.caption2, weight: .medium))
+                        .lineLimit(1)
+                        .foregroundColor(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Project: \(activeProject.name)")
+            } else if showsStorageLabel,
+                      showsToolbarTitleContext(usesVerticalBar: usesVerticalBar, isBadgeExpanded: isBadgeExpanded) {
+                chatStorageLabel
+            } else if let preset = activePromptPreset,
                showsPromptToolbarLabel(usesVerticalBar: usesVerticalBar, isBadgeExpanded: isBadgeExpanded) {
                 HStack(spacing: 4) {
                     Image(tinfoil: preset.icon)
@@ -776,6 +862,23 @@ struct ChatContainer: View {
     /// Shows the authentication view
     private func showAuthenticationView() {
         showAuthView = true
+    }
+
+    /// Opens the prompt that renames the chat whose title was tapped.
+    private func startChatRename(_ rename: ChatRename) {
+        chatRename = rename
+        showChatRenameAlert = true
+    }
+
+    /// Renames the chat the prompt was opened for, whichever chat is open by
+    /// now. A title left empty or as it was changes nothing.
+    private func saveChatRename() {
+        guard let rename = chatRename else { return }
+        chatRename = nil
+        guard let title = rename.newTitle else { return }
+        Task {
+            await viewModel.updateChatTitle(rename.chatId, newTitle: title)
+        }
     }
     
     /// Label showing whether current chat is local or cloud-synced.
