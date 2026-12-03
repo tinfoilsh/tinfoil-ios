@@ -9,16 +9,30 @@ import Textual
 import TinfoilIcons
 import UIKit
 
+/// A piece of a code block that was too long to lay out as one segment.
+enum CodeBlockPiece: Sendable, Equatable {
+    /// The first piece, whose header copies the whole block's code.
+    case first(code: String)
+    /// A later piece, which the first piece's header covers.
+    case continuation
+}
+
 /// The code blocks of message Markdown: the code as Textual's GitHub style
 /// shows it, under a header that names its language and copies it.
 struct CopyableCodeBlockStyle: StructuredText.CodeBlockStyle {
+    /// The block's place in a code block that was split, of which only the
+    /// first piece has the header.
+    var piece: CodeBlockPiece? = nil
+
     @Environment(\.colorScheme) private var colorScheme
 
     func makeBody(configuration: Configuration) -> some View {
         let layout = Constants.UI.CodeBlock.self
         VStack(alignment: .leading, spacing: 0) {
-            CodeBlockHeader(language: Self.languageName(from: configuration.languageHint)) {
-                configuration.codeBlock.code
+            if piece != .continuation {
+                CodeBlockHeader(language: Self.languageName(from: configuration.languageHint)) {
+                    if case .first(let code) = piece { code } else { configuration.codeBlock.code }
+                }
             }
             Overflow {
                 configuration.label
@@ -87,6 +101,19 @@ private struct CodeBlockHeader: View {
         isCopied = true
         DispatchQueue.main.asyncAfter(deadline: .now() + Constants.Share.copyFeedbackDurationSeconds) {
             isCopied = false
+        }
+    }
+}
+
+extension View {
+    /// Draws the code block of a piece of a split code block for its place
+    /// in the block.
+    @ViewBuilder
+    func codeBlockPiece(_ piece: CodeBlockPiece?) -> some View {
+        if let piece {
+            textual.codeBlockStyle(CopyableCodeBlockStyle(piece: piece))
+        } else {
+            self
         }
     }
 }

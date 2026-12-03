@@ -48,6 +48,8 @@ enum SegmentKind: Sendable {
 struct ContentSegment: Sendable {
     let id: String
     let kind: SegmentKind
+    /// Set on each piece of a code block that was split across segments.
+    var codeBlockPiece: CodeBlockPiece? = nil
 }
 
 private struct SegmentView: View {
@@ -74,6 +76,7 @@ private struct SegmentView: View {
                 citationUrls: citationUrls,
                 textSelectionEnabled: textSelectionEnabled
             )
+            .codeBlockPiece(segment.codeBlockPiece)
         case .latex(let latex, let isDisplay):
             LaTeXView(
                 latex: latex,
@@ -673,11 +676,17 @@ struct LaTeXMarkdownView: View, Equatable {
             pieces.append(remainder)
         }
 
+        // The first piece's header copies the whole block: its code without
+        // the line break that ends the last line.
+        let wholeBody = block[bodyStart..<bodyEnd]
+        let code = String(wholeBody.last?.isNewline == true ? wholeBody.dropLast() : wholeBody)
+
         return pieces.enumerated().map { index, piece in
             let body = piece.hasSuffix("\n") ? String(piece) : String(piece) + "\n"
             return ContentSegment(
                 id: "\(baseId)_part_\(index)",
-                kind: .markdown("\(openingFence)\n\(body)```")
+                kind: .markdown("\(openingFence)\n\(body)```"),
+                codeBlockPiece: index == 0 ? .first(code: code) : .continuation
             )
         }
     }
