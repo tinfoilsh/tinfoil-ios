@@ -259,11 +259,16 @@ extension Components.Schemas.AttachmentKind: OpenValue {}
 extension Components.Schemas.RateLimit.KindPayload: OpenValue {}
 extension Components.Schemas.Artifact.SourceTypePayload: OpenValue {}
 
+extension HarnessMessage {
+    /// Whether a chat shows the message as a message of its own.
+    var isShown: Bool { role.value1 != nil && role.value1 != .compaction }
+}
+
 extension Array where Element == HarnessMessage {
     /// The messages a chat shows: a message whose role this client does not
     /// know is left out, as the protocol says, and a compaction marker shows
     /// above the message after it rather than as a message of its own.
-    var shown: [HarnessMessage] { filter { $0.role.value1 != nil && $0.role.value1 != .compaction } }
+    var shown: [HarnessMessage] { filter(\.isShown) }
 
     /// The compaction markers among the messages, by the id of the message
     /// each one sits before. One after the last of them sits before
