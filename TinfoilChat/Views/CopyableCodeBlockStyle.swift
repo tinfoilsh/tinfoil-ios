@@ -56,6 +56,28 @@ struct CopyableCodeBlockStyle: StructuredText.CodeBlockStyle {
     }
 }
 
+/// The mark a copy button shows once it has copied. Each copy shows it for
+/// the full feedback time, so only the latest copy's time clears it.
+struct CopyFeedback {
+    private(set) var isShown = false
+    private var latestCopy = 0
+
+    /// Shows the mark for a new copy. Returns the copy's number, to pass to
+    /// `expire(_:)` when its time is up.
+    mutating func show() -> Int {
+        latestCopy += 1
+        isShown = true
+        return latestCopy
+    }
+
+    /// Clears the mark at the end of a copy's time, unless a later copy has
+    /// shown it again since.
+    mutating func expire(_ copy: Int) {
+        guard copy == latestCopy else { return }
+        isShown = false
+    }
+}
+
 /// The row above a code block's code: the language its fence names, and a
 /// button that copies the code and shows for a moment that it did.
 private struct CodeBlockHeader: View {
@@ -65,7 +87,7 @@ private struct CodeBlockHeader: View {
     let code: () -> String
 
     @Environment(\.colorScheme) private var colorScheme
-    @State private var isCopied = false
+    @State private var feedback = CopyFeedback()
 
     var body: some View {
         let layout = Constants.UI.CodeBlock.self
@@ -76,11 +98,11 @@ private struct CodeBlockHeader: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: copy) {
-                Image(tinfoil: isCopied ? layout.copiedIcon : layout.copyIcon)
+                Image(tinfoil: feedback.isShown ? layout.copiedIcon : layout.copyIcon)
                     .padding(layout.copyIconPadding)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isCopied ? layout.copiedLabel : layout.copyLabel)
+            .accessibilityLabel(feedback.isShown ? layout.copiedLabel : layout.copyLabel)
             .accessibleHitTarget()
             // Text selection covers the reply's text and would take the tap.
             .textual.interactiveRegion()
@@ -98,9 +120,9 @@ private struct CodeBlockHeader: View {
     private func copy() {
         UIPasteboard.general.string = code()
         AccessibilityAnnouncer.announce(Constants.UI.CodeBlock.copiedLabel)
-        isCopied = true
+        let shown = feedback.show()
         DispatchQueue.main.asyncAfter(deadline: .now() + Constants.Share.copyFeedbackDurationSeconds) {
-            isCopied = false
+            feedback.expire(shown)
         }
     }
 }

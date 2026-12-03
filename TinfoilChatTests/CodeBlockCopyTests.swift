@@ -83,6 +83,19 @@ struct CodeBlockCopyTests {
         #expect(segments.allSatisfy { $0.codeBlockPiece == nil })
     }
 
+    @Test("A second copy keeps its mark when the first copy's time is up")
+    func secondCopyKeepsItsMarkPastTheFirstCopysTime() {
+        var feedback = CopyFeedback()
+        let first = feedback.show()
+        let second = feedback.show()
+
+        feedback.expire(first)
+        #expect(feedback.isShown)
+
+        feedback.expire(second)
+        #expect(!feedback.isShown)
+    }
+
     @Test("Names a code block's language by the first word after its fence")
     func namesLanguageByFirstWordAfterFence() {
         #expect(CopyableCodeBlockStyle.languageName(from: "python title=\"main.py\"") == "python")
