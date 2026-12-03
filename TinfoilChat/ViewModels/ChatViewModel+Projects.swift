@@ -207,8 +207,8 @@ extension ChatViewModel {
                 systemInstructions: systemInstructions,
                 color: color.map(Nullable.value)
             ))
-            updated.activityAt = project.activityAt
             guard self.session === session else { return }
+            updated.activityAt = (projects.first { $0.id == updated.id } ?? project).activityAt
             projects = projects.map { $0.id == updated.id ? updated : $0 }
             keepProjectList()
             if activeProject?.id == updated.id { activeProject = updated }
