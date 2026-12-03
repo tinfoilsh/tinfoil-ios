@@ -9,6 +9,7 @@ import Foundation
 struct ChatListSummary: Identifiable, Equatable, Sendable {
     let id: String
     let title: String
+    let titleState: Chat.TitleState
     let createdAt: Date
     let updatedAt: Date
     let activityAt: Date
@@ -22,6 +23,7 @@ struct ChatListSummary: Identifiable, Equatable, Sendable {
     init(from chat: Chat) {
         id = chat.id
         title = chat.title
+        titleState = chat.titleState
         createdAt = chat.createdAt
         updatedAt = chat.updatedAt ?? chat.createdAt
         activityAt = chat.lastActivity
