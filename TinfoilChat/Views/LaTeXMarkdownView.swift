@@ -319,7 +319,7 @@ struct LaTeXMarkdownView: View, Equatable {
     /// Uses a linear-time scanner instead of regex to avoid catastrophic backtracking
     /// on incomplete citations during streaming.
     /// Matches: ` ?[N](#cite-N~...)`  where parens in URLs are balanced one level deep.
-    static func stripCitations(from text: String) -> String {
+    nonisolated static func stripCitations(from text: String) -> String {
         let chars = Array(text.unicodeScalars)
         let count = chars.count
         var result = String.UnicodeScalarView()
