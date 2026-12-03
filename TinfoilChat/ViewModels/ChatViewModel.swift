@@ -164,6 +164,8 @@ class ChatViewModel: ObservableObject {
     // MARK: - Open chat
 
     @Published var activeStorageTab: ChatStorageTab = .cloud
+    /// The order every chat list on this device shows its chats in.
+    @Published private(set) var chatListOrder: ChatListOrder = .activity
     @Published private(set) var messageEditSession: MessageEditSession?
     private var previousChatIdBeforeTemporary: String?
     @Published private(set) var forkingChatId: String?
@@ -459,6 +461,7 @@ class ChatViewModel: ObservableObject {
         if defaults.object(forKey: Constants.StorageKeys.Settings.thinkingEnabled) != nil { thinkingEnabled = defaults.bool(forKey: Constants.StorageKeys.Settings.thinkingEnabled) }
         if let level = defaults.string(forKey: Constants.StorageKeys.Settings.autoIntelligence).flatMap(AutoIntelligence.init(rawValue:)) { autoIntelligence = level }
         if let tab = defaults.string(forKey: Constants.StorageKeys.Settings.cloudSyncActiveTab).flatMap(ChatStorageTab.init(rawValue:)) { activeStorageTab = tab }
+        if let order = defaults.string(forKey: Constants.StorageKeys.Settings.chatListOrder).flatMap(ChatListOrder.init(rawValue:)) { chatListOrder = order }
     }
 
     // MARK: - The account's session
@@ -535,7 +538,7 @@ class ChatViewModel: ObservableObject {
         }
         let directory = owner.flatMap { try? DeviceThreadStore.directory(userId: $0) }
         let store = DeviceThreadStore(directory: directory)
-        let session = ChatSession(account: account, device: store, cache: ChatListCache(directory: directory), receipts: RunReceiptStore(userId: owner))
+        let session = ChatSession(account: account, device: store, cache: ChatListCache(directory: directory), receipts: RunReceiptStore(userId: owner), listOrder: chatListOrder)
         self.session = session
         // The account's dictation is transcribed through it, and what an
         // earlier launch left of it is transcribed again.
@@ -660,7 +663,7 @@ class ChatViewModel: ObservableObject {
     private var memoryChats: [DeviceChatCopy] = []
 
     private static func deviceChats(of store: LocalThreadStore) async -> [DeviceChatCopy] {
-        guard let listed = try? await store.list() else { return [] }
+        guard let listed = try? await store.list(order: .activity) else { return [] }
         var copies: [DeviceChatCopy] = []
         for summary in listed {
             guard let thread = try? await store.get(summary.id), !thread.messages.isEmpty else { continue }
@@ -1414,6 +1417,7 @@ class ChatViewModel: ObservableObject {
         let cloud: Bool
         let keyLocked: Bool
         let hasChatAccess: Bool
+        let order: ChatListOrder
         let cloudListed: [ThreadSummary]
         let pinnedListed: [ThreadSummary]
         let deviceListed: [ThreadSummary]
@@ -1430,6 +1434,7 @@ class ChatViewModel: ObservableObject {
             cloud = session.account.cloud
             keyLocked = session.account.keyLocked
             self.hasChatAccess = hasChatAccess
+            order = session.list.order
             cloudListed = session.list.cloudListed
             pinnedListed = session.list.pinnedListed
             deviceListed = session.list.deviceListed
@@ -1483,7 +1488,7 @@ class ChatViewModel: ObservableObject {
             listed += (cloud + pins).map { ChatViewMapping.chat($0, local: false) }
         }
         listed += session.list.deviceListed.map { ChatViewMapping.chat($0, local: true) }
-        let sorted = newestFirst(listed, in: session)
+        let sorted = newestFirst(listed, in: session, by: session.list.order)
         guard hasChatAccess else { return sorted }
         let newChats = session.account.cloud ? [Self.newChatRow(local: false), Self.newChatRow(local: true)] : [Self.newChatRow(local: true)]
         return newChats + sorted
@@ -1492,18 +1497,20 @@ class ChatViewModel: ObservableObject {
     /// Listed chats, the latest active first. A run this app streams is
     /// active before the list next reports it, and the open chat is as
     /// recent as the latest message it shows.
-    func newestFirst(_ listed: [Chat], in session: ChatSession) -> [Chat] {
+    /// In the order of creation, the latest created come first instead, and
+    /// activity moves no chat.
+    func newestFirst(_ listed: [Chat], in session: ChatSession, by order: ChatListOrder) -> [Chat] {
         let openId = session.open.id
         let shownRun = session.running ? session.state.runId : nil
         let shownActivity = session.state.messages.compactMap { ChatAccessCache.date(of: $0.createdAt) }.max()
-        return listed.map { chat in
+        return order.newestFirst(listed.map { chat in
             var chat = chat
             if chat.activeRun == nil, let runId = session.controller.deviceRuns[chat.id]?.run?.runId ?? (chat.id == openId ? shownRun : nil) {
                 chat.activeRun = ActiveRun(runId: runId, expiresAt: "", instance: "")
             }
             if chat.id == openId, let shownActivity, shownActivity > chat.lastActivity { chat.activityAt = shownActivity }
             return chat
-        }.sorted { $0.lastActivity > $1.lastActivity }
+        })
     }
 
     /// The row atop a chat list that starts a new chat stored there.
@@ -1538,6 +1545,22 @@ class ChatViewModel: ObservableObject {
 
     func loadMoreChats() async {
         await session?.list.loadMore()?.value
+    }
+
+    /// The chat lists offer a choice of order: this device lists its own
+    /// chats in either, and the chat service lists stored chats in either
+    /// once it says so.
+    var canChooseChatListOrder: Bool {
+        guard let session else { return false }
+        return !session.account.cloud || session.list.sortsStoredChats
+    }
+
+    /// Shows every chat list on this device in another order, which the
+    /// device keeps across launches and sign-outs.
+    func setChatListOrder(_ order: ChatListOrder) {
+        chatListOrder = order
+        UserDefaults.standard.set(order.rawValue, forKey: Constants.StorageKeys.Settings.chatListOrder)
+        session?.list.setOrder(order)
     }
 
     // MARK: - Navigation

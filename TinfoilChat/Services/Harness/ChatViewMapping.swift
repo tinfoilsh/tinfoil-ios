@@ -240,8 +240,11 @@ enum ChatViewMapping {
     }
 
     /// A chat as the view shows it, from its summary and the messages shown.
+    /// A chat that says nothing of its creation was created as long ago as
+    /// its latest activity, so a list does not show it as new.
     static func chat(_ summary: ThreadSummary, messages: [Message] = [], local: Bool, temporary: Bool = false, presetId: String? = nil) -> Chat {
-        var chat = Chat(id: summary.id, title: title(summary), messages: messages, createdAt: summary.createdAt.flatMap(ChatAccessCache.date(of:)) ?? Date())
+        let createdAt = summary.createdAt.flatMap(ChatAccessCache.date(of:)) ?? ChatAccessCache.date(of: summary.activityAt) ?? Date()
+        var chat = Chat(id: summary.id, title: title(summary), messages: messages, createdAt: createdAt)
         // A title state this client does not know shows its title as it is.
         switch summary.titleState.value1 {
         case .placeholder: chat.titleState = .placeholder

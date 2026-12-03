@@ -330,6 +330,9 @@ struct ListRequest: Encodable, Equatable, Sendable {
     var cursor: String?
     var limit: Int?
     var projectId: String?
+    /// The order of the page, left out for the harness's own, by latest
+    /// activity.
+    var sort: ChatListOrder?
 }
 
 /// A search of stored chats.

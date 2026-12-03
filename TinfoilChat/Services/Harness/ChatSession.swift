@@ -112,11 +112,11 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     private lazy var cloudStore = CloudThreads(account: account, list: list.cloud, attachments: attachments)
     private lazy var deviceStore = DeviceThreads(account: account, store: device, controller: controller, attachments: attachments, list: list.deviceEdits) { [weak self] in self?.markSaved($0) }
 
-    init(account: HarnessAccount, device: LocalThreadStore, cache: ChatListCache, receipts: RunReceiptStore?) {
+    init(account: HarnessAccount, device: LocalThreadStore, cache: ChatListCache, receipts: RunReceiptStore?, listOrder: ChatListOrder = .activity) {
         self.account = account
         self.device = device
         controller = RunController(account: account, receipts: receipts)
-        list = ChatList(account: account, device: device, cache: cache)
+        list = ChatList(account: account, device: device, cache: cache, order: listOrder)
         temporaryStore = DeviceThreadStore(directory: nil)
         open = OpenChat(local: !account.cloud)
         controller.delegate = self

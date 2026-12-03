@@ -253,6 +253,21 @@ struct ChatViewMappingTests {
         #expect(chat.titleState == .manual)
     }
 
+    @Test func aChatThatSaysNothingOfItsCreationIsAsOldAsItsLatestActivity() throws {
+        let undated = try ThreadSummary(jsonObject: [
+            "id": "t", "title": "Old", "titleState": "generated", "activityAt": "2026-01-01T00:00:00Z",
+            "model": "auto", "webSearchEnabled": true, "pinned": false, "messageCount": 2,
+        ])
+        var newer = undated
+        newer.id = "u"
+        newer.createdAt = "2026-01-02T00:00:00Z"
+        newer.activityAt = "2026-01-02T00:00:00Z"
+        let chat = ChatViewMapping.chat(undated, local: false)
+        #expect(chat.createdAt == ChatAccessCache.date(of: "2026-01-01T00:00:00Z"))
+        // It lists after a chat created since, not first as a new chat would.
+        #expect(ChatListOrder.created.newestFirst([chat, ChatViewMapping.chat(newer, local: false)]).map(\.id) == ["u", "t"])
+    }
+
     @Test func aChatWaitingForItsTitleShowsTheDefaultOne() throws {
         var summary = try ThreadSummary(jsonObject: [
             "id": "t", "title": "New Chat", "titleState": "placeholder", "activityAt": "2026-01-01T00:00:00Z",

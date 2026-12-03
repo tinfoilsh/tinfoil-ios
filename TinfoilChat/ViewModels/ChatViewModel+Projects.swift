@@ -168,7 +168,7 @@ extension ChatViewModel {
     /// the project's own list loads them.
     var activeProjectChats: [ChatListSummary] {
         guard let projectId = activeProject?.id, let session, let listed = session.list.project else { return [] }
-        return newestFirst(listed.cloudListed.map { ChatViewMapping.chat($0, local: false) }, in: session)
+        return newestFirst(listed.cloudListed.map { ChatViewMapping.chat($0, local: false) }, in: session, by: listed.order)
             .filter { $0.projectId == projectId && !$0.isTemporary && !$0.isBlankChat }
             .map(ChatListSummary.init)
     }
