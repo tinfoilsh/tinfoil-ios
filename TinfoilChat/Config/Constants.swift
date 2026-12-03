@@ -146,6 +146,28 @@ enum Constants {
             /// Messages the model reads a summary of instead show faded.
             static let summarizedOpacity = 0.6
         }
+
+        /// A code block of a reply: the code as Textual's GitHub style shows
+        /// it, under a header that names its language and copies it.
+        enum CodeBlock {
+            static let cornerRadius: CGFloat = 6
+            static let padding: CGFloat = 16
+            static let bottomSpacing: CGFloat = 16
+            /// The size of the code and of its header, as a share of the
+            /// size of the text around the block.
+            static let fontScale: CGFloat = 0.85
+            /// The space between lines of code, as a share of their size.
+            static let lineSpacingScale: CGFloat = 0.225
+            static let headerSpacing: CGFloat = 8
+            static let copyIconPadding: CGFloat = 8
+            static let headerForegroundOpacity = 0.5
+            static let headerDividerThickness: CGFloat = 1
+            static let headerDividerOpacity = 0.1
+            static let copyIcon: TinfoilIcon = .copy
+            static let copiedIcon: TinfoilIcon = .checkmark
+            static let copyLabel = "Copy code"
+            static let copiedLabel = "Code copied"
+        }
     }
 
     enum Accessibility {

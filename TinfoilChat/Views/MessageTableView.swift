@@ -1363,10 +1363,11 @@ struct MarkdownStyleHost: ViewModifier {
     func body(content: Content) -> some View {
         content
             .if(chatFont.faceName != nil) { view in
-                view
-                    .textual.inlineStyle(.bundledFont)
-                    .textual.codeBlockStyle(SystemFontCodeBlockStyle())
+                view.textual.inlineStyle(.bundledFont)
             }
+            // Set inside the GitHub style, whose own code block style would
+            // otherwise replace it.
+            .textual.codeBlockStyle(CopyableCodeBlockStyle())
             .textual.structuredTextStyle(.gitHub)
             .environment(\.chatFont, chatFont)
             .environment(\.colorScheme, isDarkMode ? .dark : .light)
@@ -1395,16 +1396,6 @@ private extension InlineStyle {
 private struct SystemMonospacedProperty: TextProperty {
     func apply(in attributes: inout AttributeContainer, environment: TextEnvironmentValues) {
         attributes.font = .system(size: FontScaled<CGFloat>(1).resolve(in: environment), design: .monospaced)
-    }
-}
-
-/// Code blocks as Textual's GitHub style draws them, in the system's
-/// monospaced font whatever font the text around them is set in.
-private struct SystemFontCodeBlockStyle: StructuredText.CodeBlockStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        StructuredText.GitHubCodeBlockStyle()
-            .makeBody(configuration: configuration)
-            .font(nil)
     }
 }
 
