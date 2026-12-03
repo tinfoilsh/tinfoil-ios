@@ -126,7 +126,8 @@ extension ChatViewModel {
         do {
             let loaded = try await HarnessProjects.get(session.account, id: projectId)
             guard generation == projectLoadGeneration, self.session === session, canUseProjects else { return false }
-            let project = Project(loaded)
+            var project = Project(loaded)
+            project.activityAt = projects.first { $0.id == project.id }?.activityAt
             projects = projects.map { $0.id == project.id ? project : $0 }
             if !projects.contains(where: { $0.id == project.id }) { projects.insert(project, at: 0) }
             isViewingProjectChat = false
@@ -185,7 +186,7 @@ extension ChatViewModel {
         guard let session, canUseProjects, let project = activeProject else { return }
         projectError = nil
         do {
-            let updated = Project(try await HarnessProjects.update(
+            var updated = Project(try await HarnessProjects.update(
                 session.account,
                 id: project.id,
                 name: name,
@@ -193,6 +194,7 @@ extension ChatViewModel {
                 systemInstructions: systemInstructions,
                 color: color.map(Nullable.value)
             ))
+            updated.activityAt = project.activityAt
             guard self.session === session else { return }
             projects = projects.map { $0.id == updated.id ? updated : $0 }
             keepProjectList()

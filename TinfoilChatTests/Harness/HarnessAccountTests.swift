@@ -108,6 +108,43 @@ struct HarnessAccountTests {
         account.dispose()
     }
 
+    @Test func projectsListInTheHarnesssOrderEachLastActiveWhenItSays() async throws {
+        let (account, transport) = makeAccount(userId: "user-1", answers: [
+            Answers.json(["projects": [[
+                "id": "used", "name": "Taxes", "description": "", "systemInstructions": "", "color": NSNull(),
+                "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z", "activityAt": "2026-01-09T00:00:00Z",
+            ]], "nextCursor": "c2"]),
+            Answers.json(["projects": [[
+                "id": "edited", "name": "Trips", "description": "", "systemInstructions": "", "color": "blue",
+                "createdAt": "2026-01-02T00:00:00Z", "updatedAt": "2026-01-05T00:00:00Z", "activityAt": "2026-01-05T00:00:00Z",
+            ]], "nextCursor": ""]),
+        ])
+
+        let projects = try await HarnessProjects.list(account).map(Project.init)
+
+        // The project whose chat was used last lists first, though the other
+        // was created and changed after it.
+        #expect(projects.map(\.id) == ["used", "edited"])
+        #expect(projects.first?.lastActive == ISO8601DateFormatter().date(from: "2026-01-09T00:00:00Z"))
+        let requests = await transport.requests
+        #expect(requests.map(\.route) == [.projectsList, .projectsList])
+        #expect(requests.map { $0.json["cursor"] as? String } == [nil, "c2"])
+        account.dispose()
+    }
+
+    @Test func aProjectListedWithoutItsActivityWasLastActiveWhenUpdated() async throws {
+        let (account, _) = makeAccount(userId: "user-1", answers: [Answers.json(["projects": [[
+            "id": "p", "name": "Taxes", "description": "", "systemInstructions": "", "color": NSNull(),
+            "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-05T00:00:00Z",
+        ]], "nextCursor": ""])])
+
+        let project = try #require(try await HarnessProjects.list(account).map(Project.init).first)
+
+        #expect(project.activityAt == nil)
+        #expect(project.lastActive == ISO8601DateFormatter().date(from: "2026-01-05T00:00:00Z"))
+        account.dispose()
+    }
+
     @Test func aDocumentThatReplacesAnotherNamesItBeforeItsFile() async throws {
         var session = sessionAnswer
         var composer = try #require(session["composer"] as? [String: Any])

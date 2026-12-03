@@ -20,8 +20,24 @@ struct ProjectView: Decodable, Equatable, Sendable {
     var documents: [Components.Schemas.ProjectDocument]?
 }
 
+/// A project as the list answers with it, with when it or one of its chats
+/// was last active, which a harness from before that was listed leaves out.
+struct ListedProject: Decodable, Sendable {
+    var project: Components.Schemas.Project
+    var activityAt: Components.Schemas.Timestamp?
+
+    private enum CodingKeys: String, CodingKey {
+        case activityAt
+    }
+
+    init(from decoder: any Decoder) throws {
+        project = try Components.Schemas.Project(from: decoder)
+        activityAt = try decoder.container(keyedBy: CodingKeys.self).decodeIfPresent(Components.Schemas.Timestamp.self, forKey: .activityAt)
+    }
+}
+
 private struct ProjectListPage: Decodable {
-    var projects: [Components.Schemas.Project]
+    var projects: [ListedProject]
     var nextCursor: String
 }
 
@@ -54,8 +70,8 @@ private struct Deleted: Decodable {
 /// The projects the harness keeps for an account, and their documents.
 @MainActor
 enum HarnessProjects {
-    static func list(_ account: HarnessAccount) async throws -> [Components.Schemas.Project] {
-        var projects: [Components.Schemas.Project] = []
+    static func list(_ account: HarnessAccount) async throws -> [ListedProject] {
+        var projects: [ListedProject] = []
         var cursor: String?
         repeat {
             let page: ProjectListPage = try await account.post(.projectsList, ListRequest(cursor: cursor))

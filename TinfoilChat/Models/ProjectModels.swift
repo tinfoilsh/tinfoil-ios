@@ -16,6 +16,20 @@ struct Project: Identifiable, Equatable, Codable {
     /// When the harness dated the project, if it did.
     var createdAt: String?
     var updatedAt: String?
+    /// When the list said the project or one of its chats was last active.
+    /// Opening, creating or changing a project does not say.
+    var activityAt: String?
+
+    /// When the project or one of its chats was last active, as far as this
+    /// device knows: the later of its listed activity and its last update.
+    var lastActive: Date? {
+        [activityAt, updatedAt].compactMap { $0.flatMap(ChatAccessCache.date(of:)) }.max()
+    }
+
+    init(_ listed: ListedProject) {
+        self.init(listed.project)
+        activityAt = listed.activityAt
+    }
 
     init(_ project: Components.Schemas.Project) {
         id = project.id
