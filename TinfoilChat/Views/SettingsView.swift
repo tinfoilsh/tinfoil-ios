@@ -161,17 +161,10 @@ struct SettingsView: View {
     @State private var showPremiumModal = false
     @State private var accountDeletionError: String? = nil
     @State private var showDeleteAllChatsConfirm = false
-    @State private var deleteAllChatsConfirmText = ""
     @State private var isDeletingAllChats = false
     @State private var showDeleteAllProjectsConfirm = false
-    @State private var deleteAllProjectsConfirmText = ""
     @State private var isDeletingAllProjects = false
     @State private var dataActionMessage: String? = nil
-
-    /// Typed confirmation phrases gating the bulk deletions, matching the
-    /// webapp's safeguard for the same features.
-    private static let deleteAllChatsConfirmPhrase = "delete all chats"
-    private static let deleteAllProjectsConfirmPhrase = "delete all projects"
 
     // Complete list of languages based on ISO 639-1
     var languages: [String] {
@@ -691,30 +684,20 @@ struct SettingsView: View {
         .navigationTitle("Manage Data")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Delete All Chats", isPresented: $showDeleteAllChatsConfirm) {
-            TextField(Self.deleteAllChatsConfirmPhrase, text: $deleteAllChatsConfirmText)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-            Button("Cancel", role: .cancel) {
-                deleteAllChatsConfirmText = ""
-            }
+            Button("Cancel", role: .cancel) { }
             Button("Delete", role: .destructive) {
                 confirmDeleteAllChats()
             }
         } message: {
-            Text("This permanently deletes every chat and cannot be undone. Type \"\(Self.deleteAllChatsConfirmPhrase)\" to confirm.")
+            Text("This permanently deletes every chat and cannot be undone.")
         }
         .alert("Delete All Projects", isPresented: $showDeleteAllProjectsConfirm) {
-            TextField(Self.deleteAllProjectsConfirmPhrase, text: $deleteAllProjectsConfirmText)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-            Button("Cancel", role: .cancel) {
-                deleteAllProjectsConfirmText = ""
-            }
+            Button("Cancel", role: .cancel) { }
             Button("Delete", role: .destructive) {
                 confirmDeleteAllProjects()
             }
         } message: {
-            Text("This permanently deletes every project and cannot be undone. Type \"\(Self.deleteAllProjectsConfirmPhrase)\" to confirm.")
+            Text("This permanently deletes every project and cannot be undone.")
         }
         .alert("Manage Data", isPresented: Binding(
             get: { dataActionMessage != nil },
@@ -727,11 +710,7 @@ struct SettingsView: View {
     }
 
     private func confirmDeleteAllChats() {
-        let typed = deleteAllChatsConfirmText
-        deleteAllChatsConfirmText = ""
-        confirmBulkDelete(
-            typed: typed,
-            phrase: Self.deleteAllChatsConfirmPhrase,
+        bulkDelete(
             itemsName: "chats",
             setDeleting: { isDeletingAllChats = $0 }
         ) {
@@ -740,11 +719,7 @@ struct SettingsView: View {
     }
 
     private func confirmDeleteAllProjects() {
-        let typed = deleteAllProjectsConfirmText
-        deleteAllProjectsConfirmText = ""
-        confirmBulkDelete(
-            typed: typed,
-            phrase: Self.deleteAllProjectsConfirmPhrase,
+        bulkDelete(
             itemsName: "projects",
             setDeleting: { isDeletingAllProjects = $0 }
         ) {
@@ -752,19 +727,11 @@ struct SettingsView: View {
         }
     }
 
-    /// Re-checks the typed phrase before deleting, mirroring the webapp's
-    /// defense-in-depth gate on its bulk delete actions.
-    private func confirmBulkDelete(
-        typed: String,
-        phrase: String,
+    private func bulkDelete(
         itemsName: String,
         setDeleting: @escaping (Bool) -> Void,
         delete: @escaping () async throws -> Void
     ) {
-        guard typed.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == phrase else {
-            dataActionMessage = "Deletion cancelled: the confirmation phrase didn't match."
-            return
-        }
         setDeleting(true)
         Task {
             do {
