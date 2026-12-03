@@ -2,6 +2,32 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>UIAppFonts</key>
+	<array>
+		<string>AeonikFono-Bold.otf</string>
+		<string>AeonikFono-Medium.otf</string>
+		<string>AeonikFono-Regular.otf</string>
+		<string>AtkinsonHyperlegibleNext-Bold.ttf</string>
+		<string>AtkinsonHyperlegibleNext-BoldItalic.ttf</string>
+		<string>AtkinsonHyperlegibleNext-Italic.ttf</string>
+		<string>AtkinsonHyperlegibleNext-Regular.ttf</string>
+		<string>Literata-Bold.ttf</string>
+		<string>Literata-BoldItalic.ttf</string>
+		<string>Literata-Italic.ttf</string>
+		<string>Literata-Regular.ttf</string>
+		<string>Lora-Bold.ttf</string>
+		<string>Lora-BoldItalic.ttf</string>
+		<string>Lora-Italic.ttf</string>
+		<string>Lora-Regular.ttf</string>
+		<string>OpenDyslexic-Bold.otf</string>
+		<string>OpenDyslexic-BoldItalic.otf</string>
+		<string>OpenDyslexic-Italic.otf</string>
+		<string>OpenDyslexic-Regular.otf</string>
+		<string>OpenMono-Bold.ttf</string>
+		<string>OpenMono-BoldItalic.ttf</string>
+		<string>OpenMono-Italic.ttf</string>
+		<string>OpenMono-Regular.ttf</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>
