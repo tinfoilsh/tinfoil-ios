@@ -291,7 +291,16 @@ enum Constants {
 
         enum SessionToken {
             static let chatPath = "/api/chat/token"
+            /// Names the organization whose workspace a chat token is minted
+            /// for.
+            static let workspaceQuery = "org_id"
             static let retryAfterHeader = "Retry-After"
+        }
+
+        /// The organizations whose Tinfoil Chat workspace the user holds a
+        /// seat in.
+        enum Workspaces {
+            static let path = "/api/chat/workspaces"
         }
 
         enum ErrorCode {
@@ -394,7 +403,24 @@ enum Constants {
             static let unavailableStatus = 503
             static let serverErrorStatus = 500
             static let accountProvisioningCode = "ACCOUNT_PROVISIONING"
+            /// Where an organization's workspace keeps the chat token last
+            /// minted for it, by the workspace's account.
+            static let workspaceTokenKeyPrefix = "tinfoil-harness-workspace-chat-token-"
         }
+    }
+
+    /// The Tinfoil Chat workspaces organizations give the user seats in.
+    enum Workspaces {
+        /// An organization's id as a workspace names it, as the chat service
+        /// checks it: the prefix, then from one to the most ASCII letters
+        /// and digits.
+        static let organizationIdPrefix = "org_"
+        static let organizationIdMaxCharacters = 60
+        /// Joins a name the personal workspace keeps its data under to the
+        /// organization whose workspace keeps its own data under the result.
+        static let storageSeparator = "~"
+        static let personalName = "Personal"
+        static let switcherSpacing: CGFloat = 8
     }
 
     enum Onboarding {
@@ -772,6 +798,18 @@ enum Constants {
             static let passkeyEnclaveKeyId = "tinfoil-secret-passkey-enclave-key-id"
             static let passkeyEnclaveCredentialId = "tinfoil-secret-passkey-enclave-credential-id"
             static let passkeyRecoveryDismissedKeyId = "tinfoil-secret-passkey-recovery-dismissed-key-id"
+            /// The passkeys each key is wrapped under, by the account whose
+            /// key it is.
+            static let knownPasskeyCredentialIdsPrefix = "tinfoil-secret-passkey-credential-ids-"
+        }
+
+        // MARK: - Workspaces
+        enum Workspace {
+            /// The workspace last open, by user.
+            static let selectedPrefix = "tinfoil-workspace-selected-"
+            /// Every organization's workspace opened on this device, by user,
+            /// whose data signing out removes.
+            static let openedPrefix = "tinfoil-workspace-opened-"
         }
 
         // MARK: - One-shot migration flags

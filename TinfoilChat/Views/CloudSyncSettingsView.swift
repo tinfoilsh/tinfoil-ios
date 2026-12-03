@@ -44,6 +44,8 @@ struct CloudSyncSettingsView: View {
         bundles: [],
         verification: .unverified
     )
+    /// The workspace whose key the inventory shown lists.
+    @State private var inventoryWorkspace: String?
     @State private var removingPasskeyId: String? = nil
     @State private var passkeyBundleError: String? = nil
 
@@ -489,8 +491,10 @@ struct CloudSyncSettingsView: View {
             passkeyBundleError = nil
             return
         }
+        let workspace = passkeyManager.workspace
         do {
             passkeyInventoryState = try await passkeyManager.passkeyBundleInventory()
+            inventoryWorkspace = workspace
             passkeyBundleError = nil
         } catch {
             guard !Task.isCancelled else { return }
@@ -510,7 +514,8 @@ struct CloudSyncSettingsView: View {
         defer { removingPasskeyId = nil }
         do {
             let result: PasskeyBundleRemovalResult = try await passkeyManager.removePasskeyBundle(
-                credentialId: credentialId
+                credentialId: credentialId,
+                workspace: inventoryWorkspace
             )
             passkeyInventoryState = result.inventory
             await refreshPasskeyBundles()

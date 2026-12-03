@@ -218,6 +218,9 @@ struct ChatContainer: View {
                 .environment(Clerk.shared)
                 .environmentObject(authManager)
                 .environmentObject(viewModel)
+                // Settings open on another workspace start again from their
+                // first page, so nothing shown acts on the workspace left.
+                .id(viewModel.workspaceOwnerId)
         }
         .shareSheet(for: $viewModel.sharedAttachmentFile)
         .sheet(isPresented: $showPremiumModal) {

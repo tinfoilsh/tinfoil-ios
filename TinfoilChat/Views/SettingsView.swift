@@ -28,10 +28,18 @@ class SettingsManager: ObservableObject {
     /// settings is not the user's change.
     private var isClearingSettings = false
 
+    /// The organization whose workspace's cloud sync settings these are, or
+    /// nil for the personal workspace's.
+    private(set) var workspace: String?
+    /// While true, the settings are those of the workspace being bound,
+    /// read rather than changed.
+    private var isBindingWorkspace = false
+
     // Cloud sync toggle
     @Published var isCloudSyncEnabled: Bool {
         didSet {
-            UserDefaults.standard.set(isCloudSyncEnabled, forKey: Constants.StorageKeys.Settings.cloudSyncEnabled)
+            guard !isBindingWorkspace else { return }
+            UserDefaults.standard.set(isCloudSyncEnabled, forKey: workspaceKey(Constants.StorageKeys.Settings.cloudSyncEnabled))
             if isCloudSyncEnabled != oldValue, !isClearingSettings {
                 NotificationCenter.default.post(name: .cloudSyncSettingChanged, object: nil)
             }
@@ -41,8 +49,35 @@ class SettingsManager: ObservableObject {
     // Local-only mode toggle (only relevant when cloud sync is enabled)
     @Published var isLocalOnlyModeEnabled: Bool {
         didSet {
-            UserDefaults.standard.set(isLocalOnlyModeEnabled, forKey: Constants.StorageKeys.Settings.localOnlyModeEnabled)
+            guard !isBindingWorkspace else { return }
+            UserDefaults.standard.set(isLocalOnlyModeEnabled, forKey: workspaceKey(Constants.StorageKeys.Settings.localOnlyModeEnabled))
         }
+    }
+
+    /// The name a setting of the bound workspace's is kept under.
+    func workspaceKey(_ key: String) -> String {
+        ChatWorkspaceStore.scoped(key, workspace: workspace)
+    }
+
+    /// Reads the cloud sync settings of another workspace, as the settings
+    /// are read at launch, once its content key is bound. The session
+    /// opened for the workspace reads them, so the change is not announced.
+    func bindWorkspace(_ workspace: String?) {
+        guard workspace != self.workspace else { return }
+        self.workspace = workspace
+        isBindingWorkspace = true
+        defer { isBindingWorkspace = false }
+        let defaults = UserDefaults.standard
+        let cloudSyncKey = workspaceKey(Constants.StorageKeys.Settings.cloudSyncEnabled)
+        if let storedValue = defaults.object(forKey: cloudSyncKey) as? Bool {
+            isCloudSyncEnabled = storedValue
+        } else if EncryptionService.shared.hasEncryptionKey() {
+            isCloudSyncEnabled = true
+            defaults.set(true, forKey: cloudSyncKey)
+        } else {
+            isCloudSyncEnabled = false
+        }
+        isLocalOnlyModeEnabled = defaults.object(forKey: workspaceKey(Constants.StorageKeys.Settings.localOnlyModeEnabled)) as? Bool ?? false
     }
 
     // Available personality traits
@@ -181,12 +216,19 @@ struct SettingsView: View {
         }
     }
     
+    /// Signing out clears the keys of the organizations' workspaces opened
+    /// on this device too, whose backups the open workspace's cannot show.
+    private var hasWorkspacesOnDevice: Bool {
+        guard let userId = authManager.localUserId else { return false }
+        return !ChatViewModel.workspacesOnDevice(userId: userId).isEmpty
+    }
+
     /// Shared destructive cleanup used by both "Delete Everything" and "Delete Account".
     private func performFullDataCleanup() async {
         ProfileManager.shared.clearLocalProfileForAccountRemoval()
         await chatViewModel.clearAllChatsFromDevice()
         await PasskeyManager.shared.reset()
-        EncryptionService.shared.clearKey()
+        EncryptionService.shared.clearAllKeys()
         await DeviceEncryptionService.shared.clearKey()
         UserDefaults.standard.removeObject(forKey: Constants.StorageKeys.Settings.hasLaunchedBefore)
         settings.clearAllSettings()
@@ -197,6 +239,19 @@ struct SettingsView: View {
             if authManager.isAuthenticated {
                 NavigationLink(destination: manageAccountPage) {
                     accountSummaryRow
+                }
+                if chatViewModel.showsWorkspaceSwitcher {
+                    NavigationLink {
+                        WorkspaceSwitcherView(viewModel: chatViewModel) { dismiss() }
+                    } label: {
+                        HStack {
+                            Text("Workspace")
+                            Spacer()
+                            Text(chatViewModel.workspace?.name ?? Constants.Workspaces.personalName)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
                 }
             } else {
                 Button(action: {
@@ -331,7 +386,9 @@ struct SettingsView: View {
                 }
             }
         } message: {
-            if settings.isLocalOnlyModeEnabled {
+            if hasWorkspacesOnDevice {
+                Text("All local data will be cleared from your personal workspace and every organization's workspace on this device. You will need each workspace's passkey backup or encryption key to recover its chats, and chats kept only on this device will be deleted forever.")
+            } else if settings.isLocalOnlyModeEnabled {
                 Text(passkeyManager.passkeyActive
                     ? "All local data will be cleared. You can recover your chats by signing back in.\n\n⚠️ Your local chats will be deleted forever."
                     : "All local data will be cleared. You will need your encryption key to recover your chats.\n\n⚠️ Your local chats will be deleted forever.")
@@ -713,7 +770,15 @@ struct SettingsView: View {
 
     private var subscriptionSection: some View {
         Section {
-            if authManager.hasActiveSubscription {
+            if let workspace = chatViewModel.workspace {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Plan provided by \(workspace.name)")
+                        .foregroundColor(.primary)
+                    Text("Seats are managed by your organization's admins.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            } else if authManager.hasActiveSubscription {
                 Button(action: {
                     let isRevenueCat = checkIfRevenueCat()
                     let url = isRevenueCat

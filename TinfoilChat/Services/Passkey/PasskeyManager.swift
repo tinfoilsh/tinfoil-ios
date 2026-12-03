@@ -59,6 +59,9 @@ struct PasskeySetupFailurePresentation: Equatable, Sendable {
         case .userCancelled:
             title = "Passkey Setup Canceled"
             message = "Passkey setup was canceled. Try again when you're ready."
+        case .unknownPasskeys:
+            title = "Couldn't Check Your Passkeys"
+            message = "Tinfoil checks which passkey your workspaces use before setting one up. Check your connection, open each of your workspaces once, and try again."
         case .noRemoteBundle, .noRemoteKey, .bundleDecryptFailed, .registerFailed, .remoteKeyExists, .keyIdMismatch:
             title = "Couldn't Enable Cloud Sync"
             message = "Passkey setup failed. Please try again."
@@ -174,8 +177,23 @@ final class PasskeyManager: ObservableObject {
     /// sidebar "unlock cloud sync" affordances.
     @Published private(set) var recoverySkipped: Bool = false
 
+    /// The organization whose workspace's key the passkeys back up, or nil
+    /// for the personal workspace's. Each workspace keeps the key id it
+    /// last saw and the recovery it skipped; the passkey made on this
+    /// device is the user's, in every workspace.
+    private(set) var workspace: String?
+    /// The organizations whose workspace the user holds a seat in, as the
+    /// control plane last listed them, whose keys the user's passkeys wrap
+    /// too; nil when they could not be listed.
+    var listedWorkspaces: [String]?
+
     private init() {
         recoverySkipped = dismissedRecoveryKeyId != nil
+    }
+
+    /// The name the bound workspace keeps a passkey record under.
+    private func workspaceKey(_ key: String) -> String {
+        ChatWorkspaceStore.scoped(key, workspace: workspace)
     }
 
     /// Remote keyId the user explicitly skipped, persisted so the
@@ -185,7 +203,7 @@ final class PasskeyManager: ObservableObject {
     /// not suppressed.
     private var dismissedRecoveryKeyId: String? {
         UserDefaults.standard.string(
-            forKey: Constants.StorageKeys.Secret.passkeyRecoveryDismissedKeyId
+            forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyRecoveryDismissedKeyId)
         )
     }
 
@@ -193,19 +211,41 @@ final class PasskeyManager: ObservableObject {
         if let keyId {
             UserDefaults.standard.set(
                 keyId,
-                forKey: Constants.StorageKeys.Secret.passkeyRecoveryDismissedKeyId
+                forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyRecoveryDismissedKeyId)
             )
         } else {
             UserDefaults.standard.removeObject(
-                forKey: Constants.StorageKeys.Secret.passkeyRecoveryDismissedKeyId
+                forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyRecoveryDismissedKeyId)
             )
         }
         recoverySkipped = keyId != nil
     }
 
+    /// Backs up the key of another workspace. Its passkey state loads as
+    /// its account signs in.
+    func bindWorkspace(_ workspace: String?) {
+        self.workspace = workspace
+        recoverySkipped = dismissedRecoveryKeyId != nil
+    }
+
     // MARK: - Sign-Out Reset
 
     func reset() async {
+        await stopAccountOperations()
+        setDismissedRecoveryKeyId(nil)
+        passkeyService.clearLocalCredential()
+        UserDefaults.standard.removeObject(forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyEnclaveKeyId))
+        UserDefaults.standard.removeObject(forKey: Constants.StorageKeys.Secret.passkeyEnclaveCredentialId)
+    }
+
+    /// Stops the passkey work of the workspace being left, a ceremony in
+    /// progress included, keeping what this device stored for it.
+    func suspendForWorkspaceSwitch() async {
+        passkeyService.cancelActiveCeremony()
+        await stopAccountOperations()
+    }
+
+    private func stopAccountOperations() async {
         accountOperationsEnabled = false
         accountGeneration &+= 1
         await accountOperationTracker.closeAndWait()
@@ -219,12 +259,15 @@ final class PasskeyManager: ObservableObject {
         passkeyAddDeviceAvailable = false
         showPasskeyRecoveryChoice = false
         pendingRecoveryKeyId = nil
-        setDismissedRecoveryKeyId(nil)
         onRecoveryComplete = nil
         onKeyRefreshedFromBackup = nil
-        passkeyService.clearLocalCredential()
-        UserDefaults.standard.removeObject(forKey: Constants.StorageKeys.Secret.passkeyEnclaveKeyId)
-        UserDefaults.standard.removeObject(forKey: Constants.StorageKeys.Secret.passkeyEnclaveCredentialId)
+    }
+
+    /// Forgets the key ids and skipped recovery an organization's workspace
+    /// kept, as when the account signs out.
+    static func forgetWorkspace(_ workspace: String) {
+        UserDefaults.standard.removeObject(forKey: ChatWorkspaceStore.scoped(Constants.StorageKeys.Secret.passkeyEnclaveKeyId, workspace: workspace))
+        UserDefaults.standard.removeObject(forKey: ChatWorkspaceStore.scoped(Constants.StorageKeys.Secret.passkeyRecoveryDismissedKeyId, workspace: workspace))
     }
 
     func resumeAccountOperations() {
@@ -310,7 +353,7 @@ final class PasskeyManager: ObservableObject {
                 passkeySetupAvailable = true
                 return .manualRecoveryRequired
             }
-            let result = await attemptNewUserPasskeySetup()
+            let result = await attemptNewUserPasskeySetup(registry: current)
             if case .failure = result {
                 // No enclave key exists at all, so a leftover
                 // "passkey active" flag from a prior session is stale.
@@ -431,16 +474,20 @@ final class PasskeyManager: ObservableObject {
         return true
     }
 
-    /// Auto-generate a key and create a passkey for a brand new user.
+    /// Auto-generate a key and create a passkey for a brand new user, or
+    /// wrap it under the passkey the user has.
     @discardableResult
     private func attemptNewUserPasskeySetup(
-        createdVia: KeyOrigin = .passkey
+        createdVia: KeyOrigin = .passkey,
+        registry state: KeyState? = nil
     ) async -> PasskeyBackupResult {
         guard let user = userInfo() else { return .failure(.registerFailed) }
+        guard let source = passkeySource(registry: state) else { return .failure(.unknownPasskeys) }
 
         let result = await PasskeyKeyFlow.registerNewKeyWithPasskey(
             user: user,
-            createdVia: createdVia
+            createdVia: createdVia,
+            source: source
         )
         guard canMutateAccountKey else { return .failure(.userCancelled) }
         switch result {
@@ -689,9 +736,11 @@ final class PasskeyManager: ObservableObject {
     }
 
     /// Remove a passkey bundle from the enclave's current key, then
-    /// re-evaluate the local passkey state.
-    func removePasskeyBundle(credentialId: String) async throws -> PasskeyBundleRemovalResult {
-        guard accountOperationsEnabled else { throw CancellationError() }
+    /// re-evaluate the local passkey state. The bundle is removed only from
+    /// the key of the workspace whose inventory listed it: the same passkey
+    /// may wrap every workspace's key.
+    func removePasskeyBundle(credentialId: String, workspace expected: String?) async throws -> PasskeyBundleRemovalResult {
+        guard accountOperationsEnabled, workspace == expected else { throw CancellationError() }
         let operationTask: Task<PasskeyBundleRemovalResult, Error> = Task {
             try Task.checkCancellation()
             let currentState: KeyState
@@ -702,7 +751,7 @@ final class PasskeyManager: ObservableObject {
                 throw Self.passkeyBundleRemovalError(from: error)
             }
             try Task.checkCancellation()
-            guard accountOperationsEnabled else { throw CancellationError() }
+            guard accountOperationsEnabled, workspace == expected else { throw CancellationError() }
 
             guard currentState.bundles.values.contains(where: { $0.credentialId == credentialId }) else {
                 let localKeyId: String? = localKeyIdHex()
@@ -770,7 +819,7 @@ final class PasskeyManager: ObservableObject {
                 outcome = .alreadyMissing
             }
             try Task.checkCancellation()
-            guard accountOperationsEnabled else { throw CancellationError() }
+            guard accountOperationsEnabled, workspace == expected else { throw CancellationError() }
             let updatedState = Self.removingPasskeyBundle(
                 credentialId: credentialId,
                 from: currentState
@@ -826,11 +875,13 @@ final class PasskeyManager: ObservableObject {
         do {
             let state = try await KeyRegistry.shared.current()
             guard canMutateAccountKey else { return .failure(.userCancelled) }
+            guard let source = passkeySource(registry: state) else { return .failure(.unknownPasskeys) }
             if state.keyId == nil {
                 let result = await PasskeyKeyFlow.registerExistingKeyWithPasskey(
                     existingCek: cek,
                     user: user,
-                    createdVia: .recovery
+                    createdVia: .recovery,
+                    source: source
                 )
                 guard canMutateAccountKey else { return .failure(.userCancelled) }
                 switch result {
@@ -847,7 +898,8 @@ final class PasskeyManager: ObservableObject {
             let result = await PasskeyKeyFlow.addBundleForCurrentKey(
                 cek: cek,
                 keyIdHex: keyIdHex,
-                user: user
+                user: user,
+                source: source
             )
             guard canMutateAccountKey else { return .failure(.userCancelled) }
             switch result {
@@ -988,6 +1040,23 @@ final class PasskeyManager: ObservableObject {
         )
     }
 
+    /// The passkey a new bundle of the bound workspace's key is wrapped
+    /// under, given the registry state read for it, or nil when none may be
+    /// made and none is known.
+    private func passkeySource(registry state: KeyState?) -> PasskeySource? {
+        guard let userId = Clerk.shared.user?.id else { return nil }
+        let listed = listedWorkspaces ?? []
+        let required = [userId] + listed.map { ChatWorkspaceStore.scoped(userId, workspace: $0) }
+        let unlisted = ChatWorkspaceStore.opened(userId: userId).filter { !listed.contains($0) }
+        let others = unlisted.flatMap { KnownPasskeys.credentialIds(owner: ChatWorkspaceStore.scoped(userId, workspace: $0)) ?? [] }
+        return PasskeySource.choose(
+            localCredentialId: localCredentialId,
+            requiredRegistries: required.map { KnownPasskeys.credentialIds(owner: $0) },
+            otherCredentialIds: others + (state.map { $0.bundles.values.map(\.credentialId).sorted() } ?? []),
+            workspacesListed: listedWorkspaces != nil
+        )
+    }
+
     private func applyPasskeyAvailability(
         state: KeyState,
         localKeyId: String?
@@ -1014,7 +1083,7 @@ final class PasskeyManager: ObservableObject {
         setDismissedRecoveryKeyId(nil)
         UserDefaults.standard.set(
             remoteKeyId,
-            forKey: Constants.StorageKeys.Secret.passkeyEnclaveKeyId
+            forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyEnclaveKeyId)
         )
     }
 
@@ -1149,7 +1218,7 @@ final class PasskeyManager: ObservableObject {
     /// persisted separately by `PasskeyService` after a successful
     /// WebAuthn ceremony, gated on `.platform` attachment.
     private func persistEnclaveKeyId(_ keyIdHex: String) {
-        UserDefaults.standard.set(keyIdHex, forKey: Constants.StorageKeys.Secret.passkeyEnclaveKeyId)
+        UserDefaults.standard.set(keyIdHex, forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyEnclaveKeyId))
         // A successful unlock clears any prior skip so a future genuine
         // mismatch can prompt again.
         pendingRecoveryKeyId = nil
@@ -1157,7 +1226,7 @@ final class PasskeyManager: ObservableObject {
     }
 
     private func cachedKeyIdHex() -> String? {
-        UserDefaults.standard.string(forKey: Constants.StorageKeys.Secret.passkeyEnclaveKeyId)
+        UserDefaults.standard.string(forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyEnclaveKeyId))
     }
 
     // MARK: - Periodic Key Check

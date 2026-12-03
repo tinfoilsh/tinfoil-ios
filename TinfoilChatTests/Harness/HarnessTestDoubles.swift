@@ -91,11 +91,15 @@ actor ScriptedCredentials: HarnessCredentials {
     var identities: [String?]
     var anonymousKeys: [String]
     var access: [Result<String, HarnessError>]
+    /// The chat access last minted for the workspace, which a request
+    /// carries while new access is refused.
+    var gate: String?
 
-    init(identities: [String?] = [], anonymousKeys: [String] = [], access: [Result<String, HarnessError>] = []) {
+    init(identities: [String?] = [], anonymousKeys: [String] = [], access: [Result<String, HarnessError>] = [], gate: String? = nil) {
         self.identities = identities
         self.anonymousKeys = anonymousKeys
         self.access = access
+        self.gate = gate
     }
 
     func identity(refresh: Bool) async throws -> String? {
@@ -119,6 +123,14 @@ actor ScriptedCredentials: HarnessCredentials {
             throw HarnessError(code: HarnessErrorCode.connection, message: "unscripted", action: .stop)
         }
         return try access.removeFirst().get()
+    }
+
+    func workspaceGate() async -> String? {
+        gate
+    }
+
+    func forgetWorkspaceGate() async {
+        gate = nil
     }
 }
 

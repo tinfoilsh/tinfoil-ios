@@ -299,7 +299,7 @@ struct ChatListTests {
 }
 
 private struct NoControlPlane: ControlPlaneTransport {
-    func get(_ path: String, identity: String?) async throws -> ControlPlaneAnswer {
+    func get(_ path: String, query: [URLQueryItem], identity: String?) async throws -> ControlPlaneAnswer {
         Issue.record("the control plane was asked for \(path)")
         throw HarnessError(code: HarnessErrorCode.connection, message: "unexpected", action: .stop)
     }

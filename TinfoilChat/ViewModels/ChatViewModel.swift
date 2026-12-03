@@ -244,7 +244,11 @@ class ChatViewModel: ObservableObject {
     @Published var showDocumentScanner: Bool = false
     @Published var showMessageSheet: Bool = false
     @Published var showSidebarSettings: Bool = false
-    @Published var showCloudSyncOnboarding: Bool = false
+    @Published var showCloudSyncOnboarding: Bool = false {
+        didSet { if showCloudSyncOnboarding, !oldValue { cloudSyncOnboardingWorkspace = workspace?.orgId } }
+    }
+    /// The workspace whose key the cloud sync onboarding shown sets up.
+    private(set) var cloudSyncOnboardingWorkspace: String?
     @Published var cloudSyncOnboardingMode: CloudSyncOnboardingMode = .setup
     @Published var passkeySetupFailure: PasskeyFlowFailure?
     @Published var shouldExpandProjectsInSidebar: Bool = false
@@ -258,7 +262,13 @@ class ChatViewModel: ObservableObject {
     @Published var imageViewerImages: [Attachment] = []
     @Published var imageViewerIndex: Int = 0
     @Published var showImageViewer: Bool = false
-    @Published var showRateLimitPaywall: Bool = false
+    @Published private var rateLimitPaywallRequested = false
+    /// The paywall shows only where Premium is offered: never in an
+    /// organization's workspace.
+    var showRateLimitPaywall: Bool {
+        get { rateLimitPaywallRequested && offersUpgrade }
+        set { rateLimitPaywallRequested = newValue && offersUpgrade }
+    }
     @Published var actionFailure: ChatActionFailure?
     @Published var verifierView: VerifierView?
     @Published var shouldShowKeyImport: Bool = false
@@ -340,6 +350,21 @@ class ChatViewModel: ObservableObject {
     }
     @Published var rateLimit: RateLimitInfo?
 
+    // MARK: - Workspaces
+
+    /// The organization's workspace open, or nil for the user's personal
+    /// one.
+    @Published var workspace: ChatWorkspace?
+    /// The workspaces the user holds a seat in, as the control plane last
+    /// listed them.
+    @Published var workspaces: [ChatWorkspace] = []
+    /// The workspace open is being left for another, until the other's
+    /// session opens.
+    @Published var isSwitchingWorkspace = false
+    /// The organization that refused its seat while the workspace changed,
+    /// which the workspace open then leaves if it is that one.
+    var pendingSeatLoss: String?
+
     @Published var authManager: AuthManager? {
         didSet {
             if authManager !== oldValue { speechPlayer.stop() }
@@ -409,6 +434,11 @@ class ChatViewModel: ObservableObject {
         // returns and as the network does.
         observers.append(NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.retryClientSetupIfFailed() }
+            Task { await self?.refreshWorkspaces() }
+        })
+        observers.append(NotificationCenter.default.addObserver(forName: .chatSeatRequired, object: nil, queue: .main) { [weak self] notification in
+            let organization = notification.object as? String
+            Task { @MainActor in self?.leaveWorkspaceWithoutSeat(organization) }
         })
         AppConfig.shared.networkMonitor.$isConnected
             .dropFirst()
@@ -443,15 +473,18 @@ class ChatViewModel: ObservableObject {
     }
 
     var hasPremiumAccess: Bool {
-        PremiumProjectPolicy.hasAccess(isAuthenticated: authManager?.isAuthenticated == true, hasActiveSubscription: authManager?.hasActiveSubscription == true)
+        PremiumProjectPolicy.hasAccess(isAuthenticated: authManager?.isAuthenticated == true, hasActiveSubscription: authManager?.hasActiveSubscription == true, workspace: workspace)
     }
 
-    /// Opens the chat service for the current account, or for a signed-out
-    /// caller, replacing the session of the account before.
+    /// Opens the chat service for the current account, in the workspace it
+    /// last opened, or for a signed-out caller, replacing the session of the
+    /// account or workspace before.
     func openSession() async {
         let userId = currentUserId
-        if case .some(let opened) = sessionUserId, opened == userId, session != nil { return }
-        sessionUserId = .some(userId)
+        let workspace = userId.flatMap { ChatWorkspaceStore.selected(userId: $0) }
+        let owner = userId.map { ChatWorkspaceStore.scoped($0, workspace: workspace?.orgId) }
+        if case .some(let opened) = sessionUserId, opened == owner, session != nil { return }
+        sessionUserId = .some(owner)
         // The chat a signed-out caller had open stays open once it is the
         // account's.
         var keptOpenChatId: String?
@@ -486,27 +519,35 @@ class ChatViewModel: ObservableObject {
         verification = VerificationInfo(isVerifying: true)
         // The account's settings load with its key as the session opens,
         // before its sign-in runs.
-        if let userId { EncryptionService.shared.bind(userId: userId) }
+        if let userId {
+            bindWorkspaceStorage(userId: userId, workspace: workspace)
+            // The workspace's first chat is made where its settings say.
+            restoreStorageTab()
+        } else {
+            self.workspace = nil
+        }
         let account: HarnessAccount
         do {
-            account = try Self.makeAccount(userId: userId, authManager: authManager)
+            account = try Self.makeAccount(userId: userId, workspace: workspace, authManager: authManager)
         } catch {
             verification = VerificationInfo(error: error.localizedDescription)
             return
         }
-        let directory = userId.flatMap { try? DeviceThreadStore.directory(userId: $0) }
+        let directory = owner.flatMap { try? DeviceThreadStore.directory(userId: $0) }
         let store = DeviceThreadStore(directory: directory)
-        let session = ChatSession(account: account, device: store, cache: ChatListCache(directory: directory), receipts: RunReceiptStore(userId: userId))
+        let session = ChatSession(account: account, device: store, cache: ChatListCache(directory: directory), receipts: RunReceiptStore(userId: owner))
         self.session = session
         // The account's dictation is transcribed through it, and what an
         // earlier launch left of it is transcribed again.
-        dictation.open(store: userId.flatMap { try? DictationStore(userId: $0) }) { [weak account] recording, fileName in
+        dictation.open(store: owner.flatMap { try? DictationStore(userId: $0) }) { [weak account] recording, fileName in
             guard let account else { throw CancellationError() }
             return try await HarnessSpeech.transcribe(account, recording: recording, fileName: fileName, mimeType: Constants.Audio.recordingMimeType)
         }
         ProfileManager.shared.bind(account)
         KeyRegistry.shared.bind(account)
         await LinkMetadataService.shared.bind(account)
+        // A session opened meanwhile replaced this one.
+        guard self.session === session else { return }
         session.objectWillChange.sink { [weak self] _ in self?.sessionChanged() }.store(in: &sessionCancellables)
         session.$open.map(\.id).removeDuplicates().dropFirst().sink { [weak self] _ in
             self?.cancelFileDownload()
@@ -538,12 +579,19 @@ class ChatViewModel: ObservableObject {
             self?.session?.list.reload()
             Task { await self?.loadProjects() }
         }.store(in: &sessionCancellables)
-        await migrateMemoryChats(into: store)
+        // The chats a signed-out caller kept are the user's own, which their
+        // personal workspace keeps, whichever workspace opens.
+        if workspace == nil {
+            await migrateMemoryChats(into: store)
+        } else if let userId {
+            await migrateMemoryChats(into: DeviceThreadStore(directory: try? DeviceThreadStore.directory(userId: userId)))
+        }
+        guard self.session === session else { return }
         session.newChat(local: activeStorageTab == .local)
         session.list.reloadDevice()
         // The stored chats listed last time show while the account loads.
         session.list.reload()
-        if let keptOpenChatId { selectChat(id: keptOpenChatId, isLocalOnly: true) }
+        if let keptOpenChatId, workspace == nil { selectChat(id: keptOpenChatId, isLocalOnly: true) }
         do {
             try await account.refresh(credentials: true)
             guard self.session === session else { return }
@@ -559,12 +607,15 @@ class ChatViewModel: ObservableObject {
         Task { await upgradeOlderDeviceChats(session) }
     }
 
-    private static func makeAccount(userId: String?, authManager: AuthManager?) throws -> HarnessAccount {
+    private static func makeAccount(userId: String?, workspace: ChatWorkspace?, authManager: AuthManager?) throws -> HarnessAccount {
         let controlPlane = try URLSessionControlPlane()
         // The quota a mint reports goes to the account, which is made after
         // its chat access.
         let quota = MintedQuotaRelay()
-        let chatAccess = ChatAccessCache(controlPlane: controlPlane) { limit in
+        let owner = userId.map { ChatWorkspaceStore.scoped($0, workspace: workspace?.orgId) }
+        var gateStore: WorkspaceTokenStore?
+        if workspace != nil, let owner { gateStore = KeychainWorkspaceTokenStore(owner: owner) }
+        let chatAccess = ChatAccessCache(controlPlane: controlPlane, workspace: workspace?.orgId, gateStore: gateStore) { limit in
             Task { @MainActor in quota.account?.reportMintedRateLimit(limit) }
         }
         let credentials = HarnessCredentialProvider(
@@ -581,9 +632,10 @@ class ChatViewModel: ObservableObject {
             anonymousAccess: AnonymousAccessCache(controlPlane: controlPlane)
         )
         let transport = try SealedTransport()
-        let client = HarnessClient(credentials: credentials, transport: transport)
+        let client = HarnessClient(credentials: credentials, transport: transport, workspace: workspace?.orgId)
         let account = HarnessAccount(
-            userId: userId,
+            userId: owner,
+            workspace: workspace?.orgId,
             client: client,
             credentials: credentials,
             keyBytes: {
@@ -596,7 +648,7 @@ class ChatViewModel: ObservableObject {
                     return nil
                 }
             },
-            settings: DeviceProfileStorage(),
+            settings: DeviceProfileStorage(workspace: workspace?.orgId),
             cloudSync: SettingsManager.shared.isCloudSyncEnabled
         )
         quota.account = account
@@ -631,9 +683,10 @@ class ChatViewModel: ObservableObject {
     }
 
     /// Chats this device kept in the previous client's format are converted
-    /// once by the chat service, as they are listed.
+    /// once by the chat service, as they are listed. They were the personal
+    /// workspace's.
     private func upgradeOlderDeviceChats(_ session: ChatSession) async {
-        guard let userId = currentUserId else { return }
+        guard let userId = currentUserId, session.account.workspace == nil else { return }
         await LegacyDeviceChats.upgrade(userId: userId, account: session.account, into: session.device)
         guard self.session === session else { return }
         session.list.reloadDevice()
@@ -1498,7 +1551,7 @@ class ChatViewModel: ObservableObject {
     func switchStorageTab(to tab: ChatStorageTab) {
         guard tab != activeStorageTab, tab == .cloud || SettingsManager.shared.isLocalOnlyModeEnabled else { return }
         activeStorageTab = tab
-        UserDefaults.standard.set(tab.rawValue, forKey: Constants.StorageKeys.Settings.cloudSyncActiveTab)
+        UserDefaults.standard.set(tab.rawValue, forKey: SettingsManager.shared.workspaceKey(Constants.StorageKeys.Settings.cloudSyncActiveTab))
         let local = tab == .local
         let listed = local ? localSidebarSummaries : cloudSidebarSummaries
         if currentChat?.isBlankChat == false, let recent = listed.first(where: { isRootSidebarChat($0) && !$0.isBlankChat }) {
@@ -1835,7 +1888,7 @@ class ChatViewModel: ObservableObject {
     /// A free account that used up its requests is offered an upgrade
     /// instead of sending.
     private var needsUpgradeToSend: Bool {
-        guard let rateLimit, rateLimit.kind == .freeDaily, rateLimit.exhausted else { return false }
+        guard offersUpgrade, let rateLimit, rateLimit.kind == .freeDaily, rateLimit.exhausted else { return false }
         return authManager?.hasActiveSubscription != true
     }
 
@@ -2165,6 +2218,9 @@ extension Notification.Name {
     /// A request failed with an error that asks to sign in again: an account
     /// left without a session has to sign in again.
     static let chatAuthenticationRequired = Notification.Name("tinfoil.chatAuthenticationRequired")
+    /// An organization refused the user's seat in its workspace, which the
+    /// app leaves. The notification's object is the organization's id.
+    static let chatSeatRequired = Notification.Name("tinfoil.chatSeatRequired")
 }
 
 /// Hands the quota a mint reports to the account it is for.

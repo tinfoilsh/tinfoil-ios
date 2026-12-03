@@ -4,8 +4,24 @@ import Testing
 
 /// A control plane that issues one free key.
 private struct FreeKeyControlPlane: ControlPlaneTransport {
-    func get(_ path: String, identity: String?) async throws -> ControlPlaneAnswer {
+    func get(_ path: String, query: [URLQueryItem], identity: String?) async throws -> ControlPlaneAnswer {
         let body = #"{"key":"free_test","is_free_tier":true,"expires_at":"2999-01-01T00:00:00Z"}"#
+        return ControlPlaneAnswer(status: 200, headers: [:], body: Data(body.utf8))
+    }
+}
+
+/// A control plane that mints a chat token for an organization's workspace,
+/// and only for that organization.
+private struct WorkspaceTokenControlPlane: ControlPlaneTransport {
+    let organization: String
+
+    func get(_ path: String, query: [URLQueryItem], identity: String?) async throws -> ControlPlaneAnswer {
+        guard path == Constants.API.SessionToken.chatPath,
+              query == [URLQueryItem(name: Constants.API.SessionToken.workspaceQuery, value: organization)] else {
+            Issue.record("a workspace asked for access other than its organization's chat token: \(path) \(query)")
+            throw HarnessError(code: HarnessErrorCode.connection, message: "unexpected", action: .stop)
+        }
+        let body = #"{"key":"tok_org","is_free_tier":false,"expires_at":"2999-01-01T00:00:00Z"}"#
         return ControlPlaneAnswer(status: 200, headers: [:], body: Data(body.utf8))
     }
 }
@@ -33,6 +49,7 @@ private let sessionAnswer: [String: Any] = [
 @MainActor
 private func makeAccount(
     userId: String?,
+    workspace: String? = nil,
     answers: [ScriptedTransport.Answer],
     key: HeldKey? = nil,
     settings: MemoryProfileStorage = MemoryProfileStorage(),
@@ -41,17 +58,23 @@ private func makeAccount(
 ) -> (account: HarnessAccount, transport: ScriptedTransport) {
     let key = key ?? HeldKey()
     let transport = ScriptedTransport(answers)
-    let controlPlane = FreeKeyControlPlane()
+    let controlPlane: ControlPlaneTransport
+    if let workspace {
+        controlPlane = WorkspaceTokenControlPlane(organization: workspace)
+    } else {
+        controlPlane = FreeKeyControlPlane()
+    }
     // An account whose session ended still holds the token last issued, and
     // is issued no other.
     let credentials = HarnessCredentialProvider(
         identity: { refresh in userId == nil || (refresh && sessionEnded) ? nil : "jwt" },
-        chatAccess: ChatAccessCache(controlPlane: controlPlane) { _ in },
+        chatAccess: ChatAccessCache(controlPlane: controlPlane, workspace: workspace) { _ in },
         anonymousAccess: AnonymousAccessCache(controlPlane: controlPlane)
     )
-    let client = HarnessClient(credentials: credentials, transport: transport, languages: { ["en"] })
+    let client = HarnessClient(credentials: credentials, transport: transport, workspace: workspace, languages: { ["en"] })
     let account = HarnessAccount(
         userId: userId,
+        workspace: workspace,
         client: client,
         credentials: credentials,
         keyBytes: {
@@ -519,5 +542,53 @@ struct HarnessAccountTests {
 
         #expect(await transport.requests.count == sent)
         #expect(account.profile["customPromptPresets"] == nil)
+    }
+
+    /// A chat service that ignores the workspace serves the user's personal
+    /// account instead, whose data the workspace must never show or change.
+    @Test func aWorkspaceAsksNothingOfASessionServingAnotherAccount() async throws {
+        var personal = sessionAnswer
+        personal["user"] = ["id": "user-1", "anonymous": false] as [String: Any]
+        let (account, transport) = makeAccount(userId: "user-1~org_b", workspace: "org_b", answers: [Answers.json(personal)])
+
+        do {
+            let _: RawJSON = try await account.post(.changes, keyless: true)
+            Issue.record("the workspace asked a session serving another account")
+        } catch {
+            #expect((error as? HarnessError)?.code == HarnessErrorCode.workspaceMismatch)
+        }
+
+        #expect(await transport.requests.map(\.route) == [.session])
+        #expect(account.session == nil)
+        account.dispose()
+    }
+
+    @Test func aWorkspaceAsksAboutItsDataOnceItsSessionNamesIt() async throws {
+        var workspace = sessionAnswer
+        workspace["user"] = ["id": "user-1", "anonymous": false, "org": "org_b"] as [String: Any]
+        let (account, transport) = makeAccount(userId: "user-1~org_b", workspace: "org_b", answers: [
+            Answers.json(workspace), Answers.json(["chats": "1", "profile": "1", "projects": "1"]),
+        ])
+
+        let _: RawJSON = try await account.post(.changes, keyless: true)
+
+        let requests = await transport.requests
+        #expect(requests.map(\.route) == [.session, .changes])
+        #expect(requests.allSatisfy { $0.headers[HarnessHeader.workspace] == "org_b" && $0.headers[HarnessHeader.inferenceKey] == "tok_org" })
+        account.dispose()
+    }
+
+    @Test func aPersonalSessionNamingAWorkspaceIsRefused() async throws {
+        var workspace = sessionAnswer
+        workspace["user"] = ["id": "user-1", "anonymous": false, "org": "org_b"] as [String: Any]
+        let (account, _) = makeAccount(userId: "user-1", answers: [Answers.json(workspace)])
+
+        do {
+            try await account.refresh()
+            Issue.record("a personal account took a session naming a workspace")
+        } catch {
+            #expect((error as? HarnessError)?.code == HarnessErrorCode.workspaceMismatch)
+        }
+        #expect(account.session == nil)
     }
 }

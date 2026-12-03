@@ -148,6 +148,9 @@ enum HarnessHeader {
     /// Names the last event of a run a client applied, which following the
     /// run resumes after.
     static let lastEventId = "Last-Event-ID"
+    /// Names the organization whose workspace a signed-in caller acts in.
+    /// Without it the caller acts in their personal workspace.
+    static let workspace = "X-Tinfoil-Workspace"
 }
 
 /// Every widget the harness declares is named with this prefix.
@@ -201,6 +204,9 @@ enum HarnessErrorCode {
     /// The request needs the chat access the client mints, which it lacked
     /// or which expired.
     static let credentialRequired = "CREDENTIAL_REQUIRED"
+    /// The caller's seat in the organization whose workspace the request
+    /// named is no longer active: the client leaves the workspace.
+    static let seatRequired = "SEAT_REQUIRED"
 
     // The codes of errors this client meets on its own, which the harness
     // never sends.
@@ -224,6 +230,9 @@ enum HarnessErrorCode {
     /// The chat ends on a reply that did not finish or on a message no reply
     /// answers.
     static let unfinishedReply = "UNFINISHED_REPLY"
+    /// The session the chat service opened serves another workspace than
+    /// the one the client asked for.
+    static let workspaceMismatch = "WORKSPACE_MISMATCH"
 }
 
 /// A list of values the protocol leaves open to values a later harness

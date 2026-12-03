@@ -68,9 +68,10 @@ struct HarnessClientTests {
     private static func client(
         _ transport: ScriptedTransport,
         _ credentials: ScriptedCredentials,
+        workspace: String? = nil,
         languages: [String] = ["fr-CA", "en"]
     ) -> HarnessClient {
-        HarnessClient(credentials: credentials, transport: transport, languages: { languages })
+        HarnessClient(credentials: credentials, transport: transport, workspace: workspace, languages: { languages })
     }
 
     private static func failure(_ body: () async throws -> Void) async -> HarnessError? {
@@ -95,8 +96,85 @@ struct HarnessClientTests {
         #expect(request.headers["Accept-Language"] == "fr-CA,en")
         #expect(request.headers["Content-Type"] == "application/json")
         #expect(request.headers[HarnessHeader.instance] == nil)
+        #expect(request.headers[HarnessHeader.workspace] == nil)
         #expect(String(decoding: request.body, as: UTF8.self) == #"{"threadId":"t"}"#)
         #expect(await credentials.calls == [.identity(refresh: false), .chatAccess(identity: "clerk-jwt", refresh: false)])
+    }
+
+    @Test func aWorkspaceRequestNamesItsOrganizationAndCarriesItsChatAccess() async throws {
+        let transport = ScriptedTransport([Self.json(200, #"{"ok":true}"#)])
+        let credentials = ScriptedCredentials(identities: ["clerk-jwt"], access: [.success("org-token")])
+        let _: Ok = try await Self.client(transport, credentials, workspace: "org_b").post(.list, Input(threadId: "t"))
+        let request = try #require(await transport.requests.first)
+        #expect(request.headers[HarnessHeader.workspace] == "org_b")
+        #expect(request.headers[HarnessHeader.inferenceKey] == "org-token")
+        #expect(request.headers["Authorization"] == "Bearer clerk-jwt")
+    }
+
+    /// A workspace at its hourly cap is still read with the chat access last
+    /// minted for it.
+    @Test func aWorkspaceAtItsCapIsReadWithTheAccessLastMintedForIt() async throws {
+        let quota = HarnessError(code: HarnessErrorCode.quotaExhausted, message: "hourly cap", action: .wait, status: 429)
+        let transport = ScriptedTransport([Self.json(200, #"{"ok":true}"#)])
+        let credentials = ScriptedCredentials(identities: ["jwt"], access: [.failure(quota)], gate: "expired-org-token")
+        let _: Ok = try await Self.client(transport, credentials, workspace: "org_b").post(.list, Input(threadId: "t"))
+        let request = try #require(await transport.requests.first)
+        #expect(request.headers[HarnessHeader.inferenceKey] == "expired-org-token")
+        #expect(request.headers[HarnessHeader.workspace] == "org_b")
+    }
+
+    /// A request that needs fresh chat access, which the harness refuses the
+    /// access last minted for, fails with the control plane's refusal.
+    @Test func aWorkspaceRequestNeedingFreshAccessAtItsCapFailsWithTheRefusal() async throws {
+        let quota = HarnessError(code: HarnessErrorCode.quotaExhausted, message: "hourly cap", action: .wait, status: 429)
+        let transport = ScriptedTransport([Self.refusal(401, code: "CREDENTIAL_REQUIRED", action: "reauthenticate")])
+        let credentials = ScriptedCredentials(identities: ["jwt"], access: [.failure(quota)], gate: "expired-org-token")
+        let error = await Self.failure { let _: Ok = try await Self.client(transport, credentials, workspace: "org_b").post(.turn, Input(threadId: "t")) }
+        #expect(error == quota)
+        #expect(await transport.requests.count == 1)
+    }
+
+    /// A request that needs no chat access goes without it in the personal
+    /// workspace, but never in an organization's: not before any access was
+    /// minted for it, and not once its seat is refused.
+    @Test func aWorkspaceRequestIsNotSentWithoutAccessMintedForIt() async throws {
+        let seat = HarnessError(code: HarnessErrorCode.seatRequired, message: "no seat", action: .stop, status: 402)
+        let quota = HarnessError(code: HarnessErrorCode.quotaExhausted, message: "hourly cap", action: .wait, status: 429)
+        for (refusal, gate) in [(seat, "org-token" as String?), (quota, nil)] {
+            let transport = ScriptedTransport([])
+            let credentials = ScriptedCredentials(identities: ["jwt"], access: [.failure(refusal)], gate: gate)
+            let error = await Self.failure { let _: Ok = try await Self.client(transport, credentials, workspace: "org_b").post(.list, Input(threadId: "t")) }
+            #expect(error == refusal)
+            #expect(await transport.requests.isEmpty)
+        }
+    }
+
+    /// A run refused its workspace's seat takes the access minted for the
+    /// workspace away, as a refused request does; another refusal keeps it.
+    @Test func aRunRefusedItsSeatTakesTheWorkspacesAccessAway() async throws {
+        let credentials = ScriptedCredentials(gate: "org-token")
+        let client = Self.client(ScriptedTransport([]), credentials, workspace: "org_b")
+        await client.noteRunRefusal(HarnessErrorBody(code: HarnessErrorCode.quotaExhausted, message: "hourly cap", action: .wait))
+        #expect(await credentials.gate == "org-token")
+        await client.noteRunRefusal(HarnessErrorBody(code: HarnessErrorCode.seatRequired, message: "no seat", action: .stop))
+        #expect(await credentials.gate == nil)
+    }
+
+    @Test func aWorkspaceNoOrganizationsIdNamesIsNeverAsked() async throws {
+        let transport = ScriptedTransport([])
+        let credentials = ScriptedCredentials(identities: ["jwt"], access: [.success("org-token")])
+        let error = await Self.failure { let _: Ok = try await Self.client(transport, credentials, workspace: "org_b\r\nX-Other: 1").post(.list, Input(threadId: "t")) }
+        #expect(error == HarnessError.invalidWorkspace)
+        #expect(await transport.requests.isEmpty)
+    }
+
+    @Test func aWorkspaceIsNeverOpenedSignedOut() async throws {
+        let transport = ScriptedTransport([])
+        let credentials = ScriptedCredentials(identities: [nil], anonymousKeys: ["free_1"])
+        let error = await Self.failure { let _: Ok = try await Self.client(transport, credentials, workspace: "org_b").post(.session, Input(threadId: "t")) }
+        #expect(error == HarnessError.unauthenticated)
+        #expect(await transport.requests.isEmpty)
+        #expect(await credentials.calls == [.identity(refresh: false)])
     }
 
     @Test func aSignedOutRequestCarriesAFreeKeyAndNoChatAccess() async throws {

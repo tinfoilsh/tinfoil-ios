@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 /// A control plane answer, as the caches read it.
 struct ControlPlaneAnswer: Sendable {
@@ -18,7 +19,13 @@ struct ControlPlaneAnswer: Sendable {
 /// Fetches from the control plane, which is public HTTPS rather than an
 /// enclave. A bearer identity is sent when given.
 protocol ControlPlaneTransport: Sendable {
-    func get(_ path: String, identity: String?) async throws -> ControlPlaneAnswer
+    func get(_ path: String, query: [URLQueryItem], identity: String?) async throws -> ControlPlaneAnswer
+}
+
+extension ControlPlaneTransport {
+    func get(_ path: String, identity: String?) async throws -> ControlPlaneAnswer {
+        try await get(path, query: [], identity: identity)
+    }
 }
 
 struct URLSessionControlPlane: ControlPlaneTransport {
@@ -39,8 +46,13 @@ struct URLSessionControlPlane: ControlPlaneTransport {
         session = URLSession(configuration: configuration, delegate: RedirectRefusal.shared, delegateQueue: nil)
     }
 
-    func get(_ path: String, identity: String?) async throws -> ControlPlaneAnswer {
-        var request = URLRequest(url: origin.appendingPathComponent(path))
+    func get(_ path: String, query: [URLQueryItem], identity: String?) async throws -> ControlPlaneAnswer {
+        var components = URLComponents(url: origin.appendingPathComponent(path), resolvingAgainstBaseURL: false)
+        if !query.isEmpty { components?.queryItems = query }
+        guard let url = components?.url else {
+            throw HarnessError(code: HarnessErrorCode.configuration, message: "The control plane request could not be made.", action: .stop)
+        }
+        var request = URLRequest(url: url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         if let identity { request.setValue("Bearer \(identity)", forHTTPHeaderField: "Authorization") }
         let (data, response) = try await session.data(for: request)
@@ -78,10 +90,46 @@ enum ControlPlaneQuota {
     }
 }
 
+/// Where an organization's workspace keeps the chat token last minted for
+/// it between launches.
+protocol WorkspaceTokenStore: Sendable {
+    func load() -> String?
+    func save(_ token: String?)
+}
+
+/// A workspace's last chat token in the keychain, under the workspace's
+/// account on this device.
+struct KeychainWorkspaceTokenStore: WorkspaceTokenStore {
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TinfoilChat", category: "Harness")
+
+    let owner: String
+
+    private var key: String { Constants.Harness.ChatAccess.workspaceTokenKeyPrefix + owner }
+
+    func load() -> String? {
+        (try? KeychainHelper.shared.loadString(for: key)) ?? nil
+    }
+
+    /// The cache holds the current token in memory either way, so a keychain
+    /// failure is only logged.
+    func save(_ token: String?) {
+        if let token {
+            do {
+                try KeychainHelper.shared.save(token, for: key)
+            } catch {
+                Self.logger.error("Failed to keep a workspace's chat token: \(error, privacy: .public)")
+            }
+        } else if !KeychainHelper.shared.delete(for: key) {
+            Self.logger.error("Failed to remove a workspace's chat token")
+        }
+    }
+}
+
 /// The chat access a signed-in account's harness requests carry: a
 /// subscriber's chat token, or the account's free key. The app mints it from
 /// the control plane, as the account's own client, and the harness verifies
-/// it.
+/// it. In an organization's workspace it is only ever a chat token minted
+/// for the organization, which the user's seat there grants.
 actor ChatAccessCache {
     struct Credential: Sendable {
         let key: String
@@ -90,6 +138,9 @@ actor ChatAccessCache {
     }
 
     private let controlPlane: ControlPlaneTransport
+    /// The organization whose workspace the access is for, or nil for the
+    /// personal workspace.
+    private let workspace: String?
     private let onRateLimit: @Sendable (HarnessRateLimit) -> Void
     private let now: @Sendable () -> Date
     private var cached: Credential?
@@ -99,15 +150,45 @@ actor ChatAccessCache {
     /// does not, so an account at its hourly cap does not ask with every
     /// request.
     private var refused: (error: HarnessError, until: Date)?
+    /// In a workspace, the chat token last minted for it, expired or not,
+    /// which the harness takes on a request that needs no chat access of its
+    /// own: while new access is refused, as at the workspace's hourly cap,
+    /// it still reads the workspace. Only a refused seat or a suspension
+    /// takes it away.
+    private var gate: String?
+    private let gateStore: WorkspaceTokenStore?
 
     init(
         controlPlane: ControlPlaneTransport,
+        workspace: String? = nil,
+        gateStore: WorkspaceTokenStore? = nil,
         onRateLimit: @escaping @Sendable (HarnessRateLimit) -> Void,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.controlPlane = controlPlane
+        self.workspace = workspace
+        self.gateStore = gateStore
         self.onRateLimit = onRateLimit
         self.now = now
+        gate = workspace == nil ? nil : gateStore?.load()
+    }
+
+    /// The chat token last minted for the workspace, expired or not; nil in
+    /// the personal workspace and before one was minted.
+    func workspaceGate() -> String? {
+        gate
+    }
+
+    /// The workspace's seat was refused: the token minted for it goes too.
+    func forgetGate() {
+        cached = nil
+        setGate(nil)
+    }
+
+    private func setGate(_ token: String?) {
+        guard workspace != nil, gate != token else { return }
+        gate = token
+        gateStore?.save(token)
     }
 
     /// The access held, minted again once it enters its renewal window, or
@@ -155,12 +236,17 @@ actor ChatAccessCache {
     }
 
     private func mint(identity: String, generation: Int) async throws -> Credential {
-        var answer = try await controlPlane.get(Constants.API.SessionToken.chatPath, identity: identity)
+        if let workspace, !ChatWorkspace.isOrganizationId(workspace) { throw HarnessError.invalidWorkspace }
+        let query = workspace.map { [URLQueryItem(name: Constants.API.SessionToken.workspaceQuery, value: $0)] } ?? []
+        var answer = try await controlPlane.get(Constants.API.SessionToken.chatPath, query: query, identity: identity)
         try superseded(generation)
         var kind = RateLimitKind.hourly
         // Only a missing subscription falls back to the free key: a capped or
         // suspended subscriber must not be downgraded around its limit.
         if answer.status == Constants.Harness.ChatAccess.subscriptionRequiredStatus {
+            // The free key is the personal workspace's: a workspace refused
+            // its seat has no access at all.
+            if workspace != nil { throw seatRefused(answer) }
             if cached?.kind == .hourly { cached = nil }
             answer = try await controlPlane.get(Constants.Harness.ChatAccess.freeKeyPath, identity: identity)
             try superseded(generation)
@@ -169,6 +255,7 @@ actor ChatAccessCache {
         let value = answer.json
         guard (200..<300).contains(answer.status) else { throw refuse(answer, value) }
         guard let key = value["key"] as? String, !key.isEmpty,
+              workspace == nil || (value["is_free_tier"] as? Bool != true && !key.hasPrefix(Constants.Harness.ChatAccess.freeKeyPrefix)),
               let expiresAt = (value["expires_at"] as? String).flatMap(Self.date(of:)), expiresAt > now() else {
             throw HarnessError(code: HarnessErrorCode.upstreamRefused, message: "Tinfoil returned invalid chat access. Please try again.", action: .retry)
         }
@@ -176,11 +263,28 @@ actor ChatAccessCache {
         refused = nil
         let credential = Credential(key: key, expiresAt: expiresAt, kind: kind)
         cached = credential
+        setGate(key)
         return credential
     }
 
     private func superseded(_ generation: Int) throws {
         if generation != self.generation { throw CancellationError() }
+    }
+
+    /// The refusal of a workspace whose seat is no longer active, which
+    /// takes the access held away and stands until the access is asked for
+    /// again.
+    private func seatRefused(_ answer: ControlPlaneAnswer) -> HarnessError {
+        cached = nil
+        setGate(nil)
+        let error = HarnessError(
+            code: HarnessErrorCode.seatRequired,
+            message: "Your organization's Tinfoil Chat seat is no longer active.",
+            action: .stop,
+            status: answer.status
+        )
+        refused = (error, now().addingTimeInterval(Constants.Harness.ChatAccess.refusalFallbackSeconds))
+        return error
     }
 
     /// The refusal a control plane answer means, kept until it says to retry.
@@ -237,6 +341,7 @@ actor ChatAccessCache {
             ), status: answer.status)
         }
         if answer.status == access.forbiddenStatus || error.code == HarnessErrorCode.quotaExhausted { cached = nil }
+        if answer.status == access.forbiddenStatus { setGate(nil) }
         if let until, until > now() { refused = (error, until) }
         return error
     }
@@ -353,6 +458,14 @@ final class HarnessCredentialProvider: HarnessCredentials {
 
     func chatAccess(identity: String, refresh: Bool) async throws -> String {
         try await chatAccess.get(identity: identity, refresh: refresh)
+    }
+
+    func workspaceGate() async -> String? {
+        await chatAccess.workspaceGate()
+    }
+
+    func forgetWorkspaceGate() async {
+        await chatAccess.forgetGate()
     }
 
     /// Mints the account's chat access again, as when its subscription

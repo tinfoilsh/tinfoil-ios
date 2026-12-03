@@ -66,6 +66,7 @@ struct ChatSidebar: View, Equatable {
     @State private var isProjectsExpanded: Bool = false
     @State private var isChatsExpanded: Bool = true
     @State private var showArtifacts: Bool = false
+    @State private var showWorkspaceSwitcher: Bool = false
     @State private var chatSearchTerm: String = ""
     @StateObject private var chatSearch = ChatSearchController()
     @ObservedObject private var settings = SettingsManager.shared
@@ -143,7 +144,7 @@ struct ChatSidebar: View, Equatable {
     }
 
     private var searchUserId: String? {
-        authManager.localUserId
+        viewModel.workspaceOwnerId
     }
 
     // Timer to update relative time strings
@@ -410,6 +411,12 @@ struct ChatSidebar: View, Equatable {
             Divider()
                 .background(Color.gray.opacity(0.3))
 
+            if viewModel.showsWorkspaceSwitcher {
+                workspaceButton
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+            }
+
             settingsButton
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
@@ -417,6 +424,54 @@ struct ChatSidebar: View, Equatable {
                 .safeAreaPadding(.bottom)
         }
         .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    /// The workspace open, which opens the list of the user's workspaces.
+    private var workspaceButton: some View {
+        let name = viewModel.workspace?.name ?? Constants.Workspaces.personalName
+        return Button {
+            showWorkspaceSwitcher = true
+        } label: {
+            HStack(spacing: Constants.Workspaces.switcherSpacing) {
+                Image(tinfoil: viewModel.workspace == nil ? .person : .building)
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                Text(name)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+                Spacer()
+                Image(tinfoil: .chevronUpDown)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Workspace: \(name)")
+        .accessibilityHint("Opens your workspaces")
+        .accessibilityAddTraits(.isButton)
+        .sheet(isPresented: $showWorkspaceSwitcher) {
+            NavigationStack {
+                WorkspaceSwitcherView(viewModel: viewModel) {
+                    showWorkspaceSwitcher = false
+                    withAnimation { isOpen = false }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button {
+                            showWorkspaceSwitcher = false
+                        } label: {
+                            Image(tinfoil: .xmark)
+                        }
+                        .accessibilityLabel("Close")
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
     }
 
     private var chatSearchField: some View {
@@ -886,10 +941,11 @@ struct ChatSidebar: View, Equatable {
     }
 
     /// Mirrors the webapp's sidebar upsell: hidden while auth is still
-    /// resolving or once the user has Premium; signed-out users are asked
+    /// resolving, once the user has Premium, or in an organization's
+    /// workspace; signed-out users are asked
     /// to create an account, signed-in free users to subscribe.
     private var upsellVariant: UpsellVariant? {
-        if authManager.isLoading || authManager.hasActiveSubscription { return nil }
+        if authManager.isLoading || authManager.hasActiveSubscription || !viewModel.offersUpgrade { return nil }
         return authManager.isAuthenticated ? .premium : .account
     }
 
