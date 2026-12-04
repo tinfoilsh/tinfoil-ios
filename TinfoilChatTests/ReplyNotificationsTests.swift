@@ -189,6 +189,33 @@ struct ReplyNotificationsTests {
     }
 }
 
+@Suite("Reply notification route")
+struct ReplyNotificationRouteTests {
+    private let personal = ReplyTarget(userId: "user-1", workspace: nil, threadId: "thread-1", projectId: "project-1")
+    private let organization = ReplyTarget(userId: "user-1", workspace: "org_a", threadId: "thread-2", projectId: nil)
+
+    @Test func aTapOpensTheChatInTheWorkspaceItWasAskedFrom() {
+        #expect(ReplyNotificationRoute(personal, userId: "user-1", workspace: nil) == .openChat(threadId: "thread-1", projectId: "project-1"))
+        #expect(ReplyNotificationRoute(organization, userId: "user-1", workspace: "org_a") == .openChat(threadId: "thread-2", projectId: nil))
+    }
+
+    @Test func aChatInAnotherWorkspaceOpensThatWorkspaceFirst() {
+        #expect(ReplyNotificationRoute(organization, userId: "user-1", workspace: nil) == .switchWorkspace("org_a"))
+        #expect(ReplyNotificationRoute(organization, userId: "user-1", workspace: "org_b") == .switchWorkspace("org_a"))
+        #expect(ReplyNotificationRoute(personal, userId: "user-1", workspace: "org_a") == .switchWorkspace(nil))
+    }
+
+    @Test func anotherAccountsChatOrAnUnknownTagOpensOnlyTheApp() throws {
+        #expect(ReplyNotificationRoute(personal, userId: "user-2", workspace: nil) == .openAppOnly)
+        #expect(ReplyNotificationRoute(organization, userId: "user-2", workspace: "org_a") == .openAppOnly)
+        #expect(ReplyNotificationRoute(personal, userId: nil, workspace: nil) == .openAppOnly)
+        let (defaults, remove) = try scratchDefaults()
+        defer { remove() }
+        let unknown = ReplyTagStore(defaults: defaults).target(of: ReplyTagStore.newTag())
+        #expect(ReplyNotificationRoute(unknown, userId: "user-1", workspace: nil) == .openAppOnly)
+    }
+}
+
 @Suite("Reply notification offer", .timeLimit(.minutes(1)))
 @MainActor
 struct ReplyNotificationOfferTests {

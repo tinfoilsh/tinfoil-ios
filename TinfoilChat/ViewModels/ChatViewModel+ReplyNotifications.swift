@@ -26,4 +26,27 @@ extension ChatViewModel {
             }
         }
     }
+
+    /// Opens the chat a reply notification was tapped for. A chat in another
+    /// of the account's workspaces opens once that workspace has, as the
+    /// action is asked again then. A tag this device does not know, or one
+    /// that names another account's chat, opens nothing but the app.
+    func openReplyChat(tag: String, afterSwitchingWorkspace switched: Bool) {
+        let target = ReplyNotifications.shared.tags.target(of: tag)
+        switch ReplyNotificationRoute(target, userId: currentUserId, workspace: workspace?.orgId) {
+        case .openAppOnly:
+            return
+        case .openChat(let threadId, let projectId):
+            guard session?.open.id != threadId else { return }
+            openSummaryChat(id: threadId, projectId: projectId, isLocalOnly: false)
+            requestNavigation(to: .chat)
+        case .switchWorkspace(let organization):
+            let destination = organization.flatMap { id in workspaces.first { $0.orgId == id && $0.active } }
+            guard !switched, organization == nil || destination != nil else { return }
+            Task {
+                await switchWorkspace(to: destination)
+                AppIntentCoordinator.shared.enqueue(.openReplyChat(tag: tag, switchedWorkspace: true))
+            }
+        }
+    }
 }

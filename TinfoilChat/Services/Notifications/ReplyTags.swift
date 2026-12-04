@@ -82,3 +82,28 @@ final class ReplyTagStore: @unchecked Sendable {
         defaults.set(data, forKey: Constants.StorageKeys.ReplyNotifications.tags)
     }
 }
+
+/// Where tapping a reply notification takes the user.
+enum ReplyNotificationRoute: Equatable {
+    case openChat(threadId: String, projectId: String?)
+    /// The workspace holding the chat opens first: an organization's, or the
+    /// personal one for nil.
+    case switchWorkspace(String?)
+    /// The app opens as it was: the tag is unknown or expired, or names
+    /// another account's chat.
+    case openAppOnly
+
+    /// Where a notification for the target takes the account signed in, in
+    /// the workspace open.
+    init(_ target: ReplyTarget?, userId: String?, workspace: String?) {
+        guard let target, let userId, target.userId == userId else {
+            self = .openAppOnly
+            return
+        }
+        guard target.workspace == workspace else {
+            self = .switchWorkspace(target.workspace)
+            return
+        }
+        self = .openChat(threadId: target.threadId, projectId: target.projectId)
+    }
+}

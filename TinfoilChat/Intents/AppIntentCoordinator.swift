@@ -20,14 +20,31 @@ final class AppIntentCoordinator: ObservableObject {
         case startDictation
         case showProjects
         case showFavorites
+        /// Opens the chat a reply notification was tapped for, once the
+        /// workspace holding it has opened if it had to.
+        case openReplyChat(tag: String, switchedWorkspace: Bool)
     }
 
     @Published private(set) var pendingActions: [Action] = []
+    /// When a notification last asked to open a chat. A chat the app opens on
+    /// its own as it returns does not replace that one.
+    private var chatRequestedAt: Date?
 
     private init() {}
 
     func enqueue(_ action: Action) {
         pendingActions.append(action)
+    }
+
+    /// A reply notification was tapped.
+    func openReplyChat(tag: String) {
+        chatRequestedAt = Date()
+        enqueue(.openReplyChat(tag: tag, switchedWorkspace: false))
+    }
+
+    /// Whether a notification asked to open a chat since the date.
+    func requestedChat(since date: Date) -> Bool {
+        chatRequestedAt.map { $0 >= date } ?? false
     }
 
     func peekNextAction() -> Action? {

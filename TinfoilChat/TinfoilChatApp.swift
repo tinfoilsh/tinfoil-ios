@@ -14,6 +14,7 @@ import UIKit
 import ClerkKit
 import FirebaseCore
 import FirebaseMessaging
+import UserNotifications
 
 @main
 struct TinfoilChatApp: App {
@@ -181,6 +182,9 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         signal(SIGPIPE, SIG_IGN)
 
         FirebasePush.shared.resumeRevocation()
+        // Set before launching ends, so a notification tapped to launch the
+        // app reaches it.
+        UNUserNotificationCenter.current().delegate = self
 
         return true
     }
@@ -211,6 +215,23 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didDiscardSceneSessions sceneSessions: Set<UISceneSession>) {
         // Called when the user discards a scene session
+    }
+}
+
+// MARK: - Notifications
+extension AppDelegate: UNUserNotificationCenterDelegate {
+    // A reply's notification shows while the app is open too, over its own
+    // chat as well.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let push = response.notification.request.content.userInfo
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              push[Constants.ReplyNotifications.typeKey] as? String == Constants.ReplyNotifications.replyReadyType,
+              let tag = push[Constants.ReplyNotifications.tagKey] as? String else { return }
+        await AppIntentCoordinator.shared.openReplyChat(tag: tag)
     }
 }
 
