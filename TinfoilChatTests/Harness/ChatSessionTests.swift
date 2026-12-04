@@ -767,6 +767,57 @@ struct ChatSessionTests {
         #expect(session.notifiableRun == nil)
     }
 
+    @Test func aReplyNotificationKeepsItsChatOnlyWhileTheChatServiceWillSendIt() async throws {
+        let (defaults, remove) = try scratchDefaults()
+        defer { remove() }
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(firstQuestionWindow)])
+        let session = fixture.session
+        #expect(try await session.openChat(threadId, local: false) == .opened)
+        let (release, ended) = AsyncStream<Void>.makeStream()
+        await fixture.transport.push(heldRun([
+            ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_3", "instance": "i"],
+            ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_6", "role": "assistant", "delta": "Half"],
+        ], then: [
+            ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_3", "metadata": [:]],
+        ], until: release))
+        let sending = Task { await session.send(TurnFields(kind: .send, content: "again")) }
+        for await state in session.controller.$view.values where state.messages.last?.id == "msg_6" { break }
+        let run = try #require(session.notifiableRun)
+        let tags = ReplyTagStore(defaults: defaults)
+        let devices = RecordingDevices()
+        let notifications = ReplyNotifications(push: FakePush(), devices: devices, tags: tags, defaults: defaults)
+        let target = ReplyTarget(userId: "user-1", workspace: nil, threadId: threadId, projectId: nil)
+        func notify(answer: @escaping ScriptedTransport.Answer) async throws -> (ReplyNotificationOutcome, String) {
+            await fixture.transport.push(answer)
+            let outcome = await notifications.notifyWhenReplyReady(target, isCurrent: { true }) { tag in
+                try await session.notifyWhenDone(run, tag: tag)
+            }
+            let request = try #require(await fixture.transport.requests.last)
+            #expect(request.route == .notify)
+            return (outcome, try #require(request.json["tag"] as? String))
+        }
+
+        let (confirmed, kept) = try await notify(answer: Answers.json([:]))
+        #expect(confirmed == .confirmed)
+        #expect(tags.target(of: kept) == target)
+        #expect(await devices.calls.first == .register(token: "fcm-token", userId: "user-1"))
+        // A run that is ending or over needs no notification, and one the
+        // chat service refused will send none: no push carries their tags.
+        for (answer, expected) in [
+            (Answers.refusal(404, code: HarnessErrorCode.runNotFound, action: "reload"), ReplyNotificationOutcome.unneeded),
+            (Answers.refusal(409, code: HarnessErrorCode.runInFlight, action: "reload"), .unneeded),
+            (Answers.refusal(503, code: HarnessErrorCode.upstreamRefused, action: "retry"), .failed),
+        ] {
+            let (outcome, tag) = try await notify(answer: answer)
+            #expect(outcome == expected)
+            #expect(tags.target(of: tag) == nil)
+        }
+        #expect(tags.target(of: kept) == target)
+
+        ended.yield(())
+        #expect(await sending.value)
+    }
+
     enum ChatPlace: CaseIterable { case stored, device, temporary }
 
     @Test(arguments: ChatPlace.allCases)

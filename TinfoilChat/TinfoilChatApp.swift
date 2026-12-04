@@ -12,6 +12,8 @@ import RevenueCat
 
 import UIKit
 import ClerkKit
+import FirebaseCore
+import FirebaseMessaging
 
 @main
 struct TinfoilChatApp: App {
@@ -178,7 +180,24 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         // Must be set after SentrySDK.start which installs its own signal handlers.
         signal(SIGPIPE, SIG_IGN)
 
+        FirebasePush.shared.resumeRevocation()
+
         return true
+    }
+
+    // MARK: Remote notifications
+
+    // Firebase does not swizzle the app delegate, so it is given the
+    // device's APNs token here.
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        if FirebaseApp.app() != nil {
+            Messaging.messaging().apnsToken = deviceToken
+        }
+        FirebasePush.shared.apnsRegistered()
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        FirebasePush.shared.apnsRegistrationFailed(error)
     }
 
     // MARK: UISceneSession Lifecycle

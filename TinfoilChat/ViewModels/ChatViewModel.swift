@@ -272,6 +272,9 @@ class ChatViewModel: ObservableObject {
         set { rateLimitPaywallRequested = newValue && offersUpgrade }
     }
     @Published var actionFailure: ChatActionFailure?
+    /// The offer above the composer to notify the user once the reply
+    /// streaming is ready.
+    let replyNotificationOffer = ReplyNotificationOffer()
     @Published var verifierView: VerifierView?
     @Published var shouldShowKeyImport: Bool = false
     @Published private(set) var isPasskeyRecoverySkipped: Bool = false

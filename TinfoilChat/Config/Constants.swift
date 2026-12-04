@@ -771,6 +771,37 @@ enum Constants {
         static let actionIconSize: CGFloat = 16
     }
 
+    /// The offer above the composer to notify the user once a reply that
+    /// streams for a while is ready, and the push notifications it sets up.
+    /// Mirrors the web app's StreamNotifyBanner.
+    enum ReplyNotifications {
+        /// Where the control plane keeps the devices it notifies for an
+        /// account.
+        static let devicesURL = URL(string: "\(API.baseURL)/api/notifications/devices")!
+        static let requestTimeoutSeconds: TimeInterval = 30
+        /// How long signing out waits for the control plane to forget this
+        /// device before it goes on without it.
+        static let unregisterTimeoutSeconds: TimeInterval = 5
+        /// How long a reply streams before the offer shows.
+        static let offerDelaySeconds: TimeInterval = 5
+        /// How long the offer says it will notify, or could not, before it
+        /// goes.
+        static let answerShownSeconds: TimeInterval = 4
+        /// How long a notification's tag opens its chat. One tapped later
+        /// opens the app.
+        static let tagRetentionSeconds: TimeInterval = 7 * 24 * 60 * 60
+        /// What a reply notification's push names itself, and its tag.
+        static let typeKey = "type"
+        static let replyReadyType = "reply-ready"
+        static let tagKey = "tag"
+        static let offerMessage = "Want to be notified when the reply is ready?"
+        static let confirmedMessage = "You'll be notified when the reply is ready."
+        static let failedMessage = "Notifications couldn't be enabled on this device."
+        static let notifyLabel = "Notify"
+        static let enablingLabel = "Enabling…"
+        static let dismissLabel = "Dismiss"
+    }
+
     enum WebApp {
         /// Chat export lives on the web app's cloud-sync settings tab.
         static let exportChatsURL = URL(string: "https://chat.tinfoil.sh/#settings/cloud-sync")!
@@ -860,6 +891,19 @@ enum Constants {
             /// Every organization's workspace opened on this device, by user,
             /// whose data signing out removes.
             static let openedPrefix = "tinfoil-workspace-opened-"
+        }
+
+        // MARK: - Reply notifications
+        enum ReplyNotifications {
+            /// The chat each reply notification opens, by the tag its push
+            /// carries.
+            static let tags = "tinfoil-reply-notifications-tags"
+            /// The FCM token this device registered with the control plane,
+            /// and the account it registered it for.
+            static let registeredDevice = "tinfoil-reply-notifications-device"
+            /// Whether Firebase holds a registration token of this device, and
+            /// whether that token is still to be deleted.
+            static let tokenState = "tinfoil-reply-notifications-token-state"
         }
 
         // MARK: - One-shot migration flags
