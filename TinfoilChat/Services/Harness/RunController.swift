@@ -538,6 +538,18 @@ final class RunController: ObservableObject {
         let _: RawJSON = try await account.post(.cancel, request, keyless: true, threadId: request.threadId)
     }
 
+    /// Asks the harness to have the account notified once a run ends, in a
+    /// push that carries the tag, and says whether it will be. A run that
+    /// ended, or is ending, as the request arrived needs no notification.
+    func notify(_ input: NotifyInput) async throws -> Bool {
+        do {
+            let _: RawJSON = try await account.post(.notify, input, keyless: true, threadId: input.threadId)
+            return true
+        } catch let error as HarnessError where error.code == HarnessErrorCode.runNotFound || error.code == HarnessErrorCode.runInFlight {
+            return false
+        }
+    }
+
     func markCanceled(_ messageIds: [String]) {
         if !messageIds.isEmpty { canceled.formUnion(messageIds) }
     }

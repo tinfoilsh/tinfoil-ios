@@ -30,6 +30,9 @@ typealias ListedArtifact = Components.Schemas.Artifact
 typealias ListedProject = Components.Schemas.ListedProject
 /// The fonts a profile can name for the conversation.
 typealias ChatFont = Components.Schemas.Profile.ChatFontPayload.Value1Payload
+/// A run whose end its caller asks to be notified of, under a tag the
+/// notification carries.
+typealias NotifyInput = Components.Schemas.NotifyInput
 
 /// The harness's routes. Every one is a POST.
 enum HarnessRoute: String, CaseIterable, Sendable {

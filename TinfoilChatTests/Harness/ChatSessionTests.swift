@@ -725,6 +725,76 @@ struct ChatSessionTests {
         #expect(!session.stopping)
     }
 
+    @Test func askingToBeNotifiedOfAReplyNamesItsRunToTheInstanceHoldingIt() async throws {
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(firstQuestionWindow)])
+        let session = fixture.session
+        #expect(try await session.openChat(threadId, local: false) == .opened)
+        let (release, ended) = AsyncStream<Void>.makeStream()
+        await fixture.transport.push(heldRun([
+            ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_3", "instance": "i"],
+            ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_6", "role": "assistant", "delta": "Half"],
+        ], then: [
+            ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_3", "metadata": [:]],
+        ], until: release))
+        let sending = Task { await session.send(TurnFields(kind: .send, content: "again")) }
+        for await state in session.controller.$view.values where state.messages.last?.id == "msg_6" { break }
+        let run = try #require(session.notifiableRun)
+        #expect(run == NotifiableRun(threadId: threadId, runId: "run_3"))
+
+        await fixture.transport.push(Answers.json([:]))
+        #expect(try await session.notifyWhenDone(run, tag: "tag_0123456789abcdef"))
+        let request = try #require(await fixture.transport.requests.last)
+        #expect(request.route == .notify)
+        #expect(request.headers[HarnessHeader.instance] == "i")
+        #expect(request.json["key"] as? String == Data(repeating: 7, count: 32).base64EncodedString())
+        #expect(request.json["threadId"] as? String == threadId)
+        #expect(request.json["runId"] as? String == "run_3")
+        #expect(request.json["tag"] as? String == "tag_0123456789abcdef")
+
+        // A run that is ending, or has ended, as the request arrives needs no
+        // notification, and the chat shows nothing of the refusal.
+        await fixture.transport.push(Answers.refusal(404, code: HarnessErrorCode.runNotFound, action: "reload"))
+        #expect(try await session.notifyWhenDone(run, tag: "tag_0123456789abcdef") == false)
+        await fixture.transport.push(Answers.refusal(409, code: HarnessErrorCode.runInFlight, action: "reload"))
+        #expect(try await session.notifyWhenDone(run, tag: "tag_0123456789abcdef") == false)
+        await fixture.transport.push(Answers.refusal(503, code: HarnessErrorCode.upstreamRefused, action: "retry"))
+        await #expect(throws: HarnessError.self) { try await session.notifyWhenDone(run, tag: "tag_0123456789abcdef") }
+        #expect(session.open.failure == nil)
+        #expect(session.state.status == .streaming)
+
+        ended.yield(())
+        #expect(await sending.value)
+        #expect(session.notifiableRun == nil)
+    }
+
+    enum ChatPlace: CaseIterable { case stored, device, temporary }
+
+    @Test(arguments: ChatPlace.allCases)
+    func onlyAStoredChatsReplyCanBeNotified(place: ChatPlace) async throws {
+        let fixture = Fixture(userId: "user-1", answers: [])
+        let session = fixture.session
+        session.newChat(local: place == .device)
+        if place == .temporary { session.setTemporary(true) }
+        let (release, ended) = AsyncStream<Void>.makeStream()
+        await fixture.transport.push { request in
+            let id = request.json["threadId"] as? String ?? ""
+            return try heldRun([
+                ["type": "RUN_STARTED", "threadId": id, "runId": "run_7", "instance": "i"],
+                ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_8", "role": "assistant", "delta": "Half"],
+            ], then: [
+                ["type": "RUN_FINISHED", "threadId": id, "runId": "run_7", "metadata": [:]],
+            ], until: release)(request)
+        }
+        let sending = Task { await session.send(TurnFields(kind: .send, content: "hello")) }
+        for await state in session.controller.$view.values where state.status == .streaming && state.messages.last?.id == "msg_8" { break }
+
+        #expect(session.notifiableRun?.runId == (place == .stored ? "run_7" : nil))
+
+        ended.yield(())
+        _ = await sending.value
+        #expect(session.notifiableRun == nil)
+    }
+
     @Test func aReplyTheModelRanOutOfRoomForIsNamedUntilAContinuationFinishesIt() async throws {
         let fixture = Fixture(userId: "user-1", answers: [Answers.json(firstQuestionWindow)])
         let session = fixture.session
@@ -852,6 +922,8 @@ struct ChatSessionTests {
         #expect(turn.json["kind"] as? String == "send")
         #expect(turn.json["content"] as? String == "third question")
         #expect(session.compacting)
+        // A compaction streams no reply to be notified of.
+        #expect(session.notifiableRun == nil)
         compacted.yield(())
         _ = await compacting.value
         #expect(!session.compacting)
