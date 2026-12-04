@@ -1807,6 +1807,49 @@ extension Components {
                 case queueId
             }
         }
+        /// A run, or a turn queued behind one, whose end its caller asks to be notified of.
+        ///
+        /// - Remark: Generated from `#/components/schemas/NotifyInput`.
+        internal struct NotifyInput: Codable, Hashable, Sendable {
+            /// The account's content key, base64. Absent for device chats.
+            ///
+            /// - Remark: Generated from `#/components/schemas/NotifyInput/key`.
+            internal var key: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/NotifyInput/threadId`.
+            internal var threadId: Components.Schemas.Identifier
+            /// The run, or the queueId of a turn still queued.
+            ///
+            /// - Remark: Generated from `#/components/schemas/NotifyInput/runId`.
+            internal var runId: Swift.String
+            /// An opaque value the client chose, which the notification carries. The client keeps which chat it stands for on its own device.
+            ///
+            /// - Remark: Generated from `#/components/schemas/NotifyInput/tag`.
+            internal var tag: Swift.String
+            /// Creates a new `NotifyInput`.
+            ///
+            /// - Parameters:
+            ///   - key: The account's content key, base64. Absent for device chats.
+            ///   - threadId:
+            ///   - runId: The run, or the queueId of a turn still queued.
+            ///   - tag: An opaque value the client chose, which the notification carries. The client keeps which chat it stands for on its own device.
+            internal init(
+                key: Swift.String? = nil,
+                threadId: Components.Schemas.Identifier,
+                runId: Swift.String,
+                tag: Swift.String
+            ) {
+                self.key = key
+                self.threadId = threadId
+                self.runId = runId
+                self.tag = tag
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case key
+                case threadId
+                case runId
+                case tag
+            }
+        }
         /// One event of a run.
         ///
         /// - Remark: Generated from `#/components/schemas/HarnessEvent`.

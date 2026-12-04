@@ -48,6 +48,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case browserResult = "/v1/threads/browser/result"
     case follow = "/v1/threads/follow"
     case cancel = "/v1/threads/cancel"
+    case notify = "/v1/threads/notify"
     case queueSend = "/v1/threads/queue/send"
     case queueRemove = "/v1/threads/queue/remove"
     case list = "/v1/threads/list"
@@ -96,7 +97,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     /// The routes about a chat's run, which go to the instance holding it.
     var aboutRun: Bool {
         switch self {
-        case .browserResult, .follow, .cancel, .queueSend, .queueRemove: return true
+        case .browserResult, .follow, .cancel, .notify, .queueSend, .queueRemove: return true
         default: return false
         }
     }
