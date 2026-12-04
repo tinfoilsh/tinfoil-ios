@@ -38,7 +38,7 @@ struct ControlPlaneNotificationDevices: NotificationDevices {
     @MainActor
     private static func identity(of userId: String) async throws -> String {
         guard Clerk.shared.user?.id == userId, let session = Clerk.shared.session else { throw DevicesError.notSignedIn }
-        let token = (try? await session.getToken()) ?? session.lastActiveToken?.jwt
+        let token = try await session.getToken()
         guard let token, !token.isEmpty, Clerk.shared.user?.id == userId, Clerk.shared.session?.id == session.id else {
             throw DevicesError.notSignedIn
         }
