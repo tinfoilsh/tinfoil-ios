@@ -300,7 +300,7 @@ struct ContentView: View {
             // before the next prompt, otherwise sendMessage's isLoading guard
             // would drop it.
             return chatViewModel.canSendInNewChat && (chatViewModel.hasChatAccess || !chatViewModel.isLoading)
-        case .newChat, .startDictation, .showProjects, .showFavorites:
+        case .newChat, .startDictation, .showProjects, .showFavorites, .openReplyChat:
             return true
         }
     }
@@ -333,6 +333,8 @@ struct ContentView: View {
             chatViewModel.requestNavigation(to: .projects)
         case .showFavorites:
             chatViewModel.requestNavigation(to: .favorites)
+        case .openReplyChat(let tag, let switchedWorkspace):
+            chatViewModel.openReplyChat(tag: tag, afterSwitchingWorkspace: switchedWorkspace)
         }
     }
 

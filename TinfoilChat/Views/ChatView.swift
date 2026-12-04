@@ -793,7 +793,7 @@ struct ChatContainer: View {
         switch request.destination {
         case .chat:
             sidebarNavigationRequest = nil
-            messageText = ""
+            if !request.keepsDraft { messageText = "" }
             withAnimation(.easeInOut(duration: 0.3)) {
                 isSidebarOpen = false
                 dragOffset = 0
@@ -821,10 +821,12 @@ struct ChatContainer: View {
         // 2. There are existing messages in the current chat
         // 3. User is authenticated (to avoid issues with unauthenticated state)
         // 4. No reply is still running in it, as a long research may be
+        // 5. No notification the user tapped to return asked for a chat
         if timeSinceBackground > backgroundTimeThreshold && 
            !viewModel.messages.isEmpty && 
            authManager.isAuthenticated &&
-           !viewModel.openChatHasLiveRun {
+           !viewModel.openChatHasLiveRun &&
+           !AppIntentCoordinator.shared.requestedChat(since: lastBackgroundTime) {
             viewModel.createNewChat()
             messageText = ""
         }

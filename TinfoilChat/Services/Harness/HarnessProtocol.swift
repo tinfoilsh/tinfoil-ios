@@ -30,6 +30,9 @@ typealias ListedArtifact = Components.Schemas.Artifact
 typealias ListedProject = Components.Schemas.ListedProject
 /// The fonts a profile can name for the conversation.
 typealias ChatFont = Components.Schemas.Profile.ChatFontPayload.Value1Payload
+/// A run whose end its caller asks to be notified of, under a tag the
+/// notification carries.
+typealias NotifyInput = Components.Schemas.NotifyInput
 
 /// The harness's routes. Every one is a POST.
 enum HarnessRoute: String, CaseIterable, Sendable {
@@ -48,6 +51,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case browserResult = "/v1/threads/browser/result"
     case follow = "/v1/threads/follow"
     case cancel = "/v1/threads/cancel"
+    case notify = "/v1/threads/notify"
     case queueSend = "/v1/threads/queue/send"
     case queueRemove = "/v1/threads/queue/remove"
     case list = "/v1/threads/list"
@@ -96,7 +100,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     /// The routes about a chat's run, which go to the instance holding it.
     var aboutRun: Bool {
         switch self {
-        case .browserResult, .follow, .cancel, .queueSend, .queueRemove: return true
+        case .browserResult, .follow, .cancel, .notify, .queueSend, .queueRemove: return true
         default: return false
         }
     }

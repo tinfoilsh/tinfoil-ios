@@ -14,6 +14,7 @@ struct ChatListView: View {
     let isLoading: Bool
     let onRequestSignIn: () -> Void
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
+    @ObservedObject private var replyNotifications = ReplyNotifications.shared
     @Binding var messageText: String
 
     @State private var isAtBottom = true
@@ -34,6 +35,19 @@ struct ChatListView: View {
 
     private var isCurrentChatReadOnly: Bool {
         viewModel.isCurrentChatSafeguardFlagged
+    }
+
+    private struct ReplyNotificationOffered: Equatable {
+        let run: NotifiableRun?
+        let offerable: Bool
+    }
+
+    /// The reply a notification can be offered for, and whether one may be.
+    private var replyNotificationOffered: ReplyNotificationOffered {
+        ReplyNotificationOffered(
+            run: viewModel.notifiableRun,
+            offerable: ReplyNotificationOffer.isOfferable(userId: viewModel.currentUserId, permissionDenied: replyNotifications.permissionDenied)
+        )
     }
 
     private var isShowingChatLoading: Bool {
@@ -174,6 +188,11 @@ struct ChatListView: View {
                         isDarkMode: isDarkMode,
                         onRemove: { viewModel.removeQueuedMessage(id: $0) }
                     )
+                    ReplyNotificationBannerView(
+                        offer: viewModel.replyNotificationOffer,
+                        isDarkMode: isDarkMode,
+                        onNotify: viewModel.requestReplyNotification
+                    )
                     MessageInputView(
                         messageText: $messageText,
                         viewModel: viewModel,
@@ -216,6 +235,15 @@ struct ChatListView: View {
         .task(id: viewModel.hasActiveStreams) {
             guard !viewModel.hasActiveStreams, authManager.isAuthenticated, !Task.isCancelled else { return }
             await authManager.safeguards.refresh()
+        }
+        .onChange(of: replyNotificationOffered, initial: true) { _, offered in
+            viewModel.replyNotificationOffer.follow(offered.run, offerable: offered.offerable)
+        }
+        // The user may turn the app's notifications on or off in Settings
+        // while it is away.
+        .task { await replyNotifications.refreshPermission() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            Task { await replyNotifications.refreshPermission() }
         }
         .onChange(of: isCurrentChatReadOnly, initial: true) { _, isReadOnly in
             guard isReadOnly else { return }

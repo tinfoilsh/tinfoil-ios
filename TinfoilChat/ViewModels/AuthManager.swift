@@ -504,6 +504,11 @@ class AuthManager: ObservableObject {
     }
 
     private func performAccountTeardown() async {
+        // Every sign-out ends here, also one without a session left, an
+        // account switch and an account's deletion: no notification of the
+        // account reaches this device any longer.
+        ReplyNotifications.shared.revoke()
+
         // Handle chat state BEFORE clearing auth so the view model can still
         // save the current chat (hasChatAccess depends on isAuthenticated).
         await chatViewModel?.handleSignOut()
@@ -535,9 +540,17 @@ class AuthManager: ObservableObject {
         userDataStore.clear()
     }
     
-    func signOut() async {
+    /// Signs the account out, unregistering this device for its
+    /// notifications first unless the account was deleted: the control
+    /// plane removes a deleted account's devices itself.
+    func signOut(unregisteringDevice: Bool) async {
         invalidateAccountLifecycle()
         safeguards.setUserId(nil)
+        // While the session that registered this device for notifications
+        // still works.
+        if unregisteringDevice, let localUserId {
+            await ReplyNotifications.shared.unregisterDevice(userId: localUserId)
+        }
         do {
             // If we have a Clerk instance, use it, otherwise fall back to Clerk.shared
             let clerk = self.clerk ?? Clerk.shared

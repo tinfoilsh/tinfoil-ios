@@ -31,6 +31,13 @@ struct OpenChat: Equatable {
     var onDevice: Bool { local || temporary }
 }
 
+/// A run streaming a stored chat's reply, whose end the account can be
+/// notified of.
+struct NotifiableRun: Hashable, Sendable {
+    let threadId: String
+    let runId: String
+}
+
 /// What a new chat's saved prompt chooses and the user did not change, which
 /// the composer shows until the first turn, when the harness applies it.
 struct PresetChoice: Equatable {
@@ -134,6 +141,16 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     var stopping: Bool { state.isStopping }
     /// A compaction the user asked for runs, without a reply of its own.
     var compacting: Bool { running && state.compactTurn }
+
+    /// The run streaming the open chat's reply, once it started and until it
+    /// ends or the user stops it, when the account can be notified of its
+    /// end: the chat is a signed-in account's stored chat. A compaction
+    /// streams no reply, and a turn queued behind a run has not started one.
+    var notifiableRun: NotifiableRun? {
+        guard account.userId != nil, !open.onDevice, let threadId = open.id, let runId = state.runId,
+              state.status == .streaming, !state.stopping, !state.compactTurn else { return nil }
+        return NotifiableRun(threadId: threadId, runId: runId)
+    }
 
     /// The open chat ends on a reply explicitly marked as failed.
     var hasUnfinishedReply: Bool {
@@ -764,6 +781,13 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             if shown(), (error as? HarnessError)?.action != .reload { controller.updateView { $0.stopping = false } }
             throw error
         }
+    }
+
+    /// Has the account notified once a run of a chat ends, and says whether
+    /// it will be. The request carries what a stop of the run would: the
+    /// content key of a chat the harness stores.
+    func notifyWhenDone(_ run: NotifiableRun, tag: String) async throws -> Bool {
+        try await controller.notify(NotifyInput(key: try storeOf(run.threadId).runKey(), threadId: run.threadId, runId: run.runId, tag: tag))
     }
 
     /// The harness regenerates the reply it is named. A message is named by

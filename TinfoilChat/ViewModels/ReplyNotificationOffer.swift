@@ -1,0 +1,120 @@
+import Foundation
+
+/// What the offer above the composer shows of the reply streaming.
+enum ReplyNotificationBanner: Equatable {
+    case hidden, offer, enabling, confirmed, failed
+}
+
+/// Drives the offer to notify the user once a reply is ready. The offer shows
+/// once a stored chat's reply has streamed for a while, and asking registers
+/// this device for a push and asks the chat service to send one when the
+/// reply's run ends. Everything the offer shows belongs to one run: it goes
+/// when the run ends or the view moves to another chat, and the next run is
+/// offered anew. Mirrors the web app's useStreamNotifyBanner.
+@MainActor
+final class ReplyNotificationOffer: ObservableObject {
+    /// What became of a run's offer once the user answered it. A run answered
+    /// is not offered again, whatever the answer came to.
+    private enum Answer {
+        case enabling, confirmed, failed, closed
+    }
+
+    @Published private(set) var banner: ReplyNotificationBanner = .hidden
+    private var run: NotifiableRun?
+    private var offerable = false
+    private var answers: [NotifiableRun: Answer] = [:]
+    /// The run that has streamed for the offer's delay.
+    private var waited: NotifiableRun?
+    private var delay: Task<Void, Never>?
+    private var answerShown: Task<Void, Never>?
+    private let wait: @MainActor (TimeInterval) async throws -> Void
+
+    init(wait: @escaping @MainActor (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
+        self.wait = wait
+    }
+
+    /// A notification may be offered to a signed-in user who has not turned
+    /// the app's notifications off.
+    static func isOfferable(userId: String?, permissionDenied: Bool) -> Bool {
+        userId != nil && !permissionDenied
+    }
+
+    /// Follows the run streaming the open stored chat's reply, if one is, and
+    /// whether a notification may be offered.
+    func follow(_ run: NotifiableRun?, offerable: Bool) {
+        guard run != self.run || offerable != self.offerable else { return }
+        let runChanged = run != self.run
+        self.run = run
+        self.offerable = offerable
+        delay?.cancel()
+        delay = nil
+        if let run, offerable, waited != run {
+            let wait = wait
+            delay = Task { [weak self] in
+                do { try await wait(Constants.ReplyNotifications.offerDelaySeconds) } catch { return }
+                guard let self, self.run == run else { return }
+                waited = run
+                publish()
+            }
+        }
+        if runChanged { showAnswer() }
+        publish()
+    }
+
+    /// Sets up the notification of the run offered, through the work given.
+    /// A run whose reply is ending needs none, and its offer closes.
+    func request(_ setUp: @escaping @MainActor (NotifiableRun) async -> ReplyNotificationOutcome) {
+        guard let run, banner == .offer else { return }
+        answer(run, .enabling)
+        Task { [weak self] in
+            let outcome = await setUp(run)
+            switch outcome {
+            case .confirmed: self?.answer(run, .confirmed)
+            case .unneeded: self?.answer(run, .closed)
+            case .failed: self?.answer(run, .failed)
+            }
+        }
+    }
+
+    func dismiss() {
+        if let run { answer(run, .closed) }
+    }
+
+    /// A run's offer stays closed once it is, also when a setup the user
+    /// dismissed ends afterwards.
+    private func answer(_ run: NotifiableRun, _ next: Answer) {
+        guard answers[run] != .closed else { return }
+        answers[run] = next
+        if run == self.run { showAnswer() }
+        publish()
+    }
+
+    /// The offer says for a while that it will notify, or could not, and
+    /// then goes.
+    private func showAnswer() {
+        answerShown?.cancel()
+        answerShown = nil
+        guard let run, let answer = answers[run], answer == .confirmed || answer == .failed else { return }
+        let wait = wait
+        answerShown = Task { [weak self] in
+            do { try await wait(Constants.ReplyNotifications.answerShownSeconds) } catch { return }
+            self?.answer(run, .closed)
+        }
+    }
+
+    private func publish() {
+        let next: ReplyNotificationBanner
+        if let run {
+            switch answers[run] {
+            case .enabling: next = .enabling
+            case .confirmed: next = .confirmed
+            case .failed: next = .failed
+            case .closed: next = .hidden
+            case nil: next = offerable && waited == run ? .offer : .hidden
+            }
+        } else {
+            next = .hidden
+        }
+        if banner != next { banner = next }
+    }
+}
