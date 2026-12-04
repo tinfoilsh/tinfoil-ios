@@ -37,10 +37,11 @@ extension ChatViewModel {
         case .openAppOnly:
             return
         case .openChat(let threadId, let projectId):
-            // A chat already open is not read again, and shows in its
-            // project's context.
+            // A chat already open is not read again, and keeps the draft its
+            // composer holds; it still shows in its project's context.
+            let alreadyOpen = session?.open.id == threadId
             openSummaryChat(id: threadId, projectId: projectId, isLocalOnly: false)
-            requestNavigation(to: .chat)
+            requestNavigation(to: .chat, keepingDraft: alreadyOpen)
         case .switchWorkspace(let organization):
             let destination = organization.flatMap { id in workspaces.first { $0.orgId == id && $0.active } }
             guard !switched, organization == nil || destination != nil else { return }

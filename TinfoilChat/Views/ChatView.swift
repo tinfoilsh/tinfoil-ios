@@ -793,7 +793,7 @@ struct ChatContainer: View {
         switch request.destination {
         case .chat:
             sidebarNavigationRequest = nil
-            messageText = ""
+            if !request.keepsDraft { messageText = "" }
             withAnimation(.easeInOut(duration: 0.3)) {
                 isSidebarOpen = false
                 dragOffset = 0

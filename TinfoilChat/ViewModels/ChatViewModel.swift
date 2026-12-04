@@ -30,6 +30,9 @@ enum ChatNavigationDestination: Hashable {
 struct ChatNavigationRequest: Equatable {
     let id = UUID()
     let destination: ChatNavigationDestination
+    /// The composer keeps what the user typed, as the chat it belongs to
+    /// stays open.
+    var keepsDraft = false
 }
 
 /// An action on a chat that failed outside the open chat's turn, as renaming
@@ -1568,8 +1571,8 @@ class ChatViewModel: ObservableObject {
 
     // MARK: - Navigation
 
-    func requestNavigation(to destination: ChatNavigationDestination) {
-        navigationRequest = ChatNavigationRequest(destination: destination)
+    func requestNavigation(to destination: ChatNavigationDestination, keepingDraft: Bool = false) {
+        navigationRequest = ChatNavigationRequest(destination: destination, keepsDraft: keepingDraft)
     }
 
     func consumeNavigationRequest(id: UUID) {
