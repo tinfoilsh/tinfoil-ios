@@ -48,7 +48,10 @@ final class FirebasePush: PushRegistration {
     }
 
     func token() async throws -> String {
-        try await serially { [self] in
+        // Recorded at once, so an account that signs out before the fetch
+        // runs has the token it issues deleted.
+        if tokenState == .none { tokenState = .held }
+        return try await serially { [self] in
             // A token an account that signed out left is deleted before
             // another is issued.
             if tokenState == .revoking { try await deleteToken() }

@@ -504,6 +504,11 @@ class AuthManager: ObservableObject {
     }
 
     private func performAccountTeardown() async {
+        // Every sign-out ends here, also one without a session left, an
+        // account switch and an account's deletion: no notification of the
+        // account reaches this device any longer.
+        ReplyNotifications.shared.revoke()
+
         // Handle chat state BEFORE clearing auth so the view model can still
         // save the current chat (hasChatAccess depends on isAuthenticated).
         await chatViewModel?.handleSignOut()
@@ -524,10 +529,6 @@ class AuthManager: ObservableObject {
         EncryptionService.shared.clearAllKeys()
         await DeviceEncryptionService.shared.clearKey()
         SharedImportCoordinator.shared.discardPendingImports()
-        // Every sign-out ends here, also one without a session left, an
-        // account switch and an account's deletion: no notification of the
-        // account reaches this device any longer.
-        ReplyNotifications.shared.revoke()
         cancelSubscriptionExpiration()
         localUserData = nil
         isAuthenticated = false

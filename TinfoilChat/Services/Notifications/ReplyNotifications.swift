@@ -102,8 +102,10 @@ final class ReplyNotifications: ObservableObject {
             let token = try await push.token()
             try Self.ensure(isCurrent)
             try await devices.register(token: token, userId: target.userId)
-            registeredDevice = RegisteredDevice(userId: target.userId, token: token)
+            // An account that signed out meanwhile has no device to remove
+            // later: its token is deleted as it signs out.
             try Self.ensure(isCurrent)
+            registeredDevice = RegisteredDevice(userId: target.userId, token: token)
             let replyTag = ReplyTagStore.newTag()
             tag = replyTag
             tags.remember(target, tag: replyTag)
