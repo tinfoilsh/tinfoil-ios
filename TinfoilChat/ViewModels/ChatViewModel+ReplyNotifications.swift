@@ -37,7 +37,8 @@ extension ChatViewModel {
         case .openAppOnly:
             return
         case .openChat(let threadId, let projectId):
-            guard session?.open.id != threadId else { return }
+            // A chat already open is not read again, and shows in its
+            // project's context.
             openSummaryChat(id: threadId, projectId: projectId, isLocalOnly: false)
             requestNavigation(to: .chat)
         case .switchWorkspace(let organization):
