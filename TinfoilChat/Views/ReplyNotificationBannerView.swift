@@ -36,6 +36,7 @@ struct ReplyNotificationBannerView: View {
                     Button(offer.banner == .enabling ? Constants.ReplyNotifications.enablingLabel : Constants.ReplyNotifications.notifyLabel, action: onNotify)
                         .font(.system(size: 14, weight: .medium))
                         .buttonStyle(.borderedProminent)
+                        .foregroundStyle(Color.chatBackground(isDarkMode: isDarkMode))
                         .controlSize(.small)
                         .disabled(offer.banner == .enabling)
                 }
