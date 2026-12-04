@@ -375,7 +375,7 @@ struct SettingsView: View {
             Button("Sign Out") {
                 Task {
                     await performFullDataCleanup()
-                    await authManager.signOut()
+                    await authManager.signOut(unregisteringDevice: true)
                     dismiss()
                 }
             }
@@ -406,7 +406,7 @@ struct SettingsView: View {
                     do {
                         try await user.delete()
                         await performFullDataCleanup()
-                        await authManager.signOut()
+                        await authManager.signOut(unregisteringDevice: false)
                         dismiss()
                     } catch {
                         accountDeletionError = error.localizedDescription
