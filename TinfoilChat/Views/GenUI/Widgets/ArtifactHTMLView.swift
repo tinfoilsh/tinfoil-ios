@@ -28,19 +28,7 @@ struct ArtifactHTMLView: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
-        configuration.userContentController = context.coordinator.contentController
-        configuration.setURLSchemeHandler(context.coordinator.images, forURLScheme: Constants.Artifacts.imageScheme)
-        configuration.userContentController.addUserScript(WKUserScript(source: ArtifactImageHandler.script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
-        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
-        configuration.mediaTypesRequiringUserActionForPlayback = .all
-
-        let webView = WKWebView(frame: .zero, configuration: configuration)
-        webView.navigationDelegate = context.coordinator
-        webView.uiDelegate = context.coordinator
-        // A link preview would load the target page outside this sandbox.
-        webView.allowsLinkPreview = false
+        let webView = context.coordinator.makeWebView()
         context.coordinator.load(html, into: webView, onUnavailable: onUnavailable)
         return webView
     }
@@ -56,6 +44,23 @@ struct ArtifactHTMLView: UIViewRepresentable {
         private var hasInstalledRules = false
         private var loadedHTML: String?
         private var loadTask: Task<Void, Never>?
+
+        func makeWebView() -> WKWebView {
+            let configuration = WKWebViewConfiguration()
+            configuration.websiteDataStore = .nonPersistent()
+            configuration.userContentController = contentController
+            configuration.setURLSchemeHandler(images, forURLScheme: Constants.Artifacts.imageScheme)
+            configuration.userContentController.addUserScript(WKUserScript(source: ArtifactImageHandler.script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+            configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+            configuration.mediaTypesRequiringUserActionForPlayback = .all
+
+            let webView = WKWebView(frame: .zero, configuration: configuration)
+            webView.navigationDelegate = self
+            webView.uiDelegate = self
+            // A link preview would load the target page outside this sandbox.
+            webView.allowsLinkPreview = false
+            return webView
+        }
 
         func load(_ html: String, into webView: WKWebView, onUnavailable: @escaping @MainActor () -> Void) {
             guard html != loadedHTML else { return }
