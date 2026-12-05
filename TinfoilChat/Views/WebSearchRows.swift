@@ -201,7 +201,7 @@ struct WebSearchQueryRow: View {
         case .blocked:
             Image(tinfoil: .warning)
                 .font(.system(size: 13))
-                .foregroundColor(.orange.opacity(0.8))
+                .foregroundColor(.red.opacity(0.8))
                 .frame(width: 16, height: 16)
         }
     }
@@ -221,8 +221,7 @@ struct WebSearchQueryRow: View {
         switch instance.status {
         case .searching, .completed:
             return isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5)
-        case .failed: return .red.opacity(0.7)
-        case .blocked: return .orange.opacity(0.7)
+        case .failed, .blocked: return .red.opacity(0.7)
         }
     }
 }
