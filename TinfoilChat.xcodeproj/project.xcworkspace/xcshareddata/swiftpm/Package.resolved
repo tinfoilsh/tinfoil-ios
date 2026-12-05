@@ -1,5 +1,5 @@
 {
-  "originHash" : "c0d3306504ec38b6529b5e693c2e557f58d61cbb7d70cca76d7a46e4185b2bc4",
+  "originHash" : "b99dde9ae6dbf70c667dfd8b511f705634ee0dad55469a4d532eb6777b7c459e",
   "pins" : [
     {
       "identity" : "abseil-cpp-binary",
@@ -224,6 +224,15 @@
       "state" : {
         "revision" : "3d3a8457661daf7fb260ceeb9f0e24e5204ba5fb",
         "version" : "1.12.0"
+      }
+    },
+    {
+      "identity" : "swiftdraw",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/swhitty/SwiftDraw",
+      "state" : {
+        "revision" : "9bbffd243ebefb45c943468150375564e4e203a5",
+        "version" : "0.31.0"
       }
     },
     {

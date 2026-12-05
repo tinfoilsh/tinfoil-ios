@@ -23,6 +23,7 @@
 		A1B2C3D40200000000000001 /* OpenAPIRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D40200000000000003 /* OpenAPIRuntime */; };
 		A1B2C3D40200000000000004 /* OpenAPIRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D40200000000000003 /* OpenAPIRuntime */; };
 		99FC00012FD1000100FC0001 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = 99FC00032FD1000300FC0003 /* FirebaseMessaging */; };
+		99FD00012FD2000100FD0001 /* SwiftDraw in Frameworks */ = {isa = PBXBuildFile; productRef = 99FD00032FD2000300FD0003 /* SwiftDraw */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -142,6 +143,7 @@
 				99F154862F4F633400E9174E /* RevenueCatUI in Frameworks */,
 				99F154702F4F610000E9174E /* SwiftMath in Frameworks */,
 				99FC00012FD1000100FC0001 /* FirebaseMessaging in Frameworks */,
+				99FD00012FD2000100FD0001 /* SwiftDraw in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -262,6 +264,7 @@
 				4C2D3592D5D2A1C0F8779ED4 /* TinfoilIcons */,
 				99EAB0032FC0000300EAB003 /* EHBP */,
 				99FC00032FD1000300FC0003 /* FirebaseMessaging */,
+				99FD00032FD2000300FD0003 /* SwiftDraw */,
 			);
 			productName = TinfoilChat;
 			productReference = 99F153C22F4F5F0200E9174E /* TinfoilChat.app */;
@@ -310,6 +313,7 @@
 				99EEFB192F9EE9E8005B3D75 /* XCRemoteSwiftPackageReference "tinfoil-swift" */,
 				99EAB0022FC0000200EAB002 /* XCRemoteSwiftPackageReference "encrypted-http-body-protocol" */,
 				99FC00022FD1000200FC0002 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+				99FD00022FD2000200FD0002 /* XCRemoteSwiftPackageReference "SwiftDraw" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 99F153C32F4F5F0200E9174E /* Products */;
@@ -862,6 +866,14 @@
 				version = 13.2.0;
 			};
 		};
+		99FD00022FD2000200FD0002 /* XCRemoteSwiftPackageReference "SwiftDraw" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/swhitty/SwiftDraw";
+			requirement = {
+				kind = exactVersion;
+				version = 0.31.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -929,6 +941,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 99FC00022FD1000200FC0002 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseMessaging;
+		};
+		99FD00032FD2000300FD0003 /* SwiftDraw */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 99FD00022FD2000200FD0002 /* XCRemoteSwiftPackageReference "SwiftDraw" */;
+			productName = SwiftDraw;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
