@@ -636,6 +636,19 @@ enum Constants {
         static let concealedLabelMinimumScale: CGFloat = 0.5
     }
 
+    enum AccentPicker {
+        static let label = "Accent Color"
+        static let detail = "Choose the color of buttons, selections and highlights"
+        /// The space between the setting's description and its swatches.
+        static let rowSpacing: CGFloat = 10
+        static let swatchSize: CGFloat = 28
+        static let swatchSpacing: CGFloat = 12
+        static let checkmarkSize: CGFloat = 14
+        /// The gap between a chosen swatch and the ring around it.
+        static let ringGap: CGFloat = 3
+        static let ringWidth: CGFloat = 2
+    }
+
     enum CloudSync {
         static let clipboardExpirationSeconds: TimeInterval = 300
         static let attentionBadgeSize: CGFloat = 8

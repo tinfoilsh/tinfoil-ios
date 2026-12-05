@@ -445,6 +445,17 @@ struct SettingsView: View {
 
     private var preferencesSection: some View {
         Section {
+            VStack(alignment: .leading, spacing: Constants.AccentPicker.rowSpacing) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Constants.AccentPicker.label)
+                    Text(Constants.AccentPicker.detail)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                AccentPicker(selection: profileManager.accent) { profileManager.setAccent($0) }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(Constants.AccentPicker.label)
+            }
             Toggle("Haptic Feedback", isOn: $settings.hapticFeedbackEnabled)
                 .tint(Color.accentPrimary)
             Picker("Read Aloud Speed", selection: Binding(
