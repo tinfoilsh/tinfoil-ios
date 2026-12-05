@@ -221,19 +221,22 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 }
 
 // MARK: - Notifications
-extension AppDelegate: UNUserNotificationCenterDelegate {
+// UIKit calls these on the main thread and requires its completion handlers
+// to be called there too, which the async forms of these methods do not do.
+extension AppDelegate: @preconcurrency UNUserNotificationCenterDelegate {
     // A reply's notification shows while the app is open too, over its own
     // chat as well.
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list, .sound])
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        defer { completionHandler() }
         let push = response.notification.request.content.userInfo
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
               push[Constants.ReplyNotifications.typeKey] as? String == Constants.ReplyNotifications.replyReadyType,
               let tag = push[Constants.ReplyNotifications.tagKey] as? String else { return }
-        await AppIntentCoordinator.shared.openReplyChat(tag: tag)
+        AppIntentCoordinator.shared.openReplyChat(tag: tag)
     }
 }
 
