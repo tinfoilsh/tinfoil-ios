@@ -76,7 +76,7 @@ struct ModelType: Identifiable, Hashable, Equatable {
     static let auto = ModelType(Components.Schemas.SessionModel(
         id: AutoModel.id, label: "Auto", shortLabel: "Auto", icon: "",
         description: autoDescription,
-        badges: [], reasoning: nil, deprecated: false, auto: true
+        badges: [], reasoning: nil, deprecated: false, multimodal: true, auto: true
     ))
 
     // Display name for UI

@@ -777,6 +777,10 @@ extension Components {
             internal var reasoning: Components.Schemas.SessionModel.ReasoningPayload?
             /// - Remark: Generated from `#/components/schemas/SessionModel/deprecated`.
             internal var deprecated: Swift.Bool
+            /// The model reads images. Auto does: the router gives a turn that carries images to a model that reads them.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SessionModel/multimodal`.
+            internal var multimodal: Swift.Bool
             /// The entry that has the router choose a model for each turn.
             ///
             /// - Remark: Generated from `#/components/schemas/SessionModel/auto`.
@@ -792,6 +796,7 @@ extension Components {
             ///   - badges:
             ///   - reasoning:
             ///   - deprecated:
+            ///   - multimodal: The model reads images. Auto does: the router gives a turn that carries images to a model that reads them.
             ///   - auto: The entry that has the router choose a model for each turn.
             internal init(
                 id: Swift.String,
@@ -802,6 +807,7 @@ extension Components {
                 badges: Components.Schemas.SessionModel.BadgesPayload,
                 reasoning: Components.Schemas.SessionModel.ReasoningPayload? = nil,
                 deprecated: Swift.Bool,
+                multimodal: Swift.Bool,
                 auto: Swift.Bool? = nil
             ) {
                 self.id = id
@@ -812,6 +818,7 @@ extension Components {
                 self.badges = badges
                 self.reasoning = reasoning
                 self.deprecated = deprecated
+                self.multimodal = multimodal
                 self.auto = auto
             }
             internal enum CodingKeys: String, CodingKey {
@@ -823,6 +830,7 @@ extension Components {
                 case badges
                 case reasoning
                 case deprecated
+                case multimodal
                 case auto
             }
         }
