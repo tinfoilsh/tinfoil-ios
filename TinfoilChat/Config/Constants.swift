@@ -642,7 +642,8 @@ enum Constants {
         /// The space between the setting's description and its swatches.
         static let rowSpacing: CGFloat = 10
         static let swatchSize: CGFloat = 28
-        static let swatchSpacing: CGFloat = 12
+        static let swatchSpacing: CGFloat = 6
+        static let hitTargetSize: CGFloat = 44
         static let checkmarkSize: CGFloat = 14
         /// The gap between a chosen swatch and the ring around it.
         static let ringGap: CGFloat = 3

@@ -39,7 +39,8 @@ struct AccentPicker: View {
                             Circle()
                                 .strokeBorder(selected ? Color.primary : .clear, lineWidth: Layout.ringWidth)
                         }
-                        .contentShape(Circle())
+                        .frame(minWidth: Layout.hitTargetSize, minHeight: Layout.hitTargetSize)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(accent.accessibilityName)
