@@ -784,8 +784,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/tinfoilsh/textual";
 			requirement = {
-				kind = revision;
-				revision = 4d6de8a89a3e8d164dc976d0fc325ef8a9bba5e7;
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.0.17;
 			};
 		};
 		42B532D474E2198DFA1558D5 /* XCRemoteSwiftPackageReference "tinfoil-icons" */ = {
