@@ -168,13 +168,13 @@ struct EncryptionKeyInputView: View {
                             }
                         }
                             .fontWeight(.semibold)
-                            .foregroundColor(keyInput.isEmpty || keyError != nil ? .white : accent.primaryForeground)
+                            .foregroundColor(keyInput.isEmpty || keyError != nil ? .secondary : accent.primaryForeground)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 16)
                             .background(
                                 RoundedRectangle(cornerRadius: 12)
-                                    .fill(keyInput.isEmpty || keyError != nil ? 
-                                          Color.gray.opacity(0.5) : accent.primary)
+                                    .fill(keyInput.isEmpty || keyError != nil ?
+                                          Color.secondary.opacity(Constants.UI.disabledButtonFillOpacity) : accent.primary)
                             )
                     }
                     .disabled(keyInput.isEmpty || keyError != nil || isImporting)

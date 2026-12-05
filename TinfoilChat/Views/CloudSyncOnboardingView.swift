@@ -35,7 +35,7 @@ private struct OnboardingButtonModifier: ViewModifier {
             .background(
                 RoundedRectangle(cornerRadius: 14)
                     .fill(isDisabled
-                        ? Color.secondary.opacity(0.2)
+                        ? Color.secondary.opacity(Constants.UI.disabledButtonFillOpacity)
                         : (colorScheme == .dark ? Color.white : Color.black))
             )
     }
