@@ -91,7 +91,10 @@ struct SVGPreviewImage: View {
         .accessibilityAddTraits(.isImage)
         .task(id: Drawing(size: drawnSize, scale: displayScale)) {
             guard drawnSize.width > 0, drawnSize.height > 0 else { return }
-            image = await SVGPreviewRenderer.shared.image(of: block, size: drawnSize, scale: displayScale)
+            let drawn = await SVGPreviewRenderer.shared.image(of: block, size: drawnSize, scale: displayScale)
+            // A drawing for a size the picture no longer has arrives after it.
+            guard !Task.isCancelled else { return }
+            image = drawn
         }
     }
 }
