@@ -51,7 +51,7 @@ struct ArtifactsListView: View {
                     failureRow(error)
                 }
                 .listRowBackground(Color.cardSurface(for: colorScheme))
-            } else if shownArtifacts.isEmpty, !list.hasMore {
+            } else if shownArtifacts.isEmpty, !list.hasMore, !list.isIndexing {
                 Section {
                     Text(projectId == nil
                          ? "No artifacts yet. Artifacts created in your cloud chats are listed here."
@@ -68,6 +68,8 @@ struct ArtifactsListView: View {
 
                     if let error = list.error {
                         failureRow(error)
+                    } else if list.isIndexing {
+                        indexingRow
                     } else if list.hasMore {
                         // The row loads the next page as it shows, and again
                         // while it still shows after a page was listed.
@@ -161,6 +163,18 @@ struct ArtifactsListView: View {
                 Label("Open Chat", tinfoil: .chat)
             }
         }
+    }
+
+    private var indexingRow: some View {
+        HStack(spacing: 8) {
+            ProgressView()
+                .scaleEffect(0.8)
+            Text("Finding artifacts in older chats…")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
 
     private func failureRow(_ error: String) -> some View {
