@@ -16,6 +16,16 @@ extension Color {
     static let tinfoilAccentDark = Color(hex: "004444")
     static let tinfoilAccentBlue = Color(hex: "10347D")
     static let tinfoilAccentBlueLight = Color(hex: "60A5FA")
+    static let midnightPetrol = Color(hex: "05252E")
+    static let bone = Color(hex: "F9F8F6")
+    static let steelMist = Color(hex: "A8C7D1")
+
+    // The accent presets' other shades (see Accent.swift)
+    static let paleOak = Color(hex: "E6CCA8")
+    static let darkOak = Color(hex: "7A5A2E")
+    static let lightTeal = Color(hex: "7FB5B4")
+    static let twilight = Color(hex: "6B5B95")
+    static let twilightLight = Color(hex: "A89ACB")
     
     // App surface colors
     static let backgroundPrimary = Color(hex: "121212")

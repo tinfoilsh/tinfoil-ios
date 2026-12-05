@@ -30,6 +30,9 @@ typealias ListedArtifact = Components.Schemas.Artifact
 typealias ListedProject = Components.Schemas.ListedProject
 /// The fonts a profile can name for the conversation.
 typealias ChatFont = Components.Schemas.Profile.ChatFontPayload.Value1Payload
+/// The accent colors a profile can name for actions, selections and
+/// highlights.
+typealias Accent = Components.Schemas.Profile.AccentPayload.Value1Payload
 /// A run whose end its caller asks to be notified of, under a tag the
 /// notification carries.
 typealias NotifyInput = Components.Schemas.NotifyInput

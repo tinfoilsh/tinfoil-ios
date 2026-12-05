@@ -27,6 +27,7 @@ enum ProfileDefaults {
     static let piiCheckEnabled = true
     static let genUIEnabled = true
     static let chatFont = ChatFont.system
+    static let accent = Accent.teal
 }
 
 /// A prompt the user saved, as the profile stores it. Field names are part
@@ -118,6 +119,7 @@ class ProfileManager: ObservableObject {
     @Published private(set) var genUIEnabled: Bool = ProfileDefaults.genUIEnabled
     @Published private(set) var readAloudSpeed: Double = Constants.Speech.voiceSpeed
     @Published private(set) var chatFont: ChatFont = ProfileDefaults.chatFont
+    @Published private(set) var accent: Accent = ProfileDefaults.accent
     /// Why the last change the chat service or this device refused was not
     /// saved, until the user has seen it.
     @Published var saveError: String?
@@ -160,6 +162,7 @@ class ProfileManager: ObservableObject {
         genUIEnabled = profile.genUIEnabled ?? ProfileDefaults.genUIEnabled
         readAloudSpeed = ReadAloudSpeed.offered(profile.readAloudSpeed)
         chatFont = ChatFont.shown(profile.chatFont)
+        accent = Accent.shown(profile.accent)
     }
 
     /// Saves a change to the profile. The change shows at once through the
@@ -232,6 +235,12 @@ class ProfileManager: ObservableObject {
         guard font != chatFont else { return }
         chatFont = font
         save(["chatFont": font.rawValue])
+    }
+
+    func setAccent(_ accent: Accent) {
+        guard accent != self.accent else { return }
+        self.accent = accent
+        save(["accent": accent.rawValue])
     }
 
     var personalizationDraft: PersonalizationDraft {
