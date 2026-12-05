@@ -206,6 +206,7 @@ struct AuthenticatorMFASettingsView: View {
 
 private struct AuthenticatorMFASetupView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accent) private var accent
     @ObservedObject var model: AuthenticatorMFAViewModel
     let details: AuthenticatorMFASetupDetails
     @State private var setupKeyCopied = false
@@ -279,12 +280,15 @@ private struct AuthenticatorMFASetupView: View {
                         HStack {
                             if model.isWorking {
                                 ProgressView()
+                                    .tint(accent.primaryForeground)
                             }
                             Text(model.isWorking ? "Verifying..." : "Verify and Turn On")
                         }
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(accent.primary)
+                    .foregroundStyle(accent.primaryForeground)
                     .disabled(!model.canVerify)
                 }
                 .padding()
@@ -348,6 +352,7 @@ private struct QRCodeImage: View {
 private struct BackupCodesView: View {
     let codes: [String]
     let onDone: () -> Void
+    @Environment(\.accent) private var accent
     @State private var codesCopied = false
     @State private var shareFile: SharedBackupCodesFile?
     @State private var exportedFileURL: URL?
@@ -396,6 +401,8 @@ private struct BackupCodesView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(accent.primary)
+                    .foregroundStyle(accent.primaryForeground)
 
                     if let errorMessage {
                         Text(errorMessage)
@@ -460,6 +467,7 @@ private struct SharedBackupCodesFile: Identifiable {
 private struct MFAReverificationView: View {
     @Environment(Clerk.self) private var clerk
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accent) private var accent
     @State private var verification: SessionVerification?
     @State private var input = ""
     @State private var selectedSecondFactor: Factor?
@@ -556,12 +564,15 @@ private struct MFAReverificationView: View {
                     HStack {
                         if isWorking {
                             ProgressView()
+                                .tint(accent.primaryForeground)
                         }
                         Text(activeFactor?.strategy == .passkey ? "Verify with Passkey" : "Continue")
                     }
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(accent.primary)
+                .foregroundStyle(accent.primaryForeground)
                 .disabled(
                     isWorking
                         || (verification?.status != .complete
