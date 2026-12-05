@@ -112,11 +112,13 @@ enum HarnessProjects {
 
 // MARK: - Artifacts
 
-/// A page of artifacts, and the cursor of the page after it, empty on the
-/// last.
+/// A page of artifacts, the cursor of the page after it, empty on the last,
+/// and whether chats stored before their artifacts were kept apart remain
+/// to be read, so the first page lists more when read again.
 struct ArtifactPage: Decodable, Equatable, Sendable {
     var artifacts: [ListedArtifact]
     var nextCursor: String
+    var indexing: Bool
 }
 
 /// An artifact with the arguments its reply drew it with, as JSON, which
@@ -138,12 +140,11 @@ private struct ArtifactRequest: Encodable {
 }
 
 /// The artifacts the replies in the account's stored chats drew. The harness
-/// reads them from the chats, and lists none of a chat on this device.
+/// keeps them beside the chats, and lists none of a chat on this device.
 @MainActor
 enum HarnessArtifacts {
     /// A page of the artifacts of every stored chat, or of a project's
-    /// chats: the chats in the order their list shows them, and each chat's
-    /// artifacts newest first.
+    /// chats, newest first by when their reply was written.
     static func list(_ account: HarnessAccount, projectId: String? = nil, cursor: String? = nil) async throws -> ArtifactPage {
         try await account.post(.artifactsList, ArtifactListRequest(projectId: projectId, cursor: cursor))
     }

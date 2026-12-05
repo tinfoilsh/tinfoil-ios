@@ -205,14 +205,16 @@ struct HarnessAccountTests {
                 "title": "", "sourceType": "slides", "createdAt": "2026-01-01T00:00:00Z",
             ]],
             "nextCursor": "c2",
+            "indexing": true,
         ]
         let (account, transport) = makeAccount(userId: "user-1", answers: [
-            Answers.json(listed), Answers.json(["artifacts": [], "nextCursor": ""]),
+            Answers.json(listed), Answers.json(["artifacts": [], "nextCursor": "", "indexing": false]),
         ])
 
         let page = try await HarnessArtifacts.list(account, projectId: "project-1", cursor: "c1")
 
         #expect(page.nextCursor == "c2")
+        #expect(page.indexing)
         let artifact = try #require(page.artifacts.first)
         #expect(artifact.projectId == nil)
         // A kind a later harness adds shows as a generic artifact.
@@ -227,6 +229,7 @@ struct HarnessAccountTests {
         // The first page of every chat's artifacts names neither.
         let all = try await HarnessArtifacts.list(account)
         #expect(all.artifacts.isEmpty)
+        #expect(!all.indexing)
         let first = try #require(await transport.requests.last)
         #expect(first.json["projectId"] == nil)
         #expect(first.json["cursor"] == nil)

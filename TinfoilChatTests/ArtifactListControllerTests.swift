@@ -38,8 +38,8 @@ struct ArtifactListControllerTests {
         )
     }
 
-    private static func page(_ artifacts: [ListedArtifact], next: String = "") -> Result<ArtifactPage, HarnessError> {
-        .success(ArtifactPage(artifacts: artifacts, nextCursor: next))
+    private static func page(_ artifacts: [ListedArtifact], next: String = "", indexing: Bool = false) -> Result<ArtifactPage, HarnessError> {
+        .success(ArtifactPage(artifacts: artifacts, nextCursor: next, indexing: indexing))
     }
 
     private static let refusal = HarnessError(code: "UPSTREAM_UNAVAILABLE", message: "The chats could not be read.", action: .retry)
@@ -160,9 +160,9 @@ struct ArtifactListControllerTests {
         let first = Self.artifact("thread-1", "msg-1")
         let second = Self.artifact("thread-2", "msg-1")
         let list = ArtifactListController()
-        await list.load { _ in ArtifactPage(artifacts: [first], nextCursor: "c1") }.value
+        await list.load { _ in ArtifactPage(artifacts: [first], nextCursor: "c1", indexing: false) }.value
 
-        await list.load { _ in ArtifactPage(artifacts: [second], nextCursor: "") }.value
+        await list.load { _ in ArtifactPage(artifacts: [second], nextCursor: "", indexing: false) }.value
 
         #expect(list.artifacts == [second])
         #expect(!list.hasMore)
@@ -174,7 +174,7 @@ struct ArtifactListControllerTests {
         let (pages, sender) = AsyncStream.makeStream(of: ArtifactPage.self)
         let (requests, started) = AsyncStream.makeStream(of: Bool.self)
         let request = list.load { cursor in
-            if cursor == nil { return ArtifactPage(artifacts: [previous], nextCursor: "more") }
+            if cursor == nil { return ArtifactPage(artifacts: [previous], nextCursor: "more", indexing: false) }
             started.yield(true)
             var iterator = pages.makeAsyncIterator()
             guard let page = await iterator.next() else { throw CancellationError() }
@@ -185,7 +185,7 @@ struct ArtifactListControllerTests {
         var iterator = requests.makeAsyncIterator()
         _ = await iterator.next()
         list.reset()
-        sender.yield(ArtifactPage(artifacts: [previous], nextCursor: "more"))
+        sender.yield(ArtifactPage(artifacts: [previous], nextCursor: "more", indexing: false))
         sender.finish()
         started.finish()
         await continuation?.value
