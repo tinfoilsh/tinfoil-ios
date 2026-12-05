@@ -25,22 +25,28 @@ struct CopyableCodeBlockStyle: StructuredText.CodeBlockStyle {
     var piece: CodeBlockPiece? = nil
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.codeBlockPreview) private var preview
 
     func makeBody(configuration: Configuration) -> some View {
         let layout = Constants.UI.CodeBlock.self
         VStack(alignment: .leading, spacing: 0) {
             if piece != .continuation {
-                CodeBlockHeader(language: Self.languageName(from: configuration.languageHint)) {
+                CodeBlockHeader(language: Self.languageName(from: configuration.languageHint), preview: preview) {
                     if case .first(let code) = piece { code } else { configuration.codeBlock.code }
                 }
             }
-            Overflow {
-                configuration.label
-                    .textual.lineSpacing(.fontScaled(layout.lineSpacingScale))
-                    .textual.fontScale(layout.fontScale)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .monospaced()
+            if let preview, preview.showsPreview {
+                SVGPreviewImage(block: preview.block)
                     .padding(layout.padding)
+            } else {
+                Overflow {
+                    configuration.label
+                        .textual.lineSpacing(.fontScaled(layout.lineSpacingScale))
+                        .textual.fontScale(layout.fontScale)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .monospaced()
+                        .padding(layout.padding)
+                }
             }
         }
         .background(Color.codeBlockBackground(for: colorScheme))
@@ -51,7 +57,7 @@ struct CopyableCodeBlockStyle: StructuredText.CodeBlockStyle {
     }
 
     /// The language a fence names, which is the first word after it.
-    static func languageName(from languageHint: String?) -> String? {
+    nonisolated static func languageName(from languageHint: String?) -> String? {
         languageHint?.split(whereSeparator: \.isWhitespace).first.map(String.init)
     }
 }
@@ -79,9 +85,11 @@ struct CopyFeedback {
 }
 
 /// The row above a code block's code: the language its fence names, and a
-/// button that copies the code and shows for a moment that it did.
+/// button that copies the code and shows for a moment that it did. A block
+/// that can show its code as a picture has a button that switches to it.
 private struct CodeBlockHeader: View {
     let language: String?
+    let preview: CodeBlockPreview?
     /// Reads the code when the button copies it, so a block that is still
     /// streaming copies what has arrived.
     let code: () -> String
@@ -97,6 +105,17 @@ private struct CodeBlockHeader: View {
                 .monospaced()
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if let preview {
+                let previewLayout = Constants.UI.SVGPreview.self
+                Button(action: preview.toggle) {
+                    Image(tinfoil: preview.showsPreview ? previewLayout.showCodeIcon : previewLayout.showPreviewIcon)
+                        .padding(layout.copyIconPadding)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(preview.showsPreview ? previewLayout.showCodeLabel : previewLayout.showPreviewLabel)
+                .accessibleHitTarget()
+                .textual.interactiveRegion()
+            }
             Button(action: copy) {
                 Image(tinfoil: feedback.isShown ? layout.copiedIcon : layout.copyIcon)
                     .padding(layout.copyIconPadding)

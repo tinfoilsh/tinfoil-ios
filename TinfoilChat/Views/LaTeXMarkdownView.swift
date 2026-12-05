@@ -41,6 +41,7 @@ enum SegmentKind: Sendable {
     case markdown(String)
     case latex(String, isDisplay: Bool)
     case table(ParsedTable)
+    case svgCodeBlock(SVGCodeBlock)
 }
 
 
@@ -89,7 +90,43 @@ private struct SegmentView: View {
                 isDarkMode: isDarkMode,
                 textSelectionEnabled: textSelectionEnabled
             )
+        case .svgCodeBlock(let block):
+            SVGCodeBlockView(
+                block: block,
+                isDarkMode: isDarkMode,
+                textSelectionEnabled: textSelectionEnabled,
+                citationUrls: citationUrls
+            )
         }
+    }
+}
+
+/// A code block of SVG code, which shows its picture until asked for its
+/// code. The picture takes the place of the code of the block's first
+/// piece, whose header copies all of it.
+private struct SVGCodeBlockView: View {
+    let block: SVGCodeBlock
+    let isDarkMode: Bool
+    let textSelectionEnabled: Bool
+    let citationUrls: Set<String>?
+
+    @State private var showsCode = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(showsCode ? block.pieces : Array(block.pieces.prefix(1)), id: \.id) { piece in
+                SegmentView(
+                    segment: piece,
+                    isDarkMode: isDarkMode,
+                    isStreaming: false,
+                    textSelectionEnabled: textSelectionEnabled,
+                    citationUrls: citationUrls
+                )
+            }
+        }
+        .environment(\.codeBlockPreview, CodeBlockPreview(block: block, showsPreview: !showsCode) {
+            showsCode.toggle()
+        })
     }
 }
 
@@ -447,10 +484,8 @@ struct LaTeXMarkdownView: View, Equatable {
 
         var excludedRanges: [NSRange] = []
 
-        if let codeBlockRegex = Self.codeBlockRegex {
-            let matches = codeBlockRegex.matches(in: content, options: [], range: fullRange)
-            excludedRanges.append(contentsOf: matches.map(\.range))
-        }
+        let codeBlockMatches = Self.codeBlockRegex?.matches(in: content, options: [], range: fullRange) ?? []
+        excludedRanges.append(contentsOf: codeBlockMatches.map(\.range))
 
         if let inlineCodeRegex = Self.inlineCodeRegex {
             let matches = inlineCodeRegex.matches(in: content, options: [], range: fullRange)
@@ -467,6 +502,19 @@ struct LaTeXMarkdownView: View, Equatable {
         func isExcluded(_ range: NSRange) -> Bool {
             excludedRanges.contains { NSIntersectionRange($0, range).length > 0 }
         }
+
+        let svgCodeBlocks = codeBlockMatches.compactMap { match -> SpecialSegment? in
+            guard !tableSegments.contains(where: { NSIntersectionRange($0.range, match.range).length > 0 }),
+                  let range = Range(match.range, in: content),
+                  let segment = Self.svgCodeBlockSegment(
+                      String(content[range]),
+                      indentation: fenceIndentation(before: range.lowerBound, in: content),
+                      baseId: "svg_\(match.range.location)"
+                  ) else { return nil }
+            return SpecialSegment(range: match.range, kind: .svgCodeBlock(segment))
+        }
+
+        guard !Task.isCancelled else { return [] }
 
         var latexRanges: [(range: NSRange, isDisplay: Bool)] = []
 
@@ -500,6 +548,7 @@ struct LaTeXMarkdownView: View, Equatable {
         specialSegments.append(contentsOf: tableSegments.map { table in
             SpecialSegment(range: table.range, kind: .table(table.table))
         })
+        specialSegments.append(contentsOf: svgCodeBlocks)
         specialSegments.sort { $0.range.location < $1.range.location }
 
         var segments: [ContentSegment] = []
@@ -550,6 +599,8 @@ struct LaTeXMarkdownView: View, Equatable {
                     id: "table_\(special.range.location)",
                     kind: .table(table)
                 ))
+            case let .svgCodeBlock(segment):
+                segments.append(segment)
             }
 
             lastIndex = swiftRange.upperBound
@@ -625,11 +676,14 @@ struct LaTeXMarkdownView: View, Equatable {
             if lastIndex < swiftRange.lowerBound {
                 appendMarkdown(String(content[lastIndex..<swiftRange.lowerBound]), at: match.range.location)
             }
-            segments.append(contentsOf: splitOversizedCodeBlock(
-                String(content[swiftRange]),
-                indentation: fenceIndentation(before: swiftRange.lowerBound, in: content),
-                baseId: "\(baseId)_code_\(match.range.location)"
-            ))
+            let block = String(content[swiftRange])
+            let indentation = fenceIndentation(before: swiftRange.lowerBound, in: content)
+            let blockId = "\(baseId)_code_\(match.range.location)"
+            if let svgCodeBlock = svgCodeBlockSegment(block, indentation: indentation, baseId: blockId) {
+                segments.append(svgCodeBlock)
+            } else {
+                segments.append(contentsOf: splitOversizedCodeBlock(block, indentation: indentation, baseId: blockId))
+            }
             lastIndex = swiftRange.upperBound
         }
         if lastIndex < content.endIndex {
@@ -696,6 +750,26 @@ struct LaTeXMarkdownView: View, Equatable {
                 codeBlockPiece: index == 0 ? .first(code: code) : .continuation
             )
         }
+    }
+
+    /// A fenced code block whose fence names SVG and whose code draws a
+    /// picture, as a segment of its own that shows the picture in place of
+    /// the code. Other code blocks give nil.
+    private nonisolated static func svgCodeBlockSegment(
+        _ block: String, indentation: Int, baseId: String
+    ) -> ContentSegment? {
+        guard block.hasSuffix("```"), let headerEnd = block.firstIndex(of: "\n") else { return nil }
+        let infoString = String(block[block.index(block.startIndex, offsetBy: 3)..<headerEnd])
+        guard CopyableCodeBlockStyle.languageName(from: infoString)?.lowercased() == Constants.UI.SVGPreview.language else {
+            return nil
+        }
+        let code = dedented(block[block.index(after: headerEnd)..<block.index(block.endIndex, offsetBy: -3)], by: indentation)
+        guard let svg = SVGCodeBlock.picture(of: code) else { return nil }
+        // Pictures are kept by this id, which tells apart the code of
+        // replies that place a block at the same offset.
+        let id = "\(baseId)_\(code.hashValue)"
+        let pieces = splitOversizedCodeBlock(block, indentation: indentation, baseId: id)
+        return ContentSegment(id: id, kind: .svgCodeBlock(SVGCodeBlock(id: id, svg: svg, pieces: pieces)))
     }
 
     /// How far the fence that starts at `index` is indented: the spaces
@@ -880,6 +954,7 @@ struct LaTeXMarkdownView: View, Equatable {
         enum Kind {
             case latex(isDisplay: Bool)
             case table(ParsedTable)
+            case svgCodeBlock(ContentSegment)
         }
     }
 

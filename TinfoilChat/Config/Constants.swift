@@ -171,6 +171,26 @@ enum Constants {
             static let copiedLabel = "Code copied"
         }
 
+        /// The picture a code block of SVG code shows in place of its code,
+        /// as the web app shows it.
+        enum SVGPreview {
+            /// The language a code block's fence names for SVG code.
+            static let language = "svg"
+            /// The picture is as wide as the code block and, as on the web,
+            /// no taller than this.
+            static let maxHeight: CGFloat = 400
+            /// Longer code only shows as code: it is read on the main thread
+            /// as the reply is laid out.
+            static let maxSourceBytes = 50_000
+            static let imageCacheCostLimitBytes = 32 * 1024 * 1024
+            static let bytesPerPixel = 4
+            static let showPreviewIcon: TinfoilIcon = .image
+            static let showCodeIcon: TinfoilIcon = .code2
+            static let showPreviewLabel = "Show preview"
+            static let showCodeLabel = "Show code"
+            static let accessibilityLabel = "SVG preview"
+        }
+
         /// The box that says why a chat could not be opened, where its
         /// messages would be.
         enum ChatLoadError {
