@@ -60,6 +60,9 @@ enum Constants {
         static let loadingSpinnerSpacing: CGFloat = 24
         static let loadingSpinnerScale: CGFloat = 1.2
         static let actionButtonCornerRadius: CGFloat = 6
+        /// A disabled filled button draws its label in the secondary color on
+        /// the secondary color at this opacity.
+        static let disabledButtonFillOpacity = 0.2
         static let regularWidthInputBottomPadding: CGFloat = 16
         /// The widest the message input grows; on a wider chat it is centered.
         static let composerMaxWidth: CGFloat = 600

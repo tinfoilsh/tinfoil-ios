@@ -177,13 +177,19 @@ struct ShareChatView: View {
                 }
             }
             .font(.system(size: 15, weight: .semibold))
-            .foregroundColor(accent.primaryForeground)
+            .foregroundColor(canCreateLink ? accent.primaryForeground : .secondary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
-            .background(accent.primary.opacity(isShareEnabled && shareUrl == nil ? 1.0 : 0.35))
+            .background(canCreateLink ? accent.primary : Color.secondary.opacity(Constants.UI.disabledButtonFillOpacity))
             .clipShape(RoundedRectangle(cornerRadius: 12))
         }
-        .disabled(!isShareEnabled || !canChangeSharing || chatId == nil || shareUrl != nil)
+        .disabled(!canCreateLink)
+    }
+
+    /// Whether the button can create a link: sharing is on, the chat can be
+    /// shared, and it has no link yet.
+    private var canCreateLink: Bool {
+        isShareEnabled && canChangeSharing && chatId != nil && shareUrl == nil
     }
 
     private func selectPrivate() {
