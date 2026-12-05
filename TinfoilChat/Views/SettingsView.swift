@@ -150,6 +150,7 @@ struct SettingsView: View {
     @ObservedObject private var profileManager = ProfileManager.shared
     @ObservedObject private var passkeyManager = PasskeyManager.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accent) private var accent
     @State private var showAuthView = false
     @State private var showDeleteConfirmation = false
     @State private var showProfileEditor = false
@@ -445,8 +446,19 @@ struct SettingsView: View {
 
     private var preferencesSection: some View {
         Section {
+            VStack(alignment: .leading, spacing: Constants.AccentPicker.rowSpacing) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Constants.AccentPicker.label)
+                    Text(Constants.AccentPicker.detail)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                AccentPicker(selection: profileManager.accent) { profileManager.setAccent($0) }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(Constants.AccentPicker.label)
+            }
             Toggle("Haptic Feedback", isOn: $settings.hapticFeedbackEnabled)
-                .tint(Color.accentPrimary)
+                .tint(accent.primary)
             Picker("Read Aloud Speed", selection: Binding(
                 get: { profileManager.readAloudSpeed },
                 set: { profileManager.setReadAloudSpeed($0) }
@@ -466,7 +478,7 @@ struct SettingsView: View {
                         .foregroundColor(.secondary)
                 }
             }
-            .tint(Color.accentPrimary)
+            .tint(accent.primary)
             Toggle(isOn: Binding(
                 get: { profileManager.webSearchAvailable },
                 set: { profileManager.setWebSearchAvailable($0) }
@@ -478,7 +490,7 @@ struct SettingsView: View {
                         .foregroundColor(.secondary)
                 }
             }
-            .tint(Color.accentPrimary)
+            .tint(accent.primary)
             if profileManager.webSearchAvailable {
                 Toggle(isOn: Binding(
                     get: { profileManager.piiCheckEnabled },
@@ -492,7 +504,7 @@ struct SettingsView: View {
                     }
                     .padding(.leading)
                 }
-                .tint(Color.accentPrimary)
+                .tint(accent.primary)
             }
         } header: {
             Text("Preferences")
@@ -533,7 +545,7 @@ struct SettingsView: View {
                         Text("Cloud Sync")
                         if settings.isCloudSyncEnabled && chatViewModel.account?.keyLocked == true {
                             Circle()
-                                .fill(Color.orange)
+                                .fill(accent.highlight)
                                 .frame(
                                     width: Constants.CloudSync.attentionBadgeSize,
                                     height: Constants.CloudSync.attentionBadgeSize
@@ -596,7 +608,7 @@ struct SettingsView: View {
                     if profileManager.isUsingPersonalization {
                         Image(tinfoil: .checkmarkCircle)
                             .font(.caption)
-                            .foregroundColor(.green)
+                            .foregroundColor(accent.highlight)
                             .accessibilityLabel("Enabled")
                     }
                 }
@@ -665,7 +677,7 @@ struct SettingsView: View {
                         }
                         .padding(.leading)
                     }
-                    .tint(Color.accentPrimary)
+                    .tint(accent.primary)
                     .disabled(isDeletingAllChats)
                 }
 
@@ -806,10 +818,10 @@ struct SettingsView: View {
                             .font(.body.weight(.semibold))
                         Spacer()
                     }
-                    .foregroundColor(.white)
+                    .foregroundColor(accent.primaryForeground)
                     .padding(.vertical, 4)
                 }
-                .listRowBackground(Color.tinfoilAccentDark)
+                .listRowBackground(accent.primary)
             }
         } header: {
             Text("Subscription")
@@ -979,6 +991,7 @@ struct LanguagePickerView: View {
     @ObservedObject private var profileManager = ProfileManager.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accent) private var accent
 
     var body: some View {
         let normalizedSelection = ResponseLanguageResolver.normalizedSelection(profileManager.language)
@@ -992,7 +1005,7 @@ struct LanguagePickerView: View {
                     Spacer()
                     if normalizedSelection == language {
                         Image(tinfoil: .checkmark)
-                            .foregroundColor(.accentColor)
+                            .foregroundColor(accent.highlight)
                     }
                 }
             }
@@ -1012,6 +1025,7 @@ struct ChatFontPickerView: View {
     @ObservedObject private var profileManager = ProfileManager.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accent) private var accent
 
     var body: some View {
         List(ChatFont.choices, id: \.self) { font in
@@ -1025,7 +1039,7 @@ struct ChatFontPickerView: View {
                     Spacer()
                     if profileManager.chatFont == font {
                         Image(tinfoil: .checkmark)
-                            .foregroundColor(.accentColor)
+                            .foregroundColor(accent.highlight)
                     }
                 }
             }
@@ -1119,6 +1133,7 @@ struct ProfileEditorView: View {
 struct DefaultPromptPresetView: View {
     @ObservedObject private var profileManager = ProfileManager.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accent) private var accent
 
     private var customPresets: [PromptPreset] {
         profileManager.allPromptPresets.filter { !$0.isBuiltIn }
@@ -1149,7 +1164,7 @@ struct DefaultPromptPresetView: View {
                         Spacer()
                         Image(tinfoil: .checkmark)
                             .font(.body.weight(.semibold))
-                            .foregroundColor(.green)
+                            .foregroundColor(accent.highlight)
                             .accessibilityLabel("Selected")
                     }
                 }
@@ -1208,7 +1223,7 @@ struct DefaultPromptPresetView: View {
                 if isSelected {
                     Image(tinfoil: .checkmark)
                         .font(.body.weight(.semibold))
-                        .foregroundColor(.green)
+                        .foregroundColor(accent.highlight)
                         .accessibilityLabel("Selected")
                 }
             }

@@ -14,6 +14,7 @@ import UIKit
 struct TraitSelectionView: View {
     let availableTraits: [String]
     @Binding var selectedTraits: [String]
+    @Environment(\.accent) private var accent
     
     var body: some View {
         FlowLayout(spacing: 12) {
@@ -31,9 +32,9 @@ struct TraitSelectionView: View {
                     .padding(.vertical, 10)
                     .background(
                         RoundedRectangle(cornerRadius: 20)
-                            .fill(selectedTraits.contains(trait) ? Color.accentPrimary : Color.gray.opacity(0.2))
+                            .fill(selectedTraits.contains(trait) ? accent.primary : Color.gray.opacity(0.2))
                     )
-                    .foregroundColor(selectedTraits.contains(trait) ? .white : .primary)
+                    .foregroundColor(selectedTraits.contains(trait) ? accent.primaryForeground : .primary)
                 }
                 .buttonStyle(PlainButtonStyle())
                 .accessibilityAddTraits(selectedTraits.contains(trait) ? .isSelected : [])
@@ -126,6 +127,7 @@ struct PersonalizationView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var profileManager: ProfileManager
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accent) private var accent
     @StateObject private var editor: PersonalizationEditorState
     @State private var isSaving = false
     @State private var saveError: String?
@@ -208,7 +210,7 @@ struct PersonalizationView: View {
     private var enableSection: some View {
         Section {
             Toggle("Personalize responses", isOn: $editor.isEnabled)
-                .tint(Color.accentPrimary)
+                .tint(accent.primary)
         } footer: {
             Text("Use these details to tailor responses. Turning this off keeps your details saved.")
         }

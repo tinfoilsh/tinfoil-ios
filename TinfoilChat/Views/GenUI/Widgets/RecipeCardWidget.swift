@@ -8,8 +8,6 @@ import TinfoilIcons
 
 private let recipeScaleOptions: [Double] = [1, 2, 3]
 private let defaultRecipeScale: Double = 1
-private let recipeAccent = Color.orange
-private let scaledRecipeQuantityColor = recipeAccent
 private let fractionMatchTolerance = 0.02
 private let quantityPattern = #"\d+\s+\d+/\d+|\d+/\d+|\d+[⅛¼⅓⅜½⅝⅔¾⅞]|\d*\.?\d+|[⅛¼⅓⅜½⅝⅔¾⅞]"#
 
@@ -76,6 +74,7 @@ struct RecipeCardWidget: GenUIWidget {
 private struct RecipeCardView: View {
     let args: RecipeCardWidget.Args
     let isDarkMode: Bool
+    @Environment(\.accent) private var accent
 
     @State private var checkedIngredients: Set<Int> = []
     @State private var completedSteps: Set<Int> = []
@@ -155,7 +154,7 @@ private struct RecipeCardView: View {
                         }
                     }
                     .font(.caption2.weight(.semibold))
-                    .foregroundColor(recipeAccent)
+                    .foregroundColor(accent.highlight)
                 }
                 Text(args.title)
                     .font(.title3.weight(.semibold))
@@ -219,7 +218,7 @@ private struct RecipeCardView: View {
                         Text(item.value)
                             .font(.system(.subheadline, design: .rounded).weight(.semibold))
                             .monospacedDigit()
-                            .foregroundColor(item.scaled ? scaledRecipeQuantityColor : GenUIStyle.primaryText(isDarkMode))
+                            .foregroundColor(item.scaled ? accent.highlight : GenUIStyle.primaryText(isDarkMode))
                             .lineLimit(1)
                     }
                 }
@@ -272,7 +271,7 @@ private struct RecipeCardView: View {
         Text(title)
             .font(.caption2.weight(.bold))
             .tracking(1.4)
-            .foregroundColor(recipeAccent)
+            .foregroundColor(accent.highlight)
     }
 
     @ViewBuilder
@@ -283,7 +282,7 @@ private struct RecipeCardView: View {
         }) {
             HStack(alignment: .top, spacing: 8) {
                 Image(tinfoil: checked ? .boxCheck : .square)
-                    .foregroundColor(checked ? recipeAccent : GenUIStyle.mutedText(isDarkMode))
+                    .foregroundColor(checked ? accent.highlight : GenUIStyle.mutedText(isDarkMode))
                     .font(.subheadline)
                 VStack(alignment: .leading, spacing: 2) {
                     ingredientText(ingredient, checked: checked)
@@ -313,7 +312,7 @@ private struct RecipeCardView: View {
             return Text(ingredient.item).foregroundColor(primaryColor)
         }
 
-        let quantityColor = checked || recipeScale == defaultRecipeScale ? primaryColor : scaledRecipeQuantityColor
+        let quantityColor = checked || recipeScale == defaultRecipeScale ? primaryColor : accent.highlight
         return Text(scaleQuantityText(quantity, scale: recipeScale) + " ")
             .bold()
             .foregroundColor(quantityColor) +
@@ -327,14 +326,14 @@ private struct RecipeCardView: View {
 
     private func scaleButtonForeground(_ scale: Double) -> Color {
         if scale == recipeScale {
-            return .white
+            return accent.primaryForeground
         }
         return GenUIStyle.mutedText(isDarkMode)
     }
 
     private func scaleButtonBackground(_ scale: Double) -> Color {
         guard scale == recipeScale else { return Color.clear }
-        return recipeAccent
+        return accent.primary
     }
 
     @ViewBuilder
@@ -346,17 +345,17 @@ private struct RecipeCardView: View {
             HStack(alignment: .top, spacing: 10) {
                 ZStack {
                     if done {
-                        Circle().fill(recipeAccent)
+                        Circle().fill(accent.primary)
                             .frame(width: 24, height: 24)
                         Image(tinfoil: .checkmark)
                             .font(.caption.weight(.bold))
-                            .foregroundColor(.white)
+                            .foregroundColor(accent.primaryForeground)
                     } else {
-                        Circle().fill(recipeAccent.opacity(0.14))
+                        Circle().fill(accent.primary.opacity(0.14))
                             .frame(width: 24, height: 24)
                         Text("\(index + 1)")
                             .font(.caption.weight(.bold))
-                            .foregroundColor(recipeAccent)
+                            .foregroundColor(accent.highlight)
                     }
                 }
                 VStack(alignment: .leading, spacing: 2) {

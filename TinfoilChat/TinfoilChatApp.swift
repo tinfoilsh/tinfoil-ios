@@ -22,6 +22,7 @@ struct TinfoilChatApp: App {
     @State private var clerk: Clerk
     @StateObject private var appConfig = AppConfig.shared
     @StateObject private var authManager = AuthManager()
+    @ObservedObject private var profileManager = ProfileManager.shared
     @State private var isReplayingOnboarding = false
 
     init() {
@@ -117,6 +118,7 @@ struct TinfoilChatApp: App {
                     LoadingScreen()
                 }
             }
+            .environment(\.accent, profileManager.accent)
         }
     }
 }

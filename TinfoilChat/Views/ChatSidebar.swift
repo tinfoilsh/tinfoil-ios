@@ -43,6 +43,7 @@ func isSidebarChatSearchEnabled(
 
 struct ChatSidebar: View, Equatable {
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.accent) private var accent
     @Environment(Clerk.self) private var clerk
     @Binding var isOpen: Bool
     @Binding var navigationRequest: ChatNavigationRequest?
@@ -297,7 +298,7 @@ struct ChatSidebar: View, Equatable {
                 HStack(spacing: 10) {
                     Image(tinfoil: .keySlash)
                         .font(.subheadline)
-                        .foregroundColor(.orange)
+                        .foregroundColor(accent.highlight)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Cloud sync is paused")
                             .font(.subheadline)
@@ -315,7 +316,7 @@ struct ChatSidebar: View, Equatable {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.orange.opacity(0.12))
+                .background(accent.highlight.opacity(0.12))
             }
             .buttonStyle(.plain)
         }
@@ -534,7 +535,7 @@ struct ChatSidebar: View, Equatable {
             Button("Try again") {
                 viewModel.retryChatList()
             }
-            .buttonStyle(StatusActionButtonStyle(color: .orange))
+            .buttonStyle(StatusActionButtonStyle())
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -924,7 +925,7 @@ struct ChatSidebar: View, Equatable {
             .overlay(alignment: .topTrailing) {
                 if authManager.isAuthenticated && settings.isCloudSyncEnabled && viewModel.account?.keyLocked == true {
                     Circle()
-                        .fill(Color.orange)
+                        .fill(accent.highlight)
                         .frame(
                             width: Constants.CloudSync.attentionBadgeSize,
                             height: Constants.CloudSync.attentionBadgeSize
@@ -1018,10 +1019,10 @@ struct ChatSidebar: View, Equatable {
             Text(title)
                 .font(.subheadline)
                 .fontWeight(.medium)
-                .foregroundColor(.white)
+                .foregroundColor(accent.primaryForeground)
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity)
-                .background(Color.tinfoilAccentDark)
+                .background(accent.primary)
                 .cornerRadius(8)
         }
         .buttonStyle(.plain)
@@ -1350,6 +1351,7 @@ private extension View {
 
 struct ChatListItem: View {
     let chat: ChatListSummary
+    @Environment(\.accent) private var accent
     @ObservedObject var safeguards: SafeguardsStore
     let isSelected: Bool
     let isEditing: Bool
@@ -1432,9 +1434,9 @@ struct ChatListItem: View {
                             }
                             
                             if chat.isBlankChat {
-                                // Blue dot indicator for new chats
+                                // Accent dot indicator for new chats
                                 Circle()
-                                    .fill(Color.blue)
+                                    .fill(accent.highlight)
                                     .frame(width: 8, height: 8)
                                     .accessibilityHidden(true)
                             }

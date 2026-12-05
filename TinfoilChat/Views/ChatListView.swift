@@ -10,6 +10,7 @@ import TinfoilIcons
 
 struct ChatListView: View {
     @EnvironmentObject private var authManager: AuthManager
+    @Environment(\.accent) private var accent
     let isDarkMode: Bool
     let isLoading: Bool
     let onRequestSignIn: () -> Void
@@ -132,6 +133,8 @@ struct ChatListView: View {
                             viewModel.retryFailedChatHydration()
                         }
                         .buttonStyle(.borderedProminent)
+                        .tint(accent.primary)
+                        .foregroundStyle(accent.primaryForeground)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -151,7 +154,7 @@ struct ChatListView: View {
                             Text("By using this chat, you agree to our [Terms of Service](\(Constants.Legal.termsOfServiceURL.absoluteString)) and [Privacy Policy](\(Constants.Legal.privacyPolicyURL.absoluteString)).")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                                .tint(Color.adaptiveAccent)
+                                .tint(accent.highlight)
                                 .multilineTextAlignment(.center)
                         }
                         .fixedSize(horizontal: false, vertical: true)

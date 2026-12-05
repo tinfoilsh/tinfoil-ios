@@ -9,6 +9,7 @@ import SwiftUI
 
 struct InlineSubscriptionLoadingView: View {
     @ObservedObject var authManager: AuthManager
+    @Environment(\.accent) private var accent
     @State private var elapsedTime: Int = 0
     @State private var timer: Timer?
     @State private var checkTimer: Timer?
@@ -46,7 +47,7 @@ struct InlineSubscriptionLoadingView: View {
             if elapsedTime > 30 {
                 Text("Still working on it... You can continue using free models while we activate premium access.")
                     .font(.system(size: 11))
-                    .foregroundColor(.orange)
+                    .foregroundColor(accent.highlight)
                     .multilineTextAlignment(.center)
                     .padding(.top, 4)
             }
@@ -55,10 +56,10 @@ struct InlineSubscriptionLoadingView: View {
         .padding(.horizontal, 16)
         .background(
             RoundedRectangle(cornerRadius: 12)
-                .fill(Color.accentPrimary.opacity(0.08))
+                .fill(accent.highlight.opacity(0.08))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(Color.accentPrimary.opacity(0.2), lineWidth: 1)
+                        .strokeBorder(accent.highlight.opacity(0.2), lineWidth: 1)
                 )
         )
         .padding(.top, 8)

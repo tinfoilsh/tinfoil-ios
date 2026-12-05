@@ -131,6 +131,7 @@ struct MessageInputView: View {
     @Binding var messageText: String
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.accent) private var accent
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject private var authManager: AuthManager
@@ -292,12 +293,12 @@ struct MessageInputView: View {
 
     private var trailingActionForegroundColor: Color {
         if isTrailingVoiceRecording { return .white }
-        return isDarkMode ? Color.sendButtonForegroundDark : Color.sendButtonForegroundLight
+        return accent.primaryForeground
     }
 
     private var trailingActionBackgroundColor: Color {
         if isTrailingVoiceRecording { return .red }
-        return isDarkMode ? Color.sendButtonBackgroundDark : Color.sendButtonBackgroundLight
+        return accent.primary
     }
 
     /// Icon content shared by both input layouts' trailing action button.
@@ -529,21 +530,21 @@ struct MessageInputView: View {
                 .disabled(isCheckingRateLimit)
             }
                 .font(.system(size: 11, weight: .medium))
-                .foregroundColor(.orange)
+                .foregroundColor(accent.highlight)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .modifier(RateLimitNoticeBackground(color: Color.orange.opacity(0.08)))
+                .modifier(RateLimitNoticeBackground(color: accent.highlight.opacity(0.08)))
                 .transition(.opacity)
         } else if let rl = viewModel.rateLimit, let remaining = rl.remaining, remaining <= Constants.RateLimit.warningThreshold {
             let isOutOfRequests = remaining <= 0
             Text(freeRequestsRemainingText(remaining))
                 .font(.system(size: 11, weight: .medium))
-                .foregroundColor(isOutOfRequests ? .orange : .secondary)
+                .foregroundColor(isOutOfRequests ? accent.highlight : .secondary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .modifier(
                     RateLimitNoticeBackground(
-                        color: isOutOfRequests ? Color.orange.opacity(0.08) : Color.secondary.opacity(0.06)
+                        color: isOutOfRequests ? accent.highlight.opacity(0.08) : Color.secondary.opacity(0.06)
                     )
                 )
                 .transition(.opacity)
@@ -583,10 +584,10 @@ struct MessageInputView: View {
                     .underline()
             }
             .font(.system(size: 11, weight: .medium))
-            .foregroundColor(.orange)
+            .foregroundColor(accent.highlight)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .modifier(RateLimitNoticeBackground(color: Color.orange.opacity(0.08)))
+            .modifier(RateLimitNoticeBackground(color: accent.highlight.opacity(0.08)))
             .transition(.opacity)
         }
     }
@@ -606,10 +607,10 @@ struct MessageInputView: View {
                     .underline()
             }
             .font(.system(size: 11, weight: .medium))
-            .foregroundColor(.orange)
+            .foregroundColor(accent.highlight)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .modifier(RateLimitNoticeBackground(color: Color.orange.opacity(0.08)))
+            .modifier(RateLimitNoticeBackground(color: accent.highlight.opacity(0.08)))
             .transition(.opacity)
         } else if viewModel.dictationRetrying > 0 {
             Text("Part of your dictation is taking longer to transcribe")
@@ -652,10 +653,10 @@ struct MessageInputView: View {
                 }
             }
             .font(.system(size: 11, weight: .medium))
-            .foregroundColor(block == .loading ? .secondary : .orange)
+            .foregroundColor(block == .loading ? .secondary : accent.highlight)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .modifier(RateLimitNoticeBackground(color: block == .loading ? Color.secondary.opacity(0.06) : Color.orange.opacity(0.08)))
+            .modifier(RateLimitNoticeBackground(color: block == .loading ? Color.secondary.opacity(0.06) : accent.highlight.opacity(0.08)))
             .transition(.opacity)
         }
     }
@@ -846,7 +847,7 @@ struct MessageInputView: View {
             if !viewModel.pendingAttachments.isEmpty {
                 Text("Remove pending attachments before saving this edit.")
                     .font(.caption)
-                    .foregroundColor(.orange)
+                    .foregroundColor(accent.highlight)
             }
         }
         .padding(.horizontal, 16)
@@ -1643,6 +1644,7 @@ private final class FloatingRecordingBubbleView: UIView {
 /// Bottom sheet presented from the "+" button with attachment options and chat features
 struct AddToSheetView: View {
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
+    @Environment(\.accent) private var accent
     @EnvironmentObject private var authManager: AuthManager
     @ObservedObject private var profileManager = ProfileManager.shared
     let isDarkMode: Bool
@@ -1711,7 +1713,7 @@ struct AddToSheetView: View {
                     )) {
                         Label("Web Search", tinfoil: .globe)
                     }
-                    .tint(.green)
+                    .tint(accent.primary)
                     .padding(.horizontal, 20)
                 }
 
@@ -1722,7 +1724,7 @@ struct AddToSheetView: View {
                     )) {
                         Label(Constants.Research.label, tinfoil: Constants.Research.icon)
                     }
-                    .tint(.green)
+                    .tint(accent.primary)
                     .padding(.horizontal, 20)
                 }
 
@@ -1829,6 +1831,7 @@ struct AddToSheetView: View {
 /// Bottom sheet for selecting a model from the input bar
 struct ModelSelectorSheetView: View {
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
+    @Environment(\.accent) private var accent
     let isDarkMode: Bool
     @Environment(\.dismiss) private var dismiss
 
@@ -1878,7 +1881,7 @@ struct ModelSelectorSheetView: View {
                         if isSelected {
                             Image(tinfoil: .checkmark)
                                 .font(.system(size: 14, weight: .semibold))
-                                .foregroundColor(.blue)
+                                .foregroundColor(accent.highlight)
                         }
                     }
                     .padding(.vertical, 4)
@@ -1950,6 +1953,7 @@ struct CustomTextEditor: UIViewRepresentable {
     var onPasteFile: ((ManagedStagedFile) -> Void)? = nil
     var onPasteFileError: ((String) -> Void)? = nil
     @Environment(\.chatFont) private var chatFont
+    @Environment(\.accent) private var accent
 
     func makeUIView(context: Context) -> UITextView {
         let textView = PastingTextView()
@@ -1968,7 +1972,7 @@ struct CustomTextEditor: UIViewRepresentable {
         textView.scrollsToTop = false
         textView.textContainerInset = UIEdgeInsets(top: 16, left: 2, bottom: 8, right: 5)
         textView.textContainer.lineFragmentPadding = 0
-        textView.tintColor = UIColor.systemBlue
+        textView.tintColor = UIColor(accent.highlight)
         textView.adjustsFontForContentSizeCategory = true
         textView.accessibilityLabel = "Message"
         // On macOS the inline prediction panel re-enters itself through nested
@@ -1981,6 +1985,7 @@ struct CustomTextEditor: UIViewRepresentable {
         context.coordinator.textView = textView
         context.coordinator.currentTextSnapshot = text
         context.coordinator.chatFont = chatFont
+        context.coordinator.accent = accent
 
         textView.placeholder = placeholderText
         textView.text = text
@@ -2010,6 +2015,10 @@ struct CustomTextEditor: UIViewRepresentable {
             context.coordinator.chatFont = chatFont
             uiView.font = chatFont.uiFont(forTextStyle: .body)
             uiView.invalidateIntrinsicContentSize()
+        }
+        if context.coordinator.accent != accent {
+            context.coordinator.accent = accent
+            uiView.tintColor = UIColor(accent.highlight)
         }
         let isCurrentlyEditing = context.coordinator.isEditing
 
@@ -2100,6 +2109,7 @@ struct CustomTextEditor: UIViewRepresentable {
         var clearedDraft: String?
         var draftReplacement: (replaced: String, replacement: String)?
         var chatFont = ProfileDefaults.chatFont
+        var accent = ProfileDefaults.accent
         private var lastMeasurement: (text: String, width: CGFloat, font: UIFont?, showsPlaceholder: Bool, height: CGFloat)?
 
         init(_ parent: CustomTextEditor) {

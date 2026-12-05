@@ -21,6 +21,7 @@ struct MessageTableView: UIViewRepresentable {
     @Binding var tableOpacity: Double
     let keyboardHeight: CGFloat
     @Environment(\.chatFont) private var chatFont
+    @Environment(\.accent) private var accent
 
     private var usesStreamingLayout: Bool {
         isLoading
@@ -52,6 +53,7 @@ struct MessageTableView: UIViewRepresentable {
 
         context.coordinator.tableView = tableView
         context.coordinator.chatFont = chatFont
+        context.coordinator.accent = accent
         tableView.accessibilityCustomRotors = [context.coordinator.makeMessagesRotor()]
 
         let tapGesture = UITapGestureRecognizer(
@@ -212,6 +214,16 @@ struct MessageTableView: UIViewRepresentable {
             DispatchQueue.main.async {
                 for wrapper in context.coordinator.messageWrappers.values {
                     wrapper.chatFont = font
+                }
+            }
+        }
+
+        let accent = accent
+        if context.coordinator.accent != accent {
+            context.coordinator.accent = accent
+            DispatchQueue.main.async {
+                for wrapper in context.coordinator.messageWrappers.values {
+                    wrapper.accent = accent
                 }
             }
         }
@@ -474,6 +486,9 @@ struct MessageTableView: UIViewRepresentable {
         /// How much wider and taller than the system font, which the height
         /// estimates are tuned for, the rows' font sets text.
         private var estimateScale = ProfileDefaults.chatFont.bodyTextScale
+        /// The accent the rows are drawn in, which each row's cell takes from
+        /// its wrapper, as it does the font.
+        var accent = ProfileDefaults.accent
         var lastChatId: String? = nil
         var lastMessageIds: Set<String> = []
         private var isUpdatingContentInset = false
@@ -536,7 +551,7 @@ struct MessageTableView: UIViewRepresentable {
                 // Rows laid out while the table is hidden appear with it
                 // rather than each fading in on its own.
                 let animatesAppearance = isFirstTimeShown && parent.tableOpacity > 0
-                let wrapper = ObservableMessageWrapper(message: message, isDarkMode: isDarkMode, isLastMessage: isLastMessage, isLoading: isLoading, shouldAnimateAppearance: animatesAppearance, messageIndex: messageIndex, chatFont: chatFont)
+                let wrapper = ObservableMessageWrapper(message: message, isDarkMode: isDarkMode, isLastMessage: isLastMessage, isLoading: isLoading, shouldAnimateAppearance: animatesAppearance, messageIndex: messageIndex, chatFont: chatFont, accent: accent)
                 messageWrappers[message.id] = wrapper
                 return wrapper
             }
@@ -1158,13 +1173,14 @@ class ObservableMessageWrapper: ObservableObject {
     var shouldAnimateAppearance: Bool = false
     @Published var messageIndex: Int
     @Published var chatFont: ChatFont
+    @Published var accent: Accent
     var bufferMultiplier: CGFloat = Constants.StreamingBuffer.initialMultiplier
     var actualContentHeight: CGFloat = 0
     var cachedHeight: CGFloat?
     var cachedHeightKey: Int?
     let stepExpansion = WorkStepExpansion()
 
-    init(message: Message, isDarkMode: Bool, isLastMessage: Bool, isLoading: Bool, shouldAnimateAppearance: Bool = true, messageIndex: Int = 0, chatFont: ChatFont = ProfileDefaults.chatFont) {
+    init(message: Message, isDarkMode: Bool, isLastMessage: Bool, isLoading: Bool, shouldAnimateAppearance: Bool = true, messageIndex: Int = 0, chatFont: ChatFont = ProfileDefaults.chatFont, accent: Accent = ProfileDefaults.accent) {
         self.message = message
         self.isDarkMode = isDarkMode
         self.isLastMessage = isLastMessage
@@ -1172,6 +1188,7 @@ class ObservableMessageWrapper: ObservableObject {
         self.shouldAnimateAppearance = shouldAnimateAppearance
         self.messageIndex = messageIndex
         self.chatFont = chatFont
+        self.accent = accent
     }
 
     func update(message: Message, isDarkMode: Bool, isLastMessage: Bool, isLoading: Bool, messageIndex: Int) {
@@ -1310,6 +1327,7 @@ struct ObservableMessageCell: View {
                 }
                 .environmentObject(viewModel)
                 .markdownStyleHost(isDarkMode: wrapper.isDarkMode, chatFont: wrapper.chatFont)
+                .environment(\.accent, wrapper.accent)
                 .padding(.vertical, 8)
                 .frame(maxWidth: Constants.UI.messageColumnMaxWidth, alignment: .leading)
                 .padding(.horizontal, Constants.UI.messageRowHorizontalPadding)

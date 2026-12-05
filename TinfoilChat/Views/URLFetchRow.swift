@@ -64,8 +64,7 @@ struct URLFetchRow: View {
         switch fetch.status {
         case .fetching: return isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5)
         case .completed: return isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5)
-        case .failed: return .red.opacity(0.7)
-        case .blocked: return .orange.opacity(0.7)
+        case .failed, .blocked: return .red.opacity(0.7)
         }
     }
 

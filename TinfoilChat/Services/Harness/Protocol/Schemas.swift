@@ -6006,6 +6006,67 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Profile/chatFont`.
             internal var chatFont: Components.Schemas.Profile.ChatFontPayload?
+            /// The color of the clients' actions, selections and highlights. A client applies its own default for a value it does not know, and keeps the value.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Profile/accent`.
+            internal struct AccentPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/Profile/accent/value1`.
+                internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case blue = "blue"
+                    case oak = "oak"
+                    case teal = "teal"
+                    case twilight = "twilight"
+                    case neutral = "neutral"
+                }
+                /// - Remark: Generated from `#/components/schemas/Profile/accent/value1`.
+                internal var value1: Components.Schemas.Profile.AccentPayload.Value1Payload?
+                /// - Remark: Generated from `#/components/schemas/Profile/accent/value2`.
+                internal var value2: Swift.String?
+                /// Creates a new `AccentPayload`.
+                ///
+                /// - Parameters:
+                ///   - value1:
+                ///   - value2:
+                internal init(
+                    value1: Components.Schemas.Profile.AccentPayload.Value1Payload? = nil,
+                    value2: Swift.String? = nil
+                ) {
+                    self.value1 = value1
+                    self.value2 = value2
+                }
+                internal init(from decoder: any Swift.Decoder) throws {
+                    var errors: [any Swift.Error] = []
+                    do {
+                        self.value1 = try decoder.decodeFromSingleValueContainer()
+                    } catch {
+                        errors.append(error)
+                    }
+                    do {
+                        self.value2 = try decoder.decodeFromSingleValueContainer()
+                    } catch {
+                        errors.append(error)
+                    }
+                    try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                        [
+                            self.value1,
+                            self.value2
+                        ],
+                        type: Self.self,
+                        codingPath: decoder.codingPath,
+                        errors: errors
+                    )
+                }
+                internal func encode(to encoder: any Swift.Encoder) throws {
+                    try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                        self.value1,
+                        self.value2
+                    ])
+                }
+            }
+            /// The color of the clients' actions, selections and highlights. A client applies its own default for a value it does not know, and keeps the value.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Profile/accent`.
+            internal var accent: Components.Schemas.Profile.AccentPayload?
             /// - Remark: Generated from `#/components/schemas/Profile/language`.
             internal var language: Swift.String?
             /// - Remark: Generated from `#/components/schemas/Profile/nickname`.
@@ -6083,6 +6144,7 @@ extension Components {
             /// - Parameters:
             ///   - themeMode: A client applies its own default for a value it does not know, and keeps the value.
             ///   - chatFont: A client applies its own default for a value it does not know, and keeps the value.
+            ///   - accent: The color of the clients' actions, selections and highlights. A client applies its own default for a value it does not know, and keeps the value.
             ///   - language:
             ///   - nickname:
             ///   - profession:
@@ -6112,6 +6174,7 @@ extension Components {
             internal init(
                 themeMode: Components.Schemas.Profile.ThemeModePayload? = nil,
                 chatFont: Components.Schemas.Profile.ChatFontPayload? = nil,
+                accent: Components.Schemas.Profile.AccentPayload? = nil,
                 language: Swift.String? = nil,
                 nickname: Swift.String? = nil,
                 profession: Swift.String? = nil,
@@ -6141,6 +6204,7 @@ extension Components {
             ) {
                 self.themeMode = themeMode
                 self.chatFont = chatFont
+                self.accent = accent
                 self.language = language
                 self.nickname = nickname
                 self.profession = profession
@@ -6171,6 +6235,7 @@ extension Components {
             internal enum CodingKeys: String, CodingKey {
                 case themeMode
                 case chatFont
+                case accent
                 case language
                 case nickname
                 case profession
@@ -6323,6 +6388,67 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ProfileView/chatFont`.
             internal var chatFont: Components.Schemas.ProfileView.ChatFontPayload?
+            /// The color of the clients' actions, selections and highlights. A client applies its own default for a value it does not know, and keeps the value.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProfileView/accent`.
+            internal struct AccentPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/ProfileView/accent/value1`.
+                internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case blue = "blue"
+                    case oak = "oak"
+                    case teal = "teal"
+                    case twilight = "twilight"
+                    case neutral = "neutral"
+                }
+                /// - Remark: Generated from `#/components/schemas/ProfileView/accent/value1`.
+                internal var value1: Components.Schemas.ProfileView.AccentPayload.Value1Payload?
+                /// - Remark: Generated from `#/components/schemas/ProfileView/accent/value2`.
+                internal var value2: Swift.String?
+                /// Creates a new `AccentPayload`.
+                ///
+                /// - Parameters:
+                ///   - value1:
+                ///   - value2:
+                internal init(
+                    value1: Components.Schemas.ProfileView.AccentPayload.Value1Payload? = nil,
+                    value2: Swift.String? = nil
+                ) {
+                    self.value1 = value1
+                    self.value2 = value2
+                }
+                internal init(from decoder: any Swift.Decoder) throws {
+                    var errors: [any Swift.Error] = []
+                    do {
+                        self.value1 = try decoder.decodeFromSingleValueContainer()
+                    } catch {
+                        errors.append(error)
+                    }
+                    do {
+                        self.value2 = try decoder.decodeFromSingleValueContainer()
+                    } catch {
+                        errors.append(error)
+                    }
+                    try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                        [
+                            self.value1,
+                            self.value2
+                        ],
+                        type: Self.self,
+                        codingPath: decoder.codingPath,
+                        errors: errors
+                    )
+                }
+                internal func encode(to encoder: any Swift.Encoder) throws {
+                    try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                        self.value1,
+                        self.value2
+                    ])
+                }
+            }
+            /// The color of the clients' actions, selections and highlights. A client applies its own default for a value it does not know, and keeps the value.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProfileView/accent`.
+            internal var accent: Components.Schemas.ProfileView.AccentPayload?
             /// - Remark: Generated from `#/components/schemas/ProfileView/language`.
             internal var language: Swift.String?
             /// - Remark: Generated from `#/components/schemas/ProfileView/nickname`.
@@ -6402,6 +6528,7 @@ extension Components {
             /// - Parameters:
             ///   - themeMode: A client applies its own default for a value it does not know, and keeps the value.
             ///   - chatFont: A client applies its own default for a value it does not know, and keeps the value.
+            ///   - accent: The color of the clients' actions, selections and highlights. A client applies its own default for a value it does not know, and keeps the value.
             ///   - language:
             ///   - nickname:
             ///   - profession:
@@ -6432,6 +6559,7 @@ extension Components {
             internal init(
                 themeMode: Components.Schemas.ProfileView.ThemeModePayload? = nil,
                 chatFont: Components.Schemas.ProfileView.ChatFontPayload? = nil,
+                accent: Components.Schemas.ProfileView.AccentPayload? = nil,
                 language: Swift.String? = nil,
                 nickname: Swift.String? = nil,
                 profession: Swift.String? = nil,
@@ -6462,6 +6590,7 @@ extension Components {
             ) {
                 self.themeMode = themeMode
                 self.chatFont = chatFont
+                self.accent = accent
                 self.language = language
                 self.nickname = nickname
                 self.profession = profession
@@ -6493,6 +6622,7 @@ extension Components {
             internal enum CodingKeys: String, CodingKey {
                 case themeMode
                 case chatFont
+                case accent
                 case language
                 case nickname
                 case profession

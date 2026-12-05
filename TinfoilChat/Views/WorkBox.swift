@@ -458,8 +458,7 @@ struct WorkHeader: View {
         switch label.tone {
         case .live: return isDarkMode ? .white : .black.opacity(0.8)
         case .settled: return isDarkMode ? .white.opacity(0.7) : .black.opacity(0.6)
-        case .failed: return .red.opacity(0.8)
-        case .blocked: return .orange.opacity(0.8)
+        case .failed, .blocked: return .red.opacity(0.8)
         }
     }
 }
