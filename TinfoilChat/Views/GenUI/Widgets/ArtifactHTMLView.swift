@@ -63,6 +63,10 @@ struct ArtifactHTMLView: UIViewRepresentable {
             webView.uiDelegate = self
             // A link preview would load the target page outside this sandbox.
             webView.allowsLinkPreview = false
+            // The app's tint is white in dark mode, while most artifacts draw
+            // their own light page; WebKit's default blue shows the text
+            // selection and form controls on light and dark pages alike.
+            webView.tintColor = .systemBlue
             return webView
         }
 
