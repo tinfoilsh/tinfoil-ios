@@ -32,7 +32,7 @@ struct SVGPreviewTests {
         let code = Self.svg(width: 120, height: 60)
         let segments = LaTeXMarkdownView.parseContent("Here it is:\n\n```svg\n\(code)\n```\n\nThat is all.")
 
-        #expect(segments.count == 3)
+        try #require(segments.count == 3)
         guard case .markdown(let before) = segments[0].kind,
               case .svgCodeBlock(let block) = segments[1].kind,
               case .markdown(let after) = segments[2].kind else {
@@ -155,12 +155,16 @@ struct SVGPreviewTests {
     private static func pixel(of image: UIImage, x: Int, y: Int) -> (red: UInt8, green: UInt8, blue: UInt8, alpha: UInt8)? {
         guard let cgImage = image.cgImage else { return nil }
         var bytes = [UInt8](repeating: 0, count: 4)
-        guard let context = CGContext(
-            data: &bytes, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-            space: CGColorSpace(name: CGColorSpace.sRGB)!,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return nil }
-        context.draw(cgImage, in: CGRect(x: -x, y: y - cgImage.height + 1, width: cgImage.width, height: cgImage.height))
+        let drew = bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(cgImage, in: CGRect(x: -x, y: y - cgImage.height + 1, width: cgImage.width, height: cgImage.height))
+            return true
+        }
+        guard drew else { return nil }
         return (bytes[0], bytes[1], bytes[2], bytes[3])
     }
 }
