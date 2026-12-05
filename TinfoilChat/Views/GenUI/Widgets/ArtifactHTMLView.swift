@@ -14,6 +14,9 @@ import WebKit
 /// - no script message handlers, so the page cannot call into the app;
 /// - a content rule list that allows inline resources and image bytes fetched
 ///   through the harness;
+/// - WebKit's Lockdown Mode, which removes peer connections, a way to the
+///   network that content rules do not see. It also takes WebGL, WebAssembly,
+///   Web Audio, IndexedDB, `FileReader`, and MathML from the page;
 /// - no navigation away from the artifact. Tapped links open outside the app
 ///   through `GenUIURLOpener`, and every other navigation is cancelled.
 ///
@@ -53,6 +56,7 @@ struct ArtifactHTMLView: UIViewRepresentable {
             configuration.userContentController.addUserScript(WKUserScript(source: ArtifactImageHandler.script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
             configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
             configuration.mediaTypesRequiringUserActionForPlayback = .all
+            configuration.defaultWebpagePreferences.isLockdownModeEnabled = true
 
             let webView = WKWebView(frame: .zero, configuration: configuration)
             webView.navigationDelegate = self
