@@ -156,6 +156,49 @@ struct ArtifactListControllerTests {
         #expect(pages.asked == [nil, "c1"])
     }
 
+    @Test func aFirstPageListedWhileOlderChatsAreIndexedIsReadAgainInItsPlace() async throws {
+        let older = Self.artifact("thread-1", "msg-1")
+        let newer = Self.artifact("thread-2", "msg-1")
+        let oldest = Self.artifact("thread-3", "msg-1")
+        let pages = ScriptedArtifactPages(["": Self.page([older], next: "c1", indexing: true)])
+        let list = ArtifactListController()
+
+        await list.load { cursor in
+            if pages.asked.count == 1 {
+                // The first page shows while it is read again, and no page
+                // after it is offered.
+                #expect(list.artifacts == [older])
+                #expect(list.isIndexing)
+                #expect(!list.isLoading)
+                #expect(!list.hasMore)
+                #expect(list.loadMore() == nil)
+                pages.pages[""] = Self.page([newer, older, oldest])
+            }
+            return try pages.load(cursor)
+        }.value
+
+        #expect(list.artifacts == [newer, older, oldest])
+        #expect(!list.isIndexing)
+        #expect(!list.hasMore)
+        #expect(pages.asked == [nil, nil])
+    }
+
+    @Test func aFirstPageThatFailsWhileOlderChatsAreIndexedKeepsWhatIsListed() async throws {
+        let older = Self.artifact("thread-1", "msg-1")
+        let pages = ScriptedArtifactPages(["": Self.page([older], indexing: true)])
+        let list = ArtifactListController()
+
+        await list.load { cursor in
+            if pages.asked.count == 1 { pages.pages[""] = .failure(Self.refusal) }
+            return try pages.load(cursor)
+        }.value
+
+        #expect(list.artifacts == [older])
+        #expect(list.error == Self.refusal.localizedDescription)
+        #expect(!list.isIndexing)
+        #expect(pages.asked == [nil, nil])
+    }
+
     @Test func listingAgainReplacesWhatWasListed() async throws {
         let first = Self.artifact("thread-1", "msg-1")
         let second = Self.artifact("thread-2", "msg-1")
