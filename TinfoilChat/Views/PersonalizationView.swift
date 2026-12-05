@@ -210,7 +210,7 @@ struct PersonalizationView: View {
     private var enableSection: some View {
         Section {
             Toggle("Personalize responses", isOn: $editor.isEnabled)
-                .tint(accent.primary)
+                .tint(accent.controlTrack)
         } footer: {
             Text("Use these details to tailor responses. Turning this off keeps your details saved.")
         }

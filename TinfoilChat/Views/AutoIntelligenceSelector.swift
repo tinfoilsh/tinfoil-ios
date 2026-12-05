@@ -98,7 +98,7 @@ struct SteppedSlider: View {
                 Capsule()
                     .fill(Color.secondary.opacity(0.25))
                 Capsule()
-                    .fill(accent.primary)
+                    .fill(accent.controlTrack)
                     .frame(width: thumbCenterX + thumbDiameter / 2)
                 ForEach(0..<stepCount, id: \.self) { step in
                     Circle()

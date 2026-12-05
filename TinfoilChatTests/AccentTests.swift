@@ -17,6 +17,10 @@ struct AccentTests {
     private static let maximumYields = 1_000
     /// The contrast WCAG AA asks of body text.
     private static let minimumTextContrast = 4.5
+    /// The least contrast at which a switch's white knob still shows on its
+    /// track. iOS's own green switch has about 2:1; Neutral's near-white
+    /// fill in dark mode had 1.05:1, which hid the knob.
+    private static let minimumKnobContrast = 1.5
 
     // MARK: - The profile
 
@@ -98,6 +102,13 @@ struct AccentTests {
         let ratio = Self.contrast(accent.primaryForeground, accent.primary, in: colorScheme)
 
         #expect(ratio >= Self.minimumTextContrast, "\(accent) \(colorScheme): \(ratio)")
+    }
+
+    @Test(arguments: Accent.allCases, [ColorScheme.light, .dark])
+    func aSwitchsWhiteKnobShowsOnItsTrack(accent: Accent, colorScheme: ColorScheme) {
+        let ratio = Self.contrast(.white, accent.controlTrack, in: colorScheme)
+
+        #expect(ratio >= Self.minimumKnobContrast, "\(accent) \(colorScheme): \(ratio)")
     }
 
     @Test(arguments: Accent.allCases, [ColorScheme.light, .dark])

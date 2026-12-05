@@ -51,6 +51,16 @@ extension Accent {
         }
     }
 
+    /// The track of a switch or slider that is on, under its white knob.
+    /// Neutral's fill is near white in dark mode, so its track there is a
+    /// mid tone that both the knob and the dark surfaces around it show on.
+    var controlTrack: Color {
+        switch self {
+        case .blue, .oak, .teal, .twilight: return primary
+        case .neutral: return Self.adaptive(light: .midnightPetrol, dark: .petrolSlate)
+        }
+    }
+
     /// Accent text, icons, borders and indicators drawn on the app's
     /// surfaces, readable on each of them.
     var highlight: Color {

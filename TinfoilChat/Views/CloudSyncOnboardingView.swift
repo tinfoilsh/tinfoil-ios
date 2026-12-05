@@ -301,7 +301,7 @@ struct CloudSyncOnboardingView: View {
                     Spacer()
                     Toggle("", isOn: $cloudSyncToggle)
                         .labelsHidden()
-                        .tint(accent.primary)
+                        .tint(accent.controlTrack)
                         .accessibilityLabel("Enable Cloud Sync")
                 }
                 .padding()
