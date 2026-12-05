@@ -1713,7 +1713,7 @@ struct AddToSheetView: View {
                     )) {
                         Label("Web Search", tinfoil: .globe)
                     }
-                    .tint(accent.primary)
+                    .tint(accent.controlTrack)
                     .padding(.horizontal, 20)
                 }
 
@@ -1724,7 +1724,7 @@ struct AddToSheetView: View {
                     )) {
                         Label(Constants.Research.label, tinfoil: Constants.Research.icon)
                     }
-                    .tint(accent.primary)
+                    .tint(accent.controlTrack)
                     .padding(.horizontal, 20)
                 }
 

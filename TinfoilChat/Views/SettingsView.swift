@@ -458,7 +458,7 @@ struct SettingsView: View {
                     .accessibilityLabel(Constants.AccentPicker.label)
             }
             Toggle("Haptic Feedback", isOn: $settings.hapticFeedbackEnabled)
-                .tint(accent.primary)
+                .tint(accent.controlTrack)
             Picker("Read Aloud Speed", selection: Binding(
                 get: { profileManager.readAloudSpeed },
                 set: { profileManager.setReadAloudSpeed($0) }
@@ -478,7 +478,7 @@ struct SettingsView: View {
                         .foregroundColor(.secondary)
                 }
             }
-            .tint(accent.primary)
+            .tint(accent.controlTrack)
             Toggle(isOn: Binding(
                 get: { profileManager.webSearchAvailable },
                 set: { profileManager.setWebSearchAvailable($0) }
@@ -490,7 +490,7 @@ struct SettingsView: View {
                         .foregroundColor(.secondary)
                 }
             }
-            .tint(accent.primary)
+            .tint(accent.controlTrack)
             if profileManager.webSearchAvailable {
                 Toggle(isOn: Binding(
                     get: { profileManager.piiCheckEnabled },
@@ -504,7 +504,7 @@ struct SettingsView: View {
                     }
                     .padding(.leading)
                 }
-                .tint(accent.primary)
+                .tint(accent.controlTrack)
             }
         } header: {
             Text("Preferences")
@@ -677,7 +677,7 @@ struct SettingsView: View {
                         }
                         .padding(.leading)
                     }
-                    .tint(accent.primary)
+                    .tint(accent.controlTrack)
                     .disabled(isDeletingAllChats)
                 }
 

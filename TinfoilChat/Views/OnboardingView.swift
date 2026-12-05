@@ -183,7 +183,7 @@ private struct OnboardingPrivacyPage: View {
                         }
                         .offset(x: thumbOffset)
                         .frame(width: Constants.Onboarding.toggleWidth, height: Constants.Onboarding.toggleHeight)
-                        .background(privacyEnabled ? accent.primary : .red, in: Capsule())
+                        .background(privacyEnabled ? accent.controlTrack : .red, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Toggle privacy")

@@ -23,6 +23,7 @@ extension Color {
     static let lightTeal = Color(hex: "7FB5B4")
     static let twilight = Color(hex: "6B5B95")
     static let twilightLight = Color(hex: "A89ACB")
+    static let petrolSlate = Color(hex: "6F8F98")
     
     // App surface colors
     static let backgroundPrimary = Color(hex: "121212")

@@ -31,7 +31,7 @@ struct SafeguardsSettingsView: View {
                             get: { store.usesExamples },
                             set: { store.setUsesExamples($0) }
                         ))
-                        .tint(accent.primary)
+                        .tint(accent.controlTrack)
 
                         if let chatId = chatViewModel.currentChat?.id {
                             Button(store.isSimulatedFlag(chatId)

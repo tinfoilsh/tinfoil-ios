@@ -59,7 +59,7 @@ struct CloudSyncSettingsView: View {
             Section {
                 HStack {
                     Toggle("Cloud Sync", isOn: cloudSyncBinding)
-                        .tint(accent.primary)
+                        .tint(accent.controlTrack)
                         .disabled(isEnablingCloudSync)
                     if isEnablingCloudSync {
                         ProgressView()
@@ -143,7 +143,7 @@ struct CloudSyncSettingsView: View {
                             }
                         }
                     ))
-                    .tint(accent.primary)
+                    .tint(accent.controlTrack)
                     if settings.isLocalOnlyModeEnabled {
                         Text("Local chats will be permanently erased when you sign out. Treat local chats as temporary.")
                             .font(.caption)
