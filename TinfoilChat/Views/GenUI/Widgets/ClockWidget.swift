@@ -400,7 +400,7 @@ private struct CountdownView: View {
     @State private var hasConfigured: Bool = false
     @StateObject private var alarm = TimerAlarmController()
 
-    private static let accent: Color = Color(red: 0.96, green: 0.70, blue: 0.29)
+    @Environment(\.accent) private var accent
 
     private var alarmMode: TimerAlarmMode {
         TimerAlarmMode(rawArg: args.alarmMode)
@@ -435,7 +435,7 @@ private struct CountdownView: View {
                         .stroke(GenUIStyle.borderColor(isDarkMode), lineWidth: 8)
                     Circle()
                         .trim(from: 0, to: CGFloat(progress))
-                        .stroke(Self.accent, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                        .stroke(accent.highlight, style: StrokeStyle(lineWidth: 8, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                         .animation(.linear(duration: 0.25), value: progress)
                     Text(formatRemaining(max(0, remaining)))
@@ -455,7 +455,7 @@ private struct CountdownView: View {
             if isFinished() && hasStarted {
                 Text(finishedLabel())
                     .font(.subheadline.weight(.semibold))
-                    .foregroundColor(Self.accent)
+                    .foregroundColor(accent.highlight)
                     .multilineTextAlignment(.center)
             }
 
@@ -465,10 +465,10 @@ private struct CountdownView: View {
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        .foregroundColor(.black)
+                        .foregroundColor(accent.primaryForeground)
                         .background(
                             RoundedRectangle(cornerRadius: 12)
-                                .fill(Self.accent)
+                                .fill(accent.primary)
                         )
                 }
                 .buttonStyle(.plain)
@@ -490,8 +490,8 @@ private struct CountdownView: View {
                         Text(primaryLabel())
                             .font(.subheadline.weight(.semibold))
                             .frame(width: 80, height: 80)
-                            .foregroundColor(.black)
-                            .background(Circle().fill(Self.accent))
+                            .foregroundColor(accent.primaryForeground)
+                            .background(Circle().fill(accent.primary))
                     }
                     .buttonStyle(.plain)
                 }

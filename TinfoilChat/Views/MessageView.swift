@@ -1866,12 +1866,13 @@ struct TextShimmerAnimation: ViewModifier {
 
 struct UnsupportedGenUINoticeView: View {
     let isDarkMode: Bool
+    @Environment(\.accent) private var accent
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(tinfoil: .sparkle)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundColor(.orange)
+                .foregroundColor(accent.highlight)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("Component unavailable")
@@ -1888,10 +1889,10 @@ struct UnsupportedGenUINoticeView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 12)
-                .fill(Color.orange.opacity(0.1))
+                .fill(accent.highlight.opacity(0.1))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12)
-                        .stroke(Color.orange.opacity(0.3), lineWidth: 1)
+                        .stroke(accent.highlight.opacity(0.3), lineWidth: 1)
                 )
         )
     }
@@ -1916,10 +1917,11 @@ struct ErrorMessageView: View {
 
     @State private var shownAt = Date()
     @State private var showsDetails = false
+    @Environment(\.accent) private var accent
 
     private var accentColor: Color {
         switch presentation.kind {
-        case .rateLimit, .busy, .queueFull: return .orange
+        case .rateLimit, .busy, .queueFull: return accent.highlight
         default: return .red
         }
     }
@@ -1989,12 +1991,12 @@ struct ErrorMessageView: View {
                 Button(action: onUpgrade) {
                     Text("Upgrade to Premium")
                         .font(.subheadline.weight(.medium))
-                        .foregroundColor(.white)
+                        .foregroundColor(accent.primaryForeground)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                         .background(
                             RoundedRectangle(cornerRadius: 8)
-                                .fill(Color.accentPrimary)
+                                .fill(accent.primary)
                         )
                 }
                 .buttonStyle(PlainButtonStyle())

@@ -11,6 +11,7 @@ import TinfoilIcons
 
 struct CloudSyncSettingsView: View {
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.accent) private var accent
     @ObservedObject var viewModel: ChatViewModel
     let onRequestCloseSettings: () -> Void
     @ObservedObject private var settings = SettingsManager.shared
@@ -58,7 +59,7 @@ struct CloudSyncSettingsView: View {
             Section {
                 HStack {
                     Toggle("Cloud Sync", isOn: cloudSyncBinding)
-                        .tint(Color.accentPrimary)
+                        .tint(accent.primary)
                         .disabled(isEnablingCloudSync)
                     if isEnablingCloudSync {
                         ProgressView()
@@ -98,7 +99,7 @@ struct CloudSyncSettingsView: View {
                                     }
                                 }) {
                                     Image(tinfoil: copiedToClipboard ? .checkmarkCircle : .copy)
-                                        .foregroundColor(copiedToClipboard ? .adaptiveAccent : .primary)
+                                        .foregroundColor(copiedToClipboard ? accent.highlight : .primary)
                                 }
                                 .accessibilityLabel(copiedToClipboard ? "Key copied" : "Copy key")
                             }
@@ -142,11 +143,11 @@ struct CloudSyncSettingsView: View {
                             }
                         }
                     ))
-                    .tint(Color.accentPrimary)
+                    .tint(accent.primary)
                     if settings.isLocalOnlyModeEnabled {
                         Text("Local chats will be permanently erased when you sign out. Treat local chats as temporary.")
                             .font(.caption)
-                            .foregroundColor(.orange)
+                            .foregroundColor(accent.highlight)
                     }
                 }
             } header: {
@@ -254,13 +255,13 @@ struct CloudSyncSettingsView: View {
                     tinfoil: .exclamationCircle
                 )
                     .font(.caption)
-                    .foregroundColor(.orange)
+                    .foregroundColor(accent.highlight)
                 Button("Recover Key") {
                     viewModel.cloudSyncOnboardingMode = .recovery
                     viewModel.showCloudSyncOnboarding = true
                     onRequestCloseSettings()
                 }
-                .buttonStyle(StatusActionButtonStyle(color: .orange))
+                .buttonStyle(StatusActionButtonStyle())
             }
         }
     }
@@ -303,7 +304,7 @@ struct CloudSyncSettingsView: View {
                                 .font(.caption)
                                 .fontWeight(.medium)
                         }
-                        .foregroundColor(colorScheme == .dark ? .tinfoilAccentBlueLight : .tinfoilAccentBlue)
+                        .foregroundColor(accent.highlight)
                         .padding(.top, 2)
                     }
                     .padding(.vertical, 2)
@@ -408,7 +409,7 @@ struct CloudSyncSettingsView: View {
                 .textCase(.uppercase)
             Text(passkeyInventoryGuidance(bundleCount: sorted.count))
                 .font(.caption)
-                .foregroundColor(passkeyInventoryState.verification == .match ? .secondary : .orange)
+                .foregroundColor(passkeyInventoryState.verification == .match ? .secondary : accent.highlight)
             ForEach(sorted, id: \.credentialId) { bundle in
                 passkeyBundleRow(
                     bundle: bundle,
@@ -583,6 +584,7 @@ private struct CloudSyncStatusRow: View {
     @ObservedObject var status: CloudSyncStatus
     /// The account could not load from the cloud.
     let loadFailed: Bool
+    @Environment(\.accent) private var accent
 
     private var paused: Bool { status.failing || loadFailed }
 
@@ -613,8 +615,8 @@ private struct CloudSyncStatusRow: View {
     }
 
     private var symbolColor: Color {
-        if paused { return .orange }
-        return status.lastSyncedAt == nil ? .secondary : .adaptiveAccent
+        if paused { return accent.highlight }
+        return status.lastSyncedAt == nil ? .secondary : accent.highlight
     }
 
     private func headline(now: Date) -> String {
@@ -643,6 +645,7 @@ private struct CloudSyncStatusRow: View {
 private struct BackupEncryptionKeySheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accent) private var accent
     @State private var isCopied: Bool = false
     @State private var showFullKey: Bool = false
 
@@ -655,11 +658,11 @@ private struct BackupEncryptionKeySheet: View {
             VStack(spacing: 20) {
                 ZStack {
                     Circle()
-                        .fill(Color.accentColor.opacity(0.15))
+                        .fill(accent.highlight.opacity(0.15))
                         .frame(width: 64, height: 64)
                     Image(tinfoil: .key)
                         .font(.system(size: 28))
-                        .foregroundColor(.accentColor)
+                        .foregroundColor(accent.highlight)
                 }
                 .padding(.top, 24)
 

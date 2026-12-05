@@ -1182,12 +1182,13 @@ struct VerificationStatusIndicator: View {
     /// removes and re-adds the indicator.
     @Binding var isCollapsed: Bool
     @State private var collapseTask: Task<Void, Never>?
+    @Environment(\.accent) private var accent
 
     private var iconColor: Color {
         if viewModel.isVerified && viewModel.verificationError == nil {
             return .primary
         } else if viewModel.isVerifying {
-            return .orange
+            return accent.highlight
         } else {
             return .red
         }

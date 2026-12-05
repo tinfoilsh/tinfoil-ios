@@ -9,6 +9,7 @@ struct WorkspaceSwitcherView: View {
     /// Called as the workspace picked opens.
     let onSwitch: () -> Void
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accent) private var accent
 
     /// The workspaces listed, with the one open while a list that could not
     /// be read again leaves it out.
@@ -64,7 +65,7 @@ struct WorkspaceSwitcherView: View {
                 if isOpen {
                     Image(tinfoil: .checkmark)
                         .font(.body.weight(.semibold))
-                        .foregroundColor(.green)
+                        .foregroundColor(accent.highlight)
                         .accessibilityLabel("Selected")
                 }
             }

@@ -15,6 +15,7 @@ struct ReplyNotificationBannerView: View {
     @ObservedObject var offer: ReplyNotificationOffer
     let isDarkMode: Bool
     let onNotify: () -> Void
+    @Environment(\.accent) private var accent
 
     private var message: String? {
         switch offer.banner {
@@ -36,7 +37,8 @@ struct ReplyNotificationBannerView: View {
                     Button(offer.banner == .enabling ? Constants.ReplyNotifications.enablingLabel : Constants.ReplyNotifications.notifyLabel, action: onNotify)
                         .font(.system(size: 14, weight: .medium))
                         .buttonStyle(.borderedProminent)
-                        .foregroundStyle(Color.chatBackground(isDarkMode: isDarkMode))
+                        .tint(accent.primary)
+                        .foregroundStyle(accent.primaryForeground)
                         .controlSize(.small)
                         .disabled(offer.banner == .enabling)
                 }

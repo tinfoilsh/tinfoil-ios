@@ -15,6 +15,7 @@ struct ShareChatView: View {
     @EnvironmentObject private var chatViewModel: ChatViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accent) private var accent
 
     @State private var isShareEnabled = false
     @State private var shareUrl: String?
@@ -165,7 +166,7 @@ struct ShareChatView: View {
             Group {
                 if isUploading {
                     HStack(spacing: 8) {
-                        ProgressView().tint(.white).scaleEffect(0.8)
+                        ProgressView().tint(accent.primaryForeground).scaleEffect(0.8)
                         Text("Uploading...")
                     }
                 } else {
@@ -176,10 +177,10 @@ struct ShareChatView: View {
                 }
             }
             .font(.system(size: 15, weight: .semibold))
-            .foregroundColor(.white)
+            .foregroundColor(accent.primaryForeground)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
-            .background(Color.tinfoilAccentDark.opacity(isShareEnabled && shareUrl == nil ? 1.0 : 0.35))
+            .background(accent.primary.opacity(isShareEnabled && shareUrl == nil ? 1.0 : 0.35))
             .clipShape(RoundedRectangle(cornerRadius: 12))
         }
         .disabled(!isShareEnabled || !canChangeSharing || chatId == nil || shareUrl != nil)
@@ -272,10 +273,10 @@ struct ShareChatView: View {
                         Text(isLinkCopied ? "Copied!" : "Copy")
                     }
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.white)
+                    .foregroundColor(accent.primaryForeground)
                     .frame(height: 44)
                     .padding(.horizontal, 14)
-                    .background(Color.tinfoilAccentDark)
+                    .background(accent.primary)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
                 .disabled(!canChangeSharing)

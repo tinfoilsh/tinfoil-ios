@@ -38,6 +38,7 @@ struct PromptSuggestionsBar: View {
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
     @ObservedObject private var profileManager = ProfileManager.shared
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.accent) private var accent
     var onOpenLibrary: () -> Void
 
     private var activePresetId: String? {
@@ -97,16 +98,16 @@ struct PromptSuggestionsBar: View {
                 .font(.system(.footnote, weight: .medium))
                 .lineLimit(1)
         }
-        .foregroundColor(isActive ? Color.adaptiveAccent : .secondary)
+        .foregroundColor(isActive ? accent.highlight : .secondary)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
         .background(
             RoundedRectangle(cornerRadius: 10)
-                .fill(isActive ? Color.adaptiveAccent.opacity(0.12) : Color.secondary.opacity(0.12))
+                .fill(isActive ? accent.highlight.opacity(0.12) : Color.secondary.opacity(0.12))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .stroke(isActive ? Color.adaptiveAccent.opacity(0.4) : Color.clear, lineWidth: 1)
+                .stroke(isActive ? accent.highlight.opacity(0.4) : Color.clear, lineWidth: 1)
         )
     }
 }
@@ -114,6 +115,7 @@ struct PromptSuggestionsBar: View {
 struct PromptLibraryView: View {
     @ObservedObject private var profileManager = ProfileManager.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accent) private var accent
 
     /// When set, the library shows per-chat selection affordances and a
     /// checkmark next to the active preset.
@@ -231,19 +233,19 @@ struct PromptLibraryView: View {
                 if profileManager.isDefaultPreset(preset.id) {
                     Image(tinfoil: .bookmarkFilled)
                         .font(.caption)
-                        .foregroundColor(.accentColor)
+                        .foregroundColor(accent.highlight)
                         .accessibilityLabel("Default for new chats")
                 }
                 if profileManager.isFavoritePreset(preset.id) {
                     Image(tinfoil: .thumbtack)
                         .font(.caption)
-                        .foregroundColor(.yellow)
+                        .foregroundColor(accent.highlight)
                         .accessibilityLabel("Favorite")
                 }
                 if activePresetId == preset.id {
                     Image(tinfoil: .checkmarkCircle)
                         .font(.caption)
-                        .foregroundColor(.green)
+                        .foregroundColor(accent.highlight)
                         .accessibilityLabel("Active")
                 }
             }

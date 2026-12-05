@@ -11,6 +11,7 @@ import TinfoilIcons
 
 struct PasskeyRecoveryChoiceView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accent) private var accent
 
     /// Full auth retry (system UI including "Use a Device Nearby").
     var onTryAgain: () async -> Bool
@@ -70,7 +71,7 @@ struct PasskeyRecoveryChoiceView: View {
                     Text(failurePresentation.message)
                         .font(.caption)
                 }
-                .foregroundColor(.orange)
+                .foregroundColor(accent.highlight)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal)
@@ -84,19 +85,19 @@ struct PasskeyRecoveryChoiceView: View {
                     Group {
                         if loadingAction == .tryAgain {
                             ProgressView()
-                                .tint(.white)
+                                .tint(accent.primaryForeground)
                         } else {
                             Label("Unlock with Passkey", tinfoil: .key)
                         }
                     }
                     .font(.subheadline)
                     .fontWeight(.medium)
-                    .foregroundColor(.white)
+                    .foregroundColor(accent.primaryForeground)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
                     .background(
                         RoundedRectangle(cornerRadius: 12)
-                            .fill(Color.accentPrimary)
+                            .fill(accent.primary)
                     )
                 }
                 .disabled(isLoading)
