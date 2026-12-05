@@ -56,12 +56,13 @@ struct ArtifactHTMLViewTests {
             </script>
             """
 
-        coordinator.load(html, into: webView) {
-            Issue.record("The preview did not load")
-        }
         let (titles, continuation) = AsyncStream.makeStream(of: String?.self)
         let observation = webView.observe(\.title, options: [.initial, .new]) { _, change in
             continuation.yield(change.newValue ?? nil)
+        }
+        coordinator.load(html, into: webView) {
+            Issue.record("The preview did not load")
+            continuation.finish()
         }
         let report = await titles.first { $0?.isEmpty == false }
         observation.invalidate()
