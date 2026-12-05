@@ -5,6 +5,7 @@
 //  Copyright © 2026 Tinfoil. All rights reserved.
 
 import SwiftDraw
+import SwiftSoup
 import SwiftUI
 import UIKit
 
@@ -33,10 +34,24 @@ struct SVGCodeBlock: Sendable {
               let opening = code.range(of: "<svg", options: .caseInsensitive),
               let closing = code.range(of: "</svg>", options: [.caseInsensitive, .backwards]),
               opening.upperBound <= closing.lowerBound,
-              let svg = SVG(data: Data(code.utf8)),
+              let svg = SVG(data: Data(code.utf8)) ?? recoveredPicture(of: code),
               svg.size.width.isFinite, svg.size.height.isFinite,
               svg.size.width > 0, svg.size.height > 0 else { return nil }
         return svg
+    }
+
+    private static func recoveredPicture(of code: String) -> SVG? {
+        // Browsers keep the first occurrence of a repeated attribute. Parse
+        // in XML mode so mixed-case SVG names such as viewBox survive.
+        guard let document = try? SwiftSoup.parse(code, "", .xmlParser()),
+              let root = document.children().first(),
+              root.tagName() == Constants.UI.SVGPreview.language else { return nil }
+        // XML escaping also makes SwiftSoup serialize the parsed attributes
+        // rather than reuse the malformed source verbatim.
+        document.outputSettings().prettyPrint(pretty: false).escapeMode(.xhtml)
+        guard let xml = try? root.outerHtml(),
+              xml.utf8.count <= Constants.UI.SVGPreview.maxSourceBytes else { return nil }
+        return SVG(xml: xml)
     }
 
     /// The size of a picture shown as wide as the width allows, keeping its

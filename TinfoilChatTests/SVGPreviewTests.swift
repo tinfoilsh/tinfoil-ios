@@ -91,6 +91,30 @@ struct SVGPreviewTests {
         #expect(blocks.map(\.size) == [CGSize(width: 30, height: 20)])
     }
 
+    @Test("A long SVG with repeated attributes previews once and copies its original source")
+    func repeatedAttributesInPortrait() async throws {
+        let padding = String(repeating: "x", count: Constants.Rendering.maxMarkdownSegmentCharacters)
+        let code = """
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 72">
+          <defs><linearGradient id="visor"><stop stop-color="red"/><stop offset="1" stop-color="red"/></linearGradient></defs>
+          <!--\(padding)-->
+          <rect width="64" height="72" fill="url(#visor)" fill="blue"/>
+          <text x="32" y="60" text-anchor="middle" font-size="8" text-anchor="middle">AL</text>
+        </svg>
+        """
+        let segments = LaTeXMarkdownView.parseContent("```svg\n\(code)\n```")
+        try #require(segments.count == 1)
+        guard case .svgCodeBlock(let block) = segments[0].kind else {
+            Issue.record("Expected a preview for the entire portrait")
+            return
+        }
+        #expect(block.pieces.first?.codeBlockPiece == .first(code: code))
+        #expect(block.size == CGSize(width: 64, height: 72))
+        let image = await SVGPreviewRenderer.shared.image(of: block, size: block.size, scale: 1)
+        let visor = try #require(Self.pixel(of: image, x: 32, y: 30))
+        #expect(visor.red > 200 && visor.blue < 50 && visor.alpha > 200)
+    }
+
     @Test("Replies with a picture at the same place keep their pictures apart")
     func picturesAtTheSameOffsetHaveTheirOwnIds() throws {
         let red = try #require(Self.svgCodeBlocks(in: "```svg\n\(Self.svg(width: 10, height: 10))\n```").first)
