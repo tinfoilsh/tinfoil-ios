@@ -24,6 +24,7 @@
 		A1B2C3D40200000000000004 /* OpenAPIRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D40200000000000003 /* OpenAPIRuntime */; };
 		99FC00012FD1000100FC0001 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = 99FC00032FD1000300FC0003 /* FirebaseMessaging */; };
 		99FD00012FD2000100FD0001 /* SwiftDraw in Frameworks */ = {isa = PBXBuildFile; productRef = 99FD00032FD2000300FD0003 /* SwiftDraw */; };
+		99FE00012FD3000100FE0001 /* SwiftSoup in Frameworks */ = {isa = PBXBuildFile; productRef = 99FE00032FD3000300FE0003 /* SwiftSoup */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -144,6 +145,7 @@
 				99F154702F4F610000E9174E /* SwiftMath in Frameworks */,
 				99FC00012FD1000100FC0001 /* FirebaseMessaging in Frameworks */,
 				99FD00012FD2000100FD0001 /* SwiftDraw in Frameworks */,
+				99FE00012FD3000100FE0001 /* SwiftSoup in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -265,6 +267,7 @@
 				99EAB0032FC0000300EAB003 /* EHBP */,
 				99FC00032FD1000300FC0003 /* FirebaseMessaging */,
 				99FD00032FD2000300FD0003 /* SwiftDraw */,
+				99FE00032FD3000300FE0003 /* SwiftSoup */,
 			);
 			productName = TinfoilChat;
 			productReference = 99F153C22F4F5F0200E9174E /* TinfoilChat.app */;
@@ -314,6 +317,7 @@
 				99EAB0022FC0000200EAB002 /* XCRemoteSwiftPackageReference "encrypted-http-body-protocol" */,
 				99FC00022FD1000200FC0002 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 				99FD00022FD2000200FD0002 /* XCRemoteSwiftPackageReference "SwiftDraw" */,
+				99FE00022FD3000200FE0002 /* XCRemoteSwiftPackageReference "SwiftSoup" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 99F153C32F4F5F0200E9174E /* Products */;
@@ -874,6 +878,14 @@
 				version = 0.31.0;
 			};
 		};
+		99FE00022FD3000200FE0002 /* XCRemoteSwiftPackageReference "SwiftSoup" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/scinfu/SwiftSoup";
+			requirement = {
+				kind = exactVersion;
+				version = 2.14.5;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -946,6 +958,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 99FD00022FD2000200FD0002 /* XCRemoteSwiftPackageReference "SwiftDraw" */;
 			productName = SwiftDraw;
+		};
+		99FE00032FD3000300FE0003 /* SwiftSoup */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 99FE00022FD3000200FE0002 /* XCRemoteSwiftPackageReference "SwiftSoup" */;
+			productName = SwiftSoup;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

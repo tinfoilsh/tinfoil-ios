@@ -1,5 +1,5 @@
 {
-  "originHash" : "b99dde9ae6dbf70c667dfd8b511f705634ee0dad55469a4d532eb6777b7c459e",
+  "originHash" : "14dda648c8250ef971d5a0dcc3db657874326da48cd47c6d47f6e367bd2561e9",
   "pins" : [
     {
       "identity" : "abseil-cpp-binary",
@@ -242,6 +242,15 @@
       "state" : {
         "revision" : "fa8244ed032f4a1ade4cb0571bf87d2f1a9fd2d7",
         "version" : "1.7.3"
+      }
+    },
+    {
+      "identity" : "swiftsoup",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/scinfu/SwiftSoup",
+      "state" : {
+        "revision" : "83ccafb50878ed7ea8886f4a3b107fa4caece252",
+        "version" : "2.14.5"
       }
     },
     {
