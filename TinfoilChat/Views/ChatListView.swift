@@ -124,17 +124,7 @@ struct ChatListView: View {
                         ProgressView()
                     }
                     if let error = viewModel.chatHydrationError {
-                        Text(error)
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                    }
-                    if viewModel.chatHydrationError != nil && viewModel.canRetryFailedChatHydration {
-                        Button("Try Again") {
-                            viewModel.retryFailedChatHydration()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(accent.primary)
-                        .foregroundStyle(accent.primaryForeground)
+                        chatLoadErrorBox(error)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -381,6 +371,36 @@ struct ChatListView: View {
         .accessibilityAddTraits(.updatesFrequently)
         .transition(.opacity)
         .animation(.easeInOut(duration: Constants.ChatFork.overlayFadeSeconds), value: viewModel.forkingChatId)
+    }
+
+    /// Why the open chat could not be loaded, centered in a box with the
+    /// button that tries again.
+    private func chatLoadErrorBox(_ error: String) -> some View {
+        let layout = Constants.UI.ChatLoadError.self
+        return VStack(spacing: layout.spacing) {
+            BalancedTextLayout {
+                Text(error)
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            if viewModel.canRetryFailedChatHydration {
+                Button("Try Again") {
+                    viewModel.retryFailedChatHydration()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(accent.primary)
+                .foregroundStyle(accent.primaryForeground)
+            }
+        }
+        .padding(layout.padding)
+        .frame(maxWidth: layout.maxWidth)
+        .background(
+            RoundedRectangle(cornerRadius: layout.cornerRadius)
+                .fill(Color.chatSurface(isDarkMode: isDarkMode))
+        )
+        .padding(.horizontal)
     }
 }
 

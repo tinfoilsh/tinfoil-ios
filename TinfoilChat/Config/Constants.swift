@@ -190,6 +190,15 @@ enum Constants {
             static let showCodeLabel = "Show code"
             static let accessibilityLabel = "SVG preview"
         }
+
+        /// The box that says why a chat could not be opened, where its
+        /// messages would be.
+        enum ChatLoadError {
+            static let maxWidth: CGFloat = 420
+            static let cornerRadius: CGFloat = 16
+            static let padding: CGFloat = 16
+            static let spacing: CGFloat = 12
+        }
     }
 
     enum Accessibility {
