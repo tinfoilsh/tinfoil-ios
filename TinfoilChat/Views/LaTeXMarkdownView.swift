@@ -18,6 +18,12 @@ private let citationFaviconData: @Sendable (URL) async -> Data? = { url in
     try? await LinkMetadataService.shared.favicon(for: url.absoluteString)
 }
 
+/// Fades in the text a streaming reply adds at each redraw.
+private let streamingTextReveal = TextReveal(
+    duration: Constants.Streaming.textFadeDuration,
+    spread: Constants.Streaming.uiUpdateInterval
+)
+
 /// Renders markdown through `StructuredText` with the shared Tinfoil citation treatment, used by
 /// both the parsed-segment and fallback render paths.
 private func citationStructuredText(
@@ -31,6 +37,7 @@ private func citationStructuredText(
         .textual.citations(isStreaming ? [] : (citationUrls ?? []))
         .textual.citationFaviconProvider(citationFaviconData)
         .textual.imageAttachmentLoader(HarnessImageAttachmentLoader())
+        .textual.textReveal(isStreaming ? streamingTextReveal : nil)
         .if(textSelectionEnabled) { view in
             view.textual.textSelection(.enabled)
         }

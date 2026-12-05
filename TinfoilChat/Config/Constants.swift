@@ -292,6 +292,11 @@ enum Constants {
         /// markdown each time, which stalls scrolling; 100 ms is not perceived
         /// as a delay.
         static let uiUpdateInterval: TimeInterval = 0.1
+        /// How long each character of a streaming reply takes to fade in. The
+        /// characters of one redraw start fading in one after another over
+        /// `uiUpdateInterval`, so the reply flows in rather than jumping a
+        /// redraw at a time.
+        static let textFadeDuration: TimeInterval = 0.3
         /// A reply's first text ticks a light haptic a few times, spaced out.
         static let hapticTicks = 5
         static let hapticInterval: TimeInterval = 0.1
