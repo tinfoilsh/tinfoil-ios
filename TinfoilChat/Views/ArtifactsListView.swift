@@ -18,12 +18,12 @@ struct ArtifactsListView: View {
     let projectId: String?
 
     @StateObject private var list = ArtifactListController()
-    @State private var openingArtifact: ArtifactKey?
+    @State private var openingArtifact: String?
     @State private var shownArtifact: ShownArtifact?
     @State private var openFailure: String?
 
     private struct ShownArtifact: Identifiable {
-        let id: ArtifactKey
+        let id: String
         let args: ArtifactPreviewWidget.Args
     }
 
@@ -62,7 +62,7 @@ struct ArtifactsListView: View {
                 .listRowBackground(Color.cardSurface(for: colorScheme))
             } else {
                 Section {
-                    ForEach(shownArtifacts, id: \.key) { artifact in
+                    ForEach(shownArtifacts, id: \.artifactId) { artifact in
                         artifactRow(artifact)
                     }
 
@@ -136,7 +136,7 @@ struct ArtifactsListView: View {
                     }
                 }
                 Spacer()
-                if openingArtifact == artifact.key {
+                if openingArtifact == artifact.artifactId {
                     ProgressView()
                         .scaleEffect(0.8)
                 } else {
@@ -221,14 +221,14 @@ struct ArtifactsListView: View {
     private func open(_ artifact: ListedArtifact) {
         guard openingArtifact == nil, let account = viewModel.account else { return }
         guard artifact.kind != nil else { openChat(of: artifact); return }
-        openingArtifact = artifact.key
+        openingArtifact = artifact.artifactId
         Task {
             defer { openingArtifact = nil }
             do {
-                let opened = try await HarnessArtifacts.get(account, artifact)
+                let opened = try await HarnessArtifacts.get(account, artifactId: artifact.artifactId)
                 guard viewModel.account === account, !account.disposed else { return }
                 let args = try JSONDecoder().decode(ArtifactPreviewWidget.Args.self, from: Data(opened.arguments.utf8))
-                shownArtifact = ShownArtifact(id: artifact.key, args: args)
+                shownArtifact = ShownArtifact(id: artifact.artifactId, args: args)
             } catch is CancellationError {
             } catch is DecodingError {
                 if viewModel.account === account { openFailure = Self.unreadableMessage }

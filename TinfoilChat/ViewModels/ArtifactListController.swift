@@ -9,19 +9,7 @@
 import Foundation
 import Combine
 
-/// What names an artifact among the account's. A model may name calls in
-/// different replies alike, so the reply names it with its chat and call.
-struct ArtifactKey: Hashable, Sendable {
-    let threadId: String
-    let messageId: String
-    let toolCallId: String
-}
-
 extension ListedArtifact {
-    var key: ArtifactKey {
-        ArtifactKey(threadId: threadId, messageId: messageId, toolCallId: toolCallId)
-    }
-
     /// The kind of source the artifact shows, or nil for a kind this client
     /// does not know, which it shows as a generic artifact.
     var kind: ArtifactPreviewWidget.SourceKind? {
@@ -48,7 +36,8 @@ final class ArtifactListController: ObservableObject {
 
     private var loader: PageLoader?
     private var nextCursor: String?
-    private var listed: Set<ArtifactKey> = []
+    /// The ids of the artifacts listed.
+    private var listed: Set<String> = []
     private var loadTask: Task<Void, Never>?
 
     /// Lists the artifacts of the account's stored chats, or of a
@@ -104,8 +93,8 @@ final class ArtifactListController: ObservableObject {
     }
 
     /// Reads pages from a cursor until one adds an artifact or none is
-    /// left. A page may add none: the chats it read drew none, or it lists
-    /// again a chat the list was filed again in between pages.
+    /// left. A page may add none: an artifact changed in between pages moves
+    /// to the front, so a later page lists again artifacts listed already.
     private func read(from cursor: String?, _ loader: @escaping PageLoader) -> Task<Void, Never> {
         let task = Task { [weak self] in
             var cursor = cursor
@@ -147,7 +136,7 @@ final class ArtifactListController: ObservableObject {
     /// Adds the artifacts of a page that are not listed yet, and says
     /// whether it added any.
     private func append(_ page: [ListedArtifact]) -> Bool {
-        let new = page.filter { listed.insert($0.key).inserted }
+        let new = page.filter { listed.insert($0.artifactId).inserted }
         artifacts.append(contentsOf: new)
         return !new.isEmpty
     }

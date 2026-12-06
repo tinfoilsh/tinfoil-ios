@@ -236,17 +236,18 @@ struct HarnessAccountTests {
         account.dispose()
     }
 
-    @Test func anArtifactOpensByItsChatReplyAndCallWithTheArgumentsItsWidgetReads() async throws {
-        let stored: [String: Any] = [
-            "artifactId": "art-1", "threadId": "thread-1", "threadTitle": "Plans", "projectId": "project-1", "messageId": "msg-1", "toolCallId": "call-1",
-            "title": "Plan", "sourceType": "markdown", "createdAt": "2026-01-01T00:00:00Z",
+    @Test func anArtifactOpensByItsIdAtItsLatestVersionWithTheArgumentsItsWidgetReads() async throws {
+        let latest: [String: Any] = [
+            "artifactId": "art-1", "threadId": "thread-2", "threadTitle": "Plans", "projectId": "project-1", "messageId": "msg-7", "toolCallId": "call-3",
+            "title": "Plan", "sourceType": "markdown", "createdAt": "2026-01-02T00:00:00Z",
         ]
-        let arguments = ##"{"title":"Plan","source":{"type":"markdown","markdown":"# Plan"}}"##
-        let (account, transport) = makeAccount(userId: "user-1", answers: [Answers.json(["artifact": stored, "arguments": arguments])])
-        let listed = try JSONDecoder().decode(ListedArtifact.self, from: JSONSerialization.data(withJSONObject: stored))
+        // A call that revises an artifact names it among its arguments.
+        let arguments = ##"{"artifactId":"art-1","title":"Plan","source":{"type":"markdown","markdown":"# Plan"}}"##
+        let (account, transport) = makeAccount(userId: "user-1", answers: [Answers.json(["artifact": latest, "arguments": arguments])])
+        let listed = try JSONDecoder().decode(ListedArtifact.self, from: JSONSerialization.data(withJSONObject: latest))
         #expect(listed.kind == .markdown)
 
-        let opened = try await HarnessArtifacts.get(account, listed)
+        let opened = try await HarnessArtifacts.get(account, artifactId: "art-1")
 
         #expect(opened.artifact == listed)
         let args = try JSONDecoder().decode(ArtifactPreviewWidget.Args.self, from: Data(opened.arguments.utf8))
@@ -255,9 +256,10 @@ struct HarnessAccountTests {
         #expect(args.source.markdown == "# Plan")
         let request = try #require(await transport.requests.first)
         #expect(request.route == .artifactGet)
-        #expect(request.json["threadId"] as? String == "thread-1")
-        #expect(request.json["messageId"] as? String == "msg-1")
-        #expect(request.json["toolCallId"] as? String == "call-1")
+        #expect(request.json["artifactId"] as? String == "art-1")
+        #expect(request.json["threadId"] == nil)
+        #expect(request.json["messageId"] == nil)
+        #expect(request.json["toolCallId"] == nil)
         #expect(request.json["key"] as? String == Data(repeating: 7, count: 32).base64EncodedString())
         account.dispose()
     }

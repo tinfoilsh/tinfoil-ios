@@ -121,8 +121,8 @@ struct ArtifactPage: Decodable, Equatable, Sendable {
     var indexing: Bool
 }
 
-/// An artifact with the arguments its reply drew it with, as JSON, which
-/// its widget reads as it reads the call's in the chat.
+/// A version of an artifact with the arguments its reply drew it with, as
+/// JSON, which its widget reads as it reads the call's in the chat.
 struct OpenedArtifact: Decodable, Equatable, Sendable {
     var artifact: ListedArtifact
     var arguments: String
@@ -134,23 +134,23 @@ private struct ArtifactListRequest: Encodable {
 }
 
 private struct ArtifactRequest: Encodable {
-    var threadId: String
-    var messageId: String
-    var toolCallId: String
+    var artifactId: String
 }
 
-/// The artifacts the replies in the account's stored chats drew. The harness
-/// keeps them beside the chats, and lists none of a chat on this device.
+/// The account's artifacts, which live apart from the chats that drew them:
+/// each artifact card a stored chat's reply draws is a version of one. The
+/// harness lists none of a chat on this device.
 @MainActor
 enum HarnessArtifacts {
-    /// A page of the artifacts of every stored chat, or of a project's
-    /// chats, newest first by when their reply was written.
+    /// A page of the account's artifacts, or of those drawn in a project's
+    /// chats, each as its latest version, the last changed first.
     static func list(_ account: HarnessAccount, projectId: String? = nil, cursor: String? = nil) async throws -> ArtifactPage {
         try await account.post(.artifactsList, ArtifactListRequest(projectId: projectId, cursor: cursor))
     }
 
-    static func get(_ account: HarnessAccount, _ artifact: ListedArtifact) async throws -> OpenedArtifact {
-        try await account.post(.artifactGet, ArtifactRequest(threadId: artifact.threadId, messageId: artifact.messageId, toolCallId: artifact.toolCallId))
+    /// An artifact's latest version.
+    static func get(_ account: HarnessAccount, artifactId: String) async throws -> OpenedArtifact {
+        try await account.post(.artifactGet, ArtifactRequest(artifactId: artifactId))
     }
 }
 
