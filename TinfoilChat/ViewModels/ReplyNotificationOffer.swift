@@ -10,9 +10,14 @@ enum ReplyNotificationBanner: Equatable {
 /// this device for a push and asks the chat service to send one when the
 /// reply's run ends. Everything the offer shows belongs to one run: it goes
 /// when the run ends or the view moves to another chat, and the next run is
-/// offered anew. Mirrors the web app's useStreamNotifyBanner.
+/// offered anew. An account that always asks to be notified is not offered:
+/// its run is set up on its own once it has streamed for the same while.
+/// Mirrors the web app's useStreamNotifyBanner.
 @MainActor
 final class ReplyNotificationOffer: ObservableObject {
+    /// The work that sets up the notification of a run.
+    typealias SetUp = @MainActor (NotifiableRun) async -> ReplyNotificationOutcome
+
     /// What became of a run's offer once the user answered it. A run answered
     /// is not offered again, whatever the answer came to.
     private enum Answer {
@@ -22,6 +27,9 @@ final class ReplyNotificationOffer: ObservableObject {
     @Published private(set) var banner: ReplyNotificationBanner = .hidden
     private var run: NotifiableRun?
     private var offerable = false
+    /// Sets up each run without an offer, for an account that always asks
+    /// to be notified.
+    private var automaticSetUp: SetUp?
     private var answers: [NotifiableRun: Answer] = [:]
     /// The run that has streamed for the offer's delay.
     private var waited: NotifiableRun?
@@ -39,13 +47,15 @@ final class ReplyNotificationOffer: ObservableObject {
         userId != nil && !permissionDenied
     }
 
-    /// Follows the run streaming the open stored chat's reply, if one is, and
-    /// whether a notification may be offered.
-    func follow(_ run: NotifiableRun?, offerable: Bool) {
-        guard run != self.run || offerable != self.offerable else { return }
+    /// Follows the run streaming the open stored chat's reply, if one is,
+    /// whether a notification may be offered, and the work that sets it up
+    /// in place of an offer when the account always asks to be notified.
+    func follow(_ run: NotifiableRun?, offerable: Bool, automatically setUp: SetUp? = nil) {
+        guard run != self.run || offerable != self.offerable || (setUp != nil) != (automaticSetUp != nil) else { return }
         let runChanged = run != self.run
         self.run = run
         self.offerable = offerable
+        automaticSetUp = setUp
         delay?.cancel()
         delay = nil
         if let run, offerable, waited != run {
@@ -54,6 +64,10 @@ final class ReplyNotificationOffer: ObservableObject {
                 do { try await wait(Constants.ReplyNotifications.offerDelaySeconds) } catch { return }
                 guard let self, self.run == run else { return }
                 waited = run
+                if let setUp = automaticSetUp, answers[run] == nil {
+                    answer(run, .closed)
+                    Task { _ = await setUp(run) }
+                }
                 publish()
             }
         }
@@ -63,7 +77,7 @@ final class ReplyNotificationOffer: ObservableObject {
 
     /// Sets up the notification of the run offered, through the work given.
     /// A run whose reply is ending needs none, and its offer closes.
-    func request(_ setUp: @escaping @MainActor (NotifiableRun) async -> ReplyNotificationOutcome) {
+    func request(_ setUp: @escaping SetUp) {
         guard let run, banner == .offer else { return }
         answer(run, .enabling)
         Task { [weak self] in
@@ -110,7 +124,7 @@ final class ReplyNotificationOffer: ObservableObject {
             case .confirmed: next = .confirmed
             case .failed: next = .failed
             case .closed: next = .hidden
-            case nil: next = offerable && waited == run ? .offer : .hidden
+            case nil: next = offerable && automaticSetUp == nil && waited == run ? .offer : .hidden
             }
         } else {
             next = .hidden
