@@ -61,8 +61,8 @@ struct ReplyNotificationBannerView: View {
                 }
                 .accessibilityLabel(Constants.ReplyNotifications.dismissLabel)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.leading, 12)
+            .padding([.vertical, .trailing], 8)
             .background(
                 RoundedRectangle(cornerRadius: 16)
                     .fill(Color.chatSurface(isDarkMode: isDarkMode))
