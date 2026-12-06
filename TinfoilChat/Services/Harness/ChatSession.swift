@@ -795,11 +795,12 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         }
     }
 
-    /// Has the account notified once a run of a chat ends, and says whether
-    /// it will be. The request carries what a stop of the run would: the
-    /// content key of a chat the harness stores.
-    func notifyWhenDone(_ run: NotifiableRun, tag: String) async throws -> Bool {
-        try await controller.notify(NotifyInput(key: try storeOf(run.threadId).runKey(), threadId: run.threadId, runId: run.runId, tag: tag))
+    /// Has the account notified, on the device the push token names alone,
+    /// once a run of a chat ends, and says whether it will be. The request
+    /// carries what a stop of the run would: the content key of a chat the
+    /// harness stores.
+    func notifyWhenDone(_ run: NotifiableRun, tag: String, device: String) async throws -> Bool {
+        try await controller.notify(NotifyInput(key: try storeOf(run.threadId).runKey(), threadId: run.threadId, runId: run.runId, tag: tag, device: device))
     }
 
     /// The harness regenerates the reply it is named. A message is named by

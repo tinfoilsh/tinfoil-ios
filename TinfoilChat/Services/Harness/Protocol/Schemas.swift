@@ -1833,6 +1833,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/NotifyInput/tag`.
             internal var tag: Swift.String
+            /// The push token the device that asks registered with the control plane, which alone is notified. Without it, every device the caller registered is.
+            ///
+            /// - Remark: Generated from `#/components/schemas/NotifyInput/device`.
+            internal var device: Swift.String?
             /// Creates a new `NotifyInput`.
             ///
             /// - Parameters:
@@ -1840,22 +1844,26 @@ extension Components {
             ///   - threadId:
             ///   - runId: The run, or the queueId of a turn still queued.
             ///   - tag: An opaque value the client chose, which the notification carries. The client keeps which chat it stands for on its own device.
+            ///   - device: The push token the device that asks registered with the control plane, which alone is notified. Without it, every device the caller registered is.
             internal init(
                 key: Swift.String? = nil,
                 threadId: Components.Schemas.Identifier,
                 runId: Swift.String,
-                tag: Swift.String
+                tag: Swift.String,
+                device: Swift.String? = nil
             ) {
                 self.key = key
                 self.threadId = threadId
                 self.runId = runId
                 self.tag = tag
+                self.device = device
             }
             internal enum CodingKeys: String, CodingKey {
                 case key
                 case threadId
                 case runId
                 case tag
+                case device
             }
         }
         /// One event of a run.
@@ -6119,6 +6127,10 @@ extension Components {
             internal var browserTabChatTitleEnabled: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/Profile/enterToNewlineEnabled`.
             internal var enterToNewlineEnabled: Swift.Bool?
+            /// Whether a client asks to be notified of every reply still running after a short wait, instead of offering to each time. A client asks only on a device that may show notifications.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Profile/alwaysNotifyEnabled`.
+            internal var alwaysNotifyEnabled: Swift.Bool?
             /// How fast replies are read aloud, as the speed a speech request sends.
             ///
             /// - Remark: Generated from `#/components/schemas/Profile/readAloudSpeed`.
@@ -6175,6 +6187,7 @@ extension Components {
             ///   - pixelateSidebarChatTitlesEnabled:
             ///   - browserTabChatTitleEnabled:
             ///   - enterToNewlineEnabled:
+            ///   - alwaysNotifyEnabled: Whether a client asks to be notified of every reply still running after a short wait, instead of offering to each time. A client asks only on a device that may show notifications.
             ///   - readAloudSpeed: How fast replies are read aloud, as the speed a speech request sends.
             ///   - hasSeenOnboarding:
             ///   - hasSeenWebSearchIntro:
@@ -6205,6 +6218,7 @@ extension Components {
                 pixelateSidebarChatTitlesEnabled: Swift.Bool? = nil,
                 browserTabChatTitleEnabled: Swift.Bool? = nil,
                 enterToNewlineEnabled: Swift.Bool? = nil,
+                alwaysNotifyEnabled: Swift.Bool? = nil,
                 readAloudSpeed: Swift.Double? = nil,
                 hasSeenOnboarding: Swift.Bool? = nil,
                 hasSeenWebSearchIntro: Swift.Bool? = nil,
@@ -6235,6 +6249,7 @@ extension Components {
                 self.pixelateSidebarChatTitlesEnabled = pixelateSidebarChatTitlesEnabled
                 self.browserTabChatTitleEnabled = browserTabChatTitleEnabled
                 self.enterToNewlineEnabled = enterToNewlineEnabled
+                self.alwaysNotifyEnabled = alwaysNotifyEnabled
                 self.readAloudSpeed = readAloudSpeed
                 self.hasSeenOnboarding = hasSeenOnboarding
                 self.hasSeenWebSearchIntro = hasSeenWebSearchIntro
@@ -6266,6 +6281,7 @@ extension Components {
                 case pixelateSidebarChatTitlesEnabled
                 case browserTabChatTitleEnabled
                 case enterToNewlineEnabled
+                case alwaysNotifyEnabled
                 case readAloudSpeed
                 case hasSeenOnboarding
                 case hasSeenWebSearchIntro
@@ -6501,6 +6517,10 @@ extension Components {
             internal var browserTabChatTitleEnabled: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ProfileView/enterToNewlineEnabled`.
             internal var enterToNewlineEnabled: Swift.Bool?
+            /// Whether a client asks to be notified of every reply still running after a short wait, instead of offering to each time. A client asks only on a device that may show notifications.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProfileView/alwaysNotifyEnabled`.
+            internal var alwaysNotifyEnabled: Swift.Bool?
             /// How fast replies are read aloud, as the speed a speech request sends.
             ///
             /// - Remark: Generated from `#/components/schemas/ProfileView/readAloudSpeed`.
@@ -6559,6 +6579,7 @@ extension Components {
             ///   - pixelateSidebarChatTitlesEnabled:
             ///   - browserTabChatTitleEnabled:
             ///   - enterToNewlineEnabled:
+            ///   - alwaysNotifyEnabled: Whether a client asks to be notified of every reply still running after a short wait, instead of offering to each time. A client asks only on a device that may show notifications.
             ///   - readAloudSpeed: How fast replies are read aloud, as the speed a speech request sends.
             ///   - hasSeenOnboarding:
             ///   - hasSeenWebSearchIntro:
@@ -6590,6 +6611,7 @@ extension Components {
                 pixelateSidebarChatTitlesEnabled: Swift.Bool? = nil,
                 browserTabChatTitleEnabled: Swift.Bool? = nil,
                 enterToNewlineEnabled: Swift.Bool? = nil,
+                alwaysNotifyEnabled: Swift.Bool? = nil,
                 readAloudSpeed: Swift.Double? = nil,
                 hasSeenOnboarding: Swift.Bool? = nil,
                 hasSeenWebSearchIntro: Swift.Bool? = nil,
@@ -6621,6 +6643,7 @@ extension Components {
                 self.pixelateSidebarChatTitlesEnabled = pixelateSidebarChatTitlesEnabled
                 self.browserTabChatTitleEnabled = browserTabChatTitleEnabled
                 self.enterToNewlineEnabled = enterToNewlineEnabled
+                self.alwaysNotifyEnabled = alwaysNotifyEnabled
                 self.readAloudSpeed = readAloudSpeed
                 self.hasSeenOnboarding = hasSeenOnboarding
                 self.hasSeenWebSearchIntro = hasSeenWebSearchIntro
@@ -6653,6 +6676,7 @@ extension Components {
                 case pixelateSidebarChatTitlesEnabled
                 case browserTabChatTitleEnabled
                 case enterToNewlineEnabled
+                case alwaysNotifyEnabled
                 case readAloudSpeed
                 case hasSeenOnboarding
                 case hasSeenWebSearchIntro

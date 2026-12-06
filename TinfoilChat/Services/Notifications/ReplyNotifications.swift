@@ -34,8 +34,9 @@ protocol NotificationDevices: Sendable {
 }
 
 /// Notifies the user once a reply is ready: registers this device with the
-/// control plane, and asks the chat service to have it notified once the
-/// reply's run ends, under a tag only this device can tell the chat of.
+/// control plane, and asks the chat service to have this device alone
+/// notified once the reply's run ends, under a tag only this device can tell
+/// the chat of.
 @MainActor
 final class ReplyNotifications: ObservableObject {
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TinfoilChat", category: "Notifications")
@@ -85,13 +86,13 @@ final class ReplyNotifications: ObservableObject {
     /// Has the account notified once a reply's run ends: asks the user to
     /// let the app show notifications, registers this device with the
     /// control plane, keeps which chat the notification's tag stands for, and
-    /// asks the chat service to notify under the tag. Nothing is kept, and
-    /// nothing is reported as set up, once the account is no longer the one
-    /// that asked.
+    /// asks the chat service to notify this device alone under the tag.
+    /// Nothing is kept, and nothing is reported as set up, once the account
+    /// is no longer the one that asked.
     func notifyWhenReplyReady(
         _ target: ReplyTarget,
         isCurrent: @escaping () -> Bool,
-        notify: (String) async throws -> Bool
+        notify: (_ tag: String, _ device: String) async throws -> Bool
     ) async -> ReplyNotificationOutcome {
         var tag: String?
         do {
@@ -109,7 +110,7 @@ final class ReplyNotifications: ObservableObject {
             let replyTag = ReplyTagStore.newTag()
             tag = replyTag
             tags.remember(target, tag: replyTag)
-            let pending = try await notify(replyTag)
+            let pending = try await notify(replyTag, token)
             try Self.ensure(isCurrent)
             guard pending else {
                 tags.forget(replyTag)

@@ -21,8 +21,8 @@ extension ChatViewModel {
             let isCurrent = { [weak self] in
                 self?.session === session && !session.account.disposed && self?.currentUserId == userId
             }
-            return await ReplyNotifications.shared.notifyWhenReplyReady(target, isCurrent: isCurrent) { tag in
-                try await session.notifyWhenDone(run, tag: tag)
+            return await ReplyNotifications.shared.notifyWhenReplyReady(target, isCurrent: isCurrent) { tag, device in
+                try await session.notifyWhenDone(run, tag: tag, device: device)
             }
         }
     }

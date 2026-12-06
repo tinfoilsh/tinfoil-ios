@@ -130,7 +130,7 @@ struct ReplyNotificationsTests {
         let notifications = ReplyNotifications(push: push, devices: devices, tags: ReplyTagStore(defaults: defaults), defaults: defaults)
         var asked = false
 
-        let outcome = await notifications.notifyWhenReplyReady(target, isCurrent: { true }) { _ in
+        let outcome = await notifications.notifyWhenReplyReady(target, isCurrent: { true }) { _, _ in
             asked = true
             return true
         }
@@ -150,7 +150,7 @@ struct ReplyNotificationsTests {
         var current = true
         var sent: String?
 
-        let outcome = await notifications.notifyWhenReplyReady(target, isCurrent: { current }) { tag in
+        let outcome = await notifications.notifyWhenReplyReady(target, isCurrent: { current }) { tag, _ in
             sent = tag
             // The account signs out while the chat service is asked.
             current = false
@@ -170,7 +170,7 @@ struct ReplyNotificationsTests {
         let tags = ReplyTagStore(defaults: defaults)
         let notifications = ReplyNotifications(push: push, devices: devices, tags: tags, defaults: defaults)
         var sent: String?
-        #expect(await notifications.notifyWhenReplyReady(target, isCurrent: { true }) { sent = $0; return true } == .confirmed)
+        #expect(await notifications.notifyWhenReplyReady(target, isCurrent: { true }) { tag, _ in sent = tag; return true } == .confirmed)
         let tag = try #require(sent)
         #expect(tags.target(of: tag) == target)
 
