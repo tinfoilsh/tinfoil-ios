@@ -22,6 +22,13 @@ extension ToolbarContent {
     }
 }
 
+extension EnvironmentValues {
+    /// The edge along which the bars of the navigation container a view is
+    /// in put their buttons in a vertical bar, as on iPhone Duo, or nil
+    /// while its bars stay horizontal.
+    @Entry var verticalBarEdge: HorizontalEdge? = nil
+}
+
 extension View {
     /// Keeps a sheet's bar along its top rather than moving it into a
     /// vertical bar, for a sheet whose only bar item is its close button:
@@ -33,6 +40,26 @@ extension View {
         } else {
             self
         }
+    }
+
+    /// Sets `verticalBarEdge` for this view, from the bars of the
+    /// navigation container it is in.
+    @ViewBuilder
+    func readsVerticalBar() -> some View {
+        if #available(iOS 27.1, *) {
+            modifier(VerticalBarEnvironment())
+        } else {
+            self
+        }
+    }
+}
+
+@available(iOS 27.1, *)
+private struct VerticalBarEnvironment: ViewModifier {
+    @Environment(\.toolbarVerticalEdge) private var verticalEdge
+
+    func body(content: Content) -> some View {
+        content.environment(\.verticalBarEdge, verticalEdge)
     }
 }
 
