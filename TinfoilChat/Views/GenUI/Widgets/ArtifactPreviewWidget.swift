@@ -98,7 +98,7 @@ private struct ArtifactPreviewView: View {
     private var subtitle: String {
         guard let later else { return args.description ?? sourceLabel }
         if later.inThisChat { return "Updated later in this chat" }
-        let chat = later.latest.threadTitle.isEmpty ? Chat.placeholderTitle : later.latest.threadTitle
+        let chat = later.latest.threadTitle.isEmpty ? Chat.defaultTitle : later.latest.threadTitle
         return "Edited in “\(chat)”"
     }
 
