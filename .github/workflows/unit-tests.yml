@@ -28,6 +28,8 @@ jobs:
       TEST_TARGET: TinfoilChatTests
       SIMULATOR_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
       DERIVED_DATA_PATH: ${{ github.workspace }}/DerivedData
+      RESULT_BUNDLE_PATH: ${{ github.workspace }}/TestResults.xcresult
+      NSUnbufferedIO: "YES"
     steps:
       - name: Checkout code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -59,11 +61,19 @@ jobs:
             | xcbeautify --renderer github-actions
 
       - name: Run unit tests
+        id: unit-tests
         run: |
           xcodebuild test-without-building \
             -project "$PROJECT" \
             -scheme "$SCHEME" \
             -destination "$SIMULATOR_DESTINATION" \
             -derivedDataPath "$DERIVED_DATA_PATH" \
+            -resultBundlePath "$RESULT_BUNDLE_PATH" \
             -only-testing:"$TEST_TARGET" \
             | xcbeautify --renderer github-actions
+
+      - name: Show why tests failed
+        if: failure() && steps.unit-tests.outcome == 'failure'
+        run: |
+          xcrun xcresulttool get test-results summary --path "$RESULT_BUNDLE_PATH" \
+            | jq -r '.testFailures[] | "\(.testIdentifierString): \(.failureText)"'
