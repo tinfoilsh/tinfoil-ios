@@ -17,6 +17,13 @@ extension ChatViewModel {
         replyNotificationOffer.request(setUp)
     }
 
+    /// Keeps whether the account always asks to be notified. Turning it on
+    /// asks the user to let the app show notifications.
+    func setAlwaysNotifyEnabled(_ enabled: Bool) {
+        ProfileManager.shared.setAlwaysNotifyEnabled(enabled)
+        if enabled { Task { await ReplyNotifications.shared.requestPermission() } }
+    }
+
     /// Sets up the notification of a run of the open chat without asking,
     /// for an account that always asks to be notified, while the app may
     /// show notifications.
