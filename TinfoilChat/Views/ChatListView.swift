@@ -43,7 +43,7 @@ struct ChatListView: View {
     /// be sent with, as a quote or attachments are, or would leave behind,
     /// as typed or dictated text is.
     private var composerHasDraft: Bool {
-        !messageText.isEmpty
+        hasNonWhitespaceContent(messageText)
             || viewModel.pendingQuote != nil
             || !viewModel.pendingAttachments.isEmpty
             || viewModel.isRecording
