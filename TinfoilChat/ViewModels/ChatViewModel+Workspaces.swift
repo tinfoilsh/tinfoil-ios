@@ -73,6 +73,32 @@ extension ChatViewModel {
         }
     }
 
+    /// The user is asked which workspace to work in once, while the personal
+    /// one is open and they hold a seat in an organization's workspace too.
+    func asksForWorkspace(userId: String) -> Bool {
+        workspace == nil && workspaces.contains(where: \.active)
+            && !ChatWorkspaceStore.hasChosen(userId: userId)
+    }
+
+    /// Opens the workspace the user chose when asked, which the waiting
+    /// sign-in then goes on in, and records the choice so they are not asked
+    /// again.
+    func chooseWorkspace(_ chosen: ChatWorkspace?) async {
+        guard let userId = currentUserId, showWorkspaceChoice else { return }
+        showWorkspaceChoice = false
+        guard chosen?.orgId != workspace?.orgId else {
+            ChatWorkspaceStore.select(workspace, userId: userId)
+            handleSignIn()
+            return
+        }
+        // Opening the workspace records the choice and signs in to it; one
+        // that could not be opened leaves the choice unmade, to be asked
+        // again.
+        await switchWorkspace(to: chosen)
+        guard currentUserId == userId, !ChatWorkspaceStore.hasChosen(userId: userId) else { return }
+        handleSignIn()
+    }
+
     /// Opens another of the user's workspaces, or the personal one, in place
     /// of the one open, as if another account signed in on this device.
     /// Nothing either workspace keeps here is removed.
@@ -84,6 +110,7 @@ extension ChatViewModel {
         endWorkspaceActivity()
         passkeySetupFailure = nil
         showCloudSyncOnboarding = false
+        showWorkspaceChoice = false
         shouldShowKeyImport = false
         showRateLimitPaywall = false
         readyForAccountActionsUserId = nil

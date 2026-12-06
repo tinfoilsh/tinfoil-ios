@@ -369,6 +369,9 @@ class ChatViewModel: ObservableObject {
     /// The workspace open is being left for another, until the other's
     /// session opens.
     @Published var isSwitchingWorkspace = false
+    /// The user is asked which workspace to work in, and the sign-in waits
+    /// for their choice.
+    @Published var showWorkspaceChoice = false
     /// The organization that refused its seat while the workspace changed,
     /// which the workspace open then leaves if it is that one.
     var pendingSeatLoss: String?

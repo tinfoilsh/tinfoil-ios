@@ -121,6 +121,16 @@ struct ContentView: View {
                 }
             )
         }
+        .sheet(isPresented: Binding(
+            get: { chatViewModel.showWorkspaceChoice },
+            set: { isShown in
+                // Dismissing the choice keeps the workspace open.
+                guard !isShown else { return }
+                Task { await chatViewModel.chooseWorkspace(chatViewModel.workspace) }
+            }
+        )) {
+            WorkspaceChoiceView(viewModel: chatViewModel)
+        }
         .sheet(isPresented: $chatViewModel.showCloudSyncOnboarding) {
             CloudSyncOnboardingView(
                 mode: chatViewModel.cloudSyncOnboardingMode,

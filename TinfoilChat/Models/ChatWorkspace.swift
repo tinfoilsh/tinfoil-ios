@@ -77,12 +77,20 @@ enum ChatWorkspaceStore {
 
     static func select(_ workspace: ChatWorkspace?, userId: String, defaults: UserDefaults = .standard) {
         let key = Constants.StorageKeys.Workspace.selectedPrefix + userId
+        defaults.set(true, forKey: Constants.StorageKeys.Workspace.chosenPrefix + userId)
         guard let workspace, let data = try? JSONEncoder().encode(workspace) else {
             defaults.removeObject(forKey: key)
             return
         }
         remember(workspace.orgId, userId: userId, defaults: defaults)
         defaults.set(data, forKey: key)
+    }
+
+    /// Whether the user chose a workspace on this device, as by opening one,
+    /// since signing in.
+    static func hasChosen(userId: String, defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: Constants.StorageKeys.Workspace.chosenPrefix + userId)
+            || selected(userId: userId, defaults: defaults) != nil
     }
 
     /// The organizations whose workspace the user opened on this device.
@@ -105,6 +113,7 @@ enum ChatWorkspaceStore {
     /// all be removed, which a later sign-out removes.
     static func forget(userId: String, keeping unwiped: [String] = [], defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: Constants.StorageKeys.Workspace.selectedPrefix + userId)
+        defaults.removeObject(forKey: Constants.StorageKeys.Workspace.chosenPrefix + userId)
         if unwiped.isEmpty {
             defaults.removeObject(forKey: Constants.StorageKeys.Workspace.openedPrefix + userId)
         } else {

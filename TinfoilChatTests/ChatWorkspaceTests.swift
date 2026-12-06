@@ -69,6 +69,25 @@ struct ChatWorkspaceTests {
         #expect(ChatWorkspaceStore.opened(userId: "user_a", defaults: defaults).isEmpty)
     }
 
+    /// Choosing the personal workspace, which keeps no selection, counts as
+    /// a choice as much as opening an organization's, until signing out.
+    @Test func aWorkspaceChoiceIsRememberedForEachUserUntilSigningOut() throws {
+        let (defaults, suiteName) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        #expect(!ChatWorkspaceStore.hasChosen(userId: "user_a", defaults: defaults))
+        ChatWorkspaceStore.select(nil, userId: "user_a", defaults: defaults)
+        #expect(ChatWorkspaceStore.hasChosen(userId: "user_a", defaults: defaults))
+        #expect(!ChatWorkspaceStore.hasChosen(userId: "user_b", defaults: defaults))
+
+        ChatWorkspaceStore.select(acme, userId: "user_b", defaults: defaults)
+        #expect(ChatWorkspaceStore.hasChosen(userId: "user_b", defaults: defaults))
+
+        ChatWorkspaceStore.forget(userId: "user_a", defaults: defaults)
+        #expect(!ChatWorkspaceStore.hasChosen(userId: "user_a", defaults: defaults))
+        #expect(ChatWorkspaceStore.hasChosen(userId: "user_b", defaults: defaults))
+    }
+
     /// A reinstall, or a removal that failed, can leave a workspace's data
     /// this device has no record of opening: signing out finds and removes
     /// it too, with a workspace's local profile, kept under the workspace
