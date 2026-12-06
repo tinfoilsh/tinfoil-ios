@@ -19,7 +19,7 @@ struct MessageRowEstimateTests {
     private func estimate(quoting quote: String?) -> CGFloat {
         var message = Message(id: "u", role: .user, content: "one\ntwo\nthree")
         message.quote = quote
-        return MessageTableView.Coordinator.rowHeightEstimate(for: message, width: width, textScale: ChatFont.system.bodyTextScale)
+        return MessageTableView.Coordinator.rowHeightEstimate(for: message, width: width, textScale: ChatFont.system.bodyTextScale(at: .system))
     }
 
     @Test func aMessageThatQuotesNothingIsEstimatedFromItsTextAlone() {

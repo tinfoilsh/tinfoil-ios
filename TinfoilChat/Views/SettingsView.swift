@@ -23,6 +23,14 @@ class SettingsManager: ObservableObject {
             UserDefaults.standard.set(hapticFeedbackEnabled, forKey: Constants.StorageKeys.Settings.hapticFeedbackEnabled)
         }
     }
+
+    /// The size the conversation's text is set in on this device, which
+    /// stays as the account signs out or its data is deleted.
+    @Published var chatTextSize: ChatTextSize {
+        didSet {
+            UserDefaults.standard.set(chatTextSize.rawValue, forKey: Constants.StorageKeys.Settings.chatTextSize)
+        }
+    }
     
     /// While true, turning cloud sync off is not announced: clearing the
     /// settings is not the user's change.
@@ -90,6 +98,8 @@ class SettingsManager: ObservableObject {
     private init() {
         // Initialize with stored values or defaults if not present
         self.hapticFeedbackEnabled = UserDefaults.standard.object(forKey: Constants.StorageKeys.Settings.hapticFeedbackEnabled) as? Bool ?? true
+        self.chatTextSize = UserDefaults.standard.string(forKey: Constants.StorageKeys.Settings.chatTextSize)
+            .flatMap(ChatTextSize.init(rawValue:)) ?? .default
 
         // Initialize cloud sync setting
         // If no explicit value has been stored, auto-enable for existing users who already have an encryption key
@@ -530,6 +540,15 @@ struct SettingsView: View {
                     Text("Chat Font")
                     Spacer()
                     Text(profileManager.chatFont.displayName)
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            NavigationLink(destination: ChatTextSizePickerView()) {
+                HStack {
+                    Text("Text Size")
+                    Spacer()
+                    Text(settings.chatTextSize.displayName)
                         .foregroundColor(.secondary)
                 }
             }
@@ -1050,6 +1069,48 @@ struct ChatFontPickerView: View {
         .scrollContentBackground(.hidden)
         .background(Color.settingsBackground(for: colorScheme))
         .navigationTitle("Chat Font")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// Chat Text Size Picker View
+struct ChatTextSizePickerView: View {
+    @ObservedObject private var settings = SettingsManager.shared
+    @ObservedObject private var profileManager = ProfileManager.shared
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accent) private var accent
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(ChatTextSize.allCases, id: \.self) { size in
+                    Button(action: {
+                        settings.chatTextSize = size
+                        dismiss()
+                    }) {
+                        HStack {
+                            Text(size.displayName)
+                                .font(profileManager.chatFont.font(.body))
+                                .chatTextSize(size)
+                            Spacer()
+                            if settings.chatTextSize == size {
+                                Image(tinfoil: .checkmark)
+                                    .foregroundColor(accent.highlight)
+                            }
+                        }
+                    }
+                    .foregroundColor(.primary)
+                    .accessibilityAddTraits(settings.chatTextSize == size ? .isSelected : [])
+                    .listRowBackground(Color.cardSurface(for: colorScheme))
+                }
+            } footer: {
+                Text("Sets the size of chat messages on this device, relative to the text size in iOS Settings.")
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.settingsBackground(for: colorScheme))
+        .navigationTitle("Text Size")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

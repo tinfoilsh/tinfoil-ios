@@ -899,6 +899,8 @@ enum Constants {
             static let cloudSyncActiveTab = "tinfoil-settings-cloud-sync-active-tab"
             /// The order every chat list on this device shows its chats in.
             static let chatListOrder = "tinfoil-settings-chat-list-order"
+            /// The size the conversation's text is set in on this device.
+            static let chatTextSize = "tinfoil-settings-chat-text-size"
             static let localOnlyModeEnabled = "tinfoil-settings-local-only-mode-enabled"
             static let hasLaunchedBefore = "tinfoil-settings-has-launched-before"
             static let hasSeenPasskeyIntro = "tinfoil-settings-has-seen-passkey-intro"

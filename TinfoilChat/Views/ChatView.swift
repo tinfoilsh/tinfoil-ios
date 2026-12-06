@@ -558,6 +558,7 @@ struct ChatContainer: View {
             messageText: $messageText
         )
         .environment(\.chatFont, profileManager.chatFont)
+        .environment(\.chatTextSize, settings.chatTextSize)
         .background(
             Color.chatBackground(isDarkMode: colorScheme == .dark)
                 .ignoresSafeArea(edges: .bottom)
