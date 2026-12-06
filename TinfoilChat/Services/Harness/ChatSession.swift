@@ -90,6 +90,9 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// The session feature under which the harness keeps the favorites when
     /// it deletes every stored chat.
     private static let keepPinnedFeature = "keepPinned"
+    /// The session feature under which the profile keeps whether to always
+    /// be notified of replies; a harness without it refuses a change to it.
+    private static let alwaysNotifyFeature = "alwaysNotify"
 
     let account: HarnessAccount
     let controller: RunController
@@ -1094,6 +1097,11 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// favorites, and the harness keeps them.
     var canKeepFavorites: Bool {
         account.cloud && account.session?.features.additionalProperties[Self.keepPinnedFeature] == true
+    }
+
+    /// Whether the profile can keep always being notified of replies.
+    var offersAlwaysNotify: Bool {
+        account.session?.features.additionalProperties[Self.alwaysNotifyFeature] == true
     }
 
     /// Deletes every chat the user can see here: the harness's stored chats

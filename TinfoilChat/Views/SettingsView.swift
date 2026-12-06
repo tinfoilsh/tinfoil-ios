@@ -478,7 +478,7 @@ struct SettingsView: View {
                     Text("\(speed.formatted())×").tag(speed)
                 }
             }
-            if authManager.isAuthenticated {
+            if authManager.isAuthenticated && chatViewModel.offersAlwaysNotify {
                 Toggle(isOn: Binding(
                     get: { profileManager.alwaysNotifyEnabled },
                     set: { enabled in

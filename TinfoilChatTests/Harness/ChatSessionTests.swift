@@ -336,6 +336,15 @@ struct ChatSessionTests {
     }
 
     @Test(arguments: [true, false])
+    func alwaysBeingNotifiedIsOfferedOnlyByAHarnessThatKeepsIt(harnessKeeps: Bool) async throws {
+        let opened = signedInSession.merging(["features": harnessKeeps ? ["alwaysNotify": true] : [:]]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(opened), Answers.json([:])])
+        try await fixture.account.refresh()
+
+        #expect(fixture.session.offersAlwaysNotify == harnessKeeps)
+    }
+
+    @Test(arguments: [true, false])
     func deletingEveryChatKeepsTheFavoritesOnlyOnAHarnessThatKeepsThem(harnessKeeps: Bool) async throws {
         let favoriteId = "0000000000002_00000000-0000-4000-8000-000000000002"
         let favorite = summary(id: favoriteId).merging(["pinned": true]) { $1 }
