@@ -34,6 +34,21 @@ struct ChatListView: View {
     /// A chat that opens stays behind the loading spinner until its messages
     /// have been laid out and scrolled into place.
     @State private var isPlacingOpenedChat = false
+    /// The questions the welcome screen suggests, picked again for each new
+    /// chat, and kept here so they stay the same while the keyboard comes
+    /// and goes.
+    @State private var suggestedQuestions = SuggestedQuestion.randomSelection()
+
+    /// Whether the composer holds a draft, which a suggested question would
+    /// be sent with, as a quote or attachments are, or would leave behind,
+    /// as typed or dictated text is.
+    private var composerHasDraft: Bool {
+        !messageText.isEmpty
+            || viewModel.pendingQuote != nil
+            || !viewModel.pendingAttachments.isEmpty
+            || viewModel.isRecording
+            || viewModel.isTranscribing
+    }
 
     private var isCurrentChatReadOnly: Bool {
         viewModel.isCurrentChatSafeguardFlagged
@@ -160,6 +175,7 @@ struct ChatListView: View {
 
                     PromptSuggestionsBar(
                         viewModel: viewModel,
+                        questions: composerHasDraft ? [] : suggestedQuestions,
                         onOpenLibrary: { showPromptLibrary = true }
                     )
                     .transition(.opacity)
@@ -317,6 +333,7 @@ struct ChatListView: View {
             } else {
                 tableOpacity = 1.0
                 isAtBottom = true
+                suggestedQuestions = SuggestedQuestion.randomSelection()
             }
         }
         // The table is hidden while a chat opens, and shows once it has
