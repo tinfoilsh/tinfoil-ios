@@ -50,7 +50,7 @@ struct WeatherWidgetTests {
     @Test("Leaves out what the search did not find, and draws an unknown condition as cloudy")
     func leavesOutMissingValues() throws {
         let args = try arguments("""
-        {"location":"Oslo","unit":"celsius","current":{"temperature":-3.6,"condition":"Hail","icon":"hail"}}
+        {"location":"Oslo","unit":"celsius","current":{"temperature":-3.6,"condition":"Hail","icon":"hail"},"source":" "}
         """)
 
         #expect(args.headerSummary == "Oslo, -4 degrees Celsius, Hail")

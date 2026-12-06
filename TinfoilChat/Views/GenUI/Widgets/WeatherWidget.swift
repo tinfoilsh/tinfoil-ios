@@ -116,6 +116,11 @@ enum WeatherFormat {
         guard let chance else { return [] }
         return ["\(percent(chance)) chance of precipitation"]
     }
+
+    fileprivate static func nonBlank(_ text: String?) -> String? {
+        guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        return trimmed
+    }
 }
 
 struct WeatherWidget: GenUIWidget {
@@ -183,9 +188,8 @@ extension WeatherWidget.Args {
     }
 
     var footer: String? {
-        let parts = [source.map { "Source: \($0)" }, asOf]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
+        let parts = [WeatherFormat.nonBlank(source).map { "Source: \($0)" }, WeatherFormat.nonBlank(asOf)]
+            .compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
