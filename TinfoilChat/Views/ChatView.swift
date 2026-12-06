@@ -36,6 +36,9 @@ struct ChatContainer: View {
     @State private var isVerificationBadgeExpanded = false
     @State private var isVerificationBadgeCollapsed = false
     @State private var sidebarNavigationRequest: ChatNavigationRequest?
+    /// Whether the sidebar shows its search field, which the search button
+    /// in a vertical bar shows and hides.
+    @State private var isSidebarSearchShown = false
     /// The rename the prompt holds that the chat's title in the top bar
     /// opens.
     @State private var chatRename: ChatRename?
@@ -316,6 +319,7 @@ struct ChatContainer: View {
                     // in the middle of the chat.
                     .accessibilityHidden(!isSidebarOpen)
             }
+            .readsVerticalBar()
         }
         .onGeometryChange(for: CGRect?.self) { proxy in
             Self.verticalFold(in: proxy)
@@ -400,6 +404,18 @@ struct ChatContainer: View {
     private var showsNewChatButton: Bool {
         authManager.isAuthenticated && viewModel.activeProject == nil && showsChatToolbarActions
             && !(viewModel.currentChat?.isBlankChat ?? true)
+    }
+
+    private var showsSidebarSearchButton: Bool {
+        isSidebarChatSearchEnabled(
+            isAuthenticated: authManager.isAuthenticated,
+            isCloudSyncEnabled: settings.isCloudSyncEnabled,
+            activeTab: viewModel.activeStorageTab
+        )
+    }
+
+    private var settingsNeedAttention: Bool {
+        authManager.isAuthenticated && settings.isCloudSyncEnabled && viewModel.account?.keyLocked == true
     }
 
     /// The chat's toolbar. In a vertical bar along the side, as on iPhone
@@ -541,6 +557,27 @@ struct ChatContainer: View {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button(action: showAuthenticationView) {
                     Text("Sign in")
+                }
+            }
+        }
+        // A vertical bar along a short screen, as on iPhone Duo, takes the
+        // open sidebar's settings and search, which leaves the sidebar's
+        // height to its chats.
+        if usesVerticalBar && isSidebarOpen {
+            ToolbarItemGroup(placement: .bottomBar) {
+                Button {
+                    viewModel.showSidebarSettings = true
+                } label: {
+                    Label("Settings", tinfoil: .setting)
+                }
+                // A badge without text shows as a dot.
+                .badge(settingsNeedAttention ? Text(verbatim: "") : nil)
+                .accessibilityValue(settingsNeedAttention ? Constants.CloudSync.attentionAccessibilityLabel : "")
+                if showsSidebarSearchButton {
+                    Toggle(isOn: $isSidebarSearchShown) {
+                        Label("Search chats", tinfoil: .magnifyingGlass)
+                    }
+                    .toggleStyle(.button)
                 }
             }
         }
@@ -742,6 +779,7 @@ struct ChatContainer: View {
         ChatSidebar(
             isOpen: $isSidebarOpen,
             navigationRequest: $sidebarNavigationRequest,
+            isSearchShown: $isSidebarSearchShown,
             overlaysChat: sidebarOverlaysChat,
             viewModel: viewModel,
             changes: viewModel.sidebarChanges,

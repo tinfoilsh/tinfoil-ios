@@ -45,8 +45,14 @@ struct ChatSidebar: View, Equatable {
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.accent) private var accent
     @Environment(Clerk.self) private var clerk
+    /// A vertical bar beside the sidebar holds its settings and search
+    /// buttons, which the sidebar then leaves out.
+    @Environment(\.verticalBarEdge) private var verticalBarEdge
     @Binding var isOpen: Bool
     @Binding var navigationRequest: ChatNavigationRequest?
+    /// Whether the vertical bar's search button shows the search field,
+    /// which a sidebar without the bar always shows.
+    @Binding var isSearchShown: Bool
     /// Whether the sidebar slides over the chat rather than sitting beside it.
     let overlaysChat: Bool
     /// Read as the sidebar draws, which it does as the chat changes while
@@ -69,6 +75,10 @@ struct ChatSidebar: View, Equatable {
     @State private var showArtifacts: Bool = false
     @State private var showWorkspaceSwitcher: Bool = false
     @State private var chatSearchTerm: String = ""
+    @FocusState private var isSearchFieldFocused: Bool
+    /// The search field the vertical bar's search button shows takes focus
+    /// once it is on screen.
+    @State private var focusesSearchFieldOnAppear = false
     @StateObject private var chatSearch = ChatSearchController()
     @ObservedObject private var settings = SettingsManager.shared
 
@@ -77,8 +87,13 @@ struct ChatSidebar: View, Equatable {
     static func == (lhs: ChatSidebar, rhs: ChatSidebar) -> Bool {
         lhs.viewModel === rhs.viewModel && lhs.changes === rhs.changes && lhs.authManager === rhs.authManager
             && lhs.navigationRequest == rhs.navigationRequest
+            && lhs.isSearchShown == rhs.isSearchShown
             && lhs.overlaysChat == rhs.overlaysChat
     }
+
+    /// Where the list scrolls to show the search field, which sits under
+    /// the chats' header.
+    private static let chatsSectionId = "chats"
 
     private var activeTab: ChatStorageTab {
         viewModel.activeStorageTab
@@ -116,6 +131,16 @@ struct ChatSidebar: View, Equatable {
     private var isChatSearchActive: Bool {
         isChatSearchEnabled
             && !chatSearchTerm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Beside a vertical bar, the search field shows once the bar's search
+    /// button shows it, and while it holds a search.
+    private var showsChatSearchField: Bool {
+        isChatSearchEnabled && (!usesVerticalBar || isSearchShown || !chatSearchTerm.isEmpty)
+    }
+
+    private var usesVerticalBar: Bool {
+        verticalBarEdge != nil
     }
 
     private var searchResultChats: [ChatListSummary] {
@@ -210,11 +235,17 @@ struct ChatSidebar: View, Equatable {
         }
         .onChange(of: authManager.isAuthenticated) { _, isAuthenticated in
         }
+        // Kept off the search field, which leaves as the bar's search
+        // button clears the term.
+        .onChange(of: chatSearchTerm) { _, term in
+            chatSearch.updateTerm(term, account: viewModel.account)
+        }
         // Covers sign-out (id -> nil) and account switches: search
         // results hold decrypted titles, so they must never survive
         // into another account's session.
         .onChange(of: searchUserId) { _, _ in
             chatSearchTerm = ""
+            isSearchShown = false
             chatSearch.reset()
             showArtifacts = false
         }
@@ -352,6 +383,7 @@ struct ChatSidebar: View, Equatable {
 
                     chatsSectionHeader
                         .sidebarRow(top: 8)
+                        .id(Self.chatsSectionId)
 
                     if isTabSwitching {
                         ProgressView()
@@ -368,7 +400,7 @@ struct ChatSidebar: View, Equatable {
                         chatsDescription
                             .sidebarRow(top: 8)
 
-                        if isChatSearchEnabled {
+                        if showsChatSearchField {
                             chatSearchField
                                 .sidebarRow(top: 8)
                         }
@@ -407,24 +439,46 @@ struct ChatSidebar: View, Equatable {
                 .onChange(of: navigationRequest) { _, request in
                     applyNavigationRequest(request, scrollProxy: scrollProxy)
                 }
+                .onChange(of: isSearchShown) { _, shown in
+                    applySearchShown(shown, scrollProxy: scrollProxy)
+                }
             }
 
-            Divider()
-                .background(Color.gray.opacity(0.3))
+            if viewModel.showsWorkspaceSwitcher || !usesVerticalBar {
+                Divider()
+                    .background(Color.gray.opacity(0.3))
 
-            if viewModel.showsWorkspaceSwitcher {
-                workspaceButton
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-            }
+                VStack(spacing: 8) {
+                    if viewModel.showsWorkspaceSwitcher {
+                        workspaceButton
+                    }
 
-            settingsButton
+                    if !usesVerticalBar {
+                        settingsButton
+                    }
+                }
                 .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 8)
+                .padding(.vertical, 8)
                 .safeAreaPadding(.bottom)
+            }
         }
         .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    /// Shows the search field under the chats' header, where it takes
+    /// focus as it appears, or hides it and ends the search.
+    private func applySearchShown(_ shown: Bool, scrollProxy: ScrollViewProxy) {
+        guard shown else {
+            focusesSearchFieldOnAppear = false
+            isSearchFieldFocused = false
+            chatSearchTerm = ""
+            return
+        }
+        focusesSearchFieldOnAppear = true
+        withAnimation(.easeInOut(duration: 0.2)) {
+            isChatsExpanded = true
+            scrollProxy.scrollTo(Self.chatsSectionId, anchor: .top)
+        }
     }
 
     /// The workspace open, which opens the list of the user's workspaces.
@@ -486,6 +540,12 @@ struct ChatSidebar: View, Equatable {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .accessibilityLabel("Search chats")
+                .focused($isSearchFieldFocused)
+                .onAppear {
+                    guard focusesSearchFieldOnAppear else { return }
+                    focusesSearchFieldOnAppear = false
+                    isSearchFieldFocused = true
+                }
             if !chatSearchTerm.isEmpty {
                 Button {
                     chatSearchTerm = ""
@@ -508,9 +568,6 @@ struct ChatSidebar: View, Equatable {
             RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(Color.gray.opacity(0.1), lineWidth: 1)
         )
-        .onChange(of: chatSearchTerm) { _, term in
-            chatSearch.updateTerm(term, account: viewModel.account)
-        }
     }
 
     /// Why the stored chats could not be listed, shown above the cloud

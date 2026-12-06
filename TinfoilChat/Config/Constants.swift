@@ -602,14 +602,23 @@ enum Constants {
     enum PromptLibrary {
         /// Maximum number of prompt presets a user can pin as favorites.
         static let maxFavorites = 3
-        /// Number of prompt suggestions shown on the welcome screen.
-        static let homeSuggestionCount = 3
-        /// The suggestions and "More" sit in this many columns where the
-        /// window is tall enough for more than one row of them.
-        static let homeSuggestionColumnCount = 2
         /// Label for an unset per-preset model or web search override, shown
         /// in the editor pickers and the detail view.
         static let noOverrideLabel = "No override set"
+    }
+
+    /// The questions the welcome screen suggests asking, and the button
+    /// beside them that opens the prompt library.
+    enum SuggestedQuestions {
+        /// How many of the questions a new chat shows.
+        static let shownCount = 3
+        static let askHint = "Sends this question"
+        static let promptsLabel = "Prompts"
+        static let promptsSymbol = "square.grid.2x2"
+        /// The width each question's symbol sits in at the default text
+        /// size, so the questions beside them line up.
+        static let symbolWidth: CGFloat = 20
+        static let horizontalPadding: CGFloat = 12
     }
 
     enum ChatFavorites {
@@ -863,8 +872,10 @@ enum Constants {
         static let tagKey = "tag"
         static let offerMessage = "Want to be notified when the reply is ready?"
         static let confirmedMessage = "You'll be notified when the reply is ready."
+        static let offerAlwaysMessage = "You'll be notified when the reply is ready. Would you like to always be notified?"
         static let failedMessage = "Notifications couldn't be enabled on this device."
         static let notifyLabel = "Notify"
+        static let notifyAlwaysLabel = "Notify always"
         static let enablingLabel = "Enabling…"
         static let dismissLabel = "Dismiss"
     }
