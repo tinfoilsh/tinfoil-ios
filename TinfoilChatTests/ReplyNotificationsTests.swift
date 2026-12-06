@@ -6,19 +6,28 @@ import Testing
 /// A push channel whose permission and token a test sets.
 @MainActor
 final class FakePush: PushRegistration {
+    /// What the user answers when asked.
     var granted: Bool
     var denied = false
+    /// Whether the user already lets the app show notifications.
+    var allowed: Bool
+    private(set) var permissionRequests = 0
     private(set) var tokensIssued = 0
     private(set) var revocations = 0
 
-    init(granted: Bool = true) {
+    init(granted: Bool = true, allowed: Bool = false) {
         self.granted = granted
+        self.allowed = allowed
     }
 
     func permissionDenied() async -> Bool { denied }
 
+    func permissionGranted() async -> Bool { allowed }
+
     func requestPermission() async throws -> Bool {
+        permissionRequests += 1
         denied = !granted
+        allowed = granted
         return granted
     }
 
@@ -130,7 +139,7 @@ struct ReplyNotificationsTests {
         let notifications = ReplyNotifications(push: push, devices: devices, tags: ReplyTagStore(defaults: defaults), defaults: defaults)
         var asked = false
 
-        let outcome = await notifications.notifyWhenReplyReady(target, isCurrent: { true }) { _ in
+        let outcome = await notifications.notifyWhenReplyReady(target, isCurrent: { true }) { _, _ in
             asked = true
             return true
         }
@@ -150,7 +159,7 @@ struct ReplyNotificationsTests {
         var current = true
         var sent: String?
 
-        let outcome = await notifications.notifyWhenReplyReady(target, isCurrent: { current }) { tag in
+        let outcome = await notifications.notifyWhenReplyReady(target, isCurrent: { current }) { tag, _ in
             sent = tag
             // The account signs out while the chat service is asked.
             current = false
@@ -162,6 +171,48 @@ struct ReplyNotificationsTests {
         #expect(tags.target(of: tag) == nil)
     }
 
+    /// An account that always asks to be notified is set up without a
+    /// prompt, where the user already lets the app show notifications, and
+    /// is not set up where they do not yet.
+    @Test(arguments: [true, false])
+    func aSetUpWithoutAskingNeverPromptsAndNeedsThePermissionGiven(allowed: Bool) async throws {
+        let (defaults, remove) = try scratchDefaults()
+        defer { remove() }
+        let push = FakePush(allowed: allowed)
+        let devices = RecordingDevices()
+        let notifications = ReplyNotifications(push: push, devices: devices, tags: ReplyTagStore(defaults: defaults), defaults: defaults)
+        var asked = false
+
+        let outcome = await notifications.notifyWhenReplyReady(target, askingPermission: false, isCurrent: { true }) { _, _ in
+            asked = true
+            return true
+        }
+
+        #expect(push.permissionRequests == 0)
+        #expect(outcome == (allowed ? .confirmed : .failed))
+        #expect(asked == allowed)
+        #expect(await devices.calls == (allowed ? [.register(token: "fcm-token", userId: "user-1")] : []))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func alwaysBeingNotifiedIsKeptWithTheProfile() async throws {
+        let settings = MemoryProfileStorage()
+        let account = AccentTests.account(settings)
+        let manager = ProfileManager()
+        manager.bind(account)
+        #expect(!manager.alwaysNotifyEnabled)
+
+        manager.setAlwaysNotifyEnabled(true)
+        #expect(manager.alwaysNotifyEnabled)
+        for _ in 0..<1_000 where settings.local["alwaysNotifyEnabled"] == nil { await Task.yield() }
+        #expect(settings.local as NSDictionary == ["alwaysNotifyEnabled": true] as NSDictionary)
+
+        // Another device of the account turns it off.
+        try await account.updateProfile(["alwaysNotifyEnabled": false])
+        for await enabled in manager.$alwaysNotifyEnabled.values where !enabled { break }
+        account.dispose()
+    }
+
     @Test func signingOutRemovesTheDeviceTheAccountRegisteredAndEveryTag() async throws {
         let (defaults, remove) = try scratchDefaults()
         defer { remove() }
@@ -170,7 +221,7 @@ struct ReplyNotificationsTests {
         let tags = ReplyTagStore(defaults: defaults)
         let notifications = ReplyNotifications(push: push, devices: devices, tags: tags, defaults: defaults)
         var sent: String?
-        #expect(await notifications.notifyWhenReplyReady(target, isCurrent: { true }) { sent = $0; return true } == .confirmed)
+        #expect(await notifications.notifyWhenReplyReady(target, isCurrent: { true }) { tag, _ in sent = tag; return true } == .confirmed)
         let tag = try #require(sent)
         #expect(tags.target(of: tag) == target)
 
@@ -317,6 +368,64 @@ struct ReplyNotificationOfferTests {
         await waits.elapse()
         await reach(offer, .hidden)
         #expect(waits.requested.last == Constants.ReplyNotifications.answerShownSeconds)
+    }
+
+    @Test func anAccountThatAlwaysAsksIsSetUpForEachRunWithoutAnOffer() async {
+        let waits = ManualWaits()
+        let offer = ReplyNotificationOffer(wait: waits.wait)
+        var setUp: [NotifiableRun] = []
+        let automatic: ReplyNotificationOffer.SetUp = { run in
+            setUp.append(run)
+            return .confirmed
+        }
+        offer.follow(run, offerable: true, automatically: automatic)
+        await settle()
+        #expect(setUp.isEmpty)
+
+        await waits.elapse()
+        while setUp.isEmpty { await Task.yield() }
+        await settle()
+        #expect(setUp == [run])
+        #expect(offer.banner == .hidden)
+        // Nothing shows, so nothing waits to go.
+        #expect(waits.requested == [Constants.ReplyNotifications.offerDelaySeconds])
+
+        offer.follow(laterRun, offerable: true, automatically: automatic)
+        await settle()
+        #expect(setUp == [run])
+        await waits.elapse()
+        while setUp.count < 2 { await Task.yield() }
+        #expect(setUp == [run, laterRun])
+        #expect(offer.banner == .hidden)
+    }
+
+    @Test func anAutomaticSetUpThatFailsSaysSoForAWhile() async {
+        let waits = ManualWaits()
+        let offer = ReplyNotificationOffer(wait: waits.wait)
+        offer.follow(run, offerable: true, automatically: { _ in .failed })
+
+        await waits.elapse()
+        await reach(offer, .failed)
+        await waits.elapse()
+        await reach(offer, .hidden)
+        #expect(waits.requested == [Constants.ReplyNotifications.offerDelaySeconds, Constants.ReplyNotifications.answerShownSeconds])
+    }
+
+    /// A run offered before the switch was turned on keeps its offer, which
+    /// is all that can still set it up.
+    @Test func anOfferMadeBeforeTheSwitchWasTurnedOnStays() async {
+        let waits = ManualWaits()
+        let offer = await offered(run, waits)
+        var setUp = false
+
+        offer.follow(run, offerable: true, automatically: { _ in
+            setUp = true
+            return .confirmed
+        })
+        await settle()
+
+        #expect(offer.banner == .offer)
+        #expect(!setUp)
     }
 
     @Test func aReplyThatNeedsNoNotificationClosesItsOffer() async {

@@ -16,6 +16,9 @@ enum ReplyNotificationOutcome: Equatable, Sendable {
 protocol PushRegistration: AnyObject {
     /// Whether the user turned this app's notifications off.
     func permissionDenied() async -> Bool
+    /// Whether the user lets this app show notifications already, so it can
+    /// set one up without asking.
+    func permissionGranted() async -> Bool
     /// Asks the user to let the app show notifications. Returns whether they
     /// do.
     func requestPermission() async throws -> Bool
@@ -34,8 +37,9 @@ protocol NotificationDevices: Sendable {
 }
 
 /// Notifies the user once a reply is ready: registers this device with the
-/// control plane, and asks the chat service to have it notified once the
-/// reply's run ends, under a tag only this device can tell the chat of.
+/// control plane, and asks the chat service to have this device alone
+/// notified once the reply's run ends, under a tag only this device can tell
+/// the chat of.
 @MainActor
 final class ReplyNotifications: ObservableObject {
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TinfoilChat", category: "Notifications")
@@ -51,6 +55,9 @@ final class ReplyNotifications: ObservableObject {
 
     /// The user turned the app's notifications off, so none is offered.
     @Published private(set) var permissionDenied = false
+    /// The user lets the app show notifications, so an account that always
+    /// asks to be notified is set up without an offer.
+    @Published private(set) var permissionGranted = false
 
     let tags: ReplyTagStore
     private let push: PushRegistration
@@ -80,22 +87,35 @@ final class ReplyNotifications: ObservableObject {
 
     func refreshPermission() async {
         permissionDenied = await push.permissionDenied()
+        permissionGranted = await push.permissionGranted()
+    }
+
+    /// Asks the user to let the app show notifications, as they turn on
+    /// always being notified.
+    func requestPermission() async {
+        do {
+            _ = try await push.requestPermission()
+        } catch {
+            Self.logger.error("Failed to ask for notification permission: \(error, privacy: .public)")
+        }
+        await refreshPermission()
     }
 
     /// Has the account notified once a reply's run ends: asks the user to
-    /// let the app show notifications, registers this device with the
-    /// control plane, keeps which chat the notification's tag stands for, and
-    /// asks the chat service to notify under the tag. Nothing is kept, and
-    /// nothing is reported as set up, once the account is no longer the one
-    /// that asked.
+    /// let the app show notifications, or only checks they do when it is not
+    /// to ask, registers this device with the control plane, keeps which chat
+    /// the notification's tag stands for, and asks the chat service to notify
+    /// this device alone under the tag. Nothing is kept, and nothing is
+    /// reported as set up, once the account is no longer the one that asked.
     func notifyWhenReplyReady(
         _ target: ReplyTarget,
+        askingPermission: Bool = true,
         isCurrent: @escaping () -> Bool,
-        notify: (String) async throws -> Bool
+        notify: (_ tag: String, _ device: String) async throws -> Bool
     ) async -> ReplyNotificationOutcome {
         var tag: String?
         do {
-            let granted = try await push.requestPermission()
+            let granted = askingPermission ? try await push.requestPermission() : await push.permissionGranted()
             await refreshPermission()
             guard granted else { return .failed }
             try Self.ensure(isCurrent)
@@ -109,7 +129,7 @@ final class ReplyNotifications: ObservableObject {
             let replyTag = ReplyTagStore.newTag()
             tag = replyTag
             tags.remember(target, tag: replyTag)
-            let pending = try await notify(replyTag)
+            let pending = try await notify(replyTag, token)
             try Self.ensure(isCurrent)
             guard pending else {
                 tags.forget(replyTag)

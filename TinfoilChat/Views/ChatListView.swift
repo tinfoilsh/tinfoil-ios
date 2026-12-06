@@ -16,6 +16,7 @@ struct ChatListView: View {
     let onRequestSignIn: () -> Void
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
     @ObservedObject private var replyNotifications = ReplyNotifications.shared
+    @ObservedObject private var profileManager = ProfileManager.shared
     @Binding var messageText: String
 
     @State private var isAtBottom = true
@@ -41,13 +42,18 @@ struct ChatListView: View {
     private struct ReplyNotificationOffered: Equatable {
         let run: NotifiableRun?
         let offerable: Bool
+        let automatic: Bool
     }
 
-    /// The reply a notification can be offered for, and whether one may be.
+    /// The reply a notification can be offered for, whether one may be, and
+    /// whether it is set up without an offer: the account always asks to be
+    /// notified, on a harness that keeps the setting and so offers the switch
+    /// that turns it off, and the app may already show notifications.
     private var replyNotificationOffered: ReplyNotificationOffered {
         ReplyNotificationOffered(
             run: viewModel.notifiableRun,
-            offerable: ReplyNotificationOffer.isOfferable(userId: viewModel.currentUserId, permissionDenied: replyNotifications.permissionDenied)
+            offerable: ReplyNotificationOffer.isOfferable(userId: viewModel.currentUserId, permissionDenied: replyNotifications.permissionDenied),
+            automatic: viewModel.offersAlwaysNotify && profileManager.alwaysNotifyEnabled && replyNotifications.permissionGranted
         )
     }
 
@@ -230,7 +236,11 @@ struct ChatListView: View {
             await authManager.safeguards.refresh()
         }
         .onChange(of: replyNotificationOffered, initial: true) { _, offered in
-            viewModel.replyNotificationOffer.follow(offered.run, offerable: offered.offerable)
+            viewModel.replyNotificationOffer.follow(
+                offered.run,
+                offerable: offered.offerable,
+                automatically: offered.automatic ? viewModel.automaticReplyNotificationSetUp : nil
+            )
         }
         // The user may turn the app's notifications on or off in Settings
         // while it is away.

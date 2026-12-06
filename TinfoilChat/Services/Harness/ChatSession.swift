@@ -90,6 +90,9 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// The session feature under which the harness keeps the favorites when
     /// it deletes every stored chat.
     private static let keepPinnedFeature = "keepPinned"
+    /// The session feature under which the profile keeps whether to always
+    /// be notified of replies; a harness without it refuses a change to it.
+    private static let alwaysNotifyFeature = "alwaysNotify"
 
     let account: HarnessAccount
     let controller: RunController
@@ -795,11 +798,12 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         }
     }
 
-    /// Has the account notified once a run of a chat ends, and says whether
-    /// it will be. The request carries what a stop of the run would: the
-    /// content key of a chat the harness stores.
-    func notifyWhenDone(_ run: NotifiableRun, tag: String) async throws -> Bool {
-        try await controller.notify(NotifyInput(key: try storeOf(run.threadId).runKey(), threadId: run.threadId, runId: run.runId, tag: tag))
+    /// Has the account notified, on the device the push token names alone,
+    /// once a run of a chat ends, and says whether it will be. The request
+    /// carries what a stop of the run would: the content key of a chat the
+    /// harness stores.
+    func notifyWhenDone(_ run: NotifiableRun, tag: String, device: String) async throws -> Bool {
+        try await controller.notify(NotifyInput(key: try storeOf(run.threadId).runKey(), threadId: run.threadId, runId: run.runId, tag: tag, device: device))
     }
 
     /// The harness regenerates the reply it is named. A message is named by
@@ -1093,6 +1097,11 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// favorites, and the harness keeps them.
     var canKeepFavorites: Bool {
         account.cloud && account.session?.features.additionalProperties[Self.keepPinnedFeature] == true
+    }
+
+    /// Whether the profile can keep always being notified of replies.
+    var offersAlwaysNotify: Bool {
+        account.session?.features.additionalProperties[Self.alwaysNotifyFeature] == true
     }
 
     /// Deletes every chat the user can see here: the harness's stored chats

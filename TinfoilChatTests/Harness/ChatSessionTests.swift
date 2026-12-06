@@ -336,6 +336,15 @@ struct ChatSessionTests {
     }
 
     @Test(arguments: [true, false])
+    func alwaysBeingNotifiedIsOfferedOnlyByAHarnessThatKeepsIt(harnessKeeps: Bool) async throws {
+        let opened = signedInSession.merging(["features": harnessKeeps ? ["alwaysNotify": true] : [:]]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(opened), Answers.json([:])])
+        try await fixture.account.refresh()
+
+        #expect(fixture.session.offersAlwaysNotify == harnessKeeps)
+    }
+
+    @Test(arguments: [true, false])
     func deletingEveryChatKeepsTheFavoritesOnlyOnAHarnessThatKeepsThem(harnessKeeps: Bool) async throws {
         let favoriteId = "0000000000002_00000000-0000-4000-8000-000000000002"
         let favorite = summary(id: favoriteId).merging(["pinned": true]) { $1 }
@@ -836,7 +845,7 @@ struct ChatSessionTests {
         #expect(run == NotifiableRun(threadId: threadId, runId: "run_3"))
 
         await fixture.transport.push(Answers.json([:]))
-        #expect(try await session.notifyWhenDone(run, tag: "tag_0123456789abcdef"))
+        #expect(try await session.notifyWhenDone(run, tag: "tag_0123456789abcdef", device: "fcm-token"))
         let request = try #require(await fixture.transport.requests.last)
         #expect(request.route == .notify)
         #expect(request.headers[HarnessHeader.instance] == "i")
@@ -844,15 +853,16 @@ struct ChatSessionTests {
         #expect(request.json["threadId"] as? String == threadId)
         #expect(request.json["runId"] as? String == "run_3")
         #expect(request.json["tag"] as? String == "tag_0123456789abcdef")
+        #expect(request.json["device"] as? String == "fcm-token")
 
         // A run that is ending, or has ended, as the request arrives needs no
         // notification, and the chat shows nothing of the refusal.
         await fixture.transport.push(Answers.refusal(404, code: HarnessErrorCode.runNotFound, action: "reload"))
-        #expect(try await session.notifyWhenDone(run, tag: "tag_0123456789abcdef") == false)
+        #expect(try await session.notifyWhenDone(run, tag: "tag_0123456789abcdef", device: "fcm-token") == false)
         await fixture.transport.push(Answers.refusal(409, code: HarnessErrorCode.runInFlight, action: "reload"))
-        #expect(try await session.notifyWhenDone(run, tag: "tag_0123456789abcdef") == false)
+        #expect(try await session.notifyWhenDone(run, tag: "tag_0123456789abcdef", device: "fcm-token") == false)
         await fixture.transport.push(Answers.refusal(503, code: HarnessErrorCode.upstreamRefused, action: "retry"))
-        await #expect(throws: HarnessError.self) { try await session.notifyWhenDone(run, tag: "tag_0123456789abcdef") }
+        await #expect(throws: HarnessError.self) { try await session.notifyWhenDone(run, tag: "tag_0123456789abcdef", device: "fcm-token") }
         #expect(session.open.failure == nil)
         #expect(session.state.status == .streaming)
 
@@ -883,11 +893,13 @@ struct ChatSessionTests {
         let target = ReplyTarget(userId: "user-1", workspace: nil, threadId: threadId, projectId: nil)
         func notify(answer: @escaping ScriptedTransport.Answer) async throws -> (ReplyNotificationOutcome, String) {
             await fixture.transport.push(answer)
-            let outcome = await notifications.notifyWhenReplyReady(target, isCurrent: { true }) { tag in
-                try await session.notifyWhenDone(run, tag: tag)
+            let outcome = await notifications.notifyWhenReplyReady(target, isCurrent: { true }) { tag, device in
+                try await session.notifyWhenDone(run, tag: tag, device: device)
             }
             let request = try #require(await fixture.transport.requests.last)
             #expect(request.route == .notify)
+            // This device alone is notified.
+            #expect(request.json["device"] as? String == "fcm-token")
             return (outcome, try #require(request.json["tag"] as? String))
         }
 
