@@ -944,6 +944,8 @@ enum Constants {
             /// Every organization's workspace opened on this device, by user,
             /// whose data signing out removes.
             static let openedPrefix = "tinfoil-workspace-opened-"
+            /// Whether the user chose a workspace on this device, by user.
+            static let chosenPrefix = "tinfoil-workspace-chosen-"
         }
 
         // MARK: - Reply notifications
