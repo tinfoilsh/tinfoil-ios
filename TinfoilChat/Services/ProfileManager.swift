@@ -400,7 +400,8 @@ class ProfileManager: ObservableObject {
 
     // MARK: - Favorites
 
-    /// Presets pinned as homescreen favorites, resolved in pinned order.
+    /// Presets pinned as favorites, which the prompt library marks with a
+    /// pin, resolved in pinned order.
     /// Ids that no longer resolve (e.g. a deleted custom preset synced from
     /// another device) are skipped.
     var favoritePromptPresets: [PromptPreset] {

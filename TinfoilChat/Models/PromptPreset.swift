@@ -9,7 +9,7 @@
 import Foundation
 import TinfoilIcons
 
-/// A prompt preset surfaced in the prompt library and welcome screen.
+/// A prompt preset surfaced in the prompt library.
 ///
 /// Built-in presets are shipped with the app and share their `id` with the
 /// webapp (`builtin:*`) so a chat created on either platform resolves the same
