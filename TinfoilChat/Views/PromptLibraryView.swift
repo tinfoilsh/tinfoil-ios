@@ -143,7 +143,7 @@ struct PromptLibraryView: View {
             } header: {
                 Text("Built-in")
             } footer: {
-                Text("Pin up to \(Constants.PromptLibrary.maxFavorites) favorites to show them on the home screen.")
+                Text("Pin up to \(Constants.PromptLibrary.maxFavorites) favorites.")
             }
             .listRowBackground(Color.cardSurface(for: colorScheme))
 
