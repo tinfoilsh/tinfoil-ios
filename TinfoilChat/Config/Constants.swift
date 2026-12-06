@@ -641,6 +641,7 @@ enum Constants {
     }
 
     enum PromptLibrary {
+        static let title = "Prompt library"
         /// Maximum number of prompt presets a user can pin as favorites.
         static let maxFavorites = 3
         /// Label for an unset per-preset model or web search override, shown
@@ -654,7 +655,6 @@ enum Constants {
         /// How many of the questions a new chat shows.
         static let shownCount = 3
         static let askHint = "Sends this question"
-        static let promptsLabel = "Prompts"
         static let promptsSymbol = "square.grid.2x2"
         /// The width each question's symbol sits in at the default text
         /// size, so the questions beside them line up.

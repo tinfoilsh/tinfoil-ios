@@ -624,7 +624,7 @@ struct SettingsView: View {
             )) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Prompts")
+                        Text(Constants.PromptLibrary.title)
                             .font(.body)
                         Text("Browse and manage prompt presets")
                             .font(.caption)
