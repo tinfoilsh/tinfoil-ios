@@ -29,6 +29,10 @@ struct MessageTableView: UIViewRepresentable {
         isLoading
     }
 
+    private var typography: MessageTypography {
+        MessageTypography(chatFont: chatFont, textSize: chatTextSize.textSize(from: systemTextSize))
+    }
+
     func makeUIView(context: Context) -> UITableView {
         let tableView = MessageListTableView(frame: .zero, style: .plain)
         tableView.onMagicTap = { [weak coordinator = context.coordinator] in
@@ -54,8 +58,7 @@ struct MessageTableView: UIViewRepresentable {
         }
 
         context.coordinator.tableView = tableView
-        context.coordinator.chatFont = chatFont
-        context.coordinator.textSize = chatTextSize.textSize(from: systemTextSize)
+        context.coordinator.typography = typography
         context.coordinator.accent = accent
         tableView.accessibilityCustomRotors = [context.coordinator.makeMessagesRotor()]
 
@@ -211,16 +214,13 @@ struct MessageTableView: UIViewRepresentable {
 
         // Another font or text size wraps every message again, at heights of
         // its own.
-        let font = chatFont
-        let textSize = chatTextSize.textSize(from: systemTextSize)
-        if context.coordinator.chatFont != font || context.coordinator.textSize != textSize {
-            context.coordinator.chatFont = font
-            context.coordinator.textSize = textSize
+        let typography = typography
+        if context.coordinator.typography != typography {
+            context.coordinator.typography = typography
             context.coordinator.discardRowHeights()
             DispatchQueue.main.async {
                 for wrapper in context.coordinator.messageWrappers.values {
-                    wrapper.chatFont = font
-                    wrapper.textSize = textSize
+                    wrapper.typography = typography
                 }
             }
         }
@@ -485,19 +485,15 @@ struct MessageTableView: UIViewRepresentable {
         var cellReuseIdentifierSuffix: String = ""
         var lastKeyboardHeight: CGFloat = 0
         var lastIsDarkMode: Bool = false
-        /// The font the rows are set in, which each row's cell takes from
-        /// its wrapper: a cell does not share the table's environment.
-        var chatFont = ProfileDefaults.chatFont {
-            didSet { estimateScale = chatFont.bodyTextScale(at: textSize) }
-        }
-        /// The text size the rows are set in, which each row's cell takes
-        /// from its wrapper, as it does the font.
-        var textSize = DynamicTypeSize.large {
-            didSet { estimateScale = chatFont.bodyTextScale(at: textSize) }
+        /// The font and text size the rows are set in, which each row's cell
+        /// takes from its wrapper: a cell does not share the table's
+        /// environment.
+        var typography = MessageTypography() {
+            didSet { estimateScale = typography.bodyTextScale }
         }
         /// How much wider and taller than the system font, which the height
         /// estimates are tuned for, the rows' font sets text at their size.
-        private var estimateScale = ProfileDefaults.chatFont.bodyTextScale(at: .large)
+        private var estimateScale = MessageTypography().bodyTextScale
         /// The accent the rows are drawn in, which each row's cell takes from
         /// its wrapper, as it does the font.
         var accent = ProfileDefaults.accent
@@ -563,7 +559,7 @@ struct MessageTableView: UIViewRepresentable {
                 // Rows laid out while the table is hidden appear with it
                 // rather than each fading in on its own.
                 let animatesAppearance = isFirstTimeShown && parent.tableOpacity > 0
-                let wrapper = ObservableMessageWrapper(message: message, isDarkMode: isDarkMode, isLastMessage: isLastMessage, isLoading: isLoading, shouldAnimateAppearance: animatesAppearance, messageIndex: messageIndex, chatFont: chatFont, textSize: textSize, accent: accent)
+                let wrapper = ObservableMessageWrapper(message: message, isDarkMode: isDarkMode, isLastMessage: isLastMessage, isLoading: isLoading, shouldAnimateAppearance: animatesAppearance, messageIndex: messageIndex, typography: typography, accent: accent)
                 messageWrappers[message.id] = wrapper
                 return wrapper
             }
@@ -1177,6 +1173,16 @@ final class MessageListTableView: UITableView {
     }
 }
 
+/// The font a row's text is set in and the text size it is set at, which a
+/// row's wrapper publishes as one value.
+struct MessageTypography: Equatable {
+    var chatFont = ProfileDefaults.chatFont
+    var textSize = DynamicTypeSize.large
+
+    /// How much wider and taller than the system font the row sets body text.
+    var bodyTextScale: CGSize { chatFont.bodyTextScale(at: textSize) }
+}
+
 class ObservableMessageWrapper: ObservableObject {
     @Published var message: Message
     @Published var isDarkMode: Bool
@@ -1184,8 +1190,7 @@ class ObservableMessageWrapper: ObservableObject {
     @Published var isLoading: Bool
     var shouldAnimateAppearance: Bool = false
     @Published var messageIndex: Int
-    @Published var chatFont: ChatFont
-    @Published var textSize: DynamicTypeSize
+    @Published var typography: MessageTypography
     @Published var accent: Accent
     var bufferMultiplier: CGFloat = Constants.StreamingBuffer.initialMultiplier
     var actualContentHeight: CGFloat = 0
@@ -1193,15 +1198,14 @@ class ObservableMessageWrapper: ObservableObject {
     var cachedHeightKey: Int?
     let stepExpansion = WorkStepExpansion()
 
-    init(message: Message, isDarkMode: Bool, isLastMessage: Bool, isLoading: Bool, shouldAnimateAppearance: Bool = true, messageIndex: Int = 0, chatFont: ChatFont = ProfileDefaults.chatFont, textSize: DynamicTypeSize = .large, accent: Accent = ProfileDefaults.accent) {
+    init(message: Message, isDarkMode: Bool, isLastMessage: Bool, isLoading: Bool, shouldAnimateAppearance: Bool = true, messageIndex: Int = 0, typography: MessageTypography = MessageTypography(), accent: Accent = ProfileDefaults.accent) {
         self.message = message
         self.isDarkMode = isDarkMode
         self.isLastMessage = isLastMessage
         self.isLoading = isLoading
         self.shouldAnimateAppearance = shouldAnimateAppearance
         self.messageIndex = messageIndex
-        self.chatFont = chatFont
-        self.textSize = textSize
+        self.typography = typography
         self.accent = accent
     }
 
@@ -1340,8 +1344,8 @@ struct ObservableMessageCell: View {
                     }
                 }
                 .environmentObject(viewModel)
-                .markdownStyleHost(isDarkMode: wrapper.isDarkMode, chatFont: wrapper.chatFont)
-                .dynamicTypeSize(wrapper.textSize)
+                .markdownStyleHost(isDarkMode: wrapper.isDarkMode, chatFont: wrapper.typography.chatFont)
+                .dynamicTypeSize(wrapper.typography.textSize)
                 .environment(\.accent, wrapper.accent)
                 .padding(.vertical, 8)
                 .frame(maxWidth: Constants.UI.messageColumnMaxWidth, alignment: .leading)
