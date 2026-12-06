@@ -1499,8 +1499,8 @@ struct StreamingIndicator: View {
                 width: Constants.UI.streamingIndicatorSize,
                 height: Constants.UI.streamingIndicatorSize
             )
-            .scaleEffect(isPulsing ? 1.0 : 0.6)
-            .opacity(isPulsing ? 1.0 : 0.4)
+            .scaleEffect(isPulsing || reduceMotion ? 1.0 : 0.6)
+            .opacity(isPulsing || reduceMotion ? 1.0 : 0.4)
             .animation(
                 reduceMotion ? nil : .easeInOut(duration: 0.8).repeatForever(autoreverses: true),
                 value: isPulsing
