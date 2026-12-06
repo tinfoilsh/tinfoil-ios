@@ -47,12 +47,13 @@ struct ChatListView: View {
 
     /// The reply a notification can be offered for, whether one may be, and
     /// whether it is set up without an offer: the account always asks to be
-    /// notified, and the app may already show notifications.
+    /// notified, on a harness that keeps the setting and so offers the switch
+    /// that turns it off, and the app may already show notifications.
     private var replyNotificationOffered: ReplyNotificationOffered {
         ReplyNotificationOffered(
             run: viewModel.notifiableRun,
             offerable: ReplyNotificationOffer.isOfferable(userId: viewModel.currentUserId, permissionDenied: replyNotifications.permissionDenied),
-            automatic: profileManager.alwaysNotifyEnabled && replyNotifications.permissionGranted
+            automatic: viewModel.offersAlwaysNotify && profileManager.alwaysNotifyEnabled && replyNotifications.permissionGranted
         )
     }
 
