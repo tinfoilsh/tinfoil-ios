@@ -65,7 +65,7 @@ struct ArtifactPreviewWidget: GenUIWidget {
         let footer: String?
     }
 
-    let name = "render_artifact_preview"
+    let name = HarnessArtifacts.widgetName
 
     @MainActor
     func renderInline(args: Args, context: GenUIRenderContext) -> AnyView? {

@@ -137,11 +137,40 @@ private struct ArtifactRequest: Encodable {
     var artifactId: String
 }
 
+/// What names an artifact card in a chat: the reply that drew it, and its
+/// call.
+struct ArtifactCall: Hashable, Sendable {
+    let messageId: String
+    let toolCallId: String
+}
+
+/// A version a stored chat's reply drew: the artifact it is a version of,
+/// and that artifact's latest version when another version is, in this chat
+/// or another.
+struct ThreadArtifact: Decodable, Equatable, Sendable {
+    var messageId: String
+    var toolCallId: String
+    var artifactId: String
+    var latest: ListedArtifact?
+
+    var call: ArtifactCall { ArtifactCall(messageId: messageId, toolCallId: toolCallId) }
+}
+
+private struct ThreadArtifacts: Decodable {
+    var artifacts: [ThreadArtifact]
+}
+
 /// The account's artifacts, which live apart from the chats that drew them:
 /// each artifact card a stored chat's reply draws is a version of one. The
 /// harness lists none of a chat on this device.
 @MainActor
 enum HarnessArtifacts {
+    /// The widget that draws an artifact's card.
+    nonisolated static let widgetName = "render_artifact_preview"
+    /// The session feature under which artifacts live apart from the chats
+    /// that drew them, so a chat's cards can show their latest versions.
+    static let versionsFeature = "artifactVersions"
+
     /// A page of the account's artifacts, or of those drawn in a project's
     /// chats, each as its latest version, the last changed first.
     static func list(_ account: HarnessAccount, projectId: String? = nil, cursor: String? = nil) async throws -> ArtifactPage {
@@ -151,6 +180,13 @@ enum HarnessArtifacts {
     /// An artifact's latest version.
     static func get(_ account: HarnessAccount, artifactId: String) async throws -> OpenedArtifact {
         try await account.post(.artifactGet, ArtifactRequest(artifactId: artifactId))
+    }
+
+    /// The versions a stored chat's replies drew. A card the list does not
+    /// name shows as it was drawn.
+    static func thread(_ account: HarnessAccount, threadId: String) async throws -> [ThreadArtifact] {
+        let drawn: ThreadArtifacts = try await account.post(.artifactsThread, ShareThreadRequest(threadId: threadId))
+        return drawn.artifacts
     }
 }
 

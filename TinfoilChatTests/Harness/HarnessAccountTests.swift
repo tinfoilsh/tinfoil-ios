@@ -264,6 +264,32 @@ struct HarnessAccountTests {
         account.dispose()
     }
 
+    @Test func aChatsArtifactsAreReadByItsIdWithTheLatestVersionOfThoseRevisedSince() async throws {
+        let latest: [String: Any] = [
+            "artifactId": "art-1", "threadId": "thread-2", "threadTitle": "Plans", "projectId": NSNull(), "messageId": "msg-7", "toolCallId": "call-3",
+            "title": "Plan v2", "sourceType": "html", "createdAt": "2026-01-02T00:00:00Z",
+        ]
+        let (account, transport) = makeAccount(userId: "user-1", answers: [Answers.json(["artifacts": [
+            ["messageId": "msg-1", "toolCallId": "call-1", "artifactId": "art-1", "latest": latest],
+            ["messageId": "msg-1", "toolCallId": "call-2", "artifactId": "art-2"],
+        ]])])
+
+        let drawn = try await HarnessArtifacts.thread(account, threadId: "thread-1")
+
+        #expect(drawn.map(\.call) == [ArtifactCall(messageId: "msg-1", toolCallId: "call-1"), ArtifactCall(messageId: "msg-1", toolCallId: "call-2")])
+        #expect(drawn.map(\.artifactId) == ["art-1", "art-2"])
+        let revised = try #require(drawn.first?.latest)
+        #expect(revised.threadId == "thread-2")
+        #expect(revised.title == "Plan v2")
+        #expect(revised.kind == .html)
+        #expect(drawn.last?.latest == nil)
+        let request = try #require(await transport.requests.first)
+        #expect(request.route == .artifactsThread)
+        #expect(request.json["threadId"] as? String == "thread-1")
+        #expect(request.json["key"] as? String == Data(repeating: 7, count: 32).base64EncodedString())
+        account.dispose()
+    }
+
     @Test func malformedRemoteImagesAreRefused() async throws {
         let (account, transport) = makeAccount(userId: nil, answers: [Answers.json([
             "image_bytes": "not-base64", "image_content_type": "image/png",
