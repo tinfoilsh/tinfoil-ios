@@ -26,8 +26,9 @@ private final class ScriptedArtifactPages {
 @Suite("Artifact list")
 @MainActor
 struct ArtifactListControllerTests {
-    private static func artifact(_ thread: String, _ message: String, call: String = "call-1") -> ListedArtifact {
+    private static func artifact(_ id: String, thread: String = "thread-1", message: String = "msg-1", call: String = "call-1") -> ListedArtifact {
         ListedArtifact(
+            artifactId: id,
             threadId: thread,
             threadTitle: "Chat \(thread)",
             messageId: message,
@@ -38,20 +39,23 @@ struct ArtifactListControllerTests {
         )
     }
 
-    private static func page(_ artifacts: [ListedArtifact], next: String = "") -> Result<ArtifactPage, HarnessError> {
-        .success(ArtifactPage(artifacts: artifacts, nextCursor: next))
+    private static func page(_ artifacts: [ListedArtifact], next: String = "", indexing: Bool = false) -> Result<ArtifactPage, HarnessError> {
+        .success(ArtifactPage(artifacts: artifacts, nextCursor: next, indexing: indexing))
     }
 
     private static let refusal = HarnessError(code: "UPSTREAM_UNAVAILABLE", message: "The chats could not be read.", action: .retry)
 
     @Test func anArtifactListedAgainOnALaterPageShowsOnce() async throws {
-        let first = Self.artifact("thread-1", "msg-1")
-        // A model may name calls in different replies alike.
-        let sameCall = Self.artifact("thread-1", "msg-2")
-        let third = Self.artifact("thread-2", "msg-1")
+        let first = Self.artifact("art-1")
+        // A model may name calls in different replies alike, and each call
+        // that revises nothing draws an artifact of its own.
+        let sameCall = Self.artifact("art-2", message: "msg-2")
+        let third = Self.artifact("art-3", thread: "thread-2")
+        // The first artifact, listed again by a version another chat drew.
+        let revised = Self.artifact("art-1", thread: "thread-3", message: "msg-9", call: "call-9")
         let pages = ScriptedArtifactPages([
             "": Self.page([first, sameCall], next: "c1"),
-            "c1": Self.page([sameCall, first, third]),
+            "c1": Self.page([sameCall, revised, third]),
         ])
         let list = ArtifactListController()
 
@@ -71,8 +75,8 @@ struct ArtifactListControllerTests {
     }
 
     @Test func pagesAreReadUntilOneAddsAnArtifact() async throws {
-        let first = Self.artifact("thread-1", "msg-1")
-        let second = Self.artifact("thread-2", "msg-1")
+        let first = Self.artifact("art-1")
+        let second = Self.artifact("art-2")
         let pages = ScriptedArtifactPages([
             "": Self.page([], next: "c1"),
             "c1": Self.page([first], next: "c2"),
@@ -96,8 +100,8 @@ struct ArtifactListControllerTests {
     }
 
     @Test func aPageThatFailsKeepsWhatIsListedAndIsReadAgain() async throws {
-        let first = Self.artifact("thread-1", "msg-1")
-        let second = Self.artifact("thread-2", "msg-1")
+        let first = Self.artifact("art-1")
+        let second = Self.artifact("art-2")
         let pages = ScriptedArtifactPages([
             "": Self.page([first], next: "c1"),
             "c1": .failure(Self.refusal),
@@ -122,7 +126,7 @@ struct ArtifactListControllerTests {
     }
 
     @Test func aFirstPageThatFailsIsReadAgainFromTheStart() async throws {
-        let first = Self.artifact("thread-1", "msg-1")
+        let first = Self.artifact("art-1")
         let pages = ScriptedArtifactPages(["": .failure(Self.refusal)])
         let list = ArtifactListController()
 
@@ -156,25 +160,68 @@ struct ArtifactListControllerTests {
         #expect(pages.asked == [nil, "c1"])
     }
 
-    @Test func listingAgainReplacesWhatWasListed() async throws {
-        let first = Self.artifact("thread-1", "msg-1")
-        let second = Self.artifact("thread-2", "msg-1")
+    @Test func aFirstPageListedWhileOlderChatsAreIndexedIsReadAgainInItsPlace() async throws {
+        let older = Self.artifact("art-1")
+        let newer = Self.artifact("art-2")
+        let oldest = Self.artifact("art-3")
+        let pages = ScriptedArtifactPages(["": Self.page([older], next: "c1", indexing: true)])
         let list = ArtifactListController()
-        await list.load { _ in ArtifactPage(artifacts: [first], nextCursor: "c1") }.value
 
-        await list.load { _ in ArtifactPage(artifacts: [second], nextCursor: "") }.value
+        await list.load { cursor in
+            if pages.asked.count == 1 {
+                // The first page shows while it is read again, and no page
+                // after it is offered.
+                #expect(list.artifacts == [older])
+                #expect(list.isIndexing)
+                #expect(!list.isLoading)
+                #expect(!list.hasMore)
+                #expect(list.loadMore() == nil)
+                pages.pages[""] = Self.page([newer, older, oldest])
+            }
+            return try pages.load(cursor)
+        }.value
+
+        #expect(list.artifacts == [newer, older, oldest])
+        #expect(!list.isIndexing)
+        #expect(!list.hasMore)
+        #expect(pages.asked == [nil, nil])
+    }
+
+    @Test func aFirstPageThatFailsWhileOlderChatsAreIndexedKeepsWhatIsListed() async throws {
+        let older = Self.artifact("art-1")
+        let pages = ScriptedArtifactPages(["": Self.page([older], indexing: true)])
+        let list = ArtifactListController()
+
+        await list.load { cursor in
+            if pages.asked.count == 1 { pages.pages[""] = .failure(Self.refusal) }
+            return try pages.load(cursor)
+        }.value
+
+        #expect(list.artifacts == [older])
+        #expect(list.error == Self.refusal.localizedDescription)
+        #expect(!list.isIndexing)
+        #expect(pages.asked == [nil, nil])
+    }
+
+    @Test func listingAgainReplacesWhatWasListed() async throws {
+        let first = Self.artifact("art-1")
+        let second = Self.artifact("art-2")
+        let list = ArtifactListController()
+        await list.load { _ in ArtifactPage(artifacts: [first], nextCursor: "c1", indexing: false) }.value
+
+        await list.load { _ in ArtifactPage(artifacts: [second], nextCursor: "", indexing: false) }.value
 
         #expect(list.artifacts == [second])
         #expect(!list.hasMore)
     }
 
     @Test func leavingTheAccountDropsItsListAndAReplyAlreadyInFlight() async {
-        let previous = Self.artifact("prior-account", "m")
+        let previous = Self.artifact("prior-account")
         let list = ArtifactListController()
         let (pages, sender) = AsyncStream.makeStream(of: ArtifactPage.self)
         let (requests, started) = AsyncStream.makeStream(of: Bool.self)
         let request = list.load { cursor in
-            if cursor == nil { return ArtifactPage(artifacts: [previous], nextCursor: "more") }
+            if cursor == nil { return ArtifactPage(artifacts: [previous], nextCursor: "more", indexing: false) }
             started.yield(true)
             var iterator = pages.makeAsyncIterator()
             guard let page = await iterator.next() else { throw CancellationError() }
@@ -185,7 +232,7 @@ struct ArtifactListControllerTests {
         var iterator = requests.makeAsyncIterator()
         _ = await iterator.next()
         list.reset()
-        sender.yield(ArtifactPage(artifacts: [previous], nextCursor: "more"))
+        sender.yield(ArtifactPage(artifacts: [previous], nextCursor: "more", indexing: false))
         sender.finish()
         started.finish()
         await continuation?.value

@@ -9,19 +9,7 @@
 import Foundation
 import Combine
 
-/// What names an artifact among the account's. A model may name calls in
-/// different replies alike, so the reply names it with its chat and call.
-struct ArtifactKey: Hashable, Sendable {
-    let threadId: String
-    let messageId: String
-    let toolCallId: String
-}
-
 extension ListedArtifact {
-    var key: ArtifactKey {
-        ArtifactKey(threadId: threadId, messageId: messageId, toolCallId: toolCallId)
-    }
-
     /// The kind of source the artifact shows, or nil for a kind this client
     /// does not know, which it shows as a generic artifact.
     var kind: ArtifactPreviewWidget.SourceKind? {
@@ -40,12 +28,16 @@ final class ArtifactListController: ObservableObject {
     @Published private(set) var isLoadingMore = false
     /// Whether the chat service has artifacts after those listed.
     @Published private(set) var hasMore = false
+    /// True while the chat service still reads older chats for their
+    /// artifacts, and the first page is listed again to show them.
+    @Published private(set) var isIndexing = false
     /// Why the list, or its next page, could not be read.
     @Published private(set) var error: String?
 
     private var loader: PageLoader?
     private var nextCursor: String?
-    private var listed: Set<ArtifactKey> = []
+    /// The ids of the artifacts listed.
+    private var listed: Set<String> = []
     private var loadTask: Task<Void, Never>?
 
     /// Lists the artifacts of the account's stored chats, or of a
@@ -76,6 +68,7 @@ final class ArtifactListController: ObservableObject {
         listed = []
         nextCursor = nil
         hasMore = false
+        isIndexing = false
         error = nil
         isLoadingMore = false
         isLoading = false
@@ -85,7 +78,7 @@ final class ArtifactListController: ObservableObject {
     /// nothing is loading.
     @discardableResult
     func loadMore() -> Task<Void, Never>? {
-        guard let loader, let nextCursor, !isLoading, !isLoadingMore else { return nil }
+        guard let loader, let nextCursor, !isLoading, !isLoadingMore, !isIndexing else { return nil }
         error = nil
         isLoadingMore = true
         return read(from: nextCursor, loader)
@@ -100,8 +93,8 @@ final class ArtifactListController: ObservableObject {
     }
 
     /// Reads pages from a cursor until one adds an artifact or none is
-    /// left. A page may add none: the chats it read drew none, or it lists
-    /// again a chat the list was filed again in between pages.
+    /// left. A page may add none: an artifact changed in between pages moves
+    /// to the front, so a later page lists again artifacts listed already.
     private func read(from cursor: String?, _ loader: @escaping PageLoader) -> Task<Void, Never> {
         let task = Task { [weak self] in
             var cursor = cursor
@@ -109,7 +102,16 @@ final class ArtifactListController: ObservableObject {
                 while true {
                     let page = try await loader(cursor)
                     guard !Task.isCancelled, let self else { return }
-                    let added = self.append(page.artifacts)
+                    let added = cursor == nil ? self.replace(with: page.artifacts) : self.append(page.artifacts)
+                    // While older chats are read for their artifacts, the
+                    // first page shows and is read again in its place, and
+                    // no page after it is offered.
+                    if cursor == nil, page.indexing {
+                        self.isLoading = false
+                        self.isIndexing = true
+                        continue
+                    }
+                    self.isIndexing = false
                     // A cursor that does not advance would list the same
                     // page without end.
                     let next = page.nextCursor.isEmpty || page.nextCursor == cursor ? nil : page.nextCursor
@@ -125,6 +127,7 @@ final class ArtifactListController: ObservableObject {
             guard !Task.isCancelled, let self else { return }
             self.isLoading = false
             self.isLoadingMore = false
+            self.isIndexing = false
         }
         loadTask = task
         return task
@@ -133,8 +136,16 @@ final class ArtifactListController: ObservableObject {
     /// Adds the artifacts of a page that are not listed yet, and says
     /// whether it added any.
     private func append(_ page: [ListedArtifact]) -> Bool {
-        let new = page.filter { listed.insert($0.key).inserted }
+        let new = page.filter { listed.insert($0.artifactId).inserted }
         artifacts.append(contentsOf: new)
         return !new.isEmpty
+    }
+
+    /// Lists a page's artifacts in place of those listed, and says whether
+    /// it listed any.
+    private func replace(with page: [ListedArtifact]) -> Bool {
+        artifacts = []
+        listed = []
+        return append(page)
     }
 }

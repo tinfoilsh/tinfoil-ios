@@ -118,6 +118,11 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// Why a chat refused a widget's answers, which shows the chat as stored
     /// once its other answers are saved.
     private var answerRefusals: [String: HarnessError] = [:]
+    /// The artifacts the open stored chat's cards drew, by card, with the
+    /// latest version of those another version followed.
+    @Published private(set) var artifactVersions: [ArtifactCall: ThreadArtifact] = [:]
+    /// The read of the open chat's artifacts under way, or the last one.
+    private(set) var artifactsRead: Task<Void, Never>?
 
     private lazy var cloudStore = CloudThreads(account: account, list: list.cloud, attachments: attachments)
     private lazy var deviceStore = DeviceThreads(account: account, store: device, controller: controller, attachments: attachments, list: list.deviceEdits) { [weak self] in self?.markSaved($0) }
@@ -262,6 +267,9 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     func reset() {
         controller.reset()
         attachments.clear()
+        artifactsRead?.cancel()
+        artifactsRead = nil
+        artifactVersions = [:]
         patch {
             $0.id = nil
             $0.loadingId = nil
@@ -346,6 +354,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
                 $0.chosenPresetId = result.window.presetId
                 $0.webSearch = nil
             }
+            followArtifacts()
             // A run of the chat may still be live: one this app started, one
             // a relaunched app left behind, or one the harness names.
             guard let live = store.liveRun(result.window) else { return .opened }
@@ -396,6 +405,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
                 }
             }
             if let run, !replies.isEmpty { await runCutOff(run, state: streamed) }
+            if shown(), result != nil { followArtifacts() }
             guard followingLiveRun, shown(), let window = result?.window, let live = store.liveRun(window) else { return }
             await account.client.locate(threadId: threadId, instance: live.instance)
             let (body, followed) = try await store.follow(threadId, runId: live.runId)
@@ -447,6 +457,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
                 $0.presetChosen = true
                 $0.webSearch = nil
             }
+            followArtifacts()
         } catch {
             guard shown() else { return false }
             if (error as? HarnessError)?.code == HarnessErrorCode.threadNotFound {
@@ -497,8 +508,9 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         }
     }
 
-    func runEnded() {
+    func runEnded(threadId: String) {
         list.reload()
+        if open.id == threadId { followArtifacts() }
     }
 
     func runGone(threadId: String, applied: Bool, device: DeviceRun?) async {
@@ -1226,6 +1238,35 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         return rewritten
     }
 
+    // MARK: - Artifacts
+
+    private static func drawsArtifact(_ message: HarnessMessage) -> Bool {
+        message.timeline?.contains { $0._type.value1 == .toolCall && $0.name == HarnessArtifacts.widgetName } == true
+    }
+
+    /// Reads which of the open stored chat's artifact cards another version
+    /// followed, where the harness keeps artifacts apart from the chats that
+    /// drew them. A chat on this device keeps its artifacts to itself, and a
+    /// chat that shows no card has none to read.
+    private func followArtifacts() {
+        guard account.session?.features.additionalProperties[HarnessArtifacts.versionsFeature] == true,
+              !open.onDevice, let threadId = open.id, open.unsaved != threadId,
+              state.messages.contains(where: Self.drawsArtifact) else { return }
+        let shown = controller.track()
+        let account = account
+        artifactsRead?.cancel()
+        artifactsRead = Task { [weak self] in
+            do {
+                let drawn = try await HarnessArtifacts.thread(account, threadId: threadId)
+                guard !Task.isCancelled, let self, shown(), self.open.id == threadId else { return }
+                self.artifactVersions = Dictionary(drawn.map { ($0.call, $0) }) { _, last in last }
+            } catch {
+                guard !(error is CancellationError) else { return }
+                Self.logger.error("Failed to read the artifacts of a chat: \(error, privacy: .public)")
+            }
+        }
+    }
+
     // MARK: - Answers
 
     private static func isCall(_ block: TimelineBlock, _ toolCallId: String) -> Bool {
@@ -1370,6 +1411,9 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     func older() async throws {
         guard let threadId = open.id else { return }
         let shown = controller.track()
+        // A chat whose cards are all among its earlier messages reads its
+        // artifacts once a page shows one.
+        defer { if shown(), artifactsRead == nil { followArtifacts() } }
         // Each page is read from the first message of the page after it,
         // which may be one this client leaves out.
         var before = state.messages.first?.id

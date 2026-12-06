@@ -18,12 +18,12 @@ struct ArtifactsListView: View {
     let projectId: String?
 
     @StateObject private var list = ArtifactListController()
-    @State private var openingArtifact: ArtifactKey?
+    @State private var openingArtifact: String?
     @State private var shownArtifact: ShownArtifact?
     @State private var openFailure: String?
 
     private struct ShownArtifact: Identifiable {
-        let id: ArtifactKey
+        let id: String
         let args: ArtifactPreviewWidget.Args
     }
 
@@ -51,7 +51,7 @@ struct ArtifactsListView: View {
                     failureRow(error)
                 }
                 .listRowBackground(Color.cardSurface(for: colorScheme))
-            } else if shownArtifacts.isEmpty, !list.hasMore {
+            } else if shownArtifacts.isEmpty, !list.hasMore, !list.isIndexing {
                 Section {
                     Text(projectId == nil
                          ? "No artifacts yet. Artifacts created in your cloud chats are listed here."
@@ -62,12 +62,14 @@ struct ArtifactsListView: View {
                 .listRowBackground(Color.cardSurface(for: colorScheme))
             } else {
                 Section {
-                    ForEach(shownArtifacts, id: \.key) { artifact in
+                    ForEach(shownArtifacts, id: \.artifactId) { artifact in
                         artifactRow(artifact)
                     }
 
                     if let error = list.error {
                         failureRow(error)
+                    } else if list.isIndexing {
+                        indexingRow
                     } else if list.hasMore {
                         // The row loads the next page as it shows, and again
                         // while it still shows after a page was listed.
@@ -134,7 +136,7 @@ struct ArtifactsListView: View {
                     }
                 }
                 Spacer()
-                if openingArtifact == artifact.key {
+                if openingArtifact == artifact.artifactId {
                     ProgressView()
                         .scaleEffect(0.8)
                 } else {
@@ -161,6 +163,18 @@ struct ArtifactsListView: View {
                 Label("Open Chat", tinfoil: .chat)
             }
         }
+    }
+
+    private var indexingRow: some View {
+        HStack(spacing: 8) {
+            ProgressView()
+                .scaleEffect(0.8)
+            Text("Finding artifacts in older chats…")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
 
     private func failureRow(_ error: String) -> some View {
@@ -207,14 +221,14 @@ struct ArtifactsListView: View {
     private func open(_ artifact: ListedArtifact) {
         guard openingArtifact == nil, let account = viewModel.account else { return }
         guard artifact.kind != nil else { openChat(of: artifact); return }
-        openingArtifact = artifact.key
+        openingArtifact = artifact.artifactId
         Task {
             defer { openingArtifact = nil }
             do {
-                let opened = try await HarnessArtifacts.get(account, artifact)
+                let opened = try await HarnessArtifacts.get(account, artifactId: artifact.artifactId)
                 guard viewModel.account === account, !account.disposed else { return }
                 let args = try JSONDecoder().decode(ArtifactPreviewWidget.Args.self, from: Data(opened.arguments.utf8))
-                shownArtifact = ShownArtifact(id: artifact.key, args: args)
+                shownArtifact = ShownArtifact(id: artifact.artifactId, args: args)
             } catch is CancellationError {
             } catch is DecodingError {
                 if viewModel.account === account { openFailure = Self.unreadableMessage }

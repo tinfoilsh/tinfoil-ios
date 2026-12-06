@@ -201,18 +201,20 @@ struct HarnessAccountTests {
     @Test func artifactsAreListedByProjectAndCursorWithTheContentKey() async throws {
         let listed: [String: Any] = [
             "artifacts": [[
-                "threadId": "thread-1", "threadTitle": "Plans", "projectId": NSNull(), "messageId": "msg-1", "toolCallId": "call-1",
+                "artifactId": "art-1", "threadId": "thread-1", "threadTitle": "Plans", "projectId": NSNull(), "messageId": "msg-1", "toolCallId": "call-1",
                 "title": "", "sourceType": "slides", "createdAt": "2026-01-01T00:00:00Z",
             ]],
             "nextCursor": "c2",
+            "indexing": true,
         ]
         let (account, transport) = makeAccount(userId: "user-1", answers: [
-            Answers.json(listed), Answers.json(["artifacts": [], "nextCursor": ""]),
+            Answers.json(listed), Answers.json(["artifacts": [], "nextCursor": "", "indexing": false]),
         ])
 
         let page = try await HarnessArtifacts.list(account, projectId: "project-1", cursor: "c1")
 
         #expect(page.nextCursor == "c2")
+        #expect(page.indexing)
         let artifact = try #require(page.artifacts.first)
         #expect(artifact.projectId == nil)
         // A kind a later harness adds shows as a generic artifact.
@@ -227,23 +229,25 @@ struct HarnessAccountTests {
         // The first page of every chat's artifacts names neither.
         let all = try await HarnessArtifacts.list(account)
         #expect(all.artifacts.isEmpty)
+        #expect(!all.indexing)
         let first = try #require(await transport.requests.last)
         #expect(first.json["projectId"] == nil)
         #expect(first.json["cursor"] == nil)
         account.dispose()
     }
 
-    @Test func anArtifactOpensByItsChatReplyAndCallWithTheArgumentsItsWidgetReads() async throws {
-        let stored: [String: Any] = [
-            "threadId": "thread-1", "threadTitle": "Plans", "projectId": "project-1", "messageId": "msg-1", "toolCallId": "call-1",
-            "title": "Plan", "sourceType": "markdown", "createdAt": "2026-01-01T00:00:00Z",
+    @Test func anArtifactOpensByItsIdAtItsLatestVersionWithTheArgumentsItsWidgetReads() async throws {
+        let latest: [String: Any] = [
+            "artifactId": "art-1", "threadId": "thread-2", "threadTitle": "Plans", "projectId": "project-1", "messageId": "msg-7", "toolCallId": "call-3",
+            "title": "Plan", "sourceType": "markdown", "createdAt": "2026-01-02T00:00:00Z",
         ]
-        let arguments = ##"{"title":"Plan","source":{"type":"markdown","markdown":"# Plan"}}"##
-        let (account, transport) = makeAccount(userId: "user-1", answers: [Answers.json(["artifact": stored, "arguments": arguments])])
-        let listed = try JSONDecoder().decode(ListedArtifact.self, from: JSONSerialization.data(withJSONObject: stored))
+        // A call that revises an artifact names it among its arguments.
+        let arguments = ##"{"artifactId":"art-1","title":"Plan","source":{"type":"markdown","markdown":"# Plan"}}"##
+        let (account, transport) = makeAccount(userId: "user-1", answers: [Answers.json(["artifact": latest, "arguments": arguments])])
+        let listed = try JSONDecoder().decode(ListedArtifact.self, from: JSONSerialization.data(withJSONObject: latest))
         #expect(listed.kind == .markdown)
 
-        let opened = try await HarnessArtifacts.get(account, listed)
+        let opened = try await HarnessArtifacts.get(account, artifactId: "art-1")
 
         #expect(opened.artifact == listed)
         let args = try JSONDecoder().decode(ArtifactPreviewWidget.Args.self, from: Data(opened.arguments.utf8))
@@ -252,9 +256,36 @@ struct HarnessAccountTests {
         #expect(args.source.markdown == "# Plan")
         let request = try #require(await transport.requests.first)
         #expect(request.route == .artifactGet)
+        #expect(request.json["artifactId"] as? String == "art-1")
+        #expect(request.json["threadId"] == nil)
+        #expect(request.json["messageId"] == nil)
+        #expect(request.json["toolCallId"] == nil)
+        #expect(request.json["key"] as? String == Data(repeating: 7, count: 32).base64EncodedString())
+        account.dispose()
+    }
+
+    @Test func aChatsArtifactsAreReadByItsIdWithTheLatestVersionOfThoseRevisedSince() async throws {
+        let latest: [String: Any] = [
+            "artifactId": "art-1", "threadId": "thread-2", "threadTitle": "Plans", "projectId": NSNull(), "messageId": "msg-7", "toolCallId": "call-3",
+            "title": "Plan v2", "sourceType": "html", "createdAt": "2026-01-02T00:00:00Z",
+        ]
+        let (account, transport) = makeAccount(userId: "user-1", answers: [Answers.json(["artifacts": [
+            ["messageId": "msg-1", "toolCallId": "call-1", "artifactId": "art-1", "latest": latest],
+            ["messageId": "msg-1", "toolCallId": "call-2", "artifactId": "art-2"],
+        ]])])
+
+        let drawn = try await HarnessArtifacts.thread(account, threadId: "thread-1")
+
+        #expect(drawn.map(\.call) == [ArtifactCall(messageId: "msg-1", toolCallId: "call-1"), ArtifactCall(messageId: "msg-1", toolCallId: "call-2")])
+        #expect(drawn.map(\.artifactId) == ["art-1", "art-2"])
+        let revised = try #require(drawn.first?.latest)
+        #expect(revised.threadId == "thread-2")
+        #expect(revised.title == "Plan v2")
+        #expect(revised.kind == .html)
+        #expect(drawn.last?.latest == nil)
+        let request = try #require(await transport.requests.first)
+        #expect(request.route == .artifactsThread)
         #expect(request.json["threadId"] as? String == "thread-1")
-        #expect(request.json["messageId"] as? String == "msg-1")
-        #expect(request.json["toolCallId"] as? String == "call-1")
         #expect(request.json["key"] as? String == Data(repeating: 7, count: 32).base64EncodedString())
         account.dispose()
     }
@@ -435,11 +466,11 @@ struct HarnessAccountTests {
 
     @Test func theModelsTheLastSessionOfferedShowUntilTheSessionLoadsWhichKeepsItsOwn() async throws {
         let settings = MemoryProfileStorage()
-        settings.keptModels = [Components.Schemas.SessionModel(id: "kimi-k3", label: "Kimi K3", shortLabel: "Kimi", icon: "moonshot.png", description: "", badges: [], deprecated: false)]
+        settings.keptModels = [Components.Schemas.SessionModel(id: "kimi-k3", label: "Kimi K3", shortLabel: "Kimi", icon: "moonshot.png", description: "", badges: [], deprecated: false, multimodal: false)]
         var opened = sessionAnswer
         opened["models"] = [
-            ["id": "auto", "label": "Auto", "shortLabel": "Auto", "icon": "", "description": "", "badges": [], "reasoning": NSNull(), "deprecated": false, "auto": true],
-            ["id": "gpt-oss-120b", "label": "GPT-OSS 120B", "shortLabel": "GPT-OSS", "icon": "openai.png", "description": "", "badges": [], "reasoning": NSNull(), "deprecated": false],
+            ["id": "auto", "label": "Auto", "shortLabel": "Auto", "icon": "", "description": "", "badges": [], "reasoning": NSNull(), "deprecated": false, "multimodal": true, "auto": true],
+            ["id": "gpt-oss-120b", "label": "GPT-OSS 120B", "shortLabel": "GPT-OSS", "icon": "openai.png", "description": "", "badges": [], "reasoning": NSNull(), "deprecated": false, "multimodal": false],
         ]
         let (account, _) = makeAccount(userId: nil, answers: [Answers.json(opened)], settings: settings)
         #expect(account.models.map(\.id) == ["kimi-k3"])

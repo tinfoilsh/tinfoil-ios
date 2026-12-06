@@ -15,6 +15,20 @@ struct GenUIRenderContext {
     /// The answers of a widget the user answers in place, and the actions on
     /// them, while the reply is in an open chat.
     var answering: GenUIAnswering? = nil
+    /// The latest version of the artifact a card drew, when another version
+    /// followed it.
+    var laterArtifact: GenUILaterArtifact? = nil
+}
+
+/// The latest version of the artifact a card drew, when another version
+/// followed it in the card's chat or another, and how to read it.
+struct GenUILaterArtifact {
+    let latest: ListedArtifact
+    /// The latest version is in the chat the card is in.
+    let inThisChat: Bool
+    /// Reads the latest version's arguments, which the card draws as it
+    /// draws its own.
+    let load: @MainActor () async throws -> ArtifactPreviewWidget.Args
 }
 
 /// What a widget the user answers in place shows of its answers, as the
