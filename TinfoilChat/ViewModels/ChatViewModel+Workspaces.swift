@@ -86,12 +86,16 @@ extension ChatViewModel {
     func chooseWorkspace(_ chosen: ChatWorkspace?) async {
         guard let userId = currentUserId, showWorkspaceChoice else { return }
         showWorkspaceChoice = false
-        if chosen?.orgId != workspace?.orgId {
-            await switchWorkspace(to: chosen)
+        guard chosen?.orgId != workspace?.orgId else {
+            ChatWorkspaceStore.select(workspace, userId: userId)
+            handleSignIn()
+            return
         }
-        // A workspace that could not be opened leaves the open one chosen.
+        // Opening the workspace records the choice and signs in to it; one
+        // that could not be opened leaves the choice unmade, to be asked
+        // again.
+        await switchWorkspace(to: chosen)
         guard currentUserId == userId, !ChatWorkspaceStore.hasChosen(userId: userId) else { return }
-        ChatWorkspaceStore.select(workspace, userId: userId)
         handleSignIn()
     }
 
