@@ -399,6 +399,35 @@ struct ReplyNotificationOfferTests {
         #expect(offer.banner == .hidden)
     }
 
+    @Test func anAutomaticSetUpThatFailsSaysSoForAWhile() async {
+        let waits = ManualWaits()
+        let offer = ReplyNotificationOffer(wait: waits.wait)
+        offer.follow(run, offerable: true, automatically: { _ in .failed })
+
+        await waits.elapse()
+        await reach(offer, .failed)
+        await waits.elapse()
+        await reach(offer, .hidden)
+        #expect(waits.requested == [Constants.ReplyNotifications.offerDelaySeconds, Constants.ReplyNotifications.answerShownSeconds])
+    }
+
+    /// A run offered before the switch was turned on keeps its offer, which
+    /// is all that can still set it up.
+    @Test func anOfferMadeBeforeTheSwitchWasTurnedOnStays() async {
+        let waits = ManualWaits()
+        let offer = await offered(run, waits)
+        var setUp = false
+
+        offer.follow(run, offerable: true, automatically: { _ in
+            setUp = true
+            return .confirmed
+        })
+        await settle()
+
+        #expect(offer.banner == .offer)
+        #expect(!setUp)
+    }
+
     @Test func aReplyThatNeedsNoNotificationClosesItsOffer() async {
         let waits = ManualWaits()
         let offer = await offered(run, waits)
