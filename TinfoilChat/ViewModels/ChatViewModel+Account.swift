@@ -79,6 +79,14 @@ extension ChatViewModel {
         // user's passkey may already wrap their keys.
         await refreshWorkspaces()
         guard isCurrentSignIn(token, userId: userId) else { return }
+        // The user chooses a workspace before any of their keys is set up,
+        // and the sign-in goes on in the one chosen.
+        if asksForWorkspace(userId: userId) {
+            showWorkspaceChoice = true
+            if activeSignInToken == token { activeSignInToken = nil }
+            signInTask = nil
+            return
+        }
         // Local chats with messages turn the Local tab on, unless the user
         // chose otherwise.
         if session?.list.deviceListed.contains(where: { $0.messageCount > 0 }) == true,
@@ -196,6 +204,7 @@ extension ChatViewModel {
         passkeyManager.listedWorkspaces = nil
         workspace = nil
         workspaces = []
+        showWorkspaceChoice = false
         passkeySetupFailure = nil
         await passkeyManager.reset()
         activeStorageTab = .cloud

@@ -495,6 +495,22 @@ enum Constants {
         static let storageSeparator = "~"
         static let personalName = "Personal"
         static let switcherSpacing: CGFloat = 8
+
+        /// The choice of workspace offered once, on the first sign-in with a
+        /// seat in an organization's workspace.
+        enum Choice {
+            static let title = "Choose a workspace"
+            static let subtitle = "You can switch workspaces later in Settings."
+            static let organizationSubtitle = "Organization workspace"
+            static let personalSubtitle = "Personal workspace"
+            static let iconSize: CGFloat = 40
+            static let iconCornerRadius: CGFloat = 10
+            static let personalIconOpacity = 0.15
+            static let cardCornerRadius: CGFloat = 20
+            static let rowSpacing: CGFloat = 14
+            static let headerSpacing: CGFloat = 8
+            static let sectionSpacing: CGFloat = 24
+        }
     }
 
     enum Onboarding {
