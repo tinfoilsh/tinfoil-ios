@@ -481,10 +481,7 @@ struct SettingsView: View {
             if authManager.isAuthenticated && chatViewModel.offersAlwaysNotify {
                 Toggle(isOn: Binding(
                     get: { profileManager.alwaysNotifyEnabled },
-                    set: { enabled in
-                        profileManager.setAlwaysNotifyEnabled(enabled)
-                        if enabled { Task { await replyNotifications.requestPermission() } }
-                    }
+                    set: { chatViewModel.setAlwaysNotifyEnabled($0) }
                 )) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Always Notify Me")

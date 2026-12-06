@@ -3,6 +3,8 @@ import Foundation
 /// What the offer above the composer shows of the reply streaming.
 enum ReplyNotificationBanner: Equatable {
     case hidden, offer, enabling, confirmed, failed
+    /// Confirmed, and offers to always notify.
+    case offerAlways
 }
 
 /// Drives the offer to notify the user once a reply is ready. The offer shows
@@ -14,6 +16,10 @@ enum ReplyNotificationBanner: Equatable {
 /// its run is set up on its own once it has streamed for the same while, and
 /// only a setup that fails shows. A run offered before the switch was turned
 /// on keeps its offer. Mirrors the web app's useStreamNotifyBanner.
+///
+/// Where the switch is offered and off, the confirmation of a request also
+/// offers to always notify, and stays until it is answered. Once the switch
+/// is on, it confirms for a while as any other.
 @MainActor
 final class ReplyNotificationOffer: ObservableObject {
     /// The work that sets up the notification of a run.
@@ -30,6 +36,8 @@ final class ReplyNotificationOffer: ObservableObject {
     @Published private(set) var banner: ReplyNotificationBanner = .hidden
     private var run: NotifiableRun?
     private var offerable = false
+    /// Whether a confirmation offers to always notify.
+    private var offersAlways = false
     /// Sets up each run without an offer, for an account that always asks
     /// to be notified.
     private var automaticSetUp: SetUp?
@@ -53,11 +61,14 @@ final class ReplyNotificationOffer: ObservableObject {
     /// Follows the run streaming the open stored chat's reply, if one is,
     /// whether a notification may be offered, and the work that sets it up
     /// in place of an offer when the account always asks to be notified.
-    func follow(_ run: NotifiableRun?, offerable: Bool, automatically setUp: SetUp? = nil) {
-        guard run != self.run || offerable != self.offerable || (setUp != nil) != (automaticSetUp != nil) else { return }
+    func follow(_ run: NotifiableRun?, offerable: Bool, offersAlways: Bool = false, automatically setUp: SetUp? = nil) {
+        guard run != self.run || offerable != self.offerable || offersAlways != self.offersAlways
+            || (setUp != nil) != (automaticSetUp != nil) else { return }
         let runChanged = run != self.run
+        let offersAlwaysChanged = offersAlways != self.offersAlways
         self.run = run
         self.offerable = offerable
+        self.offersAlways = offersAlways
         automaticSetUp = setUp
         delay?.cancel()
         delay = nil
@@ -77,7 +88,7 @@ final class ReplyNotificationOffer: ObservableObject {
                 publish()
             }
         }
-        if runChanged { showAnswer() }
+        if runChanged || (offersAlwaysChanged && run.flatMap({ answers[$0] }) == .confirmed) { showAnswer() }
         publish()
     }
 
@@ -114,7 +125,7 @@ final class ReplyNotificationOffer: ObservableObject {
     private func showAnswer() {
         answerShown?.cancel()
         answerShown = nil
-        guard let run, let answer = answers[run], answer == .confirmed || answer == .failed else { return }
+        guard let run, let answer = answers[run], (answer == .confirmed && !offersAlways) || answer == .failed else { return }
         let wait = wait
         answerShown = Task { [weak self] in
             do { try await wait(Constants.ReplyNotifications.answerShownSeconds) } catch { return }
@@ -127,7 +138,7 @@ final class ReplyNotificationOffer: ObservableObject {
         if let run {
             switch answers[run] {
             case .enabling: next = .enabling
-            case .confirmed: next = .confirmed
+            case .confirmed: next = offersAlways ? .offerAlways : .confirmed
             case .failed: next = .failed
             case .closed, .automatic: next = .hidden
             case nil: next = offerable && waited == run ? .offer : .hidden

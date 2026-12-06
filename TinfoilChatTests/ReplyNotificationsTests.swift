@@ -370,6 +370,41 @@ struct ReplyNotificationOfferTests {
         #expect(waits.requested.last == Constants.ReplyNotifications.answerShownSeconds)
     }
 
+    @Test func aConfirmationOffersToAlwaysNotifyUntilTheSwitchIsOn() async {
+        let waits = ManualWaits()
+        let offer = ReplyNotificationOffer(wait: waits.wait)
+        offer.follow(run, offerable: true, offersAlways: true)
+        await waits.elapse()
+        await reach(offer, .offer)
+
+        offer.request { _ in .confirmed }
+        await reach(offer, .offerAlways)
+        await settle()
+        // It stays until it is answered.
+        #expect(offer.banner == .offerAlways)
+        #expect(waits.requested == [Constants.ReplyNotifications.offerDelaySeconds])
+
+        // The switch is turned on, where the app may show notifications.
+        offer.follow(run, offerable: true, automatically: { _ in .confirmed })
+        #expect(offer.banner == .confirmed)
+        await waits.elapse()
+        await reach(offer, .hidden)
+        #expect(waits.requested == [Constants.ReplyNotifications.offerDelaySeconds, Constants.ReplyNotifications.answerShownSeconds])
+    }
+
+    @Test func aFailureDoesNotOfferToAlwaysNotify() async {
+        let waits = ManualWaits()
+        let offer = ReplyNotificationOffer(wait: waits.wait)
+        offer.follow(run, offerable: true, offersAlways: true)
+        await waits.elapse()
+        await reach(offer, .offer)
+
+        offer.request { _ in .failed }
+        await reach(offer, .failed)
+        await waits.elapse()
+        await reach(offer, .hidden)
+    }
+
     @Test func anAccountThatAlwaysAsksIsSetUpForEachRunWithoutAnOffer() async {
         let waits = ManualWaits()
         let offer = ReplyNotificationOffer(wait: waits.wait)
