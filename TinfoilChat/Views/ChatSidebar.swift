@@ -235,6 +235,11 @@ struct ChatSidebar: View, Equatable {
         }
         .onChange(of: authManager.isAuthenticated) { _, isAuthenticated in
         }
+        // Kept off the search field, which leaves as the bar's search
+        // button clears the term.
+        .onChange(of: chatSearchTerm) { _, term in
+            chatSearch.updateTerm(term, account: viewModel.account)
+        }
         // Covers sign-out (id -> nil) and account switches: search
         // results hold decrypted titles, so they must never survive
         // into another account's session.
@@ -563,9 +568,6 @@ struct ChatSidebar: View, Equatable {
             RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(Color.gray.opacity(0.1), lineWidth: 1)
         )
-        .onChange(of: chatSearchTerm) { _, term in
-            chatSearch.updateTerm(term, account: viewModel.account)
-        }
     }
 
     /// Why the stored chats could not be listed, shown above the cloud
