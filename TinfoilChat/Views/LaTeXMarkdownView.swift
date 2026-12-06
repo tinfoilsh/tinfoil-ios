@@ -1486,6 +1486,7 @@ private struct UnsupportedLaTeXView: View {
 struct StreamingIndicator: View {
     let isDarkMode: Bool
     @State private var isPulsing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         RoundedRectangle(cornerRadius: Constants.UI.streamingIndicatorCornerRadius, style: .continuous)
@@ -1497,7 +1498,7 @@ struct StreamingIndicator: View {
             .scaleEffect(isPulsing ? 1.0 : 0.6)
             .opacity(isPulsing ? 1.0 : 0.4)
             .animation(
-                .easeInOut(duration: 0.8).repeatForever(autoreverses: true),
+                reduceMotion ? nil : .easeInOut(duration: 0.8).repeatForever(autoreverses: true),
                 value: isPulsing
             )
             .frame(
