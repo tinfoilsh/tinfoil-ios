@@ -36,6 +36,7 @@ func ensureSystemTags(_ prompt: String) -> String {
 /// sends it as the user's message.
 struct PromptSuggestionsBar: View {
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @ScaledMetric(relativeTo: .footnote) private var symbolWidth = Constants.SuggestedQuestions.symbolWidth
     let questions: [SuggestedQuestion]
@@ -85,7 +86,7 @@ struct PromptSuggestionsBar: View {
         } label: {
             pill(
                 systemImage: Constants.SuggestedQuestions.promptsSymbol,
-                title: Constants.SuggestedQuestions.promptsLabel,
+                title: Constants.PromptLibrary.title,
                 fillsWidth: false
             )
         }
@@ -101,13 +102,13 @@ struct PromptSuggestionsBar: View {
                 .lineLimit(1)
         }
         .font(.system(.footnote, weight: .medium))
-        .foregroundColor(.secondary)
+        .foregroundColor(.primary)
         .frame(maxWidth: fillsWidth ? .infinity : nil, alignment: .leading)
         .padding(.horizontal, Constants.SuggestedQuestions.horizontalPadding)
         .padding(.vertical, 10)
         .background(
             RoundedRectangle(cornerRadius: 10)
-                .fill(Color.secondary.opacity(0.12))
+                .fill(Color.chatSurface(isDarkMode: colorScheme == .dark))
         )
     }
 }
@@ -173,7 +174,7 @@ struct PromptLibraryView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Color.settingsBackground(for: colorScheme))
-        .navigationTitle("Prompts")
+        .navigationTitle(Constants.PromptLibrary.title)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editorTarget) { target in
             PromptEditorView(target: target)
