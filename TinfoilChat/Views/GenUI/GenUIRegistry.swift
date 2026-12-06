@@ -27,6 +27,7 @@ final class GenUIRegistry {
             RecipeCardWidget(),
             MessageComposeWidget(),
             SportsDataWidget(),
+            WeatherWidget(),
             MapWidget(),
             QuestionsWidget(),
         ]

@@ -202,6 +202,47 @@ enum Constants {
             static let padding: CGFloat = 16
             static let spacing: CGFloat = 12
         }
+
+        /// The card a reply shows the weather in, as the web app shows it.
+        enum WeatherCard {
+            static let sectionSpacing: CGFloat = 16
+            static let headerSpacing: CGFloat = 4
+            static let headerIconSpacing: CGFloat = 16
+            static let unitSpacing: CGFloat = 2
+            static let sectionLabelTracking: CGFloat = 0.8
+            static let sectionLabelSpacing: CGFloat = 8
+            static let detailSpacing: CGFloat = 8
+            static let detailLabelSpacing: CGFloat = 4
+            static let detailIconSpacing: CGFloat = 6
+            static let detailHorizontalPadding: CGFloat = 12
+            static let detailVerticalPadding: CGFloat = 8
+            /// The narrowest a detail grows before the grid drops a column,
+            /// at the default text size.
+            static let detailMinimumWidth: CGFloat = 130
+            static let hourSpacing: CGFloat = 6
+            static let hourContentSpacing: CGFloat = 6
+            static let hourHorizontalPadding: CGFloat = 8
+            static let hourVerticalPadding: CGFloat = 10
+            static let hourMinimumWidth: CGFloat = 56
+            /// Every hour's symbol takes this height, so the temperatures
+            /// under symbols of different heights line up.
+            static let hourIconHeight: CGFloat = 28
+            static let dayRowSpacing: CGFloat = 8
+            static let dayRowVerticalPadding: CGFloat = 8
+            static let dayStackedSpacing: CGFloat = 2
+            static let dayLabelWidth: CGFloat = 48
+            static let dayIconWidth: CGFloat = 24
+            static let dayPrecipitationWidth: CGFloat = 34
+            static let dayTemperatureWidth: CGFloat = 36
+            static let rangeBarHeight: CGFloat = 6
+            static let rangeBarMinimumWidth: CGFloat = 32
+            static let rangeTrackOpacity = 0.1
+            /// A day whose low and high are equal still shows a sliver of
+            /// its range, as a share of the track.
+            static let minimumRangeFill = 0.04
+            static let dividerOpacity = 0.6
+            static let footerSpacing: CGFloat = 12
+        }
     }
 
     enum Accessibility {
