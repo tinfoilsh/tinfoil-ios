@@ -93,6 +93,20 @@ private func researchRun(_ runId: String, reply: String, researched: Bool) -> Sc
     }
 }
 
+/// A reply that drew an artifact's card under a call id.
+private func artifactReply(_ id: String, call: String) -> [String: Any] {
+    ["id": id, "role": "assistant", "createdAt": "2026-01-01T00:00:01Z", "content": "", "timeline": [[
+        "id": call, "type": "tool_call", "toolCallId": call, "name": HarnessArtifacts.widgetName, "complete": true,
+        "arguments": ##"{"title":"Plan","source":{"type":"markdown","markdown":"# Plan"}}"##, "result": ["artifactId": "art-\(id)"],
+    ]]]
+}
+
+/// A version of an artifact, drawn by a reply of a chat.
+private func artifactVersion(_ artifactId: String, in chat: String, message: String) -> [String: Any] {
+    ["artifactId": artifactId, "threadId": chat, "threadTitle": "Plans", "projectId": NSNull(), "messageId": message, "toolCallId": "call-9",
+     "title": "Plan v2", "sourceType": "markdown", "createdAt": "2026-01-02T00:00:00Z"]
+}
+
 /// A stored chat as the harness opens it, holding its first question.
 private let firstQuestionWindow: [String: Any] = summary().merging([
     "revision": "rev-1", "presetId": NSNull(), "flagged": false,
@@ -674,6 +688,86 @@ struct ChatSessionTests {
         #expect(turn.json["thread"] == nil)
         #expect(session.state.messages.map(\.id).contains("msg_6"))
         #expect(session.state.messages.last?.timeline?.first?.content == "Hi.")
+    }
+
+    @Test func aStoredChatsArtifactCardsFollowTheirArtifactsToTheirLatestVersionsAgainAfterEachRun() async throws {
+        let messages: [[String: Any]] = [
+            ["id": "u1", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "a plan"],
+            artifactReply("a1", call: "art"),
+            ["id": "u2", "role": "user", "createdAt": "2026-01-01T00:00:02Z", "content": "another plan"],
+            // A model may name calls in different replies alike.
+            artifactReply("a2", call: "art"),
+        ]
+        let window = summary(messageCount: 4).merging(["revision": "rev-1", "presetId": NSNull(), "flagged": false, "messages": messages, "hasOlder": false]) { $1 }
+        let opened = signedInSession.merging(["features": ["artifactVersions": true]]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [
+            Answers.json(opened), Answers.json(window),
+            // The first card's artifact was revised in another chat since.
+            Answers.json(["artifacts": [
+                ["messageId": "a1", "toolCallId": "art", "artifactId": "art-1", "latest": artifactVersion("art-1", in: "other-chat", message: "msg-9")],
+                ["messageId": "a2", "toolCallId": "art", "artifactId": "art-2"],
+            ]]),
+        ])
+        _ = try await fixture.account.loadedSession()
+        let session = fixture.session
+
+        #expect(try await session.openChat(threadId, local: false) == .opened)
+        await session.artifactsRead?.value
+
+        let read = try #require(await fixture.transport.requests.last)
+        #expect(read.route == .artifactsThread)
+        #expect(read.json["threadId"] as? String == threadId)
+        #expect(read.json["key"] as? String == Data(repeating: 7, count: 32).base64EncodedString())
+        let first = ArtifactCall(messageId: "a1", toolCallId: "art")
+        let second = ArtifactCall(messageId: "a2", toolCallId: "art")
+        #expect(session.artifactVersions[first]?.latest?.threadId == "other-chat")
+        #expect(session.artifactVersions[second]?.artifactId == "art-2")
+        #expect(session.artifactVersions[second]?.latest == nil)
+
+        // A reply in this chat revises the second card's artifact.
+        await fixture.transport.push(Answers.events([
+            ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_3", "instance": "i"],
+            ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_6", "role": "assistant", "delta": "Revised."],
+            ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_3", "metadata": [:]],
+        ]))
+        await fixture.transport.push(Answers.json(["artifacts": [
+            ["messageId": "a1", "toolCallId": "art", "artifactId": "art-1", "latest": artifactVersion("art-1", in: "other-chat", message: "msg-9")],
+            ["messageId": "a2", "toolCallId": "art", "artifactId": "art-2", "latest": artifactVersion("art-2", in: threadId, message: "msg_6")],
+        ]]))
+        #expect(await session.send(TurnFields(kind: .send, content: "revise it")))
+        await session.artifactsRead?.value
+
+        #expect(await fixture.transport.requests.map(\.route) == [.session, .get, .artifactsThread, .turn, .artifactsThread])
+        #expect(session.artifactVersions[second]?.latest?.threadId == threadId)
+        #expect(session.artifactVersions[second]?.latest?.messageId == "msg_6")
+        #expect(session.artifactVersions[first]?.latest?.threadId == "other-chat")
+    }
+
+    @Test(arguments: zip([true, false], [true, false]))
+    func aDeviceChatOrAHarnessThatKeepsArtifactsInTheirChatsReadsNoArtifacts(local: Bool, offered: Bool) async throws {
+        let messages: [[String: Any]] = [
+            ["id": "u1", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "a plan"],
+            artifactReply("a1", call: "art"),
+        ]
+        let opened = signedInSession.merging(["features": offered ? ["artifactVersions": true] : [:]]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(opened)])
+        _ = try await fixture.account.loadedSession()
+        let session = fixture.session
+        if local {
+            let stored = try #require(StoredThread(json: record(messages: messages)))
+            _ = try await session.device.add(stored, originals: [:])
+        } else {
+            await fixture.transport.push(Answers.json(summary(messageCount: 2).merging([
+                "revision": "rev-1", "presetId": NSNull(), "flagged": false, "messages": messages, "hasOlder": false,
+            ]) { $1 }))
+        }
+
+        #expect(try await session.openChat(threadId, local: local) == .opened)
+
+        #expect(session.state.messages.last?.timeline?.first?.name == HarnessArtifacts.widgetName)
+        #expect(session.artifactsRead == nil)
+        #expect(session.artifactVersions.isEmpty)
+        #expect(await fixture.transport.requests.map(\.route) == (local ? [.session] : [.session, .get]))
     }
 
     @Test func aStopShowsAtOnceAndATurnSentMeanwhileGoesOnceTheReplyStopped() async throws {

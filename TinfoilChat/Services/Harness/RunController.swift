@@ -133,8 +133,9 @@ protocol RunControllerDelegate: AnyObject {
     /// A device run's final event returns the thread to store. Returns
     /// whether it was stored.
     func runSaved(_ run: DeviceRun, event: RunEvent, attached: Bool) async -> Bool
-    /// A run ended, which may have changed the chat list.
-    func runEnded()
+    /// A run of a chat ended, which may have changed the chat list and the
+    /// chat's artifacts.
+    func runEnded(threadId: String)
     /// The open chat's run is over though its stream did not say so, or the
     /// harness had applied the turn sent again, whose run another instance
     /// of it may still be running. A device run's chat holds nothing it
@@ -365,13 +366,13 @@ final class RunController: ObservableObject {
                         // A reply this device could not store keeps the run's
                         // receipt, so the run can be followed again.
                         guard await delegate?.runSaved(device, event: event, attached: attached()) != false else {
-                            delegate?.runEnded()
+                            delegate?.runEnded(threadId: outcome.threadId)
                             continue
                         }
                         device.saved = true
                     }
                     forgetReceipt(outcome.runId)
-                    delegate?.runEnded()
+                    delegate?.runEnded(threadId: outcome.threadId)
                     if case .runError(let failed) = event, failed.error.action == .reload, attached() {
                         pending = nil
                         await delegate?.runGone(threadId: outcome.threadId, applied: false, device: device)
