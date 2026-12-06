@@ -1155,13 +1155,13 @@ enum UserMessagePresentation {
     }
 }
 
-func userMessageAttributedText(content: String, isDarkMode: Bool, chatFont: ChatFont) -> NSAttributedString {
+func userMessageAttributedText(content: String, isDarkMode: Bool, chatFont: ChatFont, textSize: DynamicTypeSize) -> NSAttributedString {
     var parsed = (try? AttributedString(
         markdown: content,
         options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
     )) ?? AttributedString(content)
     let runs = parsed.runs.map { ($0.range, $0.inlinePresentationIntent) }
-    let bodyFont = chatFont.uiFont(forTextStyle: .body)
+    let bodyFont = chatFont.uiFont(forTextStyle: .body, at: textSize)
     let paragraphStyle = NSMutableParagraphStyle()
     paragraphStyle.lineSpacing = 2
 
@@ -1181,7 +1181,7 @@ func userMessageAttributedText(content: String, isDarkMode: Bool, chatFont: Chat
             if intent.contains(.stronglyEmphasized) { traits.insert(.traitBold) }
             if intent.contains(.emphasized) { traits.insert(.traitItalic) }
             if !traits.isEmpty {
-                parsed[range].uiKit.font = chatFont.uiFont(forTextStyle: .body, traits: traits)
+                parsed[range].uiKit.font = chatFont.uiFont(forTextStyle: .body, traits: traits, at: textSize)
             }
         }
         if intent.contains(.strikethrough) {
@@ -1196,12 +1196,14 @@ private struct LongUserMessagePreview: View {
     let isDarkMode: Bool
     let openAction: () -> Void
     @Environment(\.chatFont) private var chatFont
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var attributedPreview: AttributedString {
         AttributedString(userMessageAttributedText(
             content: UserMessagePresentation.preview(for: content),
             isDarkMode: isDarkMode,
-            chatFont: chatFont
+            chatFont: chatFont,
+            textSize: textSize
         ))
     }
 
@@ -1265,6 +1267,7 @@ private struct AttributedSelectableUserTextView: UIViewRepresentable {
     let isDarkMode: Bool
     let activateSelection: Bool
     @Environment(\.chatFont) private var chatFont
+    @Environment(\.dynamicTypeSize) private var textSize
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -1282,11 +1285,12 @@ private struct AttributedSelectableUserTextView: UIViewRepresentable {
     }
 
     func updateUIView(_ textView: UITextView, context: Context) {
-        if context.coordinator.needsTextUpdate(content: content, isDarkMode: isDarkMode, chatFont: chatFont) {
+        if context.coordinator.needsTextUpdate(content: content, isDarkMode: isDarkMode, chatFont: chatFont, textSize: textSize) {
             textView.attributedText = userMessageAttributedText(
                 content: content,
                 isDarkMode: isDarkMode,
-                chatFont: chatFont
+                chatFont: chatFont,
+                textSize: textSize
             )
             textView.linkTextAttributes = [
                 .foregroundColor: UIColor(Color.userMessageForeground(isDarkMode: isDarkMode)),
@@ -1308,12 +1312,14 @@ private struct AttributedSelectableUserTextView: UIViewRepresentable {
         private var lastContent: String?
         private var lastIsDarkMode: Bool?
         private var lastChatFont: ChatFont?
+        private var lastTextSize: DynamicTypeSize?
 
-        func needsTextUpdate(content: String, isDarkMode: Bool, chatFont: ChatFont) -> Bool {
-            guard lastContent != content || lastIsDarkMode != isDarkMode || lastChatFont != chatFont else { return false }
+        func needsTextUpdate(content: String, isDarkMode: Bool, chatFont: ChatFont, textSize: DynamicTypeSize) -> Bool {
+            guard lastContent != content || lastIsDarkMode != isDarkMode || lastChatFont != chatFont || lastTextSize != textSize else { return false }
             lastContent = content
             lastIsDarkMode = isDarkMode
             lastChatFont = chatFont
+            lastTextSize = textSize
             return true
         }
     }
@@ -1620,6 +1626,7 @@ private struct InlineSelectableUserText: UIViewRepresentable {
     let selectionRequestID: Int
     let bubbleContextMenuEnabled: Bool
     @Environment(\.chatFont) private var chatFont
+    @Environment(\.dynamicTypeSize) private var textSize
 
     func makeCoordinator() -> Coordinator {
         Coordinator(selectionRequestID: selectionRequestID)
@@ -1685,12 +1692,12 @@ private struct InlineSelectableUserText: UIViewRepresentable {
 
         return CGSize(
             width: measuredWidth,
-            height: ceil(max(finalRect.height, context.environment.chatFont.uiFont(forTextStyle: .body).lineHeight))
+            height: ceil(max(finalRect.height, context.environment.chatFont.uiFont(forTextStyle: .body, at: context.environment.dynamicTypeSize).lineHeight))
         )
     }
 
     private func makeAttributedText() -> NSAttributedString {
-        userMessageAttributedText(content: content, isDarkMode: isDarkMode, chatFont: chatFont)
+        userMessageAttributedText(content: content, isDarkMode: isDarkMode, chatFont: chatFont, textSize: textSize)
     }
 
     final class Coordinator: NSObject, UITextViewDelegate {

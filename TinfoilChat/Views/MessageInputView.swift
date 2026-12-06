@@ -132,6 +132,7 @@ struct MessageInputView: View {
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.accent) private var accent
+    @Environment(\.chatTextSize) private var chatTextSize
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject private var authManager: AuthManager
@@ -704,6 +705,7 @@ struct MessageInputView: View {
                          onPasteImage: isEditingMessage ? nil : { data, fileName in viewModel.addImageAttachment(data: data, fileName: fileName) },
                          onPasteFile: isEditingMessage ? nil : { handle in viewModel.addDocumentAttachment(handle: handle) },
                          onPasteFileError: { message in viewModel.attachmentError = message })
+            .chatTextSize(chatTextSize)
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.height
             } action: { height in
@@ -1953,6 +1955,7 @@ struct CustomTextEditor: UIViewRepresentable {
     var onPasteFile: ((ManagedStagedFile) -> Void)? = nil
     var onPasteFileError: ((String) -> Void)? = nil
     @Environment(\.chatFont) private var chatFont
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accent) private var accent
 
     func makeUIView(context: Context) -> UITextView {
@@ -1963,7 +1966,7 @@ struct CustomTextEditor: UIViewRepresentable {
         textView.onPasteFile = onPasteFile
         textView.onPasteFileError = onPasteFileError
         textView.delegate = context.coordinator
-        textView.font = chatFont.uiFont(forTextStyle: .body)
+        textView.font = chatFont.uiFont(forTextStyle: .body, at: textSize)
         textView.backgroundColor = .clear
         textView.isScrollEnabled = true
         textView.isEditable = true
@@ -2013,7 +2016,7 @@ struct CustomTextEditor: UIViewRepresentable {
         // size on its own.
         if context.coordinator.chatFont != chatFont {
             context.coordinator.chatFont = chatFont
-            uiView.font = chatFont.uiFont(forTextStyle: .body)
+            uiView.font = chatFont.uiFont(forTextStyle: .body, at: textSize)
             uiView.invalidateIntrinsicContentSize()
         }
         if context.coordinator.accent != accent {

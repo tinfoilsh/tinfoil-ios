@@ -77,10 +77,10 @@ struct ChatFontTests {
         let font = try #require(ChatFont(rawValue: bundled.value))
 
         #expect(font.displayName == bundled.name)
-        #expect(font.uiFont(forTextStyle: .body).fontName == bundled.regular)
-        #expect(font.uiFont(forTextStyle: .body, traits: .traitBold).fontName == bundled.bold)
-        #expect(font.uiFont(forTextStyle: .body, traits: .traitItalic).fontName == bundled.italic)
-        #expect(font.uiFont(forTextStyle: .body, traits: [.traitBold, .traitItalic]).fontName == bundled.boldItalic)
+        #expect(font.uiFont(forTextStyle: .body, at: .large).fontName == bundled.regular)
+        #expect(font.uiFont(forTextStyle: .body, traits: .traitBold, at: .large).fontName == bundled.bold)
+        #expect(font.uiFont(forTextStyle: .body, traits: .traitItalic, at: .large).fontName == bundled.italic)
+        #expect(font.uiFont(forTextStyle: .body, traits: [.traitBold, .traitItalic], at: .large).fontName == bundled.boldItalic)
         #expect(font.font(.body) == Font.custom(bundled.regular, size: Self.defaultBodyPointSize, relativeTo: .body))
     }
 
@@ -91,9 +91,9 @@ struct ChatFontTests {
         #expect(ChatFont.system.displayName == "System")
         #expect(ChatFont.system.font(.body) == Font.body)
         #expect(ChatFont.system.font(.subheadline) == Font.subheadline)
-        #expect(ChatFont.system.uiFont(forTextStyle: .body) == body)
-        #expect(ChatFont.system.uiFont(forTextStyle: .body, traits: [.traitBold, .traitItalic]) == UIFont(descriptor: boldItalic, size: body.pointSize))
-        #expect(ChatFont.system.bodyTextScale == CGSize(width: 1, height: 1))
+        #expect(ChatFont.system.uiFont(forTextStyle: .body, at: .system) == body)
+        #expect(ChatFont.system.uiFont(forTextStyle: .body, traits: [.traitBold, .traitItalic], at: .system) == UIFont(descriptor: boldItalic, size: body.pointSize))
+        #expect(ChatFont.system.bodyTextScale(at: .system) == CGSize(width: 1, height: 1))
     }
 
     @Test(arguments: [DynamicTypeSize.xSmall, .large, .xxxLarge, .accessibility3])
@@ -114,7 +114,7 @@ struct ChatFontTests {
 
         let label = UILabel()
         label.adjustsFontForContentSizeCategory = true
-        label.font = ChatFont.serif.uiFont(forTextStyle: .body, traits: .traitBold)
+        label.font = ChatFont.serif.uiFont(forTextStyle: .body, traits: .traitBold, at: .large)
         label.traitOverrides.preferredContentSizeCategory = category
         label.updateTraitsIfNeeded()
         #expect(label.font.fontName == "Lora-Bold")
@@ -122,7 +122,7 @@ struct ChatFontTests {
     }
 
     @Test func aFontThatRunsWiderAndTallerThanTheSystemFontSaysSo() {
-        let scale = ChatFont.dyslexic.bodyTextScale
+        let scale = ChatFont.dyslexic.bodyTextScale(at: .system)
 
         #expect(scale.width > 1)
         #expect(scale.height > 1)
@@ -274,7 +274,7 @@ struct ChatFontTests {
     @Test func aSentMessageIsSetInTheFontWithItsCodeInTheSystemsMonospacedFont() throws {
         let content = "plain **bold** *italic* ***both*** `code`"
         func font(of word: String, in chatFont: ChatFont) throws -> UIFont {
-            let text = userMessageAttributedText(content: content, isDarkMode: false, chatFont: chatFont)
+            let text = userMessageAttributedText(content: content, isDarkMode: false, chatFont: chatFont, textSize: .system)
             let range = (text.string as NSString).range(of: word)
             return try #require(text.attribute(.font, at: range.location, effectiveRange: nil) as? UIFont)
         }
@@ -294,7 +294,7 @@ struct ChatFontTests {
         #expect(try font(of: "code", in: .system) == code)
     }
 
-    private static func textView(in view: UIView) -> UITextView? {
+    static func textView(in view: UIView) -> UITextView? {
         if let textView = view as? UITextView { return textView }
         for subview in view.subviews {
             if let textView = textView(in: subview) { return textView }

@@ -56,21 +56,22 @@ extension ChatFont {
         return .custom(faceName, size: Self.defaultPointSize(UIFont.TextStyle(style)), relativeTo: style)
     }
 
-    /// The font for UIKit text of a style, at the system text size, in bold
-    /// or italic where the text asks for them. A face the bundle lacks is
-    /// drawn in the system font.
-    func uiFont(forTextStyle style: UIFont.TextStyle, traits: UIFontDescriptor.SymbolicTraits = []) -> UIFont {
+    /// The font for UIKit text of a style, at a text size, in bold or italic
+    /// where the text asks for them. A face the bundle lacks is drawn in the
+    /// system font.
+    func uiFont(forTextStyle style: UIFont.TextStyle, traits: UIFontDescriptor.SymbolicTraits = [], at textSize: DynamicTypeSize) -> UIFont {
+        let sizing = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(textSize))
         guard let faceName, let face = UIFont(name: faceName, size: Self.defaultPointSize(style)) else {
-            return UIFont.preferredFont(forTextStyle: style).withTraits(traits)
+            return UIFont.preferredFont(forTextStyle: style, compatibleWith: sizing).withTraits(traits)
         }
-        return UIFontMetrics(forTextStyle: style).scaledFont(for: face.withTraits(traits))
+        return UIFontMetrics(forTextStyle: style).scaledFont(for: face.withTraits(traits), compatibleWith: sizing)
     }
 
-    /// How much wider and taller than the system font the font sets body
-    /// text, which sizes estimated for the system font are scaled by.
-    var bodyTextScale: CGSize {
-        guard faceName != nil else { return CGSize(width: 1, height: 1) }
-        let font = uiFont(forTextStyle: .body)
+    /// How much wider and taller than the system font, at the system text
+    /// size, the font sets body text at a text size, which sizes estimated
+    /// for the system font are scaled by.
+    func bodyTextScale(at textSize: DynamicTypeSize) -> CGSize {
+        let font = uiFont(forTextStyle: .body, at: textSize)
         let system = UIFont.preferredFont(forTextStyle: .body)
         let sample = Constants.HeightEstimation.widthSample as NSString
         return CGSize(
