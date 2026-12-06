@@ -212,7 +212,7 @@ struct RunControllerTests {
             try HarnessProtocolFixtures.frame([
                 "type": "RUN_FINISHED", "threadId": "t", "runId": runId, "metadata": ["thread": [
                     "id": "t", "title": "Cats", "titleState": "generated", "model": "gpt-oss-120b", "pinned": false, "webSearchEnabled": false,
-                    "messages": messages,
+                    "messages": messages, "recordVersion": 1,
                 ]],
             ]).event
         }
