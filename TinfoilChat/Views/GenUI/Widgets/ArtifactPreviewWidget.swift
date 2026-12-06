@@ -160,8 +160,10 @@ private struct ArtifactPreviewView: View {
             if let url = try? await later.load().source.url {
                 GenUIURLOpener.open(url)
             } else {
+                // The sheet shows the drawn page with the notice, rather
+                // than opening an older page without saying so.
                 latestUnreadable = true
-                openDrawn()
+                showSheet = true
             }
         }
     }
