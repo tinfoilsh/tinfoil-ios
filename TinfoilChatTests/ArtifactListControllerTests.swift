@@ -28,6 +28,7 @@ private final class ScriptedArtifactPages {
 struct ArtifactListControllerTests {
     private static func artifact(_ thread: String, _ message: String, call: String = "call-1") -> ListedArtifact {
         ListedArtifact(
+            artifactId: "\(thread)/\(message)/\(call)",
             threadId: thread,
             threadTitle: "Chat \(thread)",
             messageId: message,

@@ -201,7 +201,7 @@ struct HarnessAccountTests {
     @Test func artifactsAreListedByProjectAndCursorWithTheContentKey() async throws {
         let listed: [String: Any] = [
             "artifacts": [[
-                "threadId": "thread-1", "threadTitle": "Plans", "projectId": NSNull(), "messageId": "msg-1", "toolCallId": "call-1",
+                "artifactId": "art-1", "threadId": "thread-1", "threadTitle": "Plans", "projectId": NSNull(), "messageId": "msg-1", "toolCallId": "call-1",
                 "title": "", "sourceType": "slides", "createdAt": "2026-01-01T00:00:00Z",
             ]],
             "nextCursor": "c2",
@@ -238,7 +238,7 @@ struct HarnessAccountTests {
 
     @Test func anArtifactOpensByItsChatReplyAndCallWithTheArgumentsItsWidgetReads() async throws {
         let stored: [String: Any] = [
-            "threadId": "thread-1", "threadTitle": "Plans", "projectId": "project-1", "messageId": "msg-1", "toolCallId": "call-1",
+            "artifactId": "art-1", "threadId": "thread-1", "threadTitle": "Plans", "projectId": "project-1", "messageId": "msg-1", "toolCallId": "call-1",
             "title": "Plan", "sourceType": "markdown", "createdAt": "2026-01-01T00:00:00Z",
         ]
         let arguments = ##"{"title":"Plan","source":{"type":"markdown","markdown":"# Plan"}}"##

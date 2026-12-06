@@ -88,6 +88,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case projectDocumentDelete = "/v1/projects/documents/delete"
     case artifactsList = "/v1/artifacts/list"
     case artifactGet = "/v1/artifacts/get"
+    case artifactsThread = "/v1/artifacts/thread"
     case favicon = "/v1/metadata/favicon"
     case remoteImage = "/v1/metadata/image"
     case linkMetadata = "/v1/metadata/link"
@@ -115,7 +116,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
         switch self {
         case .session, .changes, .profileGet, .keysCurrent, .list, .search, .get, .shareStatus, .shareOpen,
              .transcript, .attachmentGet, .attachmentGetPublic, .projectsList, .projectsGet,
-             .projectDocumentDownload, .artifactsList, .artifactGet, .favicon, .linkMetadata, .remoteImage,
+             .projectDocumentDownload, .artifactsList, .artifactGet, .artifactsThread, .favicon, .linkMetadata, .remoteImage,
              .importStatus:
             return true
         default:
