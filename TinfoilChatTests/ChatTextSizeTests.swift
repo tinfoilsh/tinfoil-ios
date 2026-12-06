@@ -3,13 +3,6 @@ import Testing
 import UIKit
 @testable import TinfoilChat
 
-extension DynamicTypeSize {
-    /// The text size the system sets text in, which the tests run at.
-    @MainActor static var system: DynamicTypeSize {
-        DynamicTypeSize(UIApplication.shared.preferredContentSizeCategory) ?? .large
-    }
-}
-
 @Suite("Chat text size")
 @MainActor
 struct ChatTextSizeTests {
@@ -103,8 +96,8 @@ struct ChatTextSizeTests {
     @Test func aLargerTextSizeEstimatesATallerRowBeforeItIsMeasured() {
         let message = Message(id: "a", role: .assistant, content: String(repeating: "sample words ", count: 80))
         func estimate(_ size: ChatTextSize) -> CGFloat {
-            let scale = ChatFont.system.bodyTextScale(at: size.textSize(from: .system))
-            return MessageTableView.Coordinator.rowHeightEstimate(for: message, width: Self.fieldWidth, textScale: scale)
+            let typography = MessageTypography(chatFont: .system, textSize: size.textSize(from: .large))
+            return MessageTableView.Coordinator.rowHeightEstimate(for: message, width: Self.fieldWidth, textScale: typography.bodyTextScale)
         }
 
         #expect(estimate(.largest) > estimate(.default))
@@ -113,7 +106,7 @@ struct ChatTextSizeTests {
 
     @Test func theMessageFieldIsSetAtTheTextSizeAndSizedForIt() throws {
         let draft = "One line\nAnother line\nA third line"
-        let largest = ChatTextSize.largest.textSize(from: .system)
+        let largest = ChatTextSize.largest.textSize(from: .large)
         func editor(at size: ChatTextSize, in font: ChatFont = .system) -> some View {
             CustomTextEditor(
                 text: .constant(draft),
@@ -124,6 +117,7 @@ struct ChatTextSizeTests {
             )
             .environment(\.chatFont, font)
             .chatTextSize(size)
+            .dynamicTypeSize(.large)
         }
         var windows: [UIWindow] = []
         func field(of host: UIHostingController<some View>) throws -> UITextView {
@@ -149,7 +143,7 @@ struct ChatTextSizeTests {
         // The field itself is made once its host is laid out in a window.
         let host = UIHostingController(rootView: editor(at: .default))
         let shown = try field(of: host)
-        #expect(shown.font?.pointSize == Self.bodyPointSize(at: .system))
+        #expect(shown.font?.pointSize == Self.bodyPointSize(at: .large))
 
         host.rootView = editor(at: .largest)
         host.view.setNeedsLayout()
@@ -166,7 +160,7 @@ struct ChatTextSizeTests {
         host.rootView = editor(at: .default)
         host.view.setNeedsLayout()
         host.view.layoutIfNeeded()
-        #expect(shown.font?.pointSize == Self.bodyPointSize(at: .system))
+        #expect(shown.font?.pointSize == Self.bodyPointSize(at: .large))
 
         // A field made at a size is set at it from the start.
         let made = try field(of: UIHostingController(rootView: editor(at: .largest)))

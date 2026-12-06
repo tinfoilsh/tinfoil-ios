@@ -5,6 +5,13 @@ import Testing
 import UIKit
 @testable import TinfoilChat
 
+extension DynamicTypeSize {
+    /// The text size the system sets text in, which the tests run at.
+    @MainActor static var system: DynamicTypeSize {
+        DynamicTypeSize(UIApplication.shared.preferredContentSizeCategory) ?? .large
+    }
+}
+
 /// A control plane that issues one free key.
 private struct FreeKeyControlPlane: ControlPlaneTransport {
     func get(_ path: String, query: [URLQueryItem], identity: String?) async throws -> ControlPlaneAnswer {
