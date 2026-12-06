@@ -42,6 +42,9 @@ struct ChatListView: View {
     private struct ReplyNotificationOffered: Equatable {
         let run: NotifiableRun?
         let offerable: Bool
+        /// A confirmation offers to always notify on a harness that keeps
+        /// the setting, while it is off.
+        let offersAlways: Bool
         let automatic: Bool
     }
 
@@ -53,6 +56,7 @@ struct ChatListView: View {
         ReplyNotificationOffered(
             run: viewModel.notifiableRun,
             offerable: ReplyNotificationOffer.isOfferable(userId: viewModel.currentUserId, permissionDenied: replyNotifications.permissionDenied),
+            offersAlways: viewModel.currentUserId != nil && viewModel.offersAlwaysNotify && !profileManager.alwaysNotifyEnabled,
             automatic: viewModel.offersAlwaysNotify && profileManager.alwaysNotifyEnabled && replyNotifications.permissionGranted
         )
     }
@@ -190,7 +194,8 @@ struct ChatListView: View {
                     ReplyNotificationBannerView(
                         offer: viewModel.replyNotificationOffer,
                         isDarkMode: isDarkMode,
-                        onNotify: viewModel.requestReplyNotification
+                        onNotify: viewModel.requestReplyNotification,
+                        onNotifyAlways: { viewModel.setAlwaysNotifyEnabled(true) }
                     )
                     MessageInputView(
                         messageText: $messageText,
@@ -239,6 +244,7 @@ struct ChatListView: View {
             viewModel.replyNotificationOffer.follow(
                 offered.run,
                 offerable: offered.offerable,
+                offersAlways: offered.offersAlways,
                 automatically: offered.automatic ? viewModel.automaticReplyNotificationSetUp : nil
             )
         }

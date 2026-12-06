@@ -15,6 +15,7 @@ struct ReplyNotificationBannerView: View {
     @ObservedObject var offer: ReplyNotificationOffer
     let isDarkMode: Bool
     let onNotify: () -> Void
+    let onNotifyAlways: () -> Void
     @Environment(\.accent) private var accent
 
     private var message: String? {
@@ -22,6 +23,7 @@ struct ReplyNotificationBannerView: View {
         case .hidden: return nil
         case .offer, .enabling: return Constants.ReplyNotifications.offerMessage
         case .confirmed: return Constants.ReplyNotifications.confirmedMessage
+        case .offerAlways: return Constants.ReplyNotifications.offerAlwaysMessage
         case .failed: return Constants.ReplyNotifications.failedMessage
         }
     }
@@ -41,6 +43,14 @@ struct ReplyNotificationBannerView: View {
                         .foregroundStyle(accent.primaryForeground)
                         .controlSize(.small)
                         .disabled(offer.banner == .enabling)
+                }
+                if offer.banner == .offerAlways {
+                    Button(Constants.ReplyNotifications.notifyAlwaysLabel, action: onNotifyAlways)
+                        .font(.system(size: 14, weight: .medium))
+                        .buttonStyle(.borderedProminent)
+                        .tint(accent.primary)
+                        .foregroundStyle(accent.primaryForeground)
+                        .controlSize(.small)
                 }
                 Button(action: offer.dismiss) {
                     Image(tinfoil: .xmark)

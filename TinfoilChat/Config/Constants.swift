@@ -847,8 +847,10 @@ enum Constants {
         static let tagKey = "tag"
         static let offerMessage = "Want to be notified when the reply is ready?"
         static let confirmedMessage = "You'll be notified when the reply is ready."
+        static let offerAlwaysMessage = "You'll be notified when the reply is ready. Would you like to always be notified?"
         static let failedMessage = "Notifications couldn't be enabled on this device."
         static let notifyLabel = "Notify"
+        static let notifyAlwaysLabel = "Notify always"
         static let enablingLabel = "Enabling…"
         static let dismissLabel = "Dismiss"
     }
