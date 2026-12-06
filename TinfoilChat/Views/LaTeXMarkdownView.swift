@@ -1481,10 +1481,14 @@ private struct UnsupportedLaTeXView: View {
     }
 }
 
-/// A pulsating rounded square shown at the bottom of streaming text to
-/// indicate that more content is on the way.
+/// A pulsating rounded square that shows a reply is on its way: in place of
+/// the reply while it is awaited, at the bottom of its streaming text, and
+/// at the head of a running step.
 struct StreamingIndicator: View {
     let isDarkMode: Bool
+    /// What VoiceOver says of the indicator. Without it the indicator is
+    /// hidden from VoiceOver.
+    var spokenText: String? = nil
     @State private var isPulsing = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -1505,7 +1509,9 @@ struct StreamingIndicator: View {
                 width: Constants.UI.streamingIndicatorIconColumnWidth,
                 alignment: .center
             )
-            .accessibilityHidden(true)
+            .accessibilityElement()
+            .accessibilityLabel(spokenText ?? "")
+            .accessibilityHidden(spokenText == nil)
             .onAppear {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                     isPulsing = true

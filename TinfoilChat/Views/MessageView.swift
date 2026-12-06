@@ -671,7 +671,7 @@ struct MessageView: View, Equatable {
             }
 
             VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 2) {
-                // Show the loading dots for a fresh streaming assistant response (but not if we have thoughts or are thinking)
+                // Show the streaming indicator for a fresh streaming assistant response (but not if we have thoughts or are thinking)
                 if message.role == .assistant &&
                     message.content.isEmpty &&
                     message.thoughts == nil &&
@@ -681,11 +681,10 @@ struct MessageView: View, Equatable {
                     VStack(alignment: .leading, spacing: 4) {
                         legacyFetchAndSearchBoxes
 
-                        // Show loading dots unless a web search is actively in
+                        // Show the streaming indicator unless a web search is actively in
                         // flight, in which case the search box itself pulses
                         if message.webSearchState?.status != .searching {
-                            LoadingDotsView(isDarkMode: isDarkMode)
-                                .padding(.horizontal)
+                            StreamingIndicator(isDarkMode: isDarkMode, spokenText: "Generating response")
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -826,7 +825,7 @@ struct MessageView: View, Equatable {
                 // Persistent streaming indicator at the bottom of the
                 // currently rendered assistant content. Only shown once
                 // initial content has started arriving so we don't double up
-                // with the initial `LoadingDotsView` placeholder above, nor
+                // with the initial placeholder indicator above, nor
                 // with a working step's header.
                 if Self.showsIndicatorBelowReply(message, isRenderingStream: isRenderingStream) {
                     StreamingIndicator(isDarkMode: isDarkMode)
@@ -1754,69 +1753,9 @@ struct ThinkingChunkView: View, Equatable {
     }
 }
 
-struct LoadingDotsView: View {    
-    let isDarkMode: Bool
-    
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(0..<3) { index in
-                Circle()
-                    .frame(width: 6, height: 6)
-                    .modifier(PulsingAnimation(delay: 0.2 * Double(index)))
-            }
-        }
-        .foregroundColor(isDarkMode ? .white : .black)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Generating response")
-    }
-}
-
-struct InlineLoadingDotsView: View {
-    let isDarkMode: Bool
-    
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(0..<3) { index in
-                Circle()
-                    .frame(width: 4, height: 4)
-                    .modifier(PulsingAnimation(delay: 0.2 * Double(index)))
-            }
-        }
-        .foregroundColor(isDarkMode ? .white.opacity(0.8) : Color.black.opacity(0.7))
-        .accessibilityHidden(true)
-    }
-}
-
 struct NoHighlightButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-    }
-}
-
-struct PulsingAnimation: ViewModifier {
-    let delay: Double
-    @State private var isPulsing = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        if reduceMotion {
-            content
-        } else {
-            content
-                .scaleEffect(isPulsing ? 1.0 : 0.6)
-                .opacity(isPulsing ? 1.0 : 0.3)
-                .animation(
-                    Animation.easeInOut(duration: 0.6)
-                        .repeatForever(autoreverses: true)
-                        .delay(delay),
-                    value: isPulsing
-                )
-                .onAppear {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                        isPulsing = true
-                    }
-                }
-        }
     }
 }
 
