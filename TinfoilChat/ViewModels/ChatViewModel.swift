@@ -2153,6 +2153,21 @@ class ChatViewModel: ObservableObject {
         genUIRetryStates[toolCallId]
     }
 
+    // MARK: - Artifact cards
+
+    /// The latest version of the artifact a card of the open chat drew, when
+    /// another version followed it.
+    func laterArtifactVersion(messageId: String, toolCallId: String) -> ListedArtifact? {
+        session?.artifactVersions[ArtifactCall(messageId: messageId, toolCallId: toolCallId)]?.latest
+    }
+
+    /// An artifact's latest version, as its card draws it.
+    func latestArtifact(_ artifactId: String) async throws -> ArtifactPreviewWidget.Args {
+        guard let account else { throw CancellationError() }
+        let opened = try await HarnessArtifacts.get(account, artifactId: artifactId)
+        return try JSONDecoder().decode(ArtifactPreviewWidget.Args.self, from: Data(opened.arguments.utf8))
+    }
+
     // MARK: - Questions widgets
 
     /// What a questions widget of the open chat shows: the answers the chat

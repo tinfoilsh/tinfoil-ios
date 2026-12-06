@@ -94,6 +94,9 @@ struct MessageRowContext: Equatable {
     var genUIRetryStates: [String: GenUIRetryState] = [:]
     /// The answers of the row's questions widgets, by widget call.
     var answers: [String: GenUIAnswersState] = [:]
+    /// The latest versions of the artifacts the row's cards drew that
+    /// another version followed, by widget call.
+    var laterArtifacts: [String: ListedArtifact] = [:]
     /// The open chat's error, which only the row that failed shows.
     var failure: HarnessErrorBody?
     var failureAt: Date?
@@ -115,6 +118,10 @@ struct MessageRowContext: Equatable {
             if let state = viewModel.genUIRetryState(toolCallId: toolCall.id) { genUIRetryStates[toolCall.id] = state }
             if toolCall.name == QuestionSet.widgetName {
                 answers[toolCall.id] = viewModel.answersState(of: toolCall, isRenderingStream: isRenderingStream)
+            }
+            if toolCall.name == HarnessArtifacts.widgetName,
+               let latest = viewModel.laterArtifactVersion(messageId: viewModel.messageId(ofRow: message.id), toolCallId: toolCall.id) {
+                laterArtifacts[toolCall.id] = latest
             }
         }
         if shouldShowStreamError(message: message), let shown = viewModel.shownFailure {
@@ -578,6 +585,11 @@ struct MessageView: View, Equatable {
                     retry: { viewModel.retryAnswers() },
                     submit: { viewModel.submitAnswers() }
                 )
+            },
+            laterArtifact: context.laterArtifacts[toolCall.id].map { latest in
+                GenUILaterArtifact(latest: latest, inThisChat: latest.threadId == context.chatId) {
+                    try await viewModel.latestArtifact(latest.artifactId)
+                }
             }
         )
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -69,17 +69,38 @@ struct ArtifactPreviewWidget: GenUIWidget {
 
     @MainActor
     func renderInline(args: Args, context: GenUIRenderContext) -> AnyView? {
-        AnyView(ArtifactPreviewView(args: args, isDarkMode: context.isDarkMode))
+        AnyView(ArtifactPreviewView(args: args, isDarkMode: context.isDarkMode, later: context.laterArtifact))
     }
 }
 
 private struct ArtifactPreviewView: View {
+    static let unreadableLatestNotice = "Couldn't load the latest version."
+
     let args: ArtifactPreviewWidget.Args
     let isDarkMode: Bool
+    /// The latest version of the artifact, when another version followed
+    /// the one this card drew.
+    let later: GenUILaterArtifact?
 
     @State private var showSheet: Bool = false
+    /// The latest version of a page is read before the browser opens it.
+    @State private var isOpeningLatest = false
+    /// The latest version could not be read, so the card opens its own.
+    @State private var latestUnreadable = false
 
     private var sourceLabel: String { args.source.type.label }
+
+    private var title: String {
+        guard let latest = later?.latest else { return args.title ?? sourceLabel }
+        return latest.title.isEmpty ? (latest.kind?.label ?? sourceLabel) : latest.title
+    }
+
+    private var subtitle: String {
+        guard let later else { return args.description ?? sourceLabel }
+        if later.inThisChat { return "Updated later in this chat" }
+        let chat = later.latest.threadTitle.isEmpty ? Chat.placeholderTitle : later.latest.threadTitle
+        return "Edited in “\(chat)”"
+    }
 
     var body: some View {
         Button(action: openArtifact) {
@@ -90,33 +111,64 @@ private struct ArtifactPreviewView: View {
                     .frame(width: 28)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(args.title ?? sourceLabel)
+                    Text(title)
                         .font(.subheadline.weight(.semibold))
                         .foregroundColor(GenUIStyle.primaryText(isDarkMode))
                         .lineLimit(1)
-                    Text(args.description ?? sourceLabel)
+                    Text(subtitle)
                         .font(.caption)
                         .foregroundColor(GenUIStyle.mutedText(isDarkMode))
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                Image(tinfoil: .chevronRight)
-                    .font(.caption.weight(.semibold))
-                    .foregroundColor(GenUIStyle.mutedText(isDarkMode))
+                if isOpeningLatest {
+                    ProgressView()
+                        .scaleEffect(0.8)
+                } else {
+                    Image(tinfoil: .chevronRight)
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(GenUIStyle.mutedText(isDarkMode))
+                }
             }
             .genUICard(isDarkMode: isDarkMode, padding: 14)
         }
         .buttonStyle(.plain)
+        .disabled(isOpeningLatest)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(args.title ?? sourceLabel)
+        .accessibilityLabel(title)
         .accessibilityHint("Opens preview")
         .sheet(isPresented: $showSheet) {
-            ArtifactDetailSheet(args: args, isDarkMode: isDarkMode)
+            if let later, !latestUnreadable {
+                LatestArtifactSheet(drawn: args, title: title, isDarkMode: isDarkMode, load: later.load)
+            } else {
+                ArtifactDetailSheet(args: args, isDarkMode: isDarkMode, notice: latestUnreadable ? Self.unreadableLatestNotice : nil)
+            }
         }
     }
 
     private func openArtifact() {
+        guard let later else { return openDrawn() }
+        latestUnreadable = false
+        guard later.latest.kind == .url else {
+            showSheet = true
+            return
+        }
+        isOpeningLatest = true
+        Task {
+            defer { isOpeningLatest = false }
+            if let url = try? await later.load().source.url {
+                GenUIURLOpener.open(url)
+            } else {
+                latestUnreadable = true
+                openDrawn()
+            }
+        }
+    }
+
+    /// Opens the version the card drew: a page in the browser, and anything
+    /// else in the sheet.
+    private func openDrawn() {
         if args.source.type == .url, let url = args.source.url {
             GenUIURLOpener.open(url)
         } else {
@@ -125,9 +177,53 @@ private struct ArtifactPreviewView: View {
     }
 }
 
+/// The latest version of an artifact a card drew, read as the sheet opens.
+/// The drawn version shows, with a notice, when the latest cannot be read.
+private struct LatestArtifactSheet: View {
+    let drawn: ArtifactPreviewWidget.Args
+    let title: String
+    let isDarkMode: Bool
+    let load: @MainActor () async throws -> ArtifactPreviewWidget.Args
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var latest: ArtifactPreviewWidget.Args?
+    @State private var unreadable = false
+
+    var body: some View {
+        if let latest {
+            ArtifactDetailSheet(args: latest, isDarkMode: isDarkMode)
+        } else if unreadable {
+            ArtifactDetailSheet(args: drawn, isDarkMode: isDarkMode, notice: ArtifactPreviewView.unreadableLatestNotice)
+        } else {
+            NavigationStack {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .navigationTitle(title)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Done") { dismiss() }
+                        }
+                    }
+            }
+            .task {
+                do {
+                    latest = try await load()
+                } catch is CancellationError {
+                } catch {
+                    unreadable = true
+                }
+            }
+        }
+    }
+}
+
 struct ArtifactDetailSheet: View {
     let args: ArtifactPreviewWidget.Args
     let isDarkMode: Bool
+    /// Says why the sheet shows this version, when it is not the one asked
+    /// for.
+    var notice: String? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var showsSource = false
@@ -145,6 +241,7 @@ struct ArtifactDetailSheet: View {
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 8) {
+                            noticeText
                             descriptionText
                             Divider()
                             contentBody
@@ -181,6 +278,15 @@ struct ArtifactDetailSheet: View {
     }
 
     @ViewBuilder
+    private var noticeText: some View {
+        if let notice {
+            Text(notice)
+                .font(.caption)
+                .foregroundColor(GenUIStyle.mutedText(isDarkMode))
+        }
+    }
+
+    @ViewBuilder
     private var descriptionText: some View {
         if let description = args.description, !description.isEmpty {
             Text(description)
@@ -202,6 +308,12 @@ struct ArtifactDetailSheet: View {
     /// footer sit outside it rather than in a surrounding scroll view.
     private func htmlPreview(_ html: String) -> some View {
         VStack(spacing: 0) {
+            if notice != nil {
+                noticeText
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                Divider()
+            }
             if hasDescription {
                 descriptionText
                     .frame(maxWidth: .infinity, alignment: .leading)
