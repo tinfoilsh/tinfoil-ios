@@ -26,6 +26,7 @@ enum ProfileDefaults {
     static let webSearchAvailable = true
     static let piiCheckEnabled = true
     static let genUIEnabled = true
+    static let alwaysNotifyEnabled = false
     static let chatFont = ChatFont.system
     static let accent = Accent.teal
 }
@@ -117,6 +118,9 @@ class ProfileManager: ObservableObject {
     @Published private(set) var webSearchAvailable: Bool = ProfileDefaults.webSearchAvailable
     @Published private(set) var piiCheckEnabled: Bool = ProfileDefaults.piiCheckEnabled
     @Published private(set) var genUIEnabled: Bool = ProfileDefaults.genUIEnabled
+    /// Whether each reply that runs a while is notified without an offer, on
+    /// every device of the account that lets the app show notifications.
+    @Published private(set) var alwaysNotifyEnabled: Bool = ProfileDefaults.alwaysNotifyEnabled
     @Published private(set) var readAloudSpeed: Double = Constants.Speech.voiceSpeed
     @Published private(set) var chatFont: ChatFont = ProfileDefaults.chatFont
     @Published private(set) var accent: Accent = ProfileDefaults.accent
@@ -160,6 +164,7 @@ class ProfileManager: ObservableObject {
         webSearchAvailable = profile.webSearchAvailable ?? ProfileDefaults.webSearchAvailable
         piiCheckEnabled = profile.piiCheckEnabled ?? ProfileDefaults.piiCheckEnabled
         genUIEnabled = profile.genUIEnabled ?? ProfileDefaults.genUIEnabled
+        alwaysNotifyEnabled = profile.alwaysNotifyEnabled ?? ProfileDefaults.alwaysNotifyEnabled
         readAloudSpeed = ReadAloudSpeed.offered(profile.readAloudSpeed)
         chatFont = ChatFont.shown(profile.chatFont)
         accent = Accent.shown(profile.accent)
@@ -223,6 +228,12 @@ class ProfileManager: ObservableObject {
         guard enabled != genUIEnabled else { return }
         genUIEnabled = enabled
         save(["genUIEnabled": enabled])
+    }
+
+    func setAlwaysNotifyEnabled(_ enabled: Bool) {
+        guard enabled != alwaysNotifyEnabled else { return }
+        alwaysNotifyEnabled = enabled
+        save(["alwaysNotifyEnabled": enabled])
     }
 
     func setReadAloudSpeed(_ speed: Double) {

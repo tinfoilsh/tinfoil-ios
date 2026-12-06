@@ -159,6 +159,7 @@ struct SettingsView: View {
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var profileManager = ProfileManager.shared
     @ObservedObject private var passkeyManager = PasskeyManager.shared
+    @ObservedObject private var replyNotifications = ReplyNotifications.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accent) private var accent
     @State private var showAuthView = false
@@ -476,6 +477,28 @@ struct SettingsView: View {
                 ForEach(Constants.Speech.speeds, id: \.self) { speed in
                     Text("\(speed.formatted())×").tag(speed)
                 }
+            }
+            if authManager.isAuthenticated && chatViewModel.offersAlwaysNotify {
+                Toggle(isOn: Binding(
+                    get: { profileManager.alwaysNotifyEnabled },
+                    set: { enabled in
+                        profileManager.setAlwaysNotifyEnabled(enabled)
+                        if enabled { Task { await replyNotifications.requestPermission() } }
+                    }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Always Notify Me")
+                        Text("Get a notification when a reply takes a while, without being asked each time, on each of your devices that allows notifications.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        if profileManager.alwaysNotifyEnabled && replyNotifications.permissionDenied {
+                            Text("Notifications for Tinfoil are off in iOS Settings.")
+                                .font(.caption)
+                                .foregroundColor(accent.highlight)
+                        }
+                    }
+                }
+                .tint(accent.controlTrack)
             }
             Toggle(isOn: Binding(
                 get: { profileManager.genUIEnabled },

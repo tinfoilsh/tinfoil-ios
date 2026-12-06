@@ -43,6 +43,14 @@ final class FirebasePush: PushRegistration {
         await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
     }
 
+    func permissionGranted() async -> Bool {
+        switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
+        case .authorized, .provisional, .ephemeral: return true
+        case .denied, .notDetermined: return false
+        @unknown default: return false
+        }
+    }
+
     func requestPermission() async throws -> Bool {
         try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
     }

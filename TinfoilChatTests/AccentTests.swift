@@ -25,7 +25,7 @@ struct AccentTests {
     // MARK: - The profile
 
     /// A signed-out account, which keeps its settings in the given storage.
-    private static func account(_ settings: MemoryProfileStorage) -> HarnessAccount {
+    static func account(_ settings: MemoryProfileStorage) -> HarnessAccount {
         let controlPlane = FreeKeyControlPlane()
         let credentials = HarnessCredentialProvider(
             identity: { _ in nil },
