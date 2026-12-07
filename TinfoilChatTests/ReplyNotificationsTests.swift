@@ -9,25 +9,17 @@ final class FakePush: PushRegistration {
     /// What the user answers when asked.
     var granted: Bool
     var denied = false
-    /// Whether the user already lets the app show notifications.
-    var allowed: Bool
-    private(set) var permissionRequests = 0
     private(set) var tokensIssued = 0
     private(set) var revocations = 0
 
-    init(granted: Bool = true, allowed: Bool = false) {
+    init(granted: Bool = true) {
         self.granted = granted
-        self.allowed = allowed
     }
 
     func permissionDenied() async -> Bool { denied }
 
-    func permissionGranted() async -> Bool { allowed }
-
     func requestPermission() async throws -> Bool {
-        permissionRequests += 1
         denied = !granted
-        allowed = granted
         return granted
     }
 
@@ -169,29 +161,6 @@ struct ReplyNotificationsTests {
         #expect(outcome == .failed)
         let tag = try #require(sent)
         #expect(tags.target(of: tag) == nil)
-    }
-
-    /// An account that always asks to be notified is set up without a
-    /// prompt, where the user already lets the app show notifications, and
-    /// is not set up where they do not yet.
-    @Test(arguments: [true, false])
-    func aSetUpWithoutAskingNeverPromptsAndNeedsThePermissionGiven(allowed: Bool) async throws {
-        let (defaults, remove) = try scratchDefaults()
-        defer { remove() }
-        let push = FakePush(allowed: allowed)
-        let devices = RecordingDevices()
-        let notifications = ReplyNotifications(push: push, devices: devices, tags: ReplyTagStore(defaults: defaults), defaults: defaults)
-        var asked = false
-
-        let outcome = await notifications.notifyWhenReplyReady(target, askingPermission: false, isCurrent: { true }) { _, _ in
-            asked = true
-            return true
-        }
-
-        #expect(push.permissionRequests == 0)
-        #expect(outcome == (allowed ? .confirmed : .failed))
-        #expect(asked == allowed)
-        #expect(await devices.calls == (allowed ? [.register(token: "fcm-token", userId: "user-1")] : []))
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -384,7 +353,7 @@ struct ReplyNotificationOfferTests {
         #expect(offer.banner == .offerAlways)
         #expect(waits.requested == [Constants.ReplyNotifications.offerDelaySeconds])
 
-        // The switch is turned on, where the app may show notifications.
+        // The switch is turned on.
         offer.follow(run, offerable: true, automatically: { _ in .confirmed })
         #expect(offer.banner == .confirmed)
         await waits.elapse()

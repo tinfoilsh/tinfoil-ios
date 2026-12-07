@@ -16,9 +16,6 @@ enum ReplyNotificationOutcome: Equatable, Sendable {
 protocol PushRegistration: AnyObject {
     /// Whether the user turned this app's notifications off.
     func permissionDenied() async -> Bool
-    /// Whether the user lets this app show notifications already, so it can
-    /// set one up without asking.
-    func permissionGranted() async -> Bool
     /// Asks the user to let the app show notifications. Returns whether they
     /// do.
     func requestPermission() async throws -> Bool
@@ -55,9 +52,6 @@ final class ReplyNotifications: ObservableObject {
 
     /// The user turned the app's notifications off, so none is offered.
     @Published private(set) var permissionDenied = false
-    /// The user lets the app show notifications, so an account that always
-    /// asks to be notified is set up without an offer.
-    @Published private(set) var permissionGranted = false
 
     let tags: ReplyTagStore
     private let push: PushRegistration
@@ -87,7 +81,6 @@ final class ReplyNotifications: ObservableObject {
 
     func refreshPermission() async {
         permissionDenied = await push.permissionDenied()
-        permissionGranted = await push.permissionGranted()
     }
 
     /// Asks the user to let the app show notifications, as they turn on
@@ -102,20 +95,20 @@ final class ReplyNotifications: ObservableObject {
     }
 
     /// Has the account notified once a reply's run ends: asks the user to
-    /// let the app show notifications, or only checks they do when it is not
-    /// to ask, registers this device with the control plane, keeps which chat
-    /// the notification's tag stands for, and asks the chat service to notify
-    /// this device alone under the tag. Nothing is kept, and nothing is
-    /// reported as set up, once the account is no longer the one that asked.
+    /// let the app show notifications, which prompts only a user who has not
+    /// answered yet, registers this device with the control plane, keeps
+    /// which chat the notification's tag stands for, and asks the chat
+    /// service to notify this device alone under the tag. Nothing is kept,
+    /// and nothing is reported as set up, once the account is no longer the
+    /// one that asked.
     func notifyWhenReplyReady(
         _ target: ReplyTarget,
-        askingPermission: Bool = true,
         isCurrent: @escaping () -> Bool,
         notify: (_ tag: String, _ device: String) async throws -> Bool
     ) async -> ReplyNotificationOutcome {
         var tag: String?
         do {
-            let granted = askingPermission ? try await push.requestPermission() : await push.permissionGranted()
+            let granted = try await push.requestPermission()
             await refreshPermission()
             guard granted else { return .failed }
             try Self.ensure(isCurrent)

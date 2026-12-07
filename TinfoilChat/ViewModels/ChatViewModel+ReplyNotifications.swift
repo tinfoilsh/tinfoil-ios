@@ -13,7 +13,7 @@ extension ChatViewModel {
     /// and workspace that asked. The notification's tag stands for the chat
     /// on this device alone.
     func requestReplyNotification() {
-        guard let setUp = replyNotificationSetUp(askingPermission: true) else { return }
+        guard let setUp = replyNotificationSetUp else { return }
         replyNotificationOffer.request(setUp)
     }
 
@@ -24,16 +24,9 @@ extension ChatViewModel {
         if enabled { Task { await ReplyNotifications.shared.requestPermission() } }
     }
 
-    /// Sets up the notification of a run of the open chat without asking,
-    /// for an account that always asks to be notified, while the app may
-    /// show notifications.
-    var automaticReplyNotificationSetUp: ReplyNotificationOffer.SetUp? {
-        replyNotificationSetUp(askingPermission: false)
-    }
-
     /// The work that has this device notified once a run of the open chat
     /// ends, for the account and workspace open now.
-    private func replyNotificationSetUp(askingPermission: Bool) -> ReplyNotificationOffer.SetUp? {
+    var replyNotificationSetUp: ReplyNotificationOffer.SetUp? {
         guard let session, let userId = currentUserId else { return nil }
         let workspace = workspace?.orgId
         let projectId = session.state.snapshot.thread?.projectId ?? session.open.projectId
@@ -42,7 +35,7 @@ extension ChatViewModel {
             let isCurrent = { [weak self] in
                 self?.session === session && !session.account.disposed && self?.currentUserId == userId
             }
-            return await ReplyNotifications.shared.notifyWhenReplyReady(target, askingPermission: askingPermission, isCurrent: isCurrent) { tag, device in
+            return await ReplyNotifications.shared.notifyWhenReplyReady(target, isCurrent: isCurrent) { tag, device in
                 try await session.notifyWhenDone(run, tag: tag, device: device)
             }
         }
