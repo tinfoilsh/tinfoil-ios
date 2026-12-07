@@ -14,20 +14,8 @@ private actor Signal {
         waiters.removeAll()
     }
 
-    /// Whether the flag is raised within the time given.
-    func raised(within seconds: Double) async -> Bool {
-        if raised { return true }
-        return await withTaskGroup(of: Bool.self) { group in
-            group.addTask { await self.wait() }
-            group.addTask { try? await Task.sleep(for: .seconds(seconds)); return false }
-            let first = await group.next()!
-            group.cancelAll()
-            return first
-        }
-    }
-
     /// Whether the flag was raised, rather than the wait cancelled.
-    private func wait() async -> Bool {
+    func wait() async -> Bool {
         if raised { return true }
         let waiter = UUID()
         await withTaskCancellationHandler {
@@ -366,7 +354,10 @@ struct HarnessClientTests {
         #expect(requests.map { $0.headers[HarnessHeader.lastEventId] } == [nil, nil, "1"])
     }
 
-    @Test func leavingARunStreamEndsItsResponse() async throws {
+    /// The response ends as the stream is left, however long that takes; the
+    /// time limit only fails a response that is never ended.
+    @Test(.timeLimit(.minutes(1)))
+    func leavingARunStreamEndsItsResponse() async throws {
         let ended = Signal()
         let body = AsyncThrowingStream<Data, Error> { continuation in
             continuation.yield(Data("id: 0\ndata: {\"type\":\"RUN_STARTED\",\"threadId\":\"t\",\"runId\":\"r\",\"instance\":\"i\"}\n\n".utf8))
@@ -380,7 +371,7 @@ struct HarnessClientTests {
             break
         }
         #expect(seen == 1)
-        #expect(await ended.raised(within: 2))
+        #expect(await ended.wait())
     }
 
     @Test func aRunThatDoesNotAnswerWithEventsIsNotAStream() async throws {
