@@ -77,3 +77,10 @@ jobs:
         run: |
           xcrun xcresulttool get test-results summary --path "$RESULT_BUNDLE_PATH" \
             | jq -r '.testFailures[] | "\(.testIdentifierString): \(.failureText)"'
+
+      - name: Upload test results
+        if: failure() && steps.unit-tests.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results
+          path: ${{ env.RESULT_BUNDLE_PATH }}
