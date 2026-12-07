@@ -44,7 +44,10 @@ struct ArtifactHTMLViewTests {
 
     /// A frame the preview refuses to load keeps its first, empty document,
     /// which scripts added to the page never run in.
-    @Test("An artifact's scripts cannot open peer connections, in the page or a frame", .timeLimit(.minutes(1)))
+    ///
+    /// The time limit leaves room for WebKit's first start in a simulator that
+    /// has just booted, which takes most of a minute on a slow machine.
+    @Test("An artifact's scripts cannot open peer connections, in the page or a frame", .timeLimit(.minutes(3)))
     @MainActor
     func removesPeerConnections() async {
         let coordinator = ArtifactHTMLView.Coordinator()
