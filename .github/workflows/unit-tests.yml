@@ -60,6 +60,8 @@ jobs:
             -only-testing:"$TEST_TARGET" \
             | xcbeautify --renderer github-actions
 
+      # Most suites run on the main actor, so on this small runner a test run
+      # alongside all the others spends most of its time limit waiting for it.
       - name: Run unit tests
         id: unit-tests
         run: |
@@ -70,6 +72,7 @@ jobs:
             -derivedDataPath "$DERIVED_DATA_PATH" \
             -resultBundlePath "$RESULT_BUNDLE_PATH" \
             -only-testing:"$TEST_TARGET" \
+            -parallel-testing-enabled NO \
             | xcbeautify --renderer github-actions
 
       - name: Show why tests failed
