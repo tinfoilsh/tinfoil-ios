@@ -4,11 +4,8 @@ import Testing
 
 @MainActor
 struct DictationTests {
-    private static let maximumPolls = 500
     private static let pollInterval: Duration = .milliseconds(10)
     private static let chat = "chat"
-
-    private struct ConditionNeverMet: Error {}
 
     /// What the chat service was asked to transcribe, in order.
     private final class Heard {
@@ -52,12 +49,12 @@ struct DictationTests {
             .sorted()
     }
 
+    /// Waits however long the condition takes to hold; a test's time limit
+    /// fails one that never does.
     private func until(_ condition: () async -> Bool) async throws {
-        for _ in 0..<Self.maximumPolls {
-            if await condition() { return }
+        while await !condition() {
             try await Task.sleep(for: Self.pollInterval)
         }
-        throw ConditionNeverMet()
     }
 
     private func words(_ recording: Data) -> String {

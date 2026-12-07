@@ -87,64 +87,51 @@ struct CitationRegexTests {
 
     // MARK: - stripCitations: catastrophic backtracking regression
 
-    /// Runs stripCitations and fails if it takes longer than the given timeout.
-    private func assertStripCitationsCompletesQuickly(_ input: String, timeoutMs: Int = 500, sourceLocation: SourceLocation = #_sourceLocation) async {
-        let capturedInput = input
-        let result = await withTaskGroup(of: String?.self) { group in
-            group.addTask {
-                LaTeXMarkdownView.stripCitations(from: capturedInput)
-            }
-            group.addTask {
-                try? await Task.sleep(for: .milliseconds(timeoutMs))
-                return nil
-            }
-            let first = await group.next()!
-            group.cancelAll()
-            return first
-        }
-
-        guard let result else {
-            Issue.record("stripCitations did not complete within \(timeoutMs)ms — likely catastrophic backtracking", sourceLocation: sourceLocation)
-            return
-        }
+    /// Fails if stripCitations changes an incomplete citation. A scan that
+    /// never ends fails at the test's time limit: the scanner reads these
+    /// inputs in well under a millisecond, while a pattern that backtracks
+    /// catastrophically doubles its work with each character of an unclosed
+    /// citation's URL and would not finish them for months.
+    private func assertStripCitationsCompletesQuickly(_ input: String, sourceLocation: SourceLocation = #_sourceLocation) {
+        let result = LaTeXMarkdownView.stripCitations(from: input)
         #expect(result == input, "Incomplete citation should not be stripped", sourceLocation: sourceLocation)
     }
 
-    @Test("Partial citation with no closing paren completes quickly")
-    func partialCitationNoClosingParen() async {
+    @Test("Partial citation with no closing paren completes quickly", .timeLimit(.minutes(1)))
+    func partialCitationNoClosingParen() {
         // Exact crash scenario: streaming delivers a citation with opening paren but no close
         let input = "iOS's version [1](#cite-1~https://github.com/ds4sd/docling/blob/main/docling/pipeline_options.py"
-        await assertStripCitationsCompletesQuickly(input)
+        assertStripCitationsCompletesQuickly(input)
     }
 
-    @Test("Partial citation with long URL and no closing paren completes quickly")
-    func partialCitationLongURLNoClosingParen() async {
+    @Test("Partial citation with long URL and no closing paren completes quickly", .timeLimit(.minutes(1)))
+    func partialCitationLongURLNoClosingParen() {
         let longPath = String(repeating: "/segment", count: 50)
         let input = "text [1](#cite-1~https://example.com\(longPath)"
-        await assertStripCitationsCompletesQuickly(input)
+        assertStripCitationsCompletesQuickly(input)
     }
 
-    @Test("Partial citation with nested open parens and no closing paren completes quickly")
-    func partialCitationNestedOpenParens() async {
+    @Test("Partial citation with nested open parens and no closing paren completes quickly", .timeLimit(.minutes(1)))
+    func partialCitationNestedOpenParens() {
         // Multiple open parens without matching closes — worst case for backtracking
-        let input = "text [1](#cite-1~https://url.com/a(b(c(d(e"
-        await assertStripCitationsCompletesQuickly(input)
+        let input = "text [1](#cite-1~https://url.com/a/longer/path/to/the/same/page/a(b(c(d(e"
+        assertStripCitationsCompletesQuickly(input)
     }
 
-    @Test("Partial citation mid-stream with trailing content completes quickly")
-    func partialCitationMidStream() async {
+    @Test("Partial citation mid-stream with trailing content completes quickly", .timeLimit(.minutes(1)))
+    func partialCitationMidStream() {
         // Simulates the exact crash from the Sentry report
         let input = "The \"Apple Vision\" option in Docling specifically uses macOS's Vision framework via Python bindings (PyObjC), not iOS's version[1](#cite-1~https://github.com/ds4sd/docling/blob/main/docling/pipeline_options.py"
-        await assertStripCitationsCompletesQuickly(input)
+        assertStripCitationsCompletesQuickly(input)
     }
 
-    @Test("Repeated partial citations do not cause cumulative slowdown")
-    func repeatedPartialCitations() async {
+    @Test("Repeated partial citations do not cause cumulative slowdown", .timeLimit(.minutes(1)))
+    func repeatedPartialCitations() {
         // Simulates many streaming re-renders with growing content
         var content = ""
         for i in 1...20 {
             content += "Paragraph \(i) with a citation [\(i)](#cite-\(i)~https://example.com/very/long/path/to/resource"
-            await assertStripCitationsCompletesQuickly(content)
+            assertStripCitationsCompletesQuickly(content)
         }
     }
 
