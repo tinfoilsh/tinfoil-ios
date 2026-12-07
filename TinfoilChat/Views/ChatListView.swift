@@ -66,13 +66,15 @@ struct ChatListView: View {
     /// The reply a notification can be offered for, whether one may be, and
     /// whether it is set up without an offer: the account always asks to be
     /// notified, on a harness that keeps the setting and so offers the switch
-    /// that turns it off, and the app may already show notifications.
+    /// that turns it off. The setting follows the account to every device, so
+    /// a device the user has not yet let show notifications asks for that
+    /// permission as it sets the run up, rather than offering again.
     private var replyNotificationOffered: ReplyNotificationOffered {
         ReplyNotificationOffered(
             run: viewModel.notifiableRun,
             offerable: ReplyNotificationOffer.isOfferable(userId: viewModel.currentUserId, permissionDenied: replyNotifications.permissionDenied),
             offersAlways: viewModel.currentUserId != nil && viewModel.offersAlwaysNotify && !profileManager.alwaysNotifyEnabled,
-            automatic: viewModel.offersAlwaysNotify && profileManager.alwaysNotifyEnabled && replyNotifications.permissionGranted
+            automatic: viewModel.offersAlwaysNotify && profileManager.alwaysNotifyEnabled
         )
     }
 
@@ -261,7 +263,7 @@ struct ChatListView: View {
                 offered.run,
                 offerable: offered.offerable,
                 offersAlways: offered.offersAlways,
-                automatically: offered.automatic ? viewModel.automaticReplyNotificationSetUp : nil
+                automatically: offered.automatic ? viewModel.replyNotificationSetUp : nil
             )
         }
         // The user may turn the app's notifications on or off in Settings
