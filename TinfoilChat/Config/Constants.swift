@@ -662,7 +662,7 @@ enum Constants {
         /// How many of the questions a new chat shows.
         static let shownCount = 3
         static let askHint = "Sends this question"
-        static let promptsSymbol = "square.grid.2x2"
+        static let promptsIcon: TinfoilIcon = .tools
         /// The width each question's symbol sits in at the default text
         /// size, so the questions beside them line up.
         static let symbolWidth: CGFloat = 20
