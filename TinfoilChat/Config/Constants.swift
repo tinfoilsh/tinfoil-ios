@@ -1123,6 +1123,8 @@ enum Constants {
         static let messageThumbnailColumns: Int = 3
         static let supportedDocumentExtensions = SharedImportConfiguration.supportedDocumentExtensions
         static let defaultImageMimeType = "image/jpeg"
+        /// Why the composer will not send while it holds a file that failed.
+        static let failedNotice = "Remove failed files to send your message"
     }
 
     /// Tiles that stand in for a file: an image thumbnail, a miniature
