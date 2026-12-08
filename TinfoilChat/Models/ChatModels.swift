@@ -551,6 +551,24 @@ enum HapticFeedback {
     }
 }
 
+/// The feedback each action the user takes plays, so the same action feels
+/// the same wherever it is taken.
+extension HapticFeedback.FeedbackType {
+    /// The chat took a message the user sent.
+    static let messageSent = Self.impact(.medium)
+    /// The sidebar a drag let go of settled open or closed.
+    static let sidebarSettled = Self.impact(.soft)
+    /// A temporary chat started, ended or was kept.
+    static let temporaryChatToggled = Self.impact(.rigid)
+    /// A message, or code in one, was copied.
+    static let copied = Self.impact(.light)
+    /// Holding the voice button started a recording. The microphone
+    /// silences haptics while it records, so letting go plays none.
+    static let recordingStarted = Self.impact(.medium)
+    /// A different model was picked.
+    static let modelPicked = Self.selection
+}
+
 
 // MARK: - Rate Limit Info
 

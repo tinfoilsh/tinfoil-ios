@@ -330,6 +330,7 @@ struct ChatContainer: View {
                         travel: sidebarTravel(leadingInset: geometry.safeAreaInsets.leading),
                         startsOpen: isSidebarOpen
                     )
+                    HapticFeedback.prepare(.sidebarSettled)
                 },
                 onChanged: { translation in
                     guard let sidebarDrag else { return }
@@ -893,7 +894,9 @@ struct ChatContainer: View {
             isSidebarOpen = opens
             dragOffset = 0
         }
-        if opens && !drag.startsOpen {
+        guard opens != drag.startsOpen else { return }
+        HapticFeedback.trigger(.sidebarSettled)
+        if opens {
             dismissKeyboard()
         }
     }
@@ -983,6 +986,7 @@ struct ChatContainer: View {
     private func toggleTemporaryMode() {
         let saves = viewModel.isTemporaryMode && !viewModel.messages.isEmpty
         viewModel.toggleTemporaryMode()
+        HapticFeedback.trigger(.temporaryChatToggled)
         if !saves { messageText = "" }
     }
 

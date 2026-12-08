@@ -1134,6 +1134,7 @@ struct MessageInputView: View {
     /// already holds, so a drafted message can still be extended by voice.
     private func beginHoldToRecord() -> Bool {
         guard allowsHoldToRecord else { return false }
+        HapticFeedback.trigger(.recordingStarted)
         isHoldToRecordActive = true
         holdToRecordStartTask = Task {
             await viewModel.startAudioRecording()
@@ -1209,9 +1210,10 @@ struct MessageInputView: View {
     private func submitEditorText(_ text: String) -> Bool {
         guard !showsRecordingState, !isTranscribingAudio else { return false }
         guard isEditingMessage else {
-            return viewModel.sendMessage(text: text)
+            return send(text)
         }
         guard viewModel.saveMessageEdit(newContent: text) else { return false }
+        HapticFeedback.trigger(.messageSent)
         activeMessageEditSessionID = nil
         activeMessageEditChatID = nil
         preservedMessageDraft = nil
@@ -1225,12 +1227,19 @@ struct MessageInputView: View {
         } else if hasSubmittableContent {
             // Only clear the input when the message was actually sent or
             // queued; a rejected draft (full queue, rate limit) stays put.
-            if viewModel.sendMessage(text: messageText) {
+            if send(messageText) {
                 messageText = ""
                 editorHandle.clearDraft()
                 textHeight = Layout.defaultHeight
             }
         }
+    }
+
+    /// Sends a message, with a tap the user feels once the chat takes it.
+    private func send(_ text: String) -> Bool {
+        guard viewModel.sendMessage(text: text) else { return false }
+        HapticFeedback.trigger(.messageSent)
+        return true
     }
 
     private func processSelectedPhotos() {
@@ -1862,6 +1871,9 @@ struct ModelSelectorSheetView: View {
             List(availableModels) { model in
                 let isSelected = viewModel.currentModel.id == model.id
                 Button {
+                    if !isSelected {
+                        HapticFeedback.trigger(.modelPicked)
+                    }
                     viewModel.changeModel(to: model)
                     dismiss()
                 } label: {
