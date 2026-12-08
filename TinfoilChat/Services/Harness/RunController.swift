@@ -331,6 +331,7 @@ final class RunController: ObservableObject {
                             if case .runError(let failed) = event {
                                 if let widgetRetry { widgetRetry.failure = failed.error } else if shown { errorAt = Date() }
                                 account.noteSeatRequired(failed.error)
+                                account.noteQuotaExhausted(failed.error)
                             }
                         }
                         if event.isTerminal {

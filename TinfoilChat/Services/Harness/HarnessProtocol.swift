@@ -248,6 +248,15 @@ enum HarnessErrorCode {
     static let workspaceMismatch = "WORKSPACE_MISMATCH"
 }
 
+/// The quotas a QUOTA_EXHAUSTED error names as its kind that this client
+/// acts on by name.
+enum HarnessQuotaKind {
+    static let hourly = "hourly"
+    /// The API credits paying for replies past the hourly limit can pay no
+    /// more.
+    static let credits = "credits"
+}
+
 /// A list of values the protocol leaves open to values a later harness
 /// sends: the value this client names, if it does, and the value as sent.
 protocol OpenValue {

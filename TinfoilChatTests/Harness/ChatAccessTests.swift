@@ -28,6 +28,7 @@ private func answer(_ status: Int, _ json: String, headers: [String: String] = [
 
 private final class Reported: @unchecked Sendable {
     var limits: [HarnessRateLimit] = []
+    var credits: [ChatCredits?] = []
 }
 
 /// A workspace token store in memory, which outlives the cache it is given
@@ -57,7 +58,10 @@ struct ChatAccessTests {
         clock: Clock? = nil
     ) -> ChatAccessCache {
         let clock = clock ?? Clock(now)
-        return ChatAccessCache(controlPlane: controlPlane, workspace: workspace, gateStore: gateStore, onRateLimit: { reported.limits.append($0) }, now: { clock.now })
+        return ChatAccessCache(
+            controlPlane: controlPlane, workspace: workspace, gateStore: gateStore,
+            onRateLimit: { reported.limits.append($0) }, onCredits: { reported.credits.append($0) }, now: { clock.now }
+        )
     }
 
     @Test func aSubscribersTokenIsMintedOnceAndReportsItsQuota() async throws {
@@ -235,6 +239,162 @@ struct ChatAccessTests {
         #expect(try await anonymous.get() == "free_2")
         #expect(await plane.calls.count == 2)
         #expect(await plane.calls.allSatisfy { $0.identity == nil })
+    }
+
+    // MARK: - API credits past the hourly limit
+
+    private let resets = "2027-01-15T00:30:00Z"
+    private let billedToCredits = URLQueryItem(name: Constants.API.SessionToken.billingQuery, value: Constants.API.SessionToken.creditsBilling)
+
+    private func atTheLimit(credits: String? = #"{"available":true,"balance_dollars":12.34}"#) -> ControlPlaneAnswer {
+        answer(429, #"{"code":"HOURLY_LIMIT_REACHED","error":"Hourly limit reached","resets_at":"\#(resets)""# + (credits.map { #","credits":\#($0)}"# } ?? "}"))
+    }
+
+    private func paidWithCredits(_ key: String, expiresAt: String) -> ControlPlaneAnswer {
+        answer(200, #"{"key":"\#(key)","expires_at":"\#(expiresAt)","is_free_tier":false,"billing":"credits","rate_limit":{"resets_at":"\#(resets)"},"credits":{"available":true,"balance_dollars":12.34}}"#)
+    }
+
+    private func at(_ time: String) -> Date {
+        ChatAccessCache.date(of: time)!
+    }
+
+    @Test func aConsentAsksForCreditsOnlyUntilTheLimitResets() async throws {
+        let plane = ScriptedControlPlane([
+            atTheLimit(),
+            paidWithCredits("tok_c1", expiresAt: "2027-01-15T00:10:00Z"),
+            paidWithCredits("tok_c2", expiresAt: "2027-01-15T00:20:00Z"),
+            answer(200, #"{"key":"tok_2","expires_at":"2027-01-15T02:00:00Z"}"#),
+        ])
+        let reported = Reported()
+        let clock = Clock(now)
+        let access = cache(plane, workspace: "org_b", reported: reported, clock: clock)
+        _ = await failure { _ = try await access.get(identity: "jwt") }
+        #expect(reported.credits.last == ChatCredits(mode: .offered, until: at(resets), balanceDollars: 12.34))
+
+        try await access.allowCredits(identity: "jwt")
+        #expect(try await access.get(identity: "jwt") == "tok_c1")
+        #expect(reported.credits.last == ChatCredits(mode: .using, until: at(resets), balanceDollars: 12.34))
+        // Renewed before the limit resets, the access is still paid with
+        // API credits; after, the subscription pays again.
+        clock.now = at("2027-01-15T00:06:00Z")
+        #expect(try await access.get(identity: "jwt") == "tok_c2")
+        clock.now = at(resets).addingTimeInterval(1)
+        #expect(try await access.get(identity: "jwt") == "tok_2")
+        #expect(reported.credits.last == .some(nil))
+        let workspace = URLQueryItem(name: Constants.API.SessionToken.workspaceQuery, value: "org_b")
+        #expect(await plane.calls.map(\.query) == [[workspace], [workspace, billedToCredits], [workspace, billedToCredits], [workspace]])
+    }
+
+    /// Access paid with API credits may outlive the hourly limit it was
+    /// minted past, but no new request carries it once the limit resets.
+    @Test func accessPaidWithCreditsIsNotReusedOnceTheLimitResets() async throws {
+        let plane = ScriptedControlPlane([
+            atTheLimit(),
+            paidWithCredits("tok_c", expiresAt: "2027-01-15T00:40:00Z"),
+            answer(200, #"{"key":"tok_2","expires_at":"\#(inAnHour)"}"#),
+        ])
+        let clock = Clock(now)
+        let access = cache(plane, clock: clock)
+        _ = await failure { _ = try await access.get(identity: "jwt") }
+        try await access.allowCredits(identity: "jwt")
+        clock.now = at("2027-01-15T00:29:00Z")
+        #expect(try await access.get(identity: "jwt") == "tok_c")
+        #expect(await plane.calls.count == 2)
+        clock.now = at(resets).addingTimeInterval(1)
+        #expect(try await access.get(identity: "jwt") == "tok_2")
+        #expect(await plane.calls.map(\.query) == [[], [billedToCredits], []])
+    }
+
+    /// Under the limit the control plane mints included access even when
+    /// API credits are allowed, which ends paying with them.
+    @Test func accessMintedWithoutBillingIsTheSubscriptionsAgain() async throws {
+        let plane = ScriptedControlPlane([
+            atTheLimit(),
+            paidWithCredits("tok_c", expiresAt: "2027-01-15T00:10:00Z"),
+            answer(200, #"{"key":"tok_1","expires_at":"\#(inAnHour)"}"#),
+        ])
+        let reported = Reported()
+        let clock = Clock(now)
+        let access = cache(plane, reported: reported, clock: clock)
+        _ = await failure { _ = try await access.get(identity: "jwt") }
+        try await access.allowCredits(identity: "jwt")
+        #expect(reported.credits.last??.mode == .using)
+        #expect(try await access.get(identity: "jwt", refresh: true) == "tok_1")
+        #expect(reported.credits.last == .some(nil))
+        // Included access is kept past the limit the credits were for.
+        clock.now = at(resets).addingTimeInterval(1)
+        #expect(try await access.get(identity: "jwt") == "tok_1")
+        #expect(await plane.calls.count == 3)
+    }
+
+    @Test func withoutACreditsMemberTheHourlyLimitIsAsBefore() async throws {
+        let plane = ScriptedControlPlane([atTheLimit(credits: nil), atTheLimit(credits: nil)])
+        let reported = Reported()
+        let access = cache(plane, reported: reported)
+        let refused = await failure { _ = try await access.get(identity: "jwt") }
+        #expect(refused?.code == HarnessErrorCode.quotaExhausted)
+        #expect(refused?.detail.kind == HarnessQuotaKind.hourly)
+        #expect(reported.credits == [nil])
+        // Nothing was offered, so allowing credits asks for none.
+        let again = await failure { try await access.allowCredits(identity: "jwt") }
+        #expect(again == refused)
+        #expect(await plane.calls.map(\.query) == [[], []])
+    }
+
+    @Test(arguments: [
+        ("spend_limit", ChatCredits.Unavailable.spendLimit),
+        ("insufficient_credits", .insufficientCredits),
+        ("a_later_reason", .inactive),
+    ])
+    func creditsThatCannotPayAreNeverAskedFor(_ reason: String, _ read: ChatCredits.Unavailable) async throws {
+        let plane = ScriptedControlPlane([
+            atTheLimit(credits: #"{"available":false,"reason":"\#(reason)"}"#),
+            atTheLimit(credits: #"{"available":false,"reason":"\#(reason)"}"#),
+        ])
+        let reported = Reported()
+        let access = cache(plane, reported: reported)
+        _ = await failure { _ = try await access.get(identity: "jwt") }
+        #expect(reported.credits == [ChatCredits(mode: .unavailable(read), until: at(resets), balanceDollars: nil)])
+        _ = await failure { try await access.allowCredits(identity: "jwt") }
+        #expect(await plane.calls.map(\.query) == [[], []])
+    }
+
+    /// A reply that ended at the hourly limit has the access minted again,
+    /// though the access held has not expired, so the offer shows.
+    @Test func aReplyEndedAtTheLimitAsksWhetherCreditsCanPay() async throws {
+        let plane = ScriptedControlPlane([
+            answer(200, #"{"key":"tok_1","expires_at":"\#(inAnHour)"}"#),
+            atTheLimit(),
+        ])
+        let reported = Reported()
+        let access = cache(plane, reported: reported)
+        let provider = HarnessCredentialProvider(identity: { _ in "jwt" }, chatAccess: access, anonymousAccess: AnonymousAccessCache(controlPlane: plane))
+        #expect(try await access.get(identity: "jwt") == "tok_1")
+        await provider.renewChatAccess(creditsRanOut: false)
+        #expect(reported.credits.last??.mode == .offered)
+        #expect(await plane.calls.count == 2)
+    }
+
+    /// API credits that ran out end the consent at once, before the limit
+    /// resets: the access they paid for is not reused, and the next is
+    /// minted without them.
+    @Test func creditsThatRanOutEndTheConsent() async throws {
+        let plane = ScriptedControlPlane([
+            atTheLimit(),
+            paidWithCredits("tok_c", expiresAt: "2027-01-15T00:10:00Z"),
+            atTheLimit(credits: #"{"available":false,"reason":"insufficient_credits"}"#),
+        ])
+        let reported = Reported()
+        let access = cache(plane, reported: reported)
+        let provider = HarnessCredentialProvider(identity: { _ in "jwt" }, chatAccess: access, anonymousAccess: AnonymousAccessCache(controlPlane: plane))
+        _ = await failure { _ = try await access.get(identity: "jwt") }
+        try await provider.allowCredits()
+        #expect(try await access.get(identity: "jwt") == "tok_c")
+        await provider.renewChatAccess(creditsRanOut: true)
+        let refused = await failure { _ = try await access.get(identity: "jwt") }
+        #expect(refused?.code == HarnessErrorCode.quotaExhausted)
+        #expect(reported.credits.last == ChatCredits(mode: .unavailable(.insufficientCredits), until: at(resets), balanceDollars: nil))
+        #expect(await plane.calls.map(\.query) == [[], [billedToCredits], []])
     }
 
     private func failure(_ body: () async throws -> Void) async -> HarnessError? {

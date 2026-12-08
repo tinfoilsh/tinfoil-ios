@@ -412,6 +412,11 @@ enum Constants {
             /// for.
             static let workspaceQuery = "org_id"
             static let retryAfterHeader = "Retry-After"
+            /// Asks for chat access paid with API credits past the hourly
+            /// limit, which the user allowed. A chat token minted so says
+            /// it is billed to them.
+            static let billingQuery = "billing"
+            static let creditsBilling = "credits"
         }
 
         /// The organizations whose Tinfoil Chat workspace the user holds a

@@ -84,9 +84,67 @@ enum ControlPlaneQuota {
         return limit
     }
 
+    /// The hourly quota of an account at its limit, which counts no request
+    /// left.
+    static func hourlyLimitReached(of value: Any?, resetsAt: String?) -> HarnessRateLimit {
+        var limit = rateLimit(of: value, kind: .hourly)
+        limit.maxRequests = 0
+        limit.remaining = 0
+        if let resetsAt { limit.resetsAt = resetsAt }
+        return limit
+    }
+
     private static func budget(_ max: Any?, _ used: Any?, _ remaining: Any?) -> Components.Schemas.TokenBudget? {
         guard let max = max as? Int, max > 0, let used = used as? Int, let remaining = remaining as? Int else { return nil }
         return Components.Schemas.TokenBudget(max: max, used: used, remaining: remaining)
+    }
+}
+
+/// Paying for chat with the workspace owner's API credits past the hourly
+/// limit, as the control plane last said of it.
+struct ChatCredits: Equatable, Sendable {
+    /// Why API credits cannot pay now.
+    enum Unavailable: String, Equatable, Sendable {
+        case insufficientCredits = "insufficient_credits"
+        case spendLimit = "spend_limit"
+        case inactive
+        case restricted
+    }
+
+    enum Mode: Equatable, Sendable {
+        /// At the hourly limit, API credits can pay past it.
+        case offered
+        /// At the hourly limit, API credits cannot pay now.
+        case unavailable(Unavailable)
+        /// The chat access held is paid with API credits.
+        case using
+    }
+
+    let mode: Mode
+    /// When the hourly limit resets, which ends the offer, and paying with
+    /// API credits.
+    let until: Date
+    /// The owner's prepaid balance; an invoiced account reports none.
+    let balanceDollars: Double?
+
+    init(mode: Mode, until: Date, balanceDollars: Double?) {
+        self.mode = mode
+        self.until = until
+        self.balanceDollars = balanceDollars
+    }
+
+    /// What a refusal at the hourly limit says of API credits, or nil when
+    /// it says nothing, as where the control plane offers none.
+    init?(offer value: Any?, until: Date?) {
+        guard let raw = value as? [String: Any], let available = raw["available"] as? Bool, let until else { return nil }
+        // A reason this client does not know reads as API billing that is
+        // not active.
+        let reason = (raw["reason"] as? String).flatMap(Unavailable.init(rawValue:)) ?? .inactive
+        self.init(mode: available ? .offered : .unavailable(reason), until: until, balanceDollars: Self.balance(of: raw))
+    }
+
+    static func balance(of value: Any?) -> Double? {
+        (value as? [String: Any])?["balance_dollars"] as? Double
     }
 }
 
@@ -135,6 +193,9 @@ actor ChatAccessCache {
         let key: String
         let expiresAt: Date
         let kind: RateLimitKind
+        /// For access paid with API credits, when the hourly limit it was
+        /// minted past resets, after which no new request carries it.
+        let creditsUntil: Date?
     }
 
     private let controlPlane: ControlPlaneTransport
@@ -142,7 +203,14 @@ actor ChatAccessCache {
     /// personal workspace.
     private let workspace: String?
     private let onRateLimit: @Sendable (HarnessRateLimit) -> Void
+    private let onCredits: @Sendable (ChatCredits?) -> Void
     private let now: @Sendable () -> Date
+    /// When the hourly limit API credits were last offered past resets.
+    private var creditsOffered: Date?
+    /// The user allowed API credits to pay for chat until this time, when
+    /// the hourly limit they were offered past resets. It is kept only in
+    /// memory, for this workspace.
+    private var creditsConsent: Date?
     private var cached: Credential?
     private var pending: Task<Credential, Error>?
     private var generation = 0
@@ -163,12 +231,14 @@ actor ChatAccessCache {
         workspace: String? = nil,
         gateStore: WorkspaceTokenStore? = nil,
         onRateLimit: @escaping @Sendable (HarnessRateLimit) -> Void,
+        onCredits: @escaping @Sendable (ChatCredits?) -> Void = { _ in },
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.controlPlane = controlPlane
         self.workspace = workspace
         self.gateStore = gateStore
         self.onRateLimit = onRateLimit
+        self.onCredits = onCredits
         self.now = now
         gate = workspace == nil ? nil : gateStore?.load()
     }
@@ -195,6 +265,7 @@ actor ChatAccessCache {
     /// at once when refreshing. A transient failure to mint keeps the access
     /// held while it lasts.
     func get(identity: String, refresh: Bool = false) async throws -> String {
+        endCreditsAtReset()
         if !refresh, let cached, cached.expiresAt.addingTimeInterval(-Constants.Harness.ChatAccess.renewBeforeExpirySeconds) > now() {
             return cached.key
         }
@@ -222,6 +293,38 @@ actor ChatAccessCache {
         refused = nil
     }
 
+    /// Mints the access again at once, forgetting any refusal, as after a
+    /// reply ended at the hourly limit.
+    @discardableResult
+    func renew(identity: String) async throws -> String {
+        refused = nil
+        return try await get(identity: identity, refresh: true)
+    }
+
+    /// The user allowed API credits to pay for chat until the hourly limit
+    /// they were offered past resets, and the access is minted again. A
+    /// mint already asked for without the consent is superseded.
+    func allowCredits(identity: String) async throws {
+        if let creditsOffered, creditsOffered > now() { creditsConsent = creditsOffered }
+        reset()
+        try await renew(identity: identity)
+    }
+
+    /// The API credits paying for chat can pay no more: the consent to them
+    /// goes, and the access they paid for with it.
+    func creditsRanOut() {
+        creditsConsent = nil
+        if cached?.creditsUntil != nil { cached = nil }
+        onCredits(nil)
+    }
+
+    /// Chat paid with API credits ends as the hourly limit resets: the
+    /// consent goes, and new requests carry access minted without it.
+    private func endCreditsAtReset() {
+        if let creditsConsent, creditsConsent <= now() { self.creditsConsent = nil }
+        if let until = cached?.creditsUntil, until <= now() { cached = nil }
+    }
+
     private func usableAfterFailure(_ cause: Error) -> String? {
         let transient: Bool
         if let harnessError = cause as? HarnessError {
@@ -237,8 +340,11 @@ actor ChatAccessCache {
 
     private func mint(identity: String, generation: Int) async throws -> Credential {
         if let workspace, !ChatWorkspace.isOrganizationId(workspace) { throw HarnessError.invalidWorkspace }
-        let query = workspace.map { [URLQueryItem(name: Constants.API.SessionToken.workspaceQuery, value: $0)] } ?? []
-        var answer = try await controlPlane.get(Constants.API.SessionToken.chatPath, query: query, identity: identity)
+        let sessionToken = Constants.API.SessionToken.self
+        var query = workspace.map { [URLQueryItem(name: sessionToken.workspaceQuery, value: $0)] } ?? []
+        let consent = creditsConsent.flatMap { $0 > now() ? $0 : nil }
+        if consent != nil { query.append(URLQueryItem(name: sessionToken.billingQuery, value: sessionToken.creditsBilling)) }
+        var answer = try await controlPlane.get(sessionToken.chatPath, query: query, identity: identity)
         try superseded(generation)
         var kind = RateLimitKind.hourly
         // Only a missing subscription falls back to the free key: a capped or
@@ -259,9 +365,22 @@ actor ChatAccessCache {
               let expiresAt = (value["expires_at"] as? String).flatMap(Self.date(of:)), expiresAt > now() else {
             throw HarnessError(code: HarnessErrorCode.upstreamRefused, message: "Tinfoil returned invalid chat access. Please try again.", action: .retry)
         }
-        onRateLimit(value["rate_limit"].map { ControlPlaneQuota.rateLimit(of: $0, kind: kind) } ?? HarnessRateLimit(kind: nil))
+        // Access paid with API credits is only ever minted at the hourly
+        // limit; any other is the subscription's again.
+        var creditsUntil: Date?
+        if kind == .hourly, value["billing"] as? String == sessionToken.creditsBilling {
+            let limit = ControlPlaneQuota.hourlyLimitReached(of: value["rate_limit"], resetsAt: nil)
+            let until = limit.resetsAt.flatMap(Self.date(of:)) ?? consent ?? expiresAt
+            creditsUntil = until
+            onRateLimit(limit)
+            onCredits(ChatCredits(mode: .using, until: until, balanceDollars: ChatCredits.balance(of: value["credits"])))
+        } else {
+            onRateLimit(value["rate_limit"].map { ControlPlaneQuota.rateLimit(of: $0, kind: kind) } ?? HarnessRateLimit(kind: nil))
+            onCredits(nil)
+        }
         refused = nil
-        let credential = Credential(key: key, expiresAt: expiresAt, kind: kind)
+        creditsOffered = nil
+        let credential = Credential(key: key, expiresAt: expiresAt, kind: kind, creditsUntil: creditsUntil)
         cached = credential
         setGate(key)
         return credential
@@ -298,11 +417,11 @@ actor ChatAccessCache {
         let error: HarnessError
         if answer.status == access.tooManyRequestsStatus, value["code"] as? String == Constants.API.ErrorCode.hourlyLimitReached {
             let resetsAt = (value["resets_at"] as? String) ?? ((value["rate_limit"] as? [String: Any])?["resets_at"] as? String)
-            var rateLimit = ControlPlaneQuota.rateLimit(of: value["rate_limit"], kind: .hourly)
-            rateLimit.maxRequests = 0
-            rateLimit.remaining = 0
-            if let resetsAt { rateLimit.resetsAt = resetsAt }
+            let rateLimit = ControlPlaneQuota.hourlyLimitReached(of: value["rate_limit"], resetsAt: resetsAt)
             onRateLimit(rateLimit)
+            let credits = ChatCredits(offer: value["credits"], until: resetsAt.flatMap(Self.date(of:)))
+            creditsOffered = credits?.mode == .offered ? credits?.until : nil
+            onCredits(credits)
             error = HarnessError(HarnessErrorBody(
                 code: HarnessErrorCode.quotaExhausted,
                 message: (value["error"] as? String) ?? "You have reached your \(Constants.RateLimit.usageWindow) usage limit.",
@@ -472,5 +591,22 @@ final class HarnessCredentialProvider: HarnessCredentials {
     /// changed.
     func resetChatAccess() async {
         await chatAccess.reset()
+    }
+
+    /// The user allowed API credits to pay for chat until the hourly limit
+    /// resets: the account's chat access is minted again, paid with them.
+    func allowCredits() async throws {
+        guard let identity = try await identityProvider(false) else { throw HarnessError.unauthenticated }
+        try await chatAccess.allowCredits(identity: identity)
+    }
+
+    /// Mints the account's chat access again now, as after a reply ended at
+    /// the hourly limit, so what the control plane says of API credits
+    /// shows. Once the API credits paying for chat ran out, the consent to
+    /// them goes first. A refusal shows as the quota it reports.
+    func renewChatAccess(creditsRanOut: Bool) async {
+        if creditsRanOut { await chatAccess.creditsRanOut() }
+        guard let identity = try? await identityProvider(false) else { return }
+        _ = try? await chatAccess.renew(identity: identity)
     }
 }
