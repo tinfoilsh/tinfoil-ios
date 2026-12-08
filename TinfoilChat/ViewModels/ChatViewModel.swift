@@ -1482,7 +1482,7 @@ class ChatViewModel: ObservableObject {
 
     /// The chat lists as built from their inputs.
     private struct ListedChats {
-        let inputs: ChatListInputs
+        var inputs: ChatListInputs
         let chats: [Chat]
         let cloudSummaries: [ChatListSummary]
         let localSummaries: [ChatListSummary]
@@ -1493,7 +1493,15 @@ class ChatViewModel: ObservableObject {
     private var listedChats: ListedChats? {
         guard let session else { return nil }
         let inputs = ChatListInputs(session, hasChatAccess: hasChatAccess)
-        if let shownChats, shownChats.inputs == inputs { return shownChats }
+        if var shownChats, shownChats.inputs == inputs {
+            // A list loaded again with the same chats holds them in arrays of
+            // its own. Keeping those makes the next check compare the arrays
+            // by identity, at once, rather than chat by chat, which the
+            // sidebar would do for each row it draws.
+            shownChats.inputs = inputs
+            self.shownChats = shownChats
+            return shownChats
+        }
         let chats = buildChats(session)
         let listed = ListedChats(
             inputs: inputs,
