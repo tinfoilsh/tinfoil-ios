@@ -689,6 +689,11 @@ enum Constants {
         /// Once the finger lifts, the sidebar settles open when it would
         /// coast further open than this share of the way.
         static let settleOpenFraction: CGFloat = 0.5
+        /// While a drag moves the sidebar, the toolbar shows it open once
+        /// it is this share of the way past halfway, and closed again once
+        /// it is this share short of it, so a finger lingering near halfway
+        /// does not switch the toolbar back and forth.
+        static let toolbarSwitchMargin: CGFloat = 0.1
         /// The sidebar coasts as a scroll view does at its normal pace,
         /// keeping this share of its speed each millisecond.
         static let coastDecelerationRate: CGFloat = 0.998

@@ -29,6 +29,29 @@ struct SidebarDragTests {
         #expect(!SidebarDrag.begins(translation: .zero, velocity: CGPoint(x: 40, y: Self.flick), sidebarIsOpen: false))
     }
 
+    /// A finger lingering near halfway moves back and forth by a few
+    /// points: the toolbar changes once, when the sidebar is clearly past
+    /// halfway, and back only once it is clearly short of it.
+    @Test func theToolbarChangesOnceForAFingerWaveringNearHalfway() {
+        var showingOpen = false
+        var changes = 0
+        for translation: CGFloat in [120, 160, 140, 165, 145, 200, 170, 140, 155, 130, 160, 100, 140] {
+            let showsOpen = Self.opening.toolbarShowsOpen(translation: translation, showingOpen: showingOpen)
+            if showsOpen != showingOpen { changes += 1 }
+            showingOpen = showsOpen
+        }
+        // Open past 180 of 300, then closed below 120 of 300.
+        #expect(changes == 2)
+        #expect(!showingOpen)
+    }
+
+    @Test func aClosingDragChangesTheToolbarAsAnOpeningOneDoes() {
+        #expect(Self.closing.toolbarShowsOpen(translation: -140, showingOpen: true))
+        #expect(!Self.closing.toolbarShowsOpen(translation: -200, showingOpen: true))
+        #expect(!Self.closing.toolbarShowsOpen(translation: -140, showingOpen: false))
+        #expect(Self.closing.toolbarShowsOpen(translation: -100, showingOpen: false))
+    }
+
     @Test func theSidebarFollowsTheFingerAsFarAsOpenOrClosed() {
         #expect(Self.opening.offset(translation: 80) == 80)
         #expect(Self.opening.offset(translation: -40) == 0)

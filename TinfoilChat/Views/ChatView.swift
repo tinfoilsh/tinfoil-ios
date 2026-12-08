@@ -32,9 +32,9 @@ struct ChatContainer: View {
     @State private var dragOffset: CGFloat = 0
     /// The drag moving the sidebar, while the finger is down.
     @State private var sidebarDrag: SidebarDrag?
-    /// Whether the sidebar a drag moves would settle open if the finger
-    /// lifted now, while the drag lasts.
-    @State private var sidebarDragHeadsOpen: Bool?
+    /// Whether the toolbar shows the sidebar a drag moves as open, while
+    /// the drag lasts.
+    @State private var draggedSidebarShownOpen: Bool?
     @State private var showAuthView = false
     @State private var lastBackgroundTime: Date?
     @State private var showPremiumModal = false
@@ -151,11 +151,12 @@ struct ChatContainer: View {
     }
 
     /// The sidebar as the toolbar shows it: while a drag moves the sidebar,
-    /// where it would settle if the finger lifted now, so the toolbar's
-    /// buttons change during the drag. In a vertical bar the system draws
-    /// them and only animates one set into the next, never part way.
+    /// open once the drag has taken it clearly past halfway, so the
+    /// toolbar's buttons change during the drag. In a vertical bar the
+    /// system draws them and only animates one set into the next, never
+    /// part way.
     private var toolbarSidebarOpen: Bool {
-        sidebarDragHeadsOpen ?? isSidebarOpen
+        draggedSidebarShownOpen ?? isSidebarOpen
     }
 
     /// The sidebar is on screen while open and while dragged open.
@@ -341,16 +342,16 @@ struct ChatContainer: View {
                         travel: sidebarTravel(leadingInset: geometry.safeAreaInsets.leading),
                         startsOpen: isSidebarOpen
                     )
-                    sidebarDragHeadsOpen = isSidebarOpen
+                    draggedSidebarShownOpen = isSidebarOpen
                     HapticFeedback.prepare(.sidebarSettled)
                 },
-                onChanged: { translation, velocity in
+                onChanged: { translation in
                     guard let sidebarDrag else { return }
                     dragOffset = sidebarDrag.offset(translation: translation)
-                    let headsOpen = sidebarDrag.endsOpen(translation: translation, velocity: velocity)
-                    if headsOpen != sidebarDragHeadsOpen {
+                    let showsOpen = sidebarDrag.toolbarShowsOpen(translation: translation, showingOpen: toolbarSidebarOpen)
+                    if showsOpen != toolbarSidebarOpen {
                         withAnimation(.snappy) {
-                            sidebarDragHeadsOpen = headsOpen
+                            draggedSidebarShownOpen = showsOpen
                         }
                     }
                 },
@@ -923,7 +924,7 @@ struct ChatContainer: View {
         withTransaction(transaction) {
             isSidebarOpen = opens
             dragOffset = 0
-            sidebarDragHeadsOpen = nil
+            draggedSidebarShownOpen = nil
         }
         guard opens != drag.startsOpen else { return }
         HapticFeedback.trigger(.sidebarSettled)
