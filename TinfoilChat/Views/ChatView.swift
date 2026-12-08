@@ -853,10 +853,12 @@ struct ChatContainer: View {
         // 3. User is authenticated (to avoid issues with unauthenticated state)
         // 4. No reply is still running in it, as a long research may be
         // 5. No notification the user tapped to return asked for a chat
+        // 6. No message in it still waits for its files to upload
         if timeSinceBackground > backgroundTimeThreshold && 
            !viewModel.messages.isEmpty && 
            authManager.isAuthenticated &&
            !viewModel.openChatHasLiveRun &&
+           viewModel.heldMessage == nil &&
            !AppIntentCoordinator.shared.requestedChat(since: lastBackgroundTime) {
             viewModel.createNewChat()
             messageText = ""

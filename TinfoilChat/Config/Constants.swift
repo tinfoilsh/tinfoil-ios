@@ -256,6 +256,8 @@ enum Constants {
         static let compactingChat = "Compacting chat"
         static let chatCompacted = "Chat compacted"
         static let compactionFailed = "Chat could not be compacted"
+        static let messageWaitsForUploads = "Message will send when its files finish uploading"
+        static let heldMessageReturned = "Message not sent. It is back in the message field."
 
         /// Name of the VoiceOver custom rotor used to jump between messages
         /// in the conversation pane.
@@ -1080,6 +1082,13 @@ enum Constants {
         static let previewMaxLength = 240
         static let previewLineLimit = 2
         static let imageThumbnailSize: CGFloat = 48
+        /// What a message sent while its files were still uploading says
+        /// while it waits for them.
+        static let waitingForUploadsLabel = "Sends when uploads finish"
+        static let uploadingAttachmentLabel = "Uploading"
+        /// Between a message that came back to the composer unsent and what
+        /// the user typed after it.
+        static let returnedDraftSeparator = "\n\n"
     }
 
     enum Quote {
@@ -1114,6 +1123,8 @@ enum Constants {
         static let messageThumbnailColumns: Int = 3
         static let supportedDocumentExtensions = SharedImportConfiguration.supportedDocumentExtensions
         static let defaultImageMimeType = "image/jpeg"
+        /// Why the composer will not send while it holds a file that failed.
+        static let failedNotice = "Remove failed files to send your message"
     }
 
     /// Tiles that stand in for a file: an image thumbnail, a miniature

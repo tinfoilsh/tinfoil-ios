@@ -135,6 +135,10 @@ private final class RecordingSharedImportReceiver: SharedImportAttachmentReceivi
     var batches: [SharedImportAttachmentBatch] = []
     var documents: [Document] = []
 
+    var sharedImportRequestIDs: Set<UUID> {
+        Set(pendingAttachments.compactMap(\.sharedImportRequestID))
+    }
+
     func addSharedImportAttachments(_ batch: SharedImportAttachmentBatch) {
         batches.append(batch)
         for admission in batch.admissions {

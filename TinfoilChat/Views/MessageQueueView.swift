@@ -4,8 +4,9 @@
 //
 //  Copyright © 2025 Tinfoil. All rights reserved.
 //
-//  Shows messages queued while the assistant is responding, above the
-//  input area. Mirrors the webapp's MessageQueue component.
+//  Shows messages queued while the assistant is responding, and one waiting
+//  for its files to upload, above the input area. Mirrors the webapp's
+//  MessageQueue component.
 
 import SwiftUI
 import TinfoilIcons
@@ -73,8 +74,26 @@ private struct QueuedMessageRow: View {
         HStack(spacing: 6) {
             ForEach(imageAttachments) { attachment in
                 QueuedImageThumbnail(attachment: attachment, isDarkMode: isDarkMode)
+                    .overlay {
+                        if isUploading(attachment) {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(attachmentAccessibilityLabel(attachment))
             }
         }
+    }
+
+    /// A file of a message waiting for its files that has not uploaded yet.
+    private func isUploading(_ attachment: Attachment) -> Bool {
+        item.waitsForUploads && attachment.processingState != .completed
+    }
+
+    private func attachmentAccessibilityLabel(_ attachment: Attachment) -> String {
+        guard isUploading(attachment) else { return attachment.fileName }
+        return "\(attachment.fileName), \(Constants.MessageQueue.uploadingAttachmentLabel)"
     }
 
     var body: some View {
@@ -96,14 +115,21 @@ private struct QueuedMessageRow: View {
                 }
                 ForEach(namedAttachments) { attachment in
                     HStack(spacing: 4) {
-                        Image(tinfoil: .document)
-                            .font(.system(size: 11))
+                        if isUploading(attachment) {
+                            ProgressView()
+                                .controlSize(.mini)
+                        } else {
+                            Image(tinfoil: .document)
+                                .font(.system(size: 11))
+                        }
                         Text(attachment.fileName)
                             .font(.system(size: 12))
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
                     .foregroundColor(.secondary)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(attachmentAccessibilityLabel(attachment))
                 }
                 // The quote a message is sent with is listed too, so what
                 // was queued stays verifiable.
@@ -125,6 +151,17 @@ private struct QueuedMessageRow: View {
                         .font(.system(size: 14))
                         .foregroundColor(.secondary)
                         .lineLimit(Constants.MessageQueue.previewLineLimit)
+                }
+                if item.waitsForUploads {
+                    HStack(spacing: 4) {
+                        ProgressView()
+                            .controlSize(.mini)
+                        Text(Constants.MessageQueue.waitingForUploadsLabel)
+                            .font(.system(size: 12))
+                    }
+                    .foregroundColor(.secondary)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Constants.MessageQueue.waitingForUploadsLabel)
                 }
             }
 

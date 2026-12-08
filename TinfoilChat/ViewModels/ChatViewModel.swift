@@ -158,7 +158,11 @@ class ChatViewModel: ObservableObject {
     /// The account's use of the chat service, made anew as the account
     /// changes: a signed-out caller has one too.
     @Published var session: ChatSession? {
-        didSet { sessionGeneration += 1 }
+        didSet {
+            sessionGeneration += 1
+            // A message held for the session before is not sent through another.
+            checkHeldMessage()
+        }
     }
     private var sessionCancellables: Set<AnyCancellable> = []
 
@@ -310,6 +314,16 @@ class ChatViewModel: ObservableObject {
     /// The attachments the chat service converted, by the pending
     /// attachment they stand for, which the next turn sends.
     var uploadedAttachments: [String: Components.Schemas.Attachment] = [:]
+    /// A message sent while some of its files were still uploading, which
+    /// waits for them on this device.
+    @Published var heldMessage: HeldMessage?
+    var heldMessageWatch: AnyCancellable?
+    /// The look at the held message that is due; the one that sends it runs
+    /// on through the turn, so it is never canceled.
+    var heldMessageCheck: Task<Void, Never>?
+    /// The text of a held message that came back to the composer unsent,
+    /// until the composer takes it.
+    @Published var returnedDraft: String?
     /// The attachment of the open chat whose file, as it was uploaded, is
     /// downloading, and the file once saved for the share sheet.
     @Published var downloadingAttachmentId: String?
@@ -459,6 +473,15 @@ class ChatViewModel: ObservableObject {
             .sink { [weak self] _ in self?.retryClientSetupIfFailed() }
             .store(in: &cancellables)
     }
+
+    #if DEBUG
+    /// A view model over a session opened for it, as a test opens one,
+    /// rather than one it opens for the account.
+    init(session: ChatSession) {
+        currentModel = ModelType.auto
+        self.session = session
+    }
+    #endif
 
     deinit {
         observers.forEach(NotificationCenter.default.removeObserver)
@@ -1274,8 +1297,10 @@ class ChatViewModel: ObservableObject {
             && account?.session?.features.additionalProperties["speech"] == true && isVerified
     }
 
+    /// The messages waiting to be sent: one held for its files first, as it
+    /// goes first, then those queued behind the running reply.
     var queuedMessages: [QueuedMessage] {
-        (session?.state.snapshot.queue ?? []).map(ChatViewMapping.queuedMessage)
+        heldQueuedMessages + (session?.state.snapshot.queue ?? []).map(ChatViewMapping.queuedMessage)
     }
 
     var isMessageQueueFull: Bool {
@@ -1952,13 +1977,19 @@ class ChatViewModel: ObservableObject {
         guard let session, canGenerateInCurrentChat else { return false }
         let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !content.isEmpty || pendingQuote != nil || !pendingAttachments.isEmpty else { return false }
-        guard attachmentsAreReadyToSend(pendingAttachments) else { return false }
+        guard attachmentsCanBeSent(pendingAttachments) else { return false }
+        // A message waiting for its files goes before any sent after it.
+        guard heldMessage == nil else { return false }
         // A message the chat cannot take now stays in the composer.
         guard session.acceptsTurn else { return false }
         if session.running, isMessageQueueFull { return false }
         if needsUpgradeToSend {
             showRateLimitPaywall = true
             return false
+        }
+        guard attachmentsAreReadyToSend(pendingAttachments) else {
+            holdMessage(content, options: turnOptions, in: session)
+            return true
         }
         let sent = pendingAttachments.compactMap { uploadedAttachments[$0.id] }.map(SentAttachment.uploaded)
         let acknowledged = pendingAttachments
@@ -2036,12 +2067,14 @@ class ChatViewModel: ObservableObject {
     }
 
     func removeQueuedMessage(id: String) {
+        if heldMessage?.id == id { return discardHeldMessage() }
         guard let session else { return }
         Task { do { try await session.removeQueued(id) } catch { reportActionFailure("Couldn't Remove Message", error) } }
     }
 
+    /// A message held for its files goes only once they have uploaded.
     func sendQueuedMessageNow(id: String) {
-        guard let session else { return }
+        guard let session, heldMessage?.id != id else { return }
         Task { do { try await session.sendQueued(id) } catch { reportActionFailure("Couldn't Send Message", error) } }
     }
 
@@ -2100,7 +2133,10 @@ class ChatViewModel: ObservableObject {
     }
 
     func beginMessageEdit(at messageIndex: Int) {
-        guard let edit = MessageEditSessionTransition.begin(chatId: currentChat?.id, messages: messages, messageIndex: messageIndex, canUseActions: canUseCurrentChatActions, isLoading: isOpeningChat) else { return }
+        // The chat is not rewound under a message waiting to be sent at its
+        // end.
+        guard heldMessage == nil,
+              let edit = MessageEditSessionTransition.begin(chatId: currentChat?.id, messages: messages, messageIndex: messageIndex, canUseActions: canUseCurrentChatActions, isLoading: isOpeningChat) else { return }
         clearPendingAttachments()
         removePendingQuote()
         messageEditSession = edit

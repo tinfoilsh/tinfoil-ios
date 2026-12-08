@@ -327,24 +327,30 @@ struct GenUIToolCall: Equatable, Identifiable {
 }
 
 /// A user message submitted while the assistant was busy, held until the
-/// current response finishes. Mirrors the webapp's `QueuedMessage`.
+/// current response finishes, or one held until its files finish
+/// uploading. Mirrors the webapp's `QueuedMessage`.
 struct QueuedMessage: Identifiable, Equatable {
     let id: String
     let text: String
     /// The text of a reply the message is sent with as its quote.
     let quote: String?
     let attachments: [Attachment]
+    /// The message waits on this device for its attachments to finish
+    /// uploading before it is sent.
+    let waitsForUploads: Bool
 
     init(
         id: String = UUID().uuidString.lowercased(),
         text: String,
         quote: String? = nil,
-        attachments: [Attachment] = []
+        attachments: [Attachment] = [],
+        waitsForUploads: Bool = false
     ) {
         self.id = id
         self.text = text
         self.quote = quote
         self.attachments = attachments
+        self.waitsForUploads = waitsForUploads
     }
 }
 

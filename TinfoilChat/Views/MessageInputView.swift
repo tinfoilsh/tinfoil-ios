@@ -198,12 +198,13 @@ struct MessageInputView: View {
             && viewModel.pendingAttachments.isEmpty
     }
 
-    /// A draft that can actually be sent or queued right now: attachments
-    /// all processed, plus either non-whitespace text or at least one
-    /// attachment. Matches `sendMessage`'s own guards so the button never
-    /// offers a send that would be rejected.
+    /// A draft that can actually be sent or queued right now: no attachment
+    /// failed and no earlier message waits for its files, plus either
+    /// non-whitespace text or at least one attachment. Matches
+    /// `sendMessage`'s own guards so the button never offers a send that
+    /// would be rejected.
     private var hasSubmittableContent: Bool {
-        guard attachmentsAreReadyToSend(viewModel.pendingAttachments) else { return false }
+        guard attachmentsCanBeSent(viewModel.pendingAttachments), viewModel.heldMessage == nil else { return false }
         return messageTextHasNonWhitespace
             // A quote alone is enough to send, as in the webapp.
             || viewModel.pendingQuote != nil
@@ -266,9 +267,10 @@ struct MessageInputView: View {
     }
 
     /// The send action greys out while a draft can't be dispatched because
-    /// an attachment is still processing, or while a recording is still
-    /// capturing or transcribing text that belongs in the draft; voice
-    /// greys out while a recording is being transcribed.
+    /// an attachment failed or an earlier message still waits for its files,
+    /// or while a recording is still capturing or transcribing text that
+    /// belongs in the draft; voice greys out while a recording is being
+    /// transcribed.
     private var isTrailingActionDisabled: Bool {
         if trailingAction == .voice && showsRecordingState {
             return isTranscribingAudio
@@ -281,7 +283,8 @@ struct MessageInputView: View {
         switch trailingAction {
         case .voice: return isTranscribingAudio
         case .send:
-            return !attachmentsAreReadyToSend(viewModel.pendingAttachments)
+            return !attachmentsCanBeSent(viewModel.pendingAttachments)
+                || viewModel.heldMessage != nil
                 || showsRecordingState
                 || isTranscribingAudio
         case .stop: return false
@@ -350,9 +353,16 @@ struct MessageInputView: View {
                 messageTextHasNonWhitespace = hasNonWhitespaceContent(messageText)
                 handleMessageEditSessionChange(viewModel.messageEditSession)
                 insertDictatedText()
+                insertReturnedDraft()
             }
             .onChange(of: messageText) { _, newValue in
                 messageTextHasNonWhitespace = hasNonWhitespaceContent(newValue)
+            }
+            .onChange(of: viewModel.returnedDraft) { _, _ in
+                insertReturnedDraft()
+            }
+            .onChange(of: viewModel.navigationRequest) { _, _ in
+                insertReturnedDraft()
             }
             .onChange(of: viewModel.dictationReadyChatIds) { _, _ in
                 insertDictatedText()
@@ -1283,6 +1293,15 @@ struct MessageInputView: View {
             }
         }
         messageTextHasNonWhitespace = hasNonWhitespaceContent(messageText)
+    }
+
+    /// A message that waited for its files and was not sent comes back to
+    /// the composer, ahead of what was typed since.
+    private func insertReturnedDraft() {
+        guard let returned = viewModel.takeReturnedDraft() else { return }
+        let draft = composerDraft(returning: returned, before: messageText)
+        editorHandle.replaceDraft(draft)
+        messageText = draft
     }
 
     private func processDocumentScan() {

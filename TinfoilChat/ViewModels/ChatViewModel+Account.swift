@@ -183,6 +183,7 @@ extension ChatViewModel {
         cancelMessageEdit()
         cancelAudioRecording()
         clearPendingAttachments()
+        returnedDraft = nil
         clearProjectState()
     }
 

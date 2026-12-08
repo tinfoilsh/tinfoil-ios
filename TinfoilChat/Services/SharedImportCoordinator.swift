@@ -13,7 +13,8 @@ struct SharedImportAttachmentBatch {
 
 @MainActor
 protocol SharedImportAttachmentReceiving: AnyObject {
-    var pendingAttachments: [Attachment] { get }
+    /// The share-inbox requests whose files the receiver already holds.
+    var sharedImportRequestIDs: Set<UUID> { get }
     func addSharedImportAttachments(_ batch: SharedImportAttachmentBatch)
 }
 
@@ -38,9 +39,7 @@ final class SharedImportCoordinator {
     func importPendingAttachments(into receiver: SharedImportAttachmentReceiving) {
         guard let store = try? storeProvider() else { return }
 
-        let importedRequestIDs = Set(
-            receiver.pendingAttachments.compactMap(\.sharedImportRequestID)
-        )
+        let importedRequestIDs = receiver.sharedImportRequestIDs
         var admissions: [SharedImportAttachmentBatch.Admission] = []
         for request in store.pendingRequests() where !importedRequestIDs.contains(request.id) {
             do {
