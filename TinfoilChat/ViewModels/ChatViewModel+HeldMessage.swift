@@ -44,22 +44,25 @@ extension ChatViewModel {
         )
         // The chat may be left, or become able to take the message, at any
         // change of the session; each is looked at once it has applied.
-        heldMessageWatch = session.objectWillChange.sink { [weak self] _ in self?.checkHeldMessageLater() }
+        heldMessageWatch = session.objectWillChange.sink { [weak self] _ in self?.checkHeldMessage() }
         AccessibilityAnnouncer.announce(Constants.Accessibility.messageWaitsForUploads)
     }
 
-    private func checkHeldMessageLater() {
-        guard heldMessageCheck == nil else { return }
+    /// Looks at the held message again once the change under way has
+    /// applied.
+    func checkHeldMessage() {
+        guard heldMessage != nil, heldMessageCheck == nil else { return }
         heldMessageCheck = Task { [weak self] in
             self?.heldMessageCheck = nil
-            self?.advanceHeldMessage()
+            await self?.advanceHeldMessage()
         }
     }
 
     /// Sends the held message once all its files have uploaded and its chat
-    /// takes a turn. It goes back to the composer instead when one of its
-    /// files fails, or once its chat is no longer the one open.
-    func advanceHeldMessage() {
+    /// takes a turn, in the same step that finds that chat still open, so it
+    /// cannot reach another. It goes back to the composer instead when one of
+    /// its files fails, or once its chat is no longer the one open.
+    private func advanceHeldMessage() async {
         guard let held = heldMessage else { return }
         guard let session, session === held.session, held.isInItsChat(), attachmentsCanBeSent(held.attachments) else {
             returnHeldMessage()
@@ -75,7 +78,7 @@ extension ChatViewModel {
         forget(held.attachments)
         acknowledgeSharedImports(in: held.attachments)
         let fields = TurnFields(kind: .send, content: held.content, quote: held.quote, attachments: sent.isEmpty ? nil : sent, options: held.options)
-        Task { await session.send(fields) }
+        await session.send(fields)
     }
 
     /// Puts the held message back in the composer, unsent, ahead of what the
@@ -108,8 +111,6 @@ extension ChatViewModel {
     private func clearHeldMessage() {
         heldMessage = nil
         heldMessageWatch = nil
-        heldMessageCheck?.cancel()
-        heldMessageCheck = nil
     }
 
     private func forget(_ attachments: [Attachment]) {
@@ -150,7 +151,7 @@ extension ChatViewModel {
             pendingAttachments[index] = attachment
         } else if let index = heldMessage?.attachments.firstIndex(where: { $0.id == attachment.id }) {
             heldMessage?.attachments[index] = attachment
-            advanceHeldMessage()
+            checkHeldMessage()
         }
     }
 

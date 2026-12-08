@@ -161,7 +161,7 @@ class ChatViewModel: ObservableObject {
         didSet {
             sessionGeneration += 1
             // A message held for the session before is not sent through another.
-            advanceHeldMessage()
+            checkHeldMessage()
         }
     }
     private var sessionCancellables: Set<AnyCancellable> = []
@@ -318,6 +318,8 @@ class ChatViewModel: ObservableObject {
     /// waits for them on this device.
     @Published var heldMessage: HeldMessage?
     var heldMessageWatch: AnyCancellable?
+    /// The look at the held message that is due; the one that sends it runs
+    /// on through the turn, so it is never canceled.
     var heldMessageCheck: Task<Void, Never>?
     /// The text of a held message that came back to the composer unsent,
     /// until the composer takes it.
