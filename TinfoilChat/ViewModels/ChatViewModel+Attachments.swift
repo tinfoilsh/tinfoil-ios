@@ -66,10 +66,8 @@ extension ChatViewModel {
                 attachment.description = uploaded.description
                 attachment.fileSize = Int64(uploaded.size ?? file.data.count)
                 attachment.processingState = .completed
-                if let index = pendingAttachments.firstIndex(where: { $0.id == attachmentId }) {
-                    pendingAttachments[index] = attachment
-                }
                 if let thumbnail = uploaded.thumbnail { pendingImageThumbnails[attachmentId] = thumbnail }
+                updateProcessedAttachment(attachment)
             } catch {
                 // A row the user removed is gone; one whose upload the
                 // account's change stopped shows as failed.
@@ -77,16 +75,14 @@ extension ChatViewModel {
                 let error = error is CancellationError ? Self.uploadInterrupted : error
                 let failure = ManagedFileError(fileName: fileName, error: error)
                 if let onProcessingFailure {
-                    pendingAttachments.removeAll { $0.id == attachmentId }
+                    dropFailedAttachment(id: attachmentId)
                     pendingImageThumbnails.removeValue(forKey: attachmentId)
                     guard attachmentErrorPublicationFence.accepts(errorPublicationGeneration) else { return }
                     onProcessingFailure(failure)
                     return
                 }
                 attachment.processingState = .failed
-                if let index = pendingAttachments.firstIndex(where: { $0.id == attachmentId }) {
-                    pendingAttachments[index] = attachment
-                }
+                updateProcessedAttachment(attachment)
                 guard attachmentErrorPublicationFence.accepts(errorPublicationGeneration) else { return }
                 if let onFailedRow {
                     onFailedRow(failure)
@@ -316,6 +312,7 @@ extension ChatViewModel {
     }
 
     func clearPendingAttachments(acknowledgeSharedImports: Bool = true) {
+        discardHeldMessage()
         attachmentProcessingStore.cancelAll()
         let removed = pendingAttachments
         pendingAttachments.removeAll()

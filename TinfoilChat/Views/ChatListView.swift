@@ -181,7 +181,8 @@ struct ChatListView: View {
 
                     PromptSuggestionsBar(
                         viewModel: viewModel,
-                        questions: composerHasDraft ? [] : suggestedQuestions,
+                        // None is sent while a message waits for its files.
+                        questions: composerHasDraft || viewModel.heldMessage != nil ? [] : suggestedQuestions,
                         onOpenLibrary: { showPromptLibrary = true }
                     )
                     .transition(.opacity)

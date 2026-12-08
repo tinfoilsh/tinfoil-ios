@@ -107,7 +107,7 @@ struct MessageRowContext: Equatable {
         canGenerateInCurrentChat = viewModel.canGenerateInCurrentChat
         isChatLoading = viewModel.isLoading
         isEditingMessage = viewModel.messageEditSession != nil
-        hasPendingAttachments = !viewModel.pendingAttachments.isEmpty
+        hasPendingAttachments = !viewModel.pendingAttachments.isEmpty || viewModel.heldMessage != nil
         isSafeguardFlagged = viewModel.isCurrentChatSafeguardFlagged
         canDelete = viewModel.canDeleteMessage(id: message.id)
         canFork = viewModel.canForkMessage(at: messageIndex)
