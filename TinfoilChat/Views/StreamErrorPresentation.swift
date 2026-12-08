@@ -178,7 +178,7 @@ struct StreamErrorPresentation: Equatable {
         switch error.kind {
         case hourlyQuota:
             return StreamErrorPresentation(
-                .rateLimit, "Hourly usage limit reached",
+                .rateLimit, "\(Constants.RateLimit.usageWindow) usage limit reached",
                 resets.map { "Your limit resets at \($0). \(notLost)" } ?? rateLimit.suggestion
             )
         case freeDailyQuota:

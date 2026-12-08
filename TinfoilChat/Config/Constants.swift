@@ -1073,6 +1073,9 @@ enum Constants {
     }
 
     enum RateLimit {
+        /// The window of a subscriber's rolling usage limit, as its copy
+        /// names it: "3-hour limit reached".
+        static let usageWindow = "3-hour"
         static let warningThreshold = 3
         static let checkAgainLabel = "Check again"
         static let checkingLabel = "Checking…"
