@@ -341,6 +341,8 @@ struct HeldMessageTests {
         let request = try #require(viewModel.navigationRequest)
         viewModel.consumeNavigationRequest(id: request.id)
         #expect(viewModel.takeReturnedDraft() == "Keep me")
+        upload.open()
+        await fixture.composer { $0.last?.processingState == .completed }
     }
 
     @Test func aMessageThatComesBackGoesAheadOfWhatWasTypedSince() {
