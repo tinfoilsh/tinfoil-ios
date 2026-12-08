@@ -1439,7 +1439,7 @@ class ChatViewModel: ObservableObject {
         }
         last.streamError = error.message
         last.isRateLimitError = error.code == HarnessErrorCode.quotaExhausted
-        last.isHourlyLimitError = error.kind == "hourly"
+        last.isHourlyLimitError = error.kind == "hourly" || error.kind == HarnessQuotaKind.credits
         shown[shown.count - 1] = last
         return shown
     }

@@ -25,6 +25,15 @@ struct StreamErrorPresentationTests {
         #expect(daily.offersUpgrade && !daily.offersRetry)
     }
 
+    /// The app sells no API credits, so credits that ran out only ask to
+    /// wait for the hourly limit.
+    @Test func creditsThatRanOutAskToWaitForTheHourlyLimit() {
+        let shown = StreamErrorPresentation(Self.error(HarnessErrorCode.quotaExhausted, .stop, kind: HarnessQuotaKind.credits), occurredAt: nil)
+        #expect(shown.kind == .rateLimit && !shown.offersRetry && !shown.offersUpgrade)
+        #expect(shown.title == "API credits ran out")
+        #expect(shown.suggestion == "Wait for your hourly limit to reset.")
+    }
+
     @Test func theDeepResearchLimitSaysWhenAnotherMayStartApartFromTheChatQuota() {
         let resetsAt = "2026-10-28T15:00:00Z"
         let research = StreamErrorPresentation(Self.error(HarnessErrorCode.researchLimitReached, .wait, retryAfter: 1_800, resetsAt: resetsAt), occurredAt: nil)
