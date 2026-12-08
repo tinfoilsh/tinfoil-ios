@@ -437,7 +437,7 @@ enum HarnessUploads {
             let named = [type.preferredFilenameExtension].compactMap { $0 } + (type.tags[.filenameExtension] ?? [])
             guard let decoded = named.map({ "." + $0.lowercased() }).first(where: images.accept.contains) else {
                 let converted = renamed(fileName, extension: jpegExtension)
-                guard let jpeg = await jpeg(data, maxSide: images.imageMaxSide) else {
+                guard let jpeg = await jpeg(data, fitting: images) else {
                     throw HarnessError(code: "ATTACHMENT_UNSUPPORTED", message: "\(fileName) could not be read as an image.", action: .revise, status: 415)
                 }
                 _ = try check(jpeg, fileName: converted, groups: groups)
@@ -447,23 +447,42 @@ enum HarnessUploads {
             mimeType = type.preferredMIMEType ?? mimeType
         }
         let group = try check(data, fileName: fileName, groups: groups)
-        guard let maxSide = group.imageMaxSide else { return Prepared(data: data, fileName: fileName, mimeType: mimeType) }
-        guard let resized = await jpeg(data, maxSide: maxSide, onlyWhenLarger: true), resized.count <= group.maxBytes else {
+        guard group.imageMaxSide != nil else { return Prepared(data: data, fileName: fileName, mimeType: mimeType) }
+        guard let resized = await jpeg(data, fitting: group, onlyWhenLarger: true), resized.count <= group.maxBytes else {
             return Prepared(data: data, fileName: fileName, mimeType: mimeType)
         }
         return Prepared(data: resized, fileName: fileName, mimeType: jpegMimeType)
     }
 
-    /// An image as a JPEG no longer on either side than `maxSide`, drawn
+    /// The size in pixels an image of `width` by `height` uploads at in its
+    /// group: scaled down by min(1, imageMaxSide / its longer side), or, when
+    /// the group has imageMaxLongSide, by min(1, imageMaxSide / its shorter
+    /// side, imageMaxLongSide / its longer side), each side rounded down and
+    /// at least 1. The scale is kept as a fraction, so a side it scales to a
+    /// bound is that bound exactly.
+    private static func uploadSize(width: Int, height: Int, in group: Components.Schemas.FileGroup) -> (width: Int, height: Int) {
+        guard let maxSide = group.imageMaxSide else { return (width, height) }
+        let longer = max(width, height)
+        let shorter = min(width, height)
+        let bounds = group.imageMaxLongSide.map { [(maxSide, shorter), ($0, longer)] } ?? [(maxSide, longer)]
+        var scale = (numerator: 1, denominator: 1)
+        for (bound, side) in bounds where bound * scale.denominator < scale.numerator * side {
+            scale = (bound, side)
+        }
+        return (max(1, width * scale.numerator / scale.denominator), max(1, height * scale.numerator / scale.denominator))
+    }
+
+    /// An image as a JPEG of the size it uploads at in `group`, drawn
     /// upright over white. With `onlyWhenLarger`, nil for an image that
     /// already fits.
-    private static func jpeg(_ data: Data, maxSide: Int?, onlyWhenLarger: Bool = false) async -> Data? {
+    private static func jpeg(_ data: Data, fitting group: Components.Schemas.FileGroup, onlyWhenLarger: Bool = false) async -> Data? {
         await Task.detached(priority: .userInitiated) {
             guard let image = UIImage(data: data) else { return nil }
-            let longest = max(image.size.width * image.scale, image.size.height * image.scale)
-            let scale = maxSide.map { min(1, CGFloat($0) / longest) } ?? 1
-            if onlyWhenLarger, scale == 1 { return nil }
-            let size = CGSize(width: max(1, floor(image.size.width * image.scale * scale)), height: max(1, floor(image.size.height * image.scale * scale)))
+            let width = Int((image.size.width * image.scale).rounded())
+            let height = Int((image.size.height * image.scale).rounded())
+            let fitted = uploadSize(width: width, height: height, in: group)
+            if onlyWhenLarger, fitted == (width, height) { return nil }
+            let size = CGSize(width: fitted.width, height: fitted.height)
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
             let drawn = UIGraphicsImageRenderer(size: size, format: format).image { context in
