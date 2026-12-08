@@ -258,13 +258,11 @@ private final class TimerAlarmController: ObservableObject {
     private var timer: Timer?
     private var audioPlayer: AVAudioPlayer?
     private var audioSessionLease: UUID?
-    private let notificationGenerator = UINotificationFeedbackGenerator()
-    private let impactGenerator = UIImpactFeedbackGenerator(style: .heavy)
 
     func start(mode: TimerAlarmMode) {
         stop()
-        notificationGenerator.prepare()
-        impactGenerator.prepare()
+        HapticFeedback.prepare(.warning)
+        HapticFeedback.prepare(.impact(.heavy))
         // `.playback` category lets the alarm play even when the silent
         // switch is on. Mix politely with any audio the user has playing.
 
@@ -299,8 +297,8 @@ private final class TimerAlarmController: ObservableObject {
     private func fire(mode: TimerAlarmMode) {
         // Strong haptic feedback for both modes; only the beep is muted
         // when the model asks for a silent flash alarm.
-        notificationGenerator.notificationOccurred(.warning)
-        impactGenerator.impactOccurred()
+        HapticFeedback.trigger(.warning)
+        HapticFeedback.trigger(.impact(.heavy))
         if mode == .sound, let player = audioPlayer {
             player.currentTime = 0
             player.play()
