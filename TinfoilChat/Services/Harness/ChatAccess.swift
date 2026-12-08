@@ -150,12 +150,11 @@ actor ChatAccessCache {
     /// does not, so an account at its hourly cap does not ask with every
     /// request.
     private var refused: (error: HarnessError, until: Date)?
-    /// The chat token last minted for the workspace, expired or not, which
-    /// the harness takes on a request that needs no chat access of its own:
-    /// while new access is refused, as at the hourly cap, it still reads an
-    /// organization's workspace, and tells a subscriber from an account
-    /// without a subscription, which may not import an archive. Only a
-    /// refused seat, an ended subscription or a suspension takes it away.
+    /// In a workspace, the chat token last minted for it, expired or not,
+    /// which the harness takes on a request that needs no chat access of its
+    /// own: while new access is refused, as at the workspace's hourly cap,
+    /// it still reads the workspace. Only a refused seat or a suspension
+    /// takes it away.
     private var gate: String?
     private let gateStore: WorkspaceTokenStore?
 
@@ -174,8 +173,8 @@ actor ChatAccessCache {
         gate = workspace == nil ? nil : gateStore?.load()
     }
 
-    /// The chat token last minted for the workspace, expired or not; nil
-    /// before one was minted.
+    /// The chat token last minted for the workspace, expired or not; nil in
+    /// the personal workspace and before one was minted.
     func workspaceGate() -> String? {
         gate
     }
@@ -187,7 +186,7 @@ actor ChatAccessCache {
     }
 
     private func setGate(_ token: String?) {
-        guard gate != token else { return }
+        guard workspace != nil, gate != token else { return }
         gate = token
         gateStore?.save(token)
     }
@@ -249,7 +248,6 @@ actor ChatAccessCache {
             // its seat has no access at all.
             if workspace != nil { throw seatRefused(answer) }
             if cached?.kind == .hourly { cached = nil }
-            setGate(nil)
             answer = try await controlPlane.get(Constants.Harness.ChatAccess.freeKeyPath, identity: identity)
             try superseded(generation)
             kind = .freeDaily
@@ -265,7 +263,7 @@ actor ChatAccessCache {
         refused = nil
         let credential = Credential(key: key, expiresAt: expiresAt, kind: kind)
         cached = credential
-        if kind == .hourly { setGate(key) }
+        setGate(key)
         return credential
     }
 

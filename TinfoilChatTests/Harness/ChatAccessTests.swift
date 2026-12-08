@@ -137,26 +137,6 @@ struct ChatAccessTests {
         #expect(await cache(ScriptedControlPlane([]), gateStore: store).workspaceGate() == nil)
     }
 
-    /// A subscriber's last token outlasts an hourly cap in the personal
-    /// workspace too, and goes once the subscription ends: the free key that
-    /// replaces it is never one.
-    @Test func aSubscribersLastTokenOutlastsItsCapUntilTheSubscriptionEnds() async throws {
-        let plane = ScriptedControlPlane([
-            answer(200, #"{"key":"tok_user","expires_at":"\#(inAnHour)"}"#),
-            answer(429, #"{"code":"HOURLY_LIMIT_REACHED","error":"Hourly limit reached"}"#),
-            answer(402, #"{"error":"subscription required"}"#),
-            answer(200, #"{"key":"free_1","is_free_tier":true,"expires_at":"\#(inAnHour)"}"#),
-        ])
-        let access = cache(plane)
-        #expect(try await access.get(identity: "jwt") == "tok_user")
-        let capped = await failure { _ = try await access.get(identity: "jwt", refresh: true) }
-        #expect(capped?.code == HarnessErrorCode.quotaExhausted)
-        #expect(await access.workspaceGate() == "tok_user")
-        await access.reset()
-        #expect(try await access.get(identity: "jwt") == "free_1")
-        #expect(await access.workspaceGate() == nil)
-    }
-
     @Test(arguments: [
         (402, #"{"error":"no active seat","code":"CHAT_SEAT_REQUIRED"}"#),
         (403, #"{"error":"suspended"}"#),
