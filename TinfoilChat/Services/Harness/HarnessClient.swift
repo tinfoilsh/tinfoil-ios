@@ -12,9 +12,9 @@ protocol HarnessCredentials: Sendable {
     /// its refusal, as a HarnessError. The access held is minted again once
     /// it enters its renewal window; refreshing mints again at once.
     func chatAccess(identity: String, refresh: Bool) async throws -> String
-    /// In an organization's workspace, the chat access last minted for it,
-    /// expired or not, which a request carries while new access is refused;
-    /// nil before any was minted, and in the personal workspace.
+    /// The chat token last minted for the workspace, expired or not, which
+    /// a request carries while new access is refused; nil before any was
+    /// minted.
     func workspaceGate() async -> String?
     /// The workspace's seat was refused, which takes away the chat access
     /// minted for it.
@@ -181,8 +181,8 @@ actor HarnessClient {
         // an hourly cap; one that needs it fails with that refusal.
         var credential: String?
         var refusal: Error?
-        // The request carries the chat access last minted for its
-        // workspace, as new access was refused.
+        // The request carries the chat token last minted for its workspace,
+        // as new access was refused.
         var gated = false
         func mint(refresh: Bool) async throws {
             credential = nil
@@ -201,17 +201,19 @@ actor HarnessClient {
         for attempt in 0..<2 {
             try Task.checkCancellation()
             guard !disposed else { throw CancellationError() }
-            // A workspace's request goes only with chat access minted for the
-            // workspace, never as the signed-in account alone. While new access
-            // is refused for another reason than the seat, as at the
-            // workspace's hourly cap, the access last minted still reads it.
-            if workspace != nil, credential == nil {
-                let seatRefused = (refusal as? HarnessError)?.code == HarnessErrorCode.seatRequired
-                guard !seatRefused, let gate = await credentials.workspaceGate() else {
-                    throw await seatNoted(refusal ?? HarnessError.unauthenticated)
-                }
+            // While new access is refused for another reason than the seat,
+            // as at the hourly cap, the chat token last minted still goes: it
+            // reads an organization's workspace, and tells the harness the
+            // account subscribes.
+            if credential == nil, let refusal, (refusal as? HarnessError)?.code != HarnessErrorCode.seatRequired,
+               let gate = await credentials.workspaceGate() {
                 credential = gate
                 gated = true
+            }
+            // A workspace's request goes only with chat access minted for the
+            // workspace, never as the signed-in account alone.
+            if workspace != nil, credential == nil {
+                throw await seatNoted(refusal ?? HarnessError.unauthenticated)
             }
             var headers = ["Content-Type": contentType]
             let languages = languages()

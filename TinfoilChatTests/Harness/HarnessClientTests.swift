@@ -99,16 +99,17 @@ struct HarnessClientTests {
         #expect(request.headers["Authorization"] == "Bearer clerk-jwt")
     }
 
-    /// A workspace at its hourly cap is still read with the chat access last
-    /// minted for it.
-    @Test func aWorkspaceAtItsCapIsReadWithTheAccessLastMintedForIt() async throws {
+    /// A workspace at its hourly cap, an organization's or the personal one,
+    /// is still read with the chat token last minted for it.
+    @Test(arguments: ["org_b", nil] as [String?])
+    func aWorkspaceAtItsCapIsReadWithTheAccessLastMintedForIt(_ workspace: String?) async throws {
         let quota = HarnessError(code: HarnessErrorCode.quotaExhausted, message: "hourly cap", action: .wait, status: 429)
         let transport = ScriptedTransport([Self.json(200, #"{"ok":true}"#)])
-        let credentials = ScriptedCredentials(identities: ["jwt"], access: [.failure(quota)], gate: "expired-org-token")
-        let _: Ok = try await Self.client(transport, credentials, workspace: "org_b").post(.list, Input(threadId: "t"))
+        let credentials = ScriptedCredentials(identities: ["jwt"], access: [.failure(quota)], gate: "expired-token")
+        let _: Ok = try await Self.client(transport, credentials, workspace: workspace).post(.list, Input(threadId: "t"))
         let request = try #require(await transport.requests.first)
-        #expect(request.headers[HarnessHeader.inferenceKey] == "expired-org-token")
-        #expect(request.headers[HarnessHeader.workspace] == "org_b")
+        #expect(request.headers[HarnessHeader.inferenceKey] == "expired-token")
+        #expect(request.headers[HarnessHeader.workspace] == workspace)
     }
 
     /// A request that needs fresh chat access, which the harness refuses the
