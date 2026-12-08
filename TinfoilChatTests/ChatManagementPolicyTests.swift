@@ -19,6 +19,15 @@ struct ChatManagementPolicyTests {
         return ChatViewMapping.chat(summary, local: temporary, temporary: temporary)
     }
 
+    /// A title is cut to as many Unicode scalars as the harness keeps, which
+    /// a flag holds two of.
+    @Test func aRenamedTitleKeepsAsMuchAsTheHarnessKeeps() throws {
+        let flags = String(repeating: "🇫🇷", count: Constants.ChatTitle.maxLength)
+        let title = try #require(ChatManagementPolicy.renamedTitle("  \(flags)\n"))
+        #expect(title == String(repeating: "🇫🇷", count: Constants.ChatTitle.maxLength / 2))
+        #expect(ChatManagementPolicy.renamedTitle(" \n") == nil)
+    }
+
     @Test func managingAChatTakesAnAccountAndAChatWithMessages() {
         #expect(ChatManagementPolicy.canManage(isAuthenticated: true, isBlankChat: false))
         #expect(!ChatManagementPolicy.canManage(isAuthenticated: false, isBlankChat: false))

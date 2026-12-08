@@ -196,6 +196,22 @@ struct ChatReducerTests {
         #expect(Self.blocks(state).first?.content == "one two")
     }
 
+    @Test func aQueueChangeMovesOrRemovesTheTurnItNamesAndLeavesOneItDoesNotList() throws {
+        func changed(_ state: ChatState, _ delta: [[String: Any]], id: Int) throws -> ChatState {
+            try ChatReducer.reduce(state, try HarnessProtocolFixtures.frame(["type": "STATE_DELTA", "delta": delta], id: id))
+        }
+        var state = try Self.reduce([Self.started("r"), Self.snapshot(queue: [Self.queued("a"), Self.queued("b"), Self.queued("c")])])
+        state = try changed(state, [["op": "move", "from": "/queue/c", "path": "/queue/0"]], id: 2)
+        #expect(state.snapshot.queue.map(\.queueId) == ["c", "a", "b"])
+        state = try changed(state, [["op": "remove", "path": "/queue/a"]], id: 3)
+        #expect(state.snapshot.queue.map(\.queueId) == ["c", "b"])
+        state = try changed(state, [
+            ["op": "remove", "path": "/queue/unlisted"], ["op": "move", "from": "/queue/unlisted", "path": "/queue/0"],
+        ], id: 4)
+        #expect(state.snapshot.queue.map(\.queueId) == ["c", "b"])
+        #expect(state.status == .streaming)
+    }
+
     @Test func aQueuedTurnTheRunningReplyListedFirstIsListedOnce() throws {
         var state = try Self.reduce([
             Self.started("r"), Self.snapshot(), Self.text("one"),
