@@ -1846,9 +1846,7 @@ class ChatViewModel: ObservableObject {
     }
 
     func updateChatTitle(_ id: String, newTitle: String) async {
-        guard let session else { return }
-        let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return }
+        guard let session, let title = ChatManagementPolicy.renamedTitle(newTitle) else { return }
         do { _ = try await session.update(id, ThreadPatch(title: title)) } catch { reportActionFailure("Couldn't Rename Chat", error) }
     }
 

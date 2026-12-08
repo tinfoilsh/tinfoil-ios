@@ -678,6 +678,9 @@ enum Constants {
         static let renameSaveLabel = "Save"
         /// The action on a chat's row that opens the rename prompt.
         static let renameActionLabel = "Rename"
+        /// The most Unicode scalars a title holds, as the harness keeps it;
+        /// it refuses a rename past them.
+        static let maxLength = 256
     }
 
     /// The sidebar a sideways drag opens or closes, over the chat or beside

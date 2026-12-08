@@ -53,6 +53,14 @@ enum ChatManagementPolicy {
         }
         return ChatRename(chatId: chatId, originalTitle: title, title: title)
     }
+
+    /// The title a rename sends: without the space around it, and no longer
+    /// than the harness keeps one; nil when that leaves nothing.
+    static func renamedTitle(_ title: String) -> String? {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return String(String.UnicodeScalarView(trimmed.unicodeScalars.prefix(Constants.ChatTitle.maxLength)))
+    }
 }
 
 /// A rename of a chat from its title in the top bar, as the prompt the title
