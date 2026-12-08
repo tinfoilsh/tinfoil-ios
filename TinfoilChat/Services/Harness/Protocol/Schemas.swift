@@ -170,7 +170,7 @@ extension Components {
             internal var message: Swift.String
             /// - Remark: Generated from `#/components/schemas/ErrorBody/action`.
             internal var action: Components.Schemas.ErrorAction
-            /// For QUOTA_EXHAUSTED, the kind of quota: free_daily or hourly.
+            /// For QUOTA_EXHAUSTED, the kind of quota: free_daily, hourly, or credits for a chat paid with API credits that can no longer pay.
             ///
             /// - Remark: Generated from `#/components/schemas/ErrorBody/kind`.
             internal var kind: Swift.String?
@@ -200,7 +200,7 @@ extension Components {
             ///   - code:
             ///   - message: A description for logs and developers, in English. Clients choose what to show from the code and action.
             ///   - action:
-            ///   - kind: For QUOTA_EXHAUSTED, the kind of quota: free_daily or hourly.
+            ///   - kind: For QUOTA_EXHAUSTED, the kind of quota: free_daily, hourly, or credits for a chat paid with API credits that can no longer pay.
             ///   - retryAfter: Seconds to wait before retrying.
             ///   - resetsAt:
             ///   - status: The status a downstream service answered with.
