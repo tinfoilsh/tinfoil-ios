@@ -366,6 +366,7 @@ extension Components {
                 case searchIndexFailed = "SEARCH_INDEX_FAILED"
                 case seatRequired = "SEAT_REQUIRED"
                 case serviceBusy = "SERVICE_BUSY"
+                case subscriptionRequired = "SUBSCRIPTION_REQUIRED"
                 case syncOutcomeUnknown = "SYNC_OUTCOME_UNKNOWN"
                 case tempSpaceBusy = "TEMP_SPACE_BUSY"
                 case threadExists = "THREAD_EXISTS"
@@ -1170,10 +1171,12 @@ extension Components {
             internal var projectId: Swift.String?
             /// - Remark: Generated from `#/components/schemas/Turn/presetId`.
             internal var presetId: Swift.String?
-            /// A send without content, a quote or an attachment sends only the answers the user changed since their last question, and is refused when there are none.
+            /// A send without content, a quote or an attachment sends only the answers the user changed since their last question, and is refused when there are none. At most 1 MiB of UTF-8.
             ///
             /// - Remark: Generated from `#/components/schemas/Turn/content`.
             internal var content: Swift.String?
+            /// At most 1 MiB of UTF-8.
+            ///
             /// - Remark: Generated from `#/components/schemas/Turn/quote`.
             internal var quote: Swift.String?
             /// The message an edit, regenerate, continue or retry acts on.
@@ -1211,8 +1214,8 @@ extension Components {
             ///   - profile:
             ///   - projectId:
             ///   - presetId:
-            ///   - content: A send without content, a quote or an attachment sends only the answers the user changed since their last question, and is refused when there are none.
-            ///   - quote:
+            ///   - content: A send without content, a quote or an attachment sends only the answers the user changed since their last question, and is refused when there are none. At most 1 MiB of UTF-8.
+            ///   - quote: At most 1 MiB of UTF-8.
             ///   - messageId: The message an edit, regenerate, continue or retry acts on.
             ///   - toolCallId: The widget call a retryToolCall regenerates.
             ///   - attachments:
@@ -2158,7 +2161,7 @@ extension Components {
                 case snapshot
             }
         }
-        /// Changes to the run's state. One that names a run is about a turn queued behind the running reply.
+        /// Changes to the run's state. One that names a run is about a turn queued behind the running reply. The running reply's queue changes one turn at a time, each named by its queueId; only a turn's add carries its text. A client applies a change to a turn it does not list as nothing.
         ///
         /// - Remark: Generated from `#/components/schemas/StateDeltaEvent`.
         internal struct StateDeltaEvent: Codable, Hashable, Sendable {
@@ -2203,6 +2206,8 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/StatePatch`.
         internal enum StatePatch: Codable, Hashable, Sendable {
+            /// A turn joins the end of the queue, unless the queue already lists it.
+            ///
             /// - Remark: Generated from `#/components/schemas/StatePatch/case1`.
             internal struct Case1Payload: Codable, Hashable, Sendable {
                 /// - Remark: Generated from `#/components/schemas/StatePatch/case1/op`.
@@ -2232,8 +2237,12 @@ extension Components {
                     case value
                 }
             }
+            /// A turn joins the end of the queue, unless the queue already lists it.
+            ///
             /// - Remark: Generated from `#/components/schemas/StatePatch/case1`.
             case case1(Components.Schemas.StatePatch.Case1Payload)
+            /// The whole queue, which earlier harnesses sent for each change.
+            ///
             /// - Remark: Generated from `#/components/schemas/StatePatch/case2`.
             internal struct Case2Payload: Codable, Hashable, Sendable {
                 /// - Remark: Generated from `#/components/schemas/StatePatch/case2/op`.
@@ -2263,6 +2272,8 @@ extension Components {
                     case value
                 }
             }
+            /// The whole queue, which earlier harnesses sent for each change.
+            ///
             /// - Remark: Generated from `#/components/schemas/StatePatch/case2`.
             case case2(Components.Schemas.StatePatch.Case2Payload)
             /// - Remark: Generated from `#/components/schemas/StatePatch/case3`.
@@ -2327,6 +2338,74 @@ extension Components {
             }
             /// - Remark: Generated from `#/components/schemas/StatePatch/case4`.
             case case4(Components.Schemas.StatePatch.Case4Payload)
+            /// A turn moves to the front of the queue, to start next.
+            ///
+            /// - Remark: Generated from `#/components/schemas/StatePatch/case5`.
+            internal struct Case5Payload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/StatePatch/case5/op`.
+                internal var op: OpenAPIRuntime.OpenAPIValueContainer
+                /// /queue/ and the turn's queueId.
+                ///
+                /// - Remark: Generated from `#/components/schemas/StatePatch/case5/from`.
+                internal var from: Swift.String
+                /// - Remark: Generated from `#/components/schemas/StatePatch/case5/path`.
+                internal var path: OpenAPIRuntime.OpenAPIValueContainer
+                /// Creates a new `Case5Payload`.
+                ///
+                /// - Parameters:
+                ///   - op:
+                ///   - from: /queue/ and the turn's queueId.
+                ///   - path:
+                internal init(
+                    op: OpenAPIRuntime.OpenAPIValueContainer,
+                    from: Swift.String,
+                    path: OpenAPIRuntime.OpenAPIValueContainer
+                ) {
+                    self.op = op
+                    self.from = from
+                    self.path = path
+                }
+                internal enum CodingKeys: String, CodingKey {
+                    case op
+                    case from
+                    case path
+                }
+            }
+            /// A turn moves to the front of the queue, to start next.
+            ///
+            /// - Remark: Generated from `#/components/schemas/StatePatch/case5`.
+            case case5(Components.Schemas.StatePatch.Case5Payload)
+            /// A turn leaves the queue without starting.
+            ///
+            /// - Remark: Generated from `#/components/schemas/StatePatch/case6`.
+            internal struct Case6Payload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/StatePatch/case6/op`.
+                internal var op: OpenAPIRuntime.OpenAPIValueContainer
+                /// /queue/ and the turn's queueId.
+                ///
+                /// - Remark: Generated from `#/components/schemas/StatePatch/case6/path`.
+                internal var path: Swift.String
+                /// Creates a new `Case6Payload`.
+                ///
+                /// - Parameters:
+                ///   - op:
+                ///   - path: /queue/ and the turn's queueId.
+                internal init(
+                    op: OpenAPIRuntime.OpenAPIValueContainer,
+                    path: Swift.String
+                ) {
+                    self.op = op
+                    self.path = path
+                }
+                internal enum CodingKeys: String, CodingKey {
+                    case op
+                    case path
+                }
+            }
+            /// A turn leaves the queue without starting.
+            ///
+            /// - Remark: Generated from `#/components/schemas/StatePatch/case6`.
+            case case6(Components.Schemas.StatePatch.Case6Payload)
             internal init(from decoder: any Swift.Decoder) throws {
                 var errors: [any Swift.Error] = []
                 do {
@@ -2353,6 +2432,18 @@ extension Components {
                 } catch {
                     errors.append(error)
                 }
+                do {
+                    self = .case5(try .init(from: decoder))
+                    return
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self = .case6(try .init(from: decoder))
+                    return
+                } catch {
+                    errors.append(error)
+                }
                 throw Swift.DecodingError.failedToDecodeOneOfSchema(
                     type: Self.self,
                     codingPath: decoder.codingPath,
@@ -2368,6 +2459,10 @@ extension Components {
                 case let .case3(value):
                     try value.encode(to: encoder)
                 case let .case4(value):
+                    try value.encode(to: encoder)
+                case let .case5(value):
+                    try value.encode(to: encoder)
+                case let .case6(value):
                     try value.encode(to: encoder)
                 }
             }
@@ -5240,6 +5335,8 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ThreadInput/recordVersion`.
             internal var recordVersion: Swift.Int?
+            /// Read cut to its first 256 characters.
+            ///
             /// - Remark: Generated from `#/components/schemas/ThreadInput/title`.
             internal var title: Swift.String?
             /// - Remark: Generated from `#/components/schemas/ThreadInput/titleState`.
@@ -5364,7 +5461,7 @@ extension Components {
             ///
             /// - Parameters:
             ///   - recordVersion: The version of the ThreadRecord the harness returned. Absent from a record an older client kept or a client made.
-            ///   - title:
+            ///   - title: Read cut to its first 256 characters.
             ///   - titleState:
             ///   - model:
             ///   - lastRequestId:
