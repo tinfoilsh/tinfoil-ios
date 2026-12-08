@@ -46,6 +46,7 @@ extension ChatViewModel {
     /// resets. A reply that failed at the limit is tried again.
     func useCredits() async {
         guard let session else { return }
+        let chatId = session.open.id
         do {
             try await session.account.useCredits()
         } catch {
@@ -56,7 +57,7 @@ extension ChatViewModel {
             }
             return
         }
-        guard self.session === session, let failure = shownFailure?.error,
+        guard self.session === session, session.open.id == chatId, let failure = shownFailure?.error,
               failure.code == HarnessErrorCode.quotaExhausted, failure.kind == HarnessQuotaKind.hourly else { return }
         retryLastResponse()
     }
