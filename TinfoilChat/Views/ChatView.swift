@@ -32,6 +32,9 @@ struct ChatContainer: View {
     @State private var dragOffset: CGFloat = 0
     /// The drag moving the sidebar, while the finger is down.
     @State private var sidebarDrag: SidebarDrag?
+    /// Whether the sidebar a drag moves would settle open if the finger
+    /// lifted now, while the drag lasts.
+    @State private var sidebarDragHeadsOpen: Bool?
     @State private var showAuthView = false
     @State private var lastBackgroundTime: Date?
     @State private var showPremiumModal = false
@@ -80,12 +83,12 @@ struct ChatContainer: View {
             return true
         }
         if usesVerticalBar {
-            return showsStorageLabel && !isSidebarOpen
+            return showsStorageLabel && !toolbarSidebarOpen
         }
         if viewModel.isTemporaryMode {
             return true
         }
-        if isSidebarOpen {
+        if toolbarSidebarOpen {
             return true
         }
         if toolbarChatRename(usesVerticalBar: usesVerticalBar) != nil {
@@ -118,7 +121,7 @@ struct ChatContainer: View {
     /// Whether the chat's title has the label's first line, which beside the
     /// open sidebar is the logo's or the project's.
     private func showsToolbarChatTitle(usesVerticalBar: Bool) -> Bool {
-        toolbarChatRename(usesVerticalBar: usesVerticalBar) != nil && !isSidebarOpen
+        toolbarChatRename(usesVerticalBar: usesVerticalBar) != nil && !toolbarSidebarOpen
     }
 
     /// Whether the label's second line shows the project or the storage the
@@ -133,7 +136,7 @@ struct ChatContainer: View {
     /// bar of a short window, as an iPhone's in landscape, has room for the
     /// chat's label or its prompt's, not both.
     private func showsPromptToolbarLabel(usesVerticalBar: Bool, isBadgeExpanded: Bool) -> Bool {
-        activePromptPreset != nil && !isSidebarOpen && !isBadgeExpanded
+        activePromptPreset != nil && !toolbarSidebarOpen && !isBadgeExpanded
             && !(verticalSizeClass == .compact && showsPrimaryToolbarLabel(usesVerticalBar: usesVerticalBar))
     }
 
@@ -147,13 +150,21 @@ struct ChatContainer: View {
             || showsPromptToolbarLabel(usesVerticalBar: true, isBadgeExpanded: false)
     }
 
+    /// The sidebar as the toolbar shows it: while a drag moves the sidebar,
+    /// where it would settle if the finger lifted now, so the toolbar's
+    /// buttons change during the drag. In a vertical bar the system draws
+    /// them and only animates one set into the next, never part way.
+    private var toolbarSidebarOpen: Bool {
+        sidebarDragHeadsOpen ?? isSidebarOpen
+    }
+
     /// The sidebar is on screen while open and while dragged open.
     private var isSidebarShown: Bool {
         isSidebarOpen || dragOffset != 0
     }
 
     private var showsSidebarLogo: Bool {
-        isSidebarOpen && viewModel.activeProject == nil
+        toolbarSidebarOpen && viewModel.activeProject == nil
     }
 
     /// With room for both, as on iPad or an open iPhone Duo, the sidebar sits
@@ -165,7 +176,7 @@ struct ChatContainer: View {
     /// The open sidebar covers the chat when it slides over it, so the
     /// chat's own toolbar actions are hidden until it closes.
     private var showsChatToolbarActions: Bool {
-        !(isSidebarOpen && sidebarOverlaysChat)
+        !(toolbarSidebarOpen && sidebarOverlaysChat)
     }
     
     var body: some View {
@@ -330,11 +341,18 @@ struct ChatContainer: View {
                         travel: sidebarTravel(leadingInset: geometry.safeAreaInsets.leading),
                         startsOpen: isSidebarOpen
                     )
+                    sidebarDragHeadsOpen = isSidebarOpen
                     HapticFeedback.prepare(.sidebarSettled)
                 },
-                onChanged: { translation in
+                onChanged: { translation, velocity in
                     guard let sidebarDrag else { return }
                     dragOffset = sidebarDrag.offset(translation: translation)
+                    let headsOpen = sidebarDrag.endsOpen(translation: translation, velocity: velocity)
+                    if headsOpen != sidebarDragHeadsOpen {
+                        withAnimation(.snappy) {
+                            sidebarDragHeadsOpen = headsOpen
+                        }
+                    }
                 },
                 onEnded: settleSidebarDrag
             ))
@@ -380,7 +398,7 @@ struct ChatContainer: View {
     }
     
     private var showsProjectBackButton: Bool {
-        viewModel.activeProject != nil && !isSidebarOpen
+        viewModel.activeProject != nil && !toolbarSidebarOpen
     }
 
     private var showsTemporaryToggle: Bool {
@@ -421,12 +439,12 @@ struct ChatContainer: View {
             ToolbarItem(placement: .navigationBarLeading) {
                 Button(action: toggleSidebar) {
                     Label {
-                        Text(isSidebarOpen ? "Close menu" : "Open menu")
+                        Text(toolbarSidebarOpen ? "Close menu" : "Open menu")
                     } icon: {
-                        Image(tinfoil: isSidebarOpen ? .xmark : .hamburgerMenu)
+                        Image(tinfoil: toolbarSidebarOpen ? .xmark : .hamburgerMenu)
                     }
                 }
-                .accessibilityHint(isSidebarOpen ? "" : "Shows chats, projects and settings")
+                .accessibilityHint(toolbarSidebarOpen ? "" : "Shows chats, projects and settings")
             }
         } else {
             ToolbarItem(placement: .navigationBarLeading) {
@@ -441,12 +459,12 @@ struct ChatContainer: View {
                     .accessibleHitTarget()
                 } else {
                     Button(action: toggleSidebar) {
-                        MenuToXButton(isX: isSidebarOpen)
+                        MenuToXButton(isX: toolbarSidebarOpen)
                             .frame(width: 24, height: 24)
                             .foregroundColor(toolbarContentColor)
                     }
-                    .accessibilityLabel(isSidebarOpen ? "Close menu" : "Open menu")
-                    .accessibilityHint(isSidebarOpen ? "" : "Shows chats, projects and settings")
+                    .accessibilityLabel(toolbarSidebarOpen ? "Close menu" : "Open menu")
+                    .accessibilityHint(toolbarSidebarOpen ? "" : "Shows chats, projects and settings")
                     .accessibleHitTarget()
                 }
             }
@@ -550,7 +568,7 @@ struct ChatContainer: View {
         // A vertical bar along a short screen, as on iPhone Duo, takes the
         // open sidebar's settings and search, which leaves the sidebar's
         // height to its chats.
-        if usesVerticalBar && isSidebarOpen {
+        if usesVerticalBar && toolbarSidebarOpen {
             ToolbarItemGroup(placement: .bottomBar) {
                 Button {
                     viewModel.showSidebarSettings = true
@@ -620,8 +638,8 @@ struct ChatContainer: View {
 
                 if showsStorageLabel && toolbarChatRename(usesVerticalBar: usesVerticalBar) == nil {
                     chatStorageLabel
-                        .opacity(isSidebarOpen || isBadgeExpanded ? 0 : 1)
-                        .accessibilityHidden(isSidebarOpen || isBadgeExpanded)
+                        .opacity(toolbarSidebarOpen || isBadgeExpanded ? 0 : 1)
+                        .accessibilityHidden(toolbarSidebarOpen || isBadgeExpanded)
                 }
 
                 if let activeProject = viewModel.activeProject {
@@ -647,10 +665,10 @@ struct ChatContainer: View {
                             .fontWeight(.semibold)
                             .foregroundColor(toolbarContentColor)
                     }
-                    .opacity(isSidebarOpen || isBadgeExpanded ? 0 : 1)
+                    .opacity(toolbarSidebarOpen || isBadgeExpanded ? 0 : 1)
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("Temporary chat")
-                    .accessibilityHidden(isSidebarOpen || isBadgeExpanded)
+                    .accessibilityHidden(toolbarSidebarOpen || isBadgeExpanded)
                 }
 
                 if let rename = toolbarChatRename(usesVerticalBar: usesVerticalBar) {
@@ -667,9 +685,9 @@ struct ChatContainer: View {
                     .buttonStyle(.plain)
                     .accessibilityHint(Constants.ChatTitle.renameHint)
                     .accessibleHitTarget()
-                    .opacity(isSidebarOpen || isBadgeExpanded ? 0 : 1)
-                    .allowsHitTesting(!(isSidebarOpen || isBadgeExpanded))
-                    .accessibilityHidden(isSidebarOpen || isBadgeExpanded)
+                    .opacity(toolbarSidebarOpen || isBadgeExpanded ? 0 : 1)
+                    .allowsHitTesting(!(toolbarSidebarOpen || isBadgeExpanded))
+                    .accessibilityHidden(toolbarSidebarOpen || isBadgeExpanded)
                 }
             }
             .frame(height: showsPrimaryToolbarLabel(usesVerticalBar: usesVerticalBar) ? (showsSidebarLogo ? sidebarLogoHeight : toolbarPrimaryLabelHeight) : 0)
@@ -706,7 +724,7 @@ struct ChatContainer: View {
         }
         // Centered over the chat rather than the whole screen.
         .offset(x: chatLeadingEdge / 2)
-        .animation(.easeInOut(duration: 0.2), value: isSidebarOpen)
+        .animation(.easeInOut(duration: 0.2), value: toolbarSidebarOpen)
         .animation(.easeInOut(duration: 0.35), value: isBadgeExpanded)
     }
 
@@ -905,6 +923,7 @@ struct ChatContainer: View {
         withTransaction(transaction) {
             isSidebarOpen = opens
             dragOffset = 0
+            sidebarDragHeadsOpen = nil
         }
         guard opens != drag.startsOpen else { return }
         HapticFeedback.trigger(.sidebarSettled)
