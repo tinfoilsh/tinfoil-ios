@@ -528,7 +528,7 @@ struct MessageInputView: View {
     private var rateLimitLabel: some View {
         if let rl = viewModel.rateLimit, rl.kind == .hourly, rl.exhausted {
             HStack {
-                Text("Hourly limit reached")
+                Text("\(Constants.RateLimit.usageWindow) limit reached")
                 Button(isCheckingRateLimit ? Constants.RateLimit.checkingLabel : Constants.RateLimit.checkAgainLabel) {
                     isCheckingRateLimit = true
                     Task { @MainActor in

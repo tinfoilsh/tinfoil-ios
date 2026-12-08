@@ -305,7 +305,7 @@ actor ChatAccessCache {
             onRateLimit(rateLimit)
             error = HarnessError(HarnessErrorBody(
                 code: HarnessErrorCode.quotaExhausted,
-                message: (value["error"] as? String) ?? "You have reached your hourly usage limit.",
+                message: (value["error"] as? String) ?? "You have reached your \(Constants.RateLimit.usageWindow) usage limit.",
                 action: .wait,
                 kind: "hourly",
                 retryAfter: retryAfter,
