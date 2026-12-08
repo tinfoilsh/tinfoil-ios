@@ -40,6 +40,15 @@ struct SidebarDrag {
             > travel * Constants.Sidebar.settleOpenFraction
     }
 
+    /// Whether the toolbar shows the sidebar open once the finger has moved
+    /// `translation`, given whether it shows it open now: it changes only
+    /// once the sidebar is clearly past halfway one way or the other.
+    func toolbarShowsOpen(translation: CGFloat, showingOpen: Bool) -> Bool {
+        let openFraction = openAmount(translation: translation) / travel
+        let margin = showingOpen ? -Constants.Sidebar.toolbarSwitchMargin : Constants.Sidebar.toolbarSwitchMargin
+        return openFraction > Constants.Sidebar.settleOpenFraction + margin
+    }
+
     /// The speed the sidebar sets off at as it settles, which is the
     /// finger's as it lifted, in whole distances left to go a second, as a
     /// spring takes it. It is never faster than the spring's own pace,
