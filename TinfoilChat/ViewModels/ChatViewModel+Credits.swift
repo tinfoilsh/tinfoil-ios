@@ -50,6 +50,7 @@ extension ChatViewModel {
         do {
             try await session.account.useCredits()
         } catch {
+            guard self.session === session else { return }
             // A refusal at the limit shows in the composer, as what the
             // control plane said of API credits.
             if (error as? HarnessError)?.code != HarnessErrorCode.quotaExhausted {
