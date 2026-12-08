@@ -12,6 +12,17 @@ struct SidebarDrag {
     /// The spring the sidebar settles with once the finger lifts.
     static let settleSpring = Spring.smooth(duration: Constants.Sidebar.settleDuration)
 
+    /// Whether a drag that has moved `translation` at `velocity` moves the
+    /// sidebar: one mostly sideways, toward where the sidebar can go. Where
+    /// the window's own gestures hold touches back, as on iPad, a quick
+    /// flick can be asked about before it has moved, so its speed tells
+    /// which way it goes.
+    static func begins(translation: CGPoint, velocity: CGPoint, sidebarIsOpen: Bool) -> Bool {
+        let motion = translation == .zero ? velocity : translation
+        guard abs(motion.x) > abs(motion.y) else { return false }
+        return sidebarIsOpen ? motion.x < 0 : motion.x > 0
+    }
+
     /// How far the sidebar has moved once the finger has moved
     /// `translation` sideways since the drag began: as far as the finger,
     /// but no further than open or closed.

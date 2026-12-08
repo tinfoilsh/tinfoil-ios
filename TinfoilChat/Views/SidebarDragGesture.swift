@@ -73,9 +73,11 @@ struct SidebarDragGesture: UIGestureRecognizerRepresentable {
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
-            let translation = pan.translation(in: pan.view)
-            guard abs(translation.x) > abs(translation.y) else { return false }
-            return isOpen ? translation.x < 0 : translation.x > 0
+            return SidebarDrag.begins(
+                translation: pan.translation(in: pan.view),
+                velocity: pan.velocity(in: pan.view),
+                sidebarIsOpen: isOpen
+            )
         }
 
         /// Content that scrolls sideways, and a list row's swipe actions,
