@@ -16,8 +16,9 @@ struct SidebarDragGesture: UIGestureRecognizerRepresentable {
     /// Called as the sidebar starts following the finger.
     var onBegan: () -> Void
     /// Called as the finger moves, with how far it has moved sideways since
-    /// the sidebar started following it.
-    var onChanged: (_ translation: CGFloat) -> Void
+    /// the sidebar started following it and how fast it is moving, in points
+    /// a second.
+    var onChanged: (_ translation: CGFloat, _ velocity: CGFloat) -> Void
     /// Called as the finger lifts, with how far it moved sideways and how
     /// fast it was moving, in points a second.
     var onEnded: (_ translation: CGFloat, _ velocity: CGFloat) -> Void
@@ -47,7 +48,7 @@ struct SidebarDragGesture: UIGestureRecognizerRepresentable {
             onBegan()
         case .changed:
             context.coordinator.lastMovedAt = CACurrentMediaTime()
-            onChanged(recognizer.translation(in: recognizer.view).x)
+            onChanged(recognizer.translation(in: recognizer.view).x, recognizer.velocity(in: recognizer.view).x)
         case .ended:
             // The recognizer reports the speed the finger last moved at even
             // once it has come to rest, so a finger held still before
