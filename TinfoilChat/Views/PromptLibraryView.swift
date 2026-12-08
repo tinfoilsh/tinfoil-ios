@@ -48,7 +48,7 @@ struct PromptSuggestionsBar: View {
         if verticalSizeClass == .compact {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
-                    questionButtons(fillsWidth: false)
+                    questionButtons
                     promptsButton
                 }
                 .padding(.horizontal, 12)
@@ -58,22 +58,23 @@ struct PromptSuggestionsBar: View {
             .padding(.bottom, 8)
         } else {
             VStack(alignment: .leading, spacing: 8) {
-                questionButtons(fillsWidth: true)
+                questionButtons
                 promptsButton
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
         }
     }
 
-    private func questionButtons(fillsWidth: Bool) -> some View {
+    private var questionButtons: some View {
         ForEach(questions) { question in
             Button {
                 if viewModel.sendMessage(text: question.text) {
                     HapticFeedback.trigger(.messageSent)
                 }
             } label: {
-                pill(systemImage: question.systemImage, title: question.text, fillsWidth: fillsWidth)
+                pill(systemImage: question.systemImage, title: question.text)
             }
             .buttonStyle(.plain)
             // Unavailable whenever the composer's send button is.
@@ -88,14 +89,13 @@ struct PromptSuggestionsBar: View {
         } label: {
             pill(
                 systemImage: Constants.SuggestedQuestions.promptsSymbol,
-                title: Constants.PromptLibrary.title,
-                fillsWidth: false
+                title: Constants.PromptLibrary.title
             )
         }
         .buttonStyle(.plain)
     }
 
-    private func pill(systemImage: String, title: String, fillsWidth: Bool) -> some View {
+    private func pill(systemImage: String, title: String) -> some View {
         HStack(spacing: 6) {
             Image(systemName: systemImage)
                 .frame(width: symbolWidth)
@@ -105,7 +105,6 @@ struct PromptSuggestionsBar: View {
         }
         .font(.system(.footnote, weight: .medium))
         .foregroundColor(.primary)
-        .frame(maxWidth: fillsWidth ? .infinity : nil, alignment: .leading)
         .padding(.horizontal, Constants.SuggestedQuestions.horizontalPadding)
         .padding(.vertical, 10)
         .background(
