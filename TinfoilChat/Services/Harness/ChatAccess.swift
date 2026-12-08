@@ -385,7 +385,9 @@ actor ChatAccessCache {
         creditsOffered = nil
         let credential = Credential(key: key, expiresAt: expiresAt, kind: kind, creditsUntil: creditsUntil)
         cached = credential
-        setGate(key)
+        // The token kept for while new access is refused is never one paid
+        // with API credits, which no request may carry once they stop paying.
+        if creditsUntil == nil { setGate(key) }
         return credential
     }
 

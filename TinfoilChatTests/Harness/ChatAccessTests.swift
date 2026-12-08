@@ -305,6 +305,24 @@ struct ChatAccessTests {
         #expect(await plane.calls.map(\.query) == [[], [billedToCredits], []])
     }
 
+    /// A workspace keeps reading with its last included token while new
+    /// access is refused, never with one paid with API credits.
+    @Test func accessPaidWithCreditsNeverBecomesTheWorkspacesGate() async throws {
+        let plane = ScriptedControlPlane([
+            answer(200, #"{"key":"tok_org","expires_at":"\#(inAnHour)"}"#),
+            atTheLimit(),
+            paidWithCredits("tok_c", expiresAt: "2027-01-15T00:10:00Z"),
+        ])
+        let store = MemoryTokenStore()
+        let access = cache(plane, workspace: "org_b", gateStore: store)
+        #expect(try await access.get(identity: "jwt") == "tok_org")
+        _ = await failure { _ = try await access.get(identity: "jwt", refresh: true) }
+        try await access.allowCredits(identity: "jwt")
+        #expect(try await access.get(identity: "jwt") == "tok_c")
+        #expect(await access.workspaceGate() == "tok_org")
+        #expect(store.token == "tok_org")
+    }
+
     /// Once the limit resets, chat is no longer shown as paid with API
     /// credits, even when the access minted after it could not be.
     @Test func paidWithCreditsEndsAtTheResetThoughTheNextMintFails() async throws {
