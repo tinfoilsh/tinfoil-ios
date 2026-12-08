@@ -311,10 +311,10 @@ actor ChatAccessCache {
     }
 
     /// The API credits paying for chat can pay no more: the consent to them
-    /// goes, and the access they paid for with it.
+    /// goes, with the access held and any mint still asking for them.
     func creditsRanOut() {
         creditsConsent = nil
-        if cached?.creditsUntil != nil { cached = nil }
+        reset()
         onCredits(nil)
     }
 
