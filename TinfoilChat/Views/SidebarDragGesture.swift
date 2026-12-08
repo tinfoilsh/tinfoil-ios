@@ -10,7 +10,6 @@ import UIKit
 /// A UIKit recognizer rather than a SwiftUI drag, as only it can tell the
 /// scroll views and swipe actions under the finger which drags are theirs.
 struct SidebarDragGesture: UIGestureRecognizerRepresentable {
-    var isEnabled: Bool
     /// Whether the sidebar is open, which only a drag toward closing it
     /// moves.
     var isOpen: Bool
@@ -30,12 +29,12 @@ struct SidebarDragGesture: UIGestureRecognizerRepresentable {
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let recognizer = UIPanGestureRecognizer()
         recognizer.delegate = context.coordinator
-        configure(recognizer, coordinator: context.coordinator)
+        context.coordinator.isOpen = isOpen
         return recognizer
     }
 
     func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        configure(recognizer, coordinator: context.coordinator)
+        context.coordinator.isOpen = isOpen
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
@@ -65,11 +64,6 @@ struct SidebarDragGesture: UIGestureRecognizerRepresentable {
         default:
             break
         }
-    }
-
-    private func configure(_ recognizer: UIPanGestureRecognizer, coordinator: Coordinator) {
-        recognizer.isEnabled = isEnabled
-        coordinator.isOpen = isOpen
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A drag of the sidebar that slides over the chat: how far it moves the
+/// A drag of the sidebar, over the chat or beside it: how far it moves the
 /// sidebar as the finger moves, and whether the sidebar settles open or
 /// closed once the finger lifts.
 struct SidebarDrag {
