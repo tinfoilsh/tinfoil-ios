@@ -47,9 +47,35 @@ trap 'rm -rf "$work"' EXIT
   ' "$harness/protocol/openapi.yaml"
 } > "$work/config.yaml"
 
+# The generator has no type for null (apple/swift-openapi-generator#831) and
+# leaves out a property that may be one, so a property that is a schema or
+# null is given to it as a nullable reference to the schema, which it makes
+# optional.
+awk '
+  { line[NR] = $0 }
+  END {
+    for (i = 1; i <= NR; i++) {
+      if (line[i] ~ /^ *anyOf:$/ && line[i + 1] ~ /^ *- \{\$ref: "[^"]*"\}$/ && line[i + 2] ~ /^ *- \{type: "null"\}$/) {
+        indent = line[i]; sub(/anyOf:$/, "", indent)
+        ref = line[i + 1]; sub(/^ *- \{/, "", ref); sub(/\}$/, "", ref)
+        print indent ref
+        print indent "type: [\"null\"]"
+        i += 2
+      } else {
+        print line[i]
+      }
+    }
+  }
+' "$harness/protocol/openapi.yaml" > "$work/openapi.yaml"
+
 if ! "$generator" generate --config "$work/config.yaml" --output-directory "$work/out" \
-  "$harness/protocol/openapi.yaml" > "$work/generator.log" 2>&1; then
+  "$work/openapi.yaml" > "$work/generator.log" 2>&1; then
   cat "$work/generator.log" >&2
+  exit 1
+fi
+# A schema the generator skips leaves out what the harness sends.
+if grep -q "is not supported" "$work/generator.log"; then
+  grep "is not supported" "$work/generator.log" >&2
   exit 1
 fi
 
