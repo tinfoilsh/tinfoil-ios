@@ -371,6 +371,7 @@ class ChatViewModel: ObservableObject {
         didSet { if readyForAccountActionsUserId != nil { passkeyManager.resumeAccountOperations() } }
     }
     @Published var rateLimit: RateLimitInfo?
+    @Published var credits: ChatCredits?
 
     // MARK: - Workspaces
 
@@ -589,6 +590,7 @@ class ChatViewModel: ObservableObject {
         }.store(in: &sessionCancellables)
         session.controller.$view.dropFirst().sink { [weak self] _ in self?.unpublishedStateChanges += 1 }.store(in: &sessionCancellables)
         account.$rateLimit.receive(on: RunLoop.main).sink { [weak self] limit in self?.rateLimit = limit.flatMap(RateLimitInfo.init) }.store(in: &sessionCancellables)
+        account.$credits.receive(on: RunLoop.main).sink { [weak self] credits in self?.credits = credits }.store(in: &sessionCancellables)
         account.$profile.receive(on: RunLoop.main).sink { [weak self] _ in self?.applyProfileSettings() }.store(in: &sessionCancellables)
         account.$session.receive(on: RunLoop.main).sink { [weak self] loaded in
             self?.applySessionModels()
@@ -652,6 +654,8 @@ class ChatViewModel: ObservableObject {
         if workspace != nil, let owner { gateStore = KeychainWorkspaceTokenStore(owner: owner) }
         let chatAccess = ChatAccessCache(controlPlane: controlPlane, workspace: workspace?.orgId, gateStore: gateStore) { limit in
             Task { @MainActor in quota.account?.reportMintedRateLimit(limit) }
+        } onCredits: { credits in
+            Task { @MainActor in quota.account?.reportCredits(credits) }
         }
         let credentials = HarnessCredentialProvider(
             // Requests go as the account the session was opened for, or not

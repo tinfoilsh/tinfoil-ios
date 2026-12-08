@@ -140,6 +140,7 @@ struct MessageInputView: View {
     @State private var textHeight: CGFloat = Layout.defaultHeight
     @State private var messageTextHasNonWhitespace = false
     @State private var isCheckingRateLimit = false
+    @State private var isConfirmingCredits = false
     @State private var isUnlockingChats = false
     /// Reflects whether the editor has grown beyond a single line, so callers
     /// can hide content that would otherwise be pushed off-screen.
@@ -421,6 +422,15 @@ struct MessageInputView: View {
             } message: {
                 Text(viewModel.attachmentError ?? "An error occurred")
             }
+            .alert(Constants.RateLimit.Credits.consentTitle, isPresented: $isConfirmingCredits) {
+                Button(Constants.RateLimit.Credits.useLabel) {
+                    Task { await viewModel.useCredits() }
+                }
+                .keyboardShortcut(.defaultAction)
+                Button(Constants.RateLimit.Credits.declineLabel, role: .cancel) {}
+            } message: {
+                Text(viewModel.creditsConsentMessage)
+            }
             .sheet(isPresented: $viewModel.showDocumentPicker) {
                 DocumentPickerView(
                     allowedKinds: viewModel.currentModel.isMultimodal
@@ -526,19 +536,37 @@ struct MessageInputView: View {
     /// Small label shown with the input when remaining free requests are low
     @ViewBuilder
     private var rateLimitLabel: some View {
-        if let rl = viewModel.rateLimit, rl.kind == .hourly, rl.exhausted {
-            HStack {
-                Text("\(Constants.RateLimit.usageWindow) limit reached")
-                Button(isCheckingRateLimit ? Constants.RateLimit.checkingLabel : Constants.RateLimit.checkAgainLabel) {
-                    isCheckingRateLimit = true
-                    Task { @MainActor in
-                        defer { isCheckingRateLimit = false }
-                        await viewModel.checkRateLimit()
+        if let creditsInUse = viewModel.creditsInUseNotice {
+            Text(creditsInUse)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(.secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .modifier(RateLimitNoticeBackground(color: Color.secondary.opacity(0.06)))
+                .transition(.opacity)
+        } else if let rl = viewModel.rateLimit, rl.kind == .hourly, rl.exhausted {
+            VStack(spacing: 2) {
+                HStack {
+                    Text("\(Constants.RateLimit.usageWindow) limit reached")
+                    if viewModel.offersCredits {
+                        Button(Constants.RateLimit.Credits.useLabel) { isConfirmingCredits = true }
+                            .buttonStyle(.plain)
+                            .underline()
                     }
+                    Button(isCheckingRateLimit ? Constants.RateLimit.checkingLabel : Constants.RateLimit.checkAgainLabel) {
+                        isCheckingRateLimit = true
+                        Task { @MainActor in
+                            defer { isCheckingRateLimit = false }
+                            await viewModel.checkRateLimit()
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .underline()
+                    .disabled(isCheckingRateLimit)
                 }
-                .buttonStyle(.plain)
-                .underline()
-                .disabled(isCheckingRateLimit)
+                if let unavailable = viewModel.creditsUnavailableNotice {
+                    Text(unavailable)
+                }
             }
                 .font(.system(size: 11, weight: .medium))
                 .foregroundColor(accent.highlight)
