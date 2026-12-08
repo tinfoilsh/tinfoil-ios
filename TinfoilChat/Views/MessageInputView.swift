@@ -361,6 +361,9 @@ struct MessageInputView: View {
             .onChange(of: viewModel.returnedDraft) { _, _ in
                 insertReturnedDraft()
             }
+            .onChange(of: viewModel.navigationRequest) { _, _ in
+                insertReturnedDraft()
+            }
             .onChange(of: viewModel.dictationReadyChatIds) { _, _ in
                 insertDictatedText()
             }

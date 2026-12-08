@@ -120,9 +120,10 @@ extension ChatViewModel {
     }
 
     /// The text of a held message that came back to the composer, which
-    /// the composer takes.
+    /// the composer takes once no navigation is under way: navigating to
+    /// another chat clears what the composer holds, which this then joins.
     func takeReturnedDraft() -> String? {
-        guard let returned = returnedDraft else { return nil }
+        guard navigationRequest == nil, let returned = returnedDraft else { return nil }
         returnedDraft = nil
         return returned
     }

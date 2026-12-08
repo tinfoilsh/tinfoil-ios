@@ -323,6 +323,26 @@ struct HeldMessageTests {
         #expect(await fixture.sentTurns().count == 1)
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func aWaitingMessageLeftForAnotherChatComesBackAfterTheNavigationClearsTheComposer() async throws {
+        let fixture = try await Fixture()
+        let viewModel = fixture.viewModel
+        let upload = gated(uploaded("att_b", fileName: "b.txt"))
+        await fixture.transport.push(upload.answer)
+        try fixture.attach("b.txt")
+        #expect(viewModel.sendMessage(text: "Keep me"))
+
+        // As a tapped notification opens another chat.
+        viewModel.createNewChat()
+        viewModel.requestNavigation(to: .chat)
+        await fixture.heldMessageGone()
+
+        #expect(viewModel.takeReturnedDraft() == nil)
+        let request = try #require(viewModel.navigationRequest)
+        viewModel.consumeNavigationRequest(id: request.id)
+        #expect(viewModel.takeReturnedDraft() == "Keep me")
+    }
+
     @Test func aMessageThatComesBackGoesAheadOfWhatWasTypedSince() {
         #expect(composerDraft(returning: "Read both", before: "") == "Read both")
         #expect(composerDraft(returning: "Read both", before: " \n") == "Read both")
