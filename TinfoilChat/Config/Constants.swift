@@ -680,8 +680,8 @@ enum Constants {
         static let renameActionLabel = "Rename"
     }
 
-    /// The sidebar a sideways drag opens or closes where it slides over the
-    /// chat.
+    /// The sidebar a sideways drag opens or closes, over the chat or beside
+    /// it.
     enum Sidebar {
         /// Once the finger lifts, the sidebar settles open when it would
         /// coast further open than this share of the way.

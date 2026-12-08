@@ -12,6 +12,23 @@ struct SidebarDragTests {
     private static let slow: CGFloat = 20
     private static let flick: CGFloat = 1_000
 
+    @Test func onlyASidewaysDragTowardWhereTheSidebarCanGoMovesIt() {
+        #expect(SidebarDrag.begins(translation: CGPoint(x: 6, y: 2), velocity: .zero, sidebarIsOpen: false))
+        #expect(!SidebarDrag.begins(translation: CGPoint(x: 2, y: 6), velocity: .zero, sidebarIsOpen: false))
+        #expect(!SidebarDrag.begins(translation: CGPoint(x: -6, y: 2), velocity: .zero, sidebarIsOpen: false))
+        #expect(SidebarDrag.begins(translation: CGPoint(x: -6, y: 2), velocity: .zero, sidebarIsOpen: true))
+        #expect(!SidebarDrag.begins(translation: CGPoint(x: 6, y: 2), velocity: .zero, sidebarIsOpen: true))
+    }
+
+    /// iPad's window gestures can hold a quick flick's touches back until
+    /// the sidebar is asked about it, before it has moved at all.
+    @Test func aFlickAskedAboutBeforeItMovesGoesTheWayItsSpeedDoes() {
+        #expect(SidebarDrag.begins(translation: .zero, velocity: CGPoint(x: Self.flick, y: 40), sidebarIsOpen: false))
+        #expect(!SidebarDrag.begins(translation: .zero, velocity: CGPoint(x: -Self.flick, y: 40), sidebarIsOpen: false))
+        #expect(SidebarDrag.begins(translation: .zero, velocity: CGPoint(x: -Self.flick, y: 40), sidebarIsOpen: true))
+        #expect(!SidebarDrag.begins(translation: .zero, velocity: CGPoint(x: 40, y: Self.flick), sidebarIsOpen: false))
+    }
+
     @Test func theSidebarFollowsTheFingerAsFarAsOpenOrClosed() {
         #expect(Self.opening.offset(translation: 80) == 80)
         #expect(Self.opening.offset(translation: -40) == 0)

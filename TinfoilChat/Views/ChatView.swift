@@ -299,6 +299,7 @@ struct ChatContainer: View {
                 mainSurface
                     .frame(width: geometry.size.width - chatLeadingEdge)
                     .frame(maxWidth: .infinity, alignment: .trailing)
+                    .offset(x: chatDragShift(leadingInset: geometry.safeAreaInsets.leading))
                     // The open sidebar covers the chat when it slides over it,
                     // so VoiceOver should only reach the sidebar and the
                     // navigation bar.
@@ -323,7 +324,6 @@ struct ChatContainer: View {
             }
             .readsVerticalBar()
             .gesture(SidebarDragGesture(
-                isEnabled: sidebarOverlaysChat,
                 isOpen: isSidebarOpen,
                 onBegan: {
                     sidebarDrag = SidebarDrag(
@@ -744,6 +744,16 @@ struct ChatContainer: View {
     /// How far the sidebar moves between closed and open.
     private func sidebarTravel(leadingInset: CGFloat) -> CGFloat {
         shownSidebarWidth + 1 + leadingInset
+    }
+
+    /// How far a drag moves the chat beside the sidebar: its leading edge
+    /// follows the sidebar's trailing edge, and it takes its new width only
+    /// once the finger lifts, so its messages are laid out again once. Past
+    /// a fold, or under a sidebar that slides over it, the chat stays put.
+    private func chatDragShift(leadingInset: CGFloat) -> CGFloat {
+        guard dragOffset != 0, !sidebarOverlaysChat, chatFold == nil else { return 0 }
+        let sidebarTrailingEdge = sidebarOffset(leadingInset: leadingInset) + shownSidebarWidth
+        return max(0, sidebarTrailingEdge) - chatLeadingEdge
     }
 
     /// Dims the chat under the sidebar while it slides over it.

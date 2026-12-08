@@ -10,7 +10,6 @@ import UIKit
 /// A UIKit recognizer rather than a SwiftUI drag, as only it can tell the
 /// scroll views and swipe actions under the finger which drags are theirs.
 struct SidebarDragGesture: UIGestureRecognizerRepresentable {
-    var isEnabled: Bool
     /// Whether the sidebar is open, which only a drag toward closing it
     /// moves.
     var isOpen: Bool
@@ -30,12 +29,12 @@ struct SidebarDragGesture: UIGestureRecognizerRepresentable {
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let recognizer = UIPanGestureRecognizer()
         recognizer.delegate = context.coordinator
-        configure(recognizer, coordinator: context.coordinator)
+        context.coordinator.isOpen = isOpen
         return recognizer
     }
 
     func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        configure(recognizer, coordinator: context.coordinator)
+        context.coordinator.isOpen = isOpen
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
@@ -67,11 +66,6 @@ struct SidebarDragGesture: UIGestureRecognizerRepresentable {
         }
     }
 
-    private func configure(_ recognizer: UIPanGestureRecognizer, coordinator: Coordinator) {
-        recognizer.isEnabled = isEnabled
-        coordinator.isOpen = isOpen
-    }
-
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var isOpen = false
         /// When the finger last moved the drag.
@@ -79,9 +73,11 @@ struct SidebarDragGesture: UIGestureRecognizerRepresentable {
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
-            let translation = pan.translation(in: pan.view)
-            guard abs(translation.x) > abs(translation.y) else { return false }
-            return isOpen ? translation.x < 0 : translation.x > 0
+            return SidebarDrag.begins(
+                translation: pan.translation(in: pan.view),
+                velocity: pan.velocity(in: pan.view),
+                sidebarIsOpen: isOpen
+            )
         }
 
         /// Content that scrolls sideways, and a list row's swipe actions,
