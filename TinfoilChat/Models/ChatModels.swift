@@ -599,7 +599,7 @@ struct RateLimitInfo: Equatable {
         switch limit.kind?.value1 {
         case .freeDaily: kind = .freeDaily
         case .hourly: kind = .hourly
-        case ._empty_, nil: return nil
+        case nil: return nil
         }
         maxRequests = limit.maxRequests ?? 0
         remaining = limit.remaining

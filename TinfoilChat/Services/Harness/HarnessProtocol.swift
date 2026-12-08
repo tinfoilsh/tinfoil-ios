@@ -8,7 +8,7 @@ typealias TimelineBlock = Components.Schemas.Block
 typealias ThreadSummary = Components.Schemas.ThreadSummary
 typealias QueueItem = Components.Schemas.QueueItem
 typealias HarnessRateLimit = Components.Schemas.RateLimit
-typealias RateLimitKind = Components.Schemas.RateLimit.KindPayload.Value1Payload
+typealias RateLimitKind = Components.Schemas.RateLimitKind.Value1Payload
 /// How a content key came to be registered.
 typealias KeyOrigin = Components.Schemas.KeyOrigin.Value1Payload
 /// A passkey bundle as it is registered: the key wrapped under the
@@ -267,7 +267,7 @@ extension Components.Schemas.Role: OpenValue {}
 extension Components.Schemas.Block._TypePayload: OpenValue {}
 extension Components.Schemas.TitleState: OpenValue {}
 extension Components.Schemas.AttachmentKind: OpenValue {}
-extension Components.Schemas.RateLimit.KindPayload: OpenValue {}
+extension Components.Schemas.RateLimitKind: OpenValue {}
 extension Components.Schemas.Artifact.SourceTypePayload: OpenValue {}
 
 extension HarnessMessage {

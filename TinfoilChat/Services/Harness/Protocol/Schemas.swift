@@ -657,64 +657,8 @@ extension Components {
             internal var description: Swift.String
             /// - Remark: Generated from `#/components/schemas/SessionModel/BadgesPayload`.
             internal struct BadgesPayloadPayload: Codable, Hashable, Sendable {
-                /// A client shows no badge of a kind it does not know.
-                ///
                 /// - Remark: Generated from `#/components/schemas/SessionModel/BadgesPayload/kind`.
-                internal struct KindPayload: Codable, Hashable, Sendable {
-                    /// - Remark: Generated from `#/components/schemas/SessionModel/BadgesPayload/kind/value1`.
-                    internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
-                        case experimental = "experimental"
-                        case deprecated = "deprecated"
-                    }
-                    /// - Remark: Generated from `#/components/schemas/SessionModel/BadgesPayload/kind/value1`.
-                    internal var value1: Components.Schemas.SessionModel.BadgesPayloadPayload.KindPayload.Value1Payload?
-                    /// - Remark: Generated from `#/components/schemas/SessionModel/BadgesPayload/kind/value2`.
-                    internal var value2: Swift.String?
-                    /// Creates a new `KindPayload`.
-                    ///
-                    /// - Parameters:
-                    ///   - value1:
-                    ///   - value2:
-                    internal init(
-                        value1: Components.Schemas.SessionModel.BadgesPayloadPayload.KindPayload.Value1Payload? = nil,
-                        value2: Swift.String? = nil
-                    ) {
-                        self.value1 = value1
-                        self.value2 = value2
-                    }
-                    internal init(from decoder: any Swift.Decoder) throws {
-                        var errors: [any Swift.Error] = []
-                        do {
-                            self.value1 = try decoder.decodeFromSingleValueContainer()
-                        } catch {
-                            errors.append(error)
-                        }
-                        do {
-                            self.value2 = try decoder.decodeFromSingleValueContainer()
-                        } catch {
-                            errors.append(error)
-                        }
-                        try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
-                            [
-                                self.value1,
-                                self.value2
-                            ],
-                            type: Self.self,
-                            codingPath: decoder.codingPath,
-                            errors: errors
-                        )
-                    }
-                    internal func encode(to encoder: any Swift.Encoder) throws {
-                        try encoder.encodeFirstNonNilValueToSingleValueContainer([
-                            self.value1,
-                            self.value2
-                        ])
-                    }
-                }
-                /// A client shows no badge of a kind it does not know.
-                ///
-                /// - Remark: Generated from `#/components/schemas/SessionModel/BadgesPayload/kind`.
-                internal var kind: Components.Schemas.SessionModel.BadgesPayloadPayload.KindPayload
+                internal var kind: Components.Schemas.ModelBadgeKind
                 /// - Remark: Generated from `#/components/schemas/SessionModel/BadgesPayload/label`.
                 internal var label: Swift.String
                 /// - Remark: Generated from `#/components/schemas/SessionModel/BadgesPayload/tooltip`.
@@ -722,11 +666,11 @@ extension Components {
                 /// Creates a new `BadgesPayloadPayload`.
                 ///
                 /// - Parameters:
-                ///   - kind: A client shows no badge of a kind it does not know.
+                ///   - kind:
                 ///   - label:
                 ///   - tooltip:
                 internal init(
-                    kind: Components.Schemas.SessionModel.BadgesPayloadPayload.KindPayload,
+                    kind: Components.Schemas.ModelBadgeKind,
                     label: Swift.String,
                     tooltip: Swift.String
                 ) {
@@ -834,6 +778,60 @@ extension Components {
                 case auto
             }
         }
+        /// The kind of a model's badge. A client shows no badge of a kind it does not know.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ModelBadgeKind`.
+        internal struct ModelBadgeKind: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ModelBadgeKind/value1`.
+            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                case experimental = "experimental"
+                case deprecated = "deprecated"
+            }
+            /// - Remark: Generated from `#/components/schemas/ModelBadgeKind/value1`.
+            internal var value1: Components.Schemas.ModelBadgeKind.Value1Payload?
+            /// - Remark: Generated from `#/components/schemas/ModelBadgeKind/value2`.
+            internal var value2: Swift.String?
+            /// Creates a new `ModelBadgeKind`.
+            ///
+            /// - Parameters:
+            ///   - value1:
+            ///   - value2:
+            internal init(
+                value1: Components.Schemas.ModelBadgeKind.Value1Payload? = nil,
+                value2: Swift.String? = nil
+            ) {
+                self.value1 = value1
+                self.value2 = value2
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self.value1 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self.value2 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                    [
+                        self.value1,
+                        self.value2
+                    ],
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                    self.value1,
+                    self.value2
+                ])
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/Preset`.
         internal struct Preset: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/Preset/id`.
@@ -936,92 +934,47 @@ extension Components {
             internal var accept: [Swift.String]
             /// - Remark: Generated from `#/components/schemas/FileGroup/maxBytes`.
             internal var maxBytes: Swift.Int
+            /// The longest side a client scales an image of the group down to before it uploads it, unless the group has imageMaxLongSide: then imageMaxSide bounds the image's shorter side, and imageMaxLongSide its longer.
+            ///
             /// - Remark: Generated from `#/components/schemas/FileGroup/imageMaxSide`.
             internal var imageMaxSide: Swift.Int?
+            /// With imageMaxSide, how far a client scales an image of the group down before it uploads it: by min(1, imageMaxSide / its shorter side, imageMaxLongSide / its longer side), keeping its proportions, each side rounded down and at least 1. An image that scale leaves as it is uploads as it is. The harness makes the copy models read of what is uploaded, which keeps a long screenshot's width so its text stays legible.
+            ///
+            /// - Remark: Generated from `#/components/schemas/FileGroup/imageMaxLongSide`.
+            internal var imageMaxLongSide: Swift.Int?
             /// Creates a new `FileGroup`.
             ///
             /// - Parameters:
             ///   - accept:
             ///   - maxBytes:
-            ///   - imageMaxSide:
+            ///   - imageMaxSide: The longest side a client scales an image of the group down to before it uploads it, unless the group has imageMaxLongSide: then imageMaxSide bounds the image's shorter side, and imageMaxLongSide its longer.
+            ///   - imageMaxLongSide: With imageMaxSide, how far a client scales an image of the group down before it uploads it: by min(1, imageMaxSide / its shorter side, imageMaxLongSide / its longer side), keeping its proportions, each side rounded down and at least 1. An image that scale leaves as it is uploads as it is. The harness makes the copy models read of what is uploaded, which keeps a long screenshot's width so its text stays legible.
             internal init(
                 accept: [Swift.String],
                 maxBytes: Swift.Int,
-                imageMaxSide: Swift.Int? = nil
+                imageMaxSide: Swift.Int? = nil,
+                imageMaxLongSide: Swift.Int? = nil
             ) {
                 self.accept = accept
                 self.maxBytes = maxBytes
                 self.imageMaxSide = imageMaxSide
+                self.imageMaxLongSide = imageMaxLongSide
             }
             internal enum CodingKeys: String, CodingKey {
                 case accept
                 case maxBytes
                 case imageMaxSide
+                case imageMaxLongSide
             }
         }
         /// A free key's daily request quota, or a subscriber's hourly token budgets.
         ///
         /// - Remark: Generated from `#/components/schemas/RateLimit`.
         internal struct RateLimit: Codable, Hashable, Sendable {
-            /// A client shows no quota of a kind it does not know.
+            /// Null for a quota of no kind the harness names.
             ///
             /// - Remark: Generated from `#/components/schemas/RateLimit/kind`.
-            internal struct KindPayload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/RateLimit/kind/value1`.
-                internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case freeDaily = "free_daily"
-                    case hourly = "hourly"
-                    case _empty_ = ""
-                }
-                /// - Remark: Generated from `#/components/schemas/RateLimit/kind/value1`.
-                internal var value1: Components.Schemas.RateLimit.KindPayload.Value1Payload?
-                /// - Remark: Generated from `#/components/schemas/RateLimit/kind/value2`.
-                internal var value2: Swift.String?
-                /// Creates a new `KindPayload`.
-                ///
-                /// - Parameters:
-                ///   - value1:
-                ///   - value2:
-                internal init(
-                    value1: Components.Schemas.RateLimit.KindPayload.Value1Payload? = nil,
-                    value2: Swift.String? = nil
-                ) {
-                    self.value1 = value1
-                    self.value2 = value2
-                }
-                internal init(from decoder: any Swift.Decoder) throws {
-                    var errors: [any Swift.Error] = []
-                    do {
-                        self.value1 = try decoder.decodeFromSingleValueContainer()
-                    } catch {
-                        errors.append(error)
-                    }
-                    do {
-                        self.value2 = try decoder.decodeFromSingleValueContainer()
-                    } catch {
-                        errors.append(error)
-                    }
-                    try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
-                        [
-                            self.value1,
-                            self.value2
-                        ],
-                        type: Self.self,
-                        codingPath: decoder.codingPath,
-                        errors: errors
-                    )
-                }
-                internal func encode(to encoder: any Swift.Encoder) throws {
-                    try encoder.encodeFirstNonNilValueToSingleValueContainer([
-                        self.value1,
-                        self.value2
-                    ])
-                }
-            }
-            /// A client shows no quota of a kind it does not know.
-            ///
-            /// - Remark: Generated from `#/components/schemas/RateLimit/kind`.
-            internal var kind: Components.Schemas.RateLimit.KindPayload?
+            internal var kind: Components.Schemas.RateLimitKind?
             /// - Remark: Generated from `#/components/schemas/RateLimit/maxRequests`.
             internal var maxRequests: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/RateLimit/remaining`.
@@ -1035,14 +988,14 @@ extension Components {
             /// Creates a new `RateLimit`.
             ///
             /// - Parameters:
-            ///   - kind: A client shows no quota of a kind it does not know.
+            ///   - kind: Null for a quota of no kind the harness names.
             ///   - maxRequests:
             ///   - remaining:
             ///   - resetsAt:
             ///   - inputTokens:
             ///   - outputTokens:
             internal init(
-                kind: Components.Schemas.RateLimit.KindPayload? = nil,
+                kind: Components.Schemas.RateLimitKind? = nil,
                 maxRequests: Swift.Int? = nil,
                 remaining: Swift.Int? = nil,
                 resetsAt: Components.Schemas.Timestamp? = nil,
@@ -1063,6 +1016,60 @@ extension Components {
                 case resetsAt
                 case inputTokens
                 case outputTokens
+            }
+        }
+        /// The kind of a quota. A client shows no quota of a kind it does not know.
+        ///
+        /// - Remark: Generated from `#/components/schemas/RateLimitKind`.
+        internal struct RateLimitKind: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RateLimitKind/value1`.
+            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                case freeDaily = "free_daily"
+                case hourly = "hourly"
+            }
+            /// - Remark: Generated from `#/components/schemas/RateLimitKind/value1`.
+            internal var value1: Components.Schemas.RateLimitKind.Value1Payload?
+            /// - Remark: Generated from `#/components/schemas/RateLimitKind/value2`.
+            internal var value2: Swift.String?
+            /// Creates a new `RateLimitKind`.
+            ///
+            /// - Parameters:
+            ///   - value1:
+            ///   - value2:
+            internal init(
+                value1: Components.Schemas.RateLimitKind.Value1Payload? = nil,
+                value2: Swift.String? = nil
+            ) {
+                self.value1 = value1
+                self.value2 = value2
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self.value1 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self.value2 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                    [
+                        self.value1,
+                        self.value2
+                    ],
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                    self.value1,
+                    self.value2
+                ])
             }
         }
         /// - Remark: Generated from `#/components/schemas/TokenBudget`.
@@ -4449,65 +4456,8 @@ extension Components {
             internal var query: Swift.String?
             /// - Remark: Generated from `#/components/schemas/ToolDisplay/url`.
             internal var url: Swift.String?
-            /// A client shows a status it does not know as completed.
-            ///
             /// - Remark: Generated from `#/components/schemas/ToolDisplay/status`.
-            internal struct StatusPayload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/ToolDisplay/status/value1`.
-                internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case running = "running"
-                    case completed = "completed"
-                    case failed = "failed"
-                }
-                /// - Remark: Generated from `#/components/schemas/ToolDisplay/status/value1`.
-                internal var value1: Components.Schemas.ToolDisplay.StatusPayload.Value1Payload?
-                /// - Remark: Generated from `#/components/schemas/ToolDisplay/status/value2`.
-                internal var value2: Swift.String?
-                /// Creates a new `StatusPayload`.
-                ///
-                /// - Parameters:
-                ///   - value1:
-                ///   - value2:
-                internal init(
-                    value1: Components.Schemas.ToolDisplay.StatusPayload.Value1Payload? = nil,
-                    value2: Swift.String? = nil
-                ) {
-                    self.value1 = value1
-                    self.value2 = value2
-                }
-                internal init(from decoder: any Swift.Decoder) throws {
-                    var errors: [any Swift.Error] = []
-                    do {
-                        self.value1 = try decoder.decodeFromSingleValueContainer()
-                    } catch {
-                        errors.append(error)
-                    }
-                    do {
-                        self.value2 = try decoder.decodeFromSingleValueContainer()
-                    } catch {
-                        errors.append(error)
-                    }
-                    try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
-                        [
-                            self.value1,
-                            self.value2
-                        ],
-                        type: Self.self,
-                        codingPath: decoder.codingPath,
-                        errors: errors
-                    )
-                }
-                internal func encode(to encoder: any Swift.Encoder) throws {
-                    try encoder.encodeFirstNonNilValueToSingleValueContainer([
-                        self.value1,
-                        self.value2
-                    ])
-                }
-            }
-            /// A client shows a status it does not know as completed.
-            ///
-            /// - Remark: Generated from `#/components/schemas/ToolDisplay/status`.
-            internal var status: Components.Schemas.ToolDisplay.StatusPayload
+            internal var status: Components.Schemas.ToolStatus
             /// - Remark: Generated from `#/components/schemas/ToolDisplay/SourcesPayload`.
             internal struct SourcesPayloadPayload: Codable, Hashable, Sendable {
                 /// - Remark: Generated from `#/components/schemas/ToolDisplay/SourcesPayload/url`.
@@ -4546,12 +4496,12 @@ extension Components {
             /// - Parameters:
             ///   - query:
             ///   - url:
-            ///   - status: A client shows a status it does not know as completed.
+            ///   - status:
             ///   - sources:
             internal init(
                 query: Swift.String? = nil,
                 url: Swift.String? = nil,
-                status: Components.Schemas.ToolDisplay.StatusPayload,
+                status: Components.Schemas.ToolStatus,
                 sources: Components.Schemas.ToolDisplay.SourcesPayload
             ) {
                 self.query = query
@@ -4564,6 +4514,61 @@ extension Components {
                 case url
                 case status
                 case sources
+            }
+        }
+        /// Where a web search or page fetch stands. A client shows a status it does not know as completed.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ToolStatus`.
+        internal struct ToolStatus: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ToolStatus/value1`.
+            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                case running = "running"
+                case completed = "completed"
+                case failed = "failed"
+            }
+            /// - Remark: Generated from `#/components/schemas/ToolStatus/value1`.
+            internal var value1: Components.Schemas.ToolStatus.Value1Payload?
+            /// - Remark: Generated from `#/components/schemas/ToolStatus/value2`.
+            internal var value2: Swift.String?
+            /// Creates a new `ToolStatus`.
+            ///
+            /// - Parameters:
+            ///   - value1:
+            ///   - value2:
+            internal init(
+                value1: Components.Schemas.ToolStatus.Value1Payload? = nil,
+                value2: Swift.String? = nil
+            ) {
+                self.value1 = value1
+                self.value2 = value2
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self.value1 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self.value2 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                    [
+                        self.value1,
+                        self.value2
+                    ],
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                    self.value1,
+                    self.value2
+                ])
             }
         }
         /// A reply's citation of a page.
@@ -7381,65 +7386,8 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/schemas/ResealReport`.
         internal struct ResealReport: Codable, Hashable, Sendable {
-            /// A client treats a status it does not know as running.
-            ///
             /// - Remark: Generated from `#/components/schemas/ResealReport/status`.
-            internal struct StatusPayload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/ResealReport/status/value1`.
-                internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case running = "running"
-                    case complete = "complete"
-                    case failed = "failed"
-                }
-                /// - Remark: Generated from `#/components/schemas/ResealReport/status/value1`.
-                internal var value1: Components.Schemas.ResealReport.StatusPayload.Value1Payload?
-                /// - Remark: Generated from `#/components/schemas/ResealReport/status/value2`.
-                internal var value2: Swift.String?
-                /// Creates a new `StatusPayload`.
-                ///
-                /// - Parameters:
-                ///   - value1:
-                ///   - value2:
-                internal init(
-                    value1: Components.Schemas.ResealReport.StatusPayload.Value1Payload? = nil,
-                    value2: Swift.String? = nil
-                ) {
-                    self.value1 = value1
-                    self.value2 = value2
-                }
-                internal init(from decoder: any Swift.Decoder) throws {
-                    var errors: [any Swift.Error] = []
-                    do {
-                        self.value1 = try decoder.decodeFromSingleValueContainer()
-                    } catch {
-                        errors.append(error)
-                    }
-                    do {
-                        self.value2 = try decoder.decodeFromSingleValueContainer()
-                    } catch {
-                        errors.append(error)
-                    }
-                    try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
-                        [
-                            self.value1,
-                            self.value2
-                        ],
-                        type: Self.self,
-                        codingPath: decoder.codingPath,
-                        errors: errors
-                    )
-                }
-                internal func encode(to encoder: any Swift.Encoder) throws {
-                    try encoder.encodeFirstNonNilValueToSingleValueContainer([
-                        self.value1,
-                        self.value2
-                    ])
-                }
-            }
-            /// A client treats a status it does not know as running.
-            ///
-            /// - Remark: Generated from `#/components/schemas/ResealReport/status`.
-            internal var status: Components.Schemas.ResealReport.StatusPayload
+            internal var status: Components.Schemas.ResealStatus
             /// - Remark: Generated from `#/components/schemas/ResealReport/migrated`.
             internal var migrated: Swift.Int
             /// - Remark: Generated from `#/components/schemas/ResealReport/remaining`.
@@ -7453,13 +7401,13 @@ extension Components {
             /// Creates a new `ResealReport`.
             ///
             /// - Parameters:
-            ///   - status: A client treats a status it does not know as running.
+            ///   - status:
             ///   - migrated:
             ///   - remaining:
             ///   - blocked:
             ///   - partial: The reseal's time or the account's credential ran out before every row was tried; a later call continues it.
             internal init(
-                status: Components.Schemas.ResealReport.StatusPayload,
+                status: Components.Schemas.ResealStatus,
                 migrated: Swift.Int,
                 remaining: Swift.Int,
                 blocked: Swift.Int,
@@ -7477,6 +7425,61 @@ extension Components {
                 case remaining
                 case blocked
                 case partial
+            }
+        }
+        /// Where a reseal stands. A client treats a status it does not know as running.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ResealStatus`.
+        internal struct ResealStatus: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ResealStatus/value1`.
+            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                case running = "running"
+                case complete = "complete"
+                case failed = "failed"
+            }
+            /// - Remark: Generated from `#/components/schemas/ResealStatus/value1`.
+            internal var value1: Components.Schemas.ResealStatus.Value1Payload?
+            /// - Remark: Generated from `#/components/schemas/ResealStatus/value2`.
+            internal var value2: Swift.String?
+            /// Creates a new `ResealStatus`.
+            ///
+            /// - Parameters:
+            ///   - value1:
+            ///   - value2:
+            internal init(
+                value1: Components.Schemas.ResealStatus.Value1Payload? = nil,
+                value2: Swift.String? = nil
+            ) {
+                self.value1 = value1
+                self.value2 = value2
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self.value1 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self.value2 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                    [
+                        self.value1,
+                        self.value2
+                    ],
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                    self.value1,
+                    self.value2
+                ])
             }
         }
         /// One line of a device import.
