@@ -48,11 +48,22 @@ struct SidebarDragGesture: UIGestureRecognizerRepresentable {
             onBegan()
         case .changed:
             context.coordinator.lastMovedAt = CACurrentMediaTime()
-            onChanged(recognizer.translation(in: recognizer.view).x, recognizer.velocity(in: recognizer.view).x)
+            let translation = recognizer.translation(in: recognizer.view).x
+            onChanged(translation, recognizer.velocity(in: recognizer.view).x)
+            // A finger that stops sends no more moves, so it is reported
+            // still once it has rested as long as lifting it would count it
+            // still.
+            context.coordinator.rest?.cancel()
+            context.coordinator.rest = Task { @MainActor in
+                try? await Task.sleep(for: .seconds(Constants.Sidebar.restSeconds))
+                guard !Task.isCancelled else { return }
+                onChanged(translation, 0)
+            }
         case .ended:
             // The recognizer reports the speed the finger last moved at even
             // once it has come to rest, so a finger held still before
             // lifting counts as still.
+            context.coordinator.rest?.cancel()
             let rested = CACurrentMediaTime() - context.coordinator.lastMovedAt > Constants.Sidebar.restSeconds
             onEnded(
                 recognizer.translation(in: recognizer.view).x,
@@ -61,6 +72,7 @@ struct SidebarDragGesture: UIGestureRecognizerRepresentable {
         case .cancelled:
             // A drag the system takes over, as for a call, leaves the sidebar
             // as it was.
+            context.coordinator.rest?.cancel()
             onEnded(0, 0)
         default:
             break
@@ -71,6 +83,8 @@ struct SidebarDragGesture: UIGestureRecognizerRepresentable {
         var isOpen = false
         /// When the finger last moved the drag.
         var lastMovedAt: CFTimeInterval = 0
+        /// Reports the drag still once the finger has rested, until it moves.
+        var rest: Task<Void, Never>?
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
