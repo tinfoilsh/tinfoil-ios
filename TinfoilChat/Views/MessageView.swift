@@ -1007,6 +1007,7 @@ struct MessageView: View, Equatable {
 
                         Button {
                             UIPasteboard.general.string = message.content
+                            HapticFeedback.trigger(.copied)
                         } label: {
                             Label("Copy", tinfoil: .copy)
                         }
@@ -1501,6 +1502,7 @@ private struct RawContentModalView: View {
 
     private func copyAll() {
         UIPasteboard.general.string = fullRawContent
+        HapticFeedback.trigger(.copied)
         withAnimation {
             showCopyAllFeedback = true
         }
@@ -1513,6 +1515,7 @@ private struct RawContentModalView: View {
 
     private func copyResponse() {
         UIPasteboard.general.string = responseContent
+        HapticFeedback.trigger(.copied)
         withAnimation {
             showCopyResponseFeedback = true
         }
@@ -1526,6 +1529,7 @@ private struct RawContentModalView: View {
     private func copyThoughts() {
         if let thoughts = thoughtsContent {
             UIPasteboard.general.string = thoughts
+            HapticFeedback.trigger(.copied)
             withAnimation {
                 showCopyThoughtsFeedback = true
             }

@@ -126,8 +126,7 @@ struct InlineSubscriptionLoadingView: View {
         stopPolling()
         
         // Haptic feedback for success
-        let generator = UINotificationFeedbackGenerator()
-        generator.notificationOccurred(.success)
+        HapticFeedback.trigger(.success)
         
         // Call success handler
         onSuccess?()

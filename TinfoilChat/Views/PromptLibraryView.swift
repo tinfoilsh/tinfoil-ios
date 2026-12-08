@@ -69,7 +69,9 @@ struct PromptSuggestionsBar: View {
     private func questionButtons(fillsWidth: Bool) -> some View {
         ForEach(questions) { question in
             Button {
-                viewModel.sendMessage(text: question.text)
+                if viewModel.sendMessage(text: question.text) {
+                    HapticFeedback.trigger(.messageSent)
+                }
             } label: {
                 pill(systemImage: question.systemImage, title: question.text, fillsWidth: fillsWidth)
             }

@@ -479,26 +479,94 @@ enum ReplyStop: Equatable {
 // MARK: - Haptic Feedback
 
 /// Utility for handling haptic feedback in chat interactions
+@MainActor
 enum HapticFeedback {
     /// Available haptic feedback types for chat interactions
     enum FeedbackType {
         case error
         case success
+        case warning
+        /// A tick as a choice changes, as a picker's does.
+        case selection
+        /// A tap of a style, at an intensity from 0 to 1, or the style's own
+        /// when none is given.
+        case impact(UIImpactFeedbackGenerator.FeedbackStyle, intensity: CGFloat? = nil)
     }
+
+    private static let notificationGenerator = UINotificationFeedbackGenerator()
+    private static let selectionGenerator = UISelectionFeedbackGenerator()
+    /// A generator for each style of tap, kept so one readied plays at once.
+    private static var impactGenerators: [UIImpactFeedbackGenerator.FeedbackStyle: UIImpactFeedbackGenerator] = [:]
 
     /// Triggers haptic feedback of specified type if enabled in settings
     static func trigger(_ type: FeedbackType) {
-        let hapticEnabled = UserDefaults.standard.object(forKey: Constants.StorageKeys.Settings.hapticFeedbackEnabled) as? Bool ?? true
-        guard hapticEnabled else { return }
+        guard isEnabled else { return }
 
-        let generator = UINotificationFeedbackGenerator()
         switch type {
         case .error:
-            generator.notificationOccurred(.error)
+            notificationGenerator.notificationOccurred(.error)
         case .success:
-            generator.notificationOccurred(.success)
+            notificationGenerator.notificationOccurred(.success)
+        case .warning:
+            notificationGenerator.notificationOccurred(.warning)
+        case .selection:
+            selectionGenerator.selectionChanged()
+        case .impact(let style, let intensity):
+            if let intensity {
+                impactGenerator(style).impactOccurred(intensity: intensity)
+            } else {
+                impactGenerator(style).impactOccurred()
+            }
         }
     }
+
+    /// Readies feedback that may play shortly, as when a drag begins that
+    /// can end in it, so it plays without delay.
+    static func prepare(_ type: FeedbackType) {
+        guard isEnabled else { return }
+
+        switch type {
+        case .error, .success, .warning:
+            notificationGenerator.prepare()
+        case .selection:
+            selectionGenerator.prepare()
+        case .impact(let style, _):
+            impactGenerator(style).prepare()
+        }
+    }
+
+    /// Whether the user has Haptic Feedback on in Settings, as it is until
+    /// they turn it off.
+    private static var isEnabled: Bool {
+        UserDefaults.standard.object(forKey: Constants.StorageKeys.Settings.hapticFeedbackEnabled) as? Bool ?? true
+    }
+
+    private static func impactGenerator(_ style: UIImpactFeedbackGenerator.FeedbackStyle) -> UIImpactFeedbackGenerator {
+        if let generator = impactGenerators[style] {
+            return generator
+        }
+        let generator = UIImpactFeedbackGenerator(style: style)
+        impactGenerators[style] = generator
+        return generator
+    }
+}
+
+/// The feedback each action the user takes plays, so the same action feels
+/// the same wherever it is taken.
+extension HapticFeedback.FeedbackType {
+    /// The chat took a message the user sent.
+    static let messageSent = Self.impact(.medium)
+    /// The sidebar a drag let go of settled open or closed.
+    static let sidebarSettled = Self.impact(.soft)
+    /// A temporary chat started, ended or was kept.
+    static let temporaryChatToggled = Self.impact(.rigid)
+    /// A message, or code in one, was copied.
+    static let copied = Self.impact(.light)
+    /// Holding the voice button started a recording. The microphone
+    /// silences haptics while it records, so letting go plays none.
+    static let recordingStarted = Self.impact(.medium)
+    /// A different model was picked.
+    static let modelPicked = Self.selection
 }
 
 

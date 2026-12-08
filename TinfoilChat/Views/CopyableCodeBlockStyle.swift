@@ -138,6 +138,7 @@ private struct CodeBlockHeader: View {
 
     private func copy() {
         UIPasteboard.general.string = code()
+        HapticFeedback.trigger(.copied)
         AccessibilityAnnouncer.announce(Constants.UI.CodeBlock.copiedLabel)
         let shown = feedback.show()
         DispatchQueue.main.asyncAfter(deadline: .now() + Constants.Share.copyFeedbackDurationSeconds) {

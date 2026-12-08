@@ -30,6 +30,8 @@ struct ChatContainer: View {
     @State private var messageText = ""
     @State private var scrollProxy: ScrollViewProxy?
     @State private var dragOffset: CGFloat = 0
+    /// The drag moving the sidebar, while the finger is down.
+    @State private var sidebarDrag: SidebarDrag?
     @State private var showAuthView = false
     @State private var lastBackgroundTime: Date?
     @State private var showPremiumModal = false
@@ -303,7 +305,7 @@ struct ChatContainer: View {
                     .accessibilityHidden(isSidebarOpen && sidebarOverlaysChat)
 
                 if sidebarOverlaysChat {
-                    sidebarDimming
+                    sidebarDimming(travel: sidebarTravel(leadingInset: geometry.safeAreaInsets.leading))
                 }
 
                 activeSidebar
@@ -320,6 +322,22 @@ struct ChatContainer: View {
                     .accessibilityHidden(!isSidebarOpen)
             }
             .readsVerticalBar()
+            .gesture(SidebarDragGesture(
+                isEnabled: sidebarOverlaysChat,
+                isOpen: isSidebarOpen,
+                onBegan: {
+                    sidebarDrag = SidebarDrag(
+                        travel: sidebarTravel(leadingInset: geometry.safeAreaInsets.leading),
+                        startsOpen: isSidebarOpen
+                    )
+                    HapticFeedback.prepare(.sidebarSettled)
+                },
+                onChanged: { translation in
+                    guard let sidebarDrag else { return }
+                    dragOffset = sidebarDrag.offset(translation: translation)
+                },
+                onEnded: settleSidebarDrag
+            ))
         }
         .onGeometryChange(for: CGRect?.self) { proxy in
             Self.verticalFold(in: proxy)
@@ -339,37 +357,6 @@ struct ChatContainer: View {
                 chatToolbar(usesVerticalBar: usesVerticalBar)
             }
         }
-        .gesture(
-            sidebarOverlaysChat ?
-            DragGesture()
-                .onChanged { gesture in
-                    if isSidebarOpen {
-                        // When sidebar is open, allow dragging left (negative values)
-                        dragOffset = max(-sidebarWidth, min(0, gesture.translation.width))
-                    } else {
-                        // When sidebar is closed, allow dragging right (positive values)
-                        dragOffset = max(0, min(sidebarWidth, gesture.translation.width))
-                    }
-                }
-                .onEnded { gesture in
-                    let threshold: CGFloat = 100
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) {
-                        if isSidebarOpen {
-                            // Close if dragged left past threshold
-                            if gesture.translation.width < -threshold {
-                                isSidebarOpen = false
-                            }
-                        } else {
-                            // Open if dragged right past threshold
-                            if gesture.translation.width > threshold {
-                                isSidebarOpen = true
-                                dismissKeyboard()
-                            }
-                        }
-                        dragOffset = 0
-                    }
-                } : nil
-        )
         .onChange(of: isSidebarShown, initial: true) { _, shown in
             viewModel.sidebarChanges.isShown = shown
         }
@@ -751,16 +738,21 @@ struct ChatContainer: View {
             return dragOffset
         }
         // When closed, hide completely (extra 1pt for border)
-        return -(shownSidebarWidth + 1 + leadingInset) + dragOffset
+        return -sidebarTravel(leadingInset: leadingInset) + dragOffset
+    }
+
+    /// How far the sidebar moves between closed and open.
+    private func sidebarTravel(leadingInset: CGFloat) -> CGFloat {
+        shownSidebarWidth + 1 + leadingInset
     }
 
     /// Dims the chat under the sidebar while it slides over it.
-    private var sidebarDimming: some View {
+    private func sidebarDimming(travel: CGFloat) -> some View {
         Color.black
             .opacity({
                 // Compute overlay opacity only when the sidebar is active or being dragged
                 let base = 0.4
-                let fraction = (dragOffset / sidebarWidth * 0.4)
+                let fraction = (dragOffset / travel * 0.4)
                 return isSidebarOpen ? (base + fraction) : max(0, fraction)
             }())
             .ignoresSafeArea()
@@ -885,6 +877,30 @@ struct ChatContainer: View {
         }
     }
 
+    /// Settles the sidebar open or closed as the finger lifts from a drag,
+    /// setting off at the finger's speed.
+    private func settleSidebarDrag(translation: CGFloat, velocity: CGFloat) {
+        guard let drag = sidebarDrag else { return }
+        sidebarDrag = nil
+        let opens = drag.endsOpen(translation: translation, velocity: velocity)
+        var transaction = Transaction(animation: .interpolatingSpring(
+            SidebarDrag.settleSpring,
+            initialVelocity: drag.settleVelocity(translation: translation, velocity: velocity)
+        ))
+        // The spring carries on from the finger, which the sidebar's own
+        // animation would otherwise replace.
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            isSidebarOpen = opens
+            dragOffset = 0
+        }
+        guard opens != drag.startsOpen else { return }
+        HapticFeedback.trigger(.sidebarSettled)
+        if opens {
+            dismissKeyboard()
+        }
+    }
+
     /// Toggles the sidebar open or closed
     private func toggleSidebar() {
         withAnimation {
@@ -970,6 +986,7 @@ struct ChatContainer: View {
     private func toggleTemporaryMode() {
         let saves = viewModel.isTemporaryMode && !viewModel.messages.isEmpty
         viewModel.toggleTemporaryMode()
+        HapticFeedback.trigger(.temporaryChatToggled)
         if !saves { messageText = "" }
     }
 

@@ -678,6 +678,27 @@ enum Constants {
         static let renameActionLabel = "Rename"
     }
 
+    /// The sidebar a sideways drag opens or closes where it slides over the
+    /// chat.
+    enum Sidebar {
+        /// Once the finger lifts, the sidebar settles open when it would
+        /// coast further open than this share of the way.
+        static let settleOpenFraction: CGFloat = 0.5
+        /// The sidebar coasts as a scroll view does at its normal pace,
+        /// keeping this share of its speed each millisecond.
+        static let coastDecelerationRate: CGFloat = 0.998
+        static let millisecondsPerSecond: CGFloat = 1_000
+        /// A finger held still this long before lifting counts as still,
+        /// however fast it last moved.
+        static let restSeconds: CFTimeInterval = 0.1
+        /// The spring the sidebar settles with once the finger lifts. It
+        /// never bounces, which suits Reduce Motion too.
+        static let settleDuration: TimeInterval = 0.35
+        /// Content no more than this much wider than its scroll view, as
+        /// rounding can leave it, does not scroll sideways.
+        static let scrollableOverflowTolerance: CGFloat = 1
+    }
+
     enum AddToChatSheet {
         static let height: CGFloat = 324
         static let heightWithContext: CGFloat = 368
