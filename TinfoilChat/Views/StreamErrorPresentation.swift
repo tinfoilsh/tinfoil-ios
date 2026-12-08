@@ -186,6 +186,8 @@ struct StreamErrorPresentation: Equatable {
                 .rateLimit, "Daily limit reached",
                 "Upgrade to Premium to keep chatting\(resets.map { ", or try again after \($0)" } ?? "")."
             )
+        case HarnessQuotaKind.credits:
+            return StreamErrorPresentation(.rateLimit, "API credits ran out", "Wait for your usage limit to reset.")
         default:
             return StreamErrorPresentation(
                 .rateLimit, rateLimit.title,

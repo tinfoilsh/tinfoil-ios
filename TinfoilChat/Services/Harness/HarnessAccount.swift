@@ -44,6 +44,10 @@ final class HarnessAccount: ObservableObject {
     @Published private(set) var error: String?
     /// The account's quota as the session and its runs last reported it.
     @Published private(set) var rateLimit: HarnessRateLimit?
+    /// Paying for chat with API credits past the hourly limit, as the
+    /// account's chat access last said of it; nil while it says nothing,
+    /// as under the limit or where the control plane offers no credits.
+    @Published private(set) var credits: ChatCredits?
     /// What the harness holds of the account's chats and projects, as a
     /// revision that changes when another device changes them.
     @Published private(set) var chatRevision: String?
@@ -277,6 +281,31 @@ final class HarnessAccount: ObservableObject {
         limit.inputTokens = spend(limit.inputTokens, usage.promptTokens)
         limit.outputTokens = spend(limit.outputTokens, usage.completionTokens)
         rateLimit = limit
+    }
+
+    // MARK: - API credits
+
+    func reportCredits(_ credits: ChatCredits?) {
+        guard !disposed, credits != self.credits else { return }
+        self.credits = credits
+    }
+
+    /// The user allowed API credits to pay for chat until the hourly limit
+    /// resets, on this device and in this workspace.
+    func useCredits() async throws {
+        guard !disposed else { throw CancellationError() }
+        try await credentials.allowCredits()
+    }
+
+    /// A run that ended at the hourly limit has the account's chat access
+    /// minted again, which says whether API credits can pay past it. One
+    /// whose API credits ran out ends the consent to them first.
+    func noteQuotaExhausted(_ error: HarnessErrorBody) {
+        guard !disposed, userId != nil, error.code == HarnessErrorCode.quotaExhausted,
+              error.kind == HarnessQuotaKind.hourly || error.kind == HarnessQuotaKind.credits else { return }
+        let credentials = credentials
+        let creditsRanOut = error.kind == HarnessQuotaKind.credits
+        Task { await credentials.renewChatAccess(creditsRanOut: creditsRanOut) }
     }
 
     // MARK: - Session

@@ -412,6 +412,11 @@ enum Constants {
             /// for.
             static let workspaceQuery = "org_id"
             static let retryAfterHeader = "Retry-After"
+            /// Asks for chat access paid with API credits past the hourly
+            /// limit, which the user allowed. A chat token minted so says
+            /// it is billed to them.
+            static let billingQuery = "billing"
+            static let creditsBilling = "credits"
         }
 
         /// The organizations whose Tinfoil Chat workspace the user holds a
@@ -1084,6 +1089,20 @@ enum Constants {
         static let warningThreshold = 3
         static let checkAgainLabel = "Check again"
         static let checkingLabel = "Checking…"
+
+        /// Chat paid with the workspace owner's API credits past the hourly
+        /// limit. The app offers no way to buy them.
+        enum Credits {
+            static let useLabel = "Use API credits"
+            static let consentTitle = "Keep chatting with API credits?"
+            static let declineLabel = "Not now"
+            static let spendLimitNotice = "Your API spend limit has been reached."
+            static let failureTitle = "Couldn't Use API Credits"
+            /// Who the API credits are charged to, in the confirmation.
+            static let personalPayer = "your"
+            static let unnamedOrganizationPayer = "the organization's"
+            static let balanceCurrencyCode = "USD"
+        }
     }
 
     enum MessageQueue {
