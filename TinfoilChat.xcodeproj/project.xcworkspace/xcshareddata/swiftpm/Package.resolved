@@ -276,8 +276,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/tinfoilsh/tinfoil-icons",
       "state" : {
-        "revision" : "cd538106d84e4dfcd129887b407de0885b6e3957",
-        "version" : "2.11.0"
+        "revision" : "d077c8f367cd81597b68f1c1df7ee9cb68810b4c",
+        "version" : "2.11.2"
       }
     },
     {

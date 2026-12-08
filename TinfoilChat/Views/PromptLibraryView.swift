@@ -74,7 +74,7 @@ struct PromptSuggestionsBar: View {
                     HapticFeedback.trigger(.messageSent)
                 }
             } label: {
-                pill(systemImage: question.systemImage, title: question.text)
+                pill(image: Image(tinfoil: question.icon), title: question.text)
             }
             .buttonStyle(.plain)
             // Unavailable whenever the composer's send button is.
@@ -88,16 +88,16 @@ struct PromptSuggestionsBar: View {
             onOpenLibrary()
         } label: {
             pill(
-                systemImage: Constants.SuggestedQuestions.promptsSymbol,
+                image: Image(systemName: Constants.SuggestedQuestions.promptsSymbol),
                 title: Constants.PromptLibrary.title
             )
         }
         .buttonStyle(.plain)
     }
 
-    private func pill(systemImage: String, title: String) -> some View {
+    private func pill(image: Image, title: String) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: systemImage)
+            image
                 .frame(width: symbolWidth)
                 .accessibilityHidden(true)
             Text(title)
