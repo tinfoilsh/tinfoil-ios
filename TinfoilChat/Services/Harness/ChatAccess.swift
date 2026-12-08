@@ -322,7 +322,10 @@ actor ChatAccessCache {
     /// consent goes, and new requests carry access minted without it.
     private func endCreditsAtReset() {
         if let creditsConsent, creditsConsent <= now() { self.creditsConsent = nil }
-        if let until = cached?.creditsUntil, until <= now() { cached = nil }
+        if let until = cached?.creditsUntil, until <= now() {
+            cached = nil
+            onCredits(nil)
+        }
     }
 
     private func usableAfterFailure(_ cause: Error) -> String? {

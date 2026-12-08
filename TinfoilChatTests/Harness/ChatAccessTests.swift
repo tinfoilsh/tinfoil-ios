@@ -305,6 +305,26 @@ struct ChatAccessTests {
         #expect(await plane.calls.map(\.query) == [[], [billedToCredits], []])
     }
 
+    /// Once the limit resets, chat is no longer shown as paid with API
+    /// credits, even when the access minted after it could not be.
+    @Test func paidWithCreditsEndsAtTheResetThoughTheNextMintFails() async throws {
+        let plane = ScriptedControlPlane([
+            atTheLimit(),
+            paidWithCredits("tok_c", expiresAt: "2027-01-15T00:40:00Z"),
+            answer(503, #"{"error":"busy"}"#),
+        ])
+        let reported = Reported()
+        let clock = Clock(now)
+        let access = cache(plane, reported: reported, clock: clock)
+        _ = await failure { _ = try await access.get(identity: "jwt") }
+        try await access.allowCredits(identity: "jwt")
+        #expect(reported.credits.last??.mode == .using)
+        clock.now = at(resets).addingTimeInterval(1)
+        let refused = await failure { _ = try await access.get(identity: "jwt") }
+        #expect(refused?.code == HarnessErrorCode.upstreamRefused)
+        #expect(reported.credits.last == .some(nil))
+    }
+
     /// Under the limit the control plane mints included access even when
     /// API credits are allowed, which ends paying with them.
     @Test func accessMintedWithoutBillingIsTheSubscriptionsAgain() async throws {
