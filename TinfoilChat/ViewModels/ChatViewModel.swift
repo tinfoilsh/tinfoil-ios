@@ -550,6 +550,7 @@ class ChatViewModel: ObservableObject {
         isSavingTemporaryChat = false
         rows = ChatRows()
         session = nil
+        credits = nil
         dictation.reset()
         showsKeptModels = true
         verification = VerificationInfo(isVerifying: true)
