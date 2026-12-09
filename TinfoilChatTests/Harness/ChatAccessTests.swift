@@ -246,12 +246,12 @@ struct ChatAccessTests {
     private let resets = "2027-01-15T00:30:00Z"
     private let billedToCredits = URLQueryItem(name: Constants.API.SessionToken.billingQuery, value: Constants.API.SessionToken.creditsBilling)
 
-    private func atTheLimit(credits: String? = #"{"available":true,"balance_dollars":12.34}"#) -> ControlPlaneAnswer {
-        answer(429, #"{"code":"HOURLY_LIMIT_REACHED","error":"Hourly limit reached","resets_at":"\#(resets)""# + (credits.map { #","credits":\#($0)}"# } ?? "}"))
+    private func atTheLimit(credits: String? = #"{"available":true,"balance_dollars":12.34}"#, resetsAt: String? = nil) -> ControlPlaneAnswer {
+        answer(429, #"{"code":"HOURLY_LIMIT_REACHED","error":"Hourly limit reached","resets_at":"\#(resetsAt ?? resets)""# + (credits.map { #","credits":\#($0)}"# } ?? "}"))
     }
 
-    private func paidWithCredits(_ key: String, expiresAt: String) -> ControlPlaneAnswer {
-        answer(200, #"{"key":"\#(key)","expires_at":"\#(expiresAt)","is_free_tier":false,"billing":"credits","rate_limit":{"resets_at":"\#(resets)"},"credits":{"available":true,"balance_dollars":12.34}}"#)
+    private func paidWithCredits(_ key: String, expiresAt: String, resetsAt: String? = nil) -> ControlPlaneAnswer {
+        answer(200, #"{"key":"\#(key)","expires_at":"\#(expiresAt)","is_free_tier":false,"billing":"credits","rate_limit":{"resets_at":"\#(resetsAt ?? resets)"},"credits":{"available":true,"balance_dollars":12.34}}"#)
     }
 
     private func at(_ time: String) -> Date {
@@ -302,6 +302,32 @@ struct ChatAccessTests {
         #expect(await plane.calls.count == 2)
         clock.now = at(resets).addingTimeInterval(1)
         #expect(try await access.get(identity: "jwt") == "tok_2")
+        #expect(await plane.calls.map(\.query) == [[], [billedToCredits], []])
+    }
+
+    /// Usage counted after the offer can move the limit's reset later than
+    /// the time the user allowed API credits until. They pay no later than
+    /// that time, until the user allows the later offer.
+    @Test func creditsPayNoLaterThanTheTimeAllowedWhenTheLimitResetsLater() async throws {
+        let moved = "2027-01-15T01:30:00Z"
+        let plane = ScriptedControlPlane([
+            atTheLimit(),
+            paidWithCredits("tok_c", expiresAt: "2027-01-15T00:40:00Z", resetsAt: moved),
+            atTheLimit(resetsAt: moved),
+        ])
+        let reported = Reported()
+        let clock = Clock(now)
+        let access = cache(plane, reported: reported, clock: clock)
+        _ = await failure { _ = try await access.get(identity: "jwt") }
+        try await access.allowCredits(identity: "jwt")
+        #expect(reported.credits.last == ChatCredits(mode: .using, until: at(resets), balanceDollars: 12.34))
+        clock.now = at("2027-01-15T00:29:00Z")
+        #expect(try await access.get(identity: "jwt") == "tok_c")
+        clock.now = at(resets).addingTimeInterval(1)
+        let refused = await failure { _ = try await access.get(identity: "jwt") }
+        #expect(refused?.code == HarnessErrorCode.quotaExhausted)
+        #expect(refused?.detail.kind == HarnessQuotaKind.hourly)
+        #expect(reported.credits.last == ChatCredits(mode: .offered, until: at(moved), balanceDollars: 12.34))
         #expect(await plane.calls.map(\.query) == [[], [billedToCredits], []])
     }
 
