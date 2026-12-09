@@ -122,7 +122,7 @@ struct ChatCredits: Equatable, Sendable {
 
     let mode: Mode
     /// When the hourly limit resets, which ends the offer, and paying with
-    /// API credits.
+    /// API credits, unless the user allowed them until an earlier time.
     let until: Date
     /// The owner's prepaid balance; an invoiced account reports none.
     let balanceDollars: Double?
