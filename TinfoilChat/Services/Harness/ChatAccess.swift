@@ -194,7 +194,8 @@ actor ChatAccessCache {
         let expiresAt: Date
         let kind: RateLimitKind
         /// For access paid with API credits, when the hourly limit it was
-        /// minted past resets, after which no new request carries it.
+        /// minted past resets, or the time the user allowed them until when
+        /// that comes first, after which no new request carries it.
         let creditsUntil: Date?
     }
 
@@ -373,7 +374,10 @@ actor ChatAccessCache {
         var creditsUntil: Date?
         if kind == .hourly, value["billing"] as? String == sessionToken.creditsBilling {
             let limit = ControlPlaneQuota.hourlyLimitReached(of: value["rate_limit"], resetsAt: nil)
-            let until = limit.resetsAt.flatMap(Self.date(of:)) ?? consent ?? expiresAt
+            let resets = limit.resetsAt.flatMap(Self.date(of:)) ?? consent ?? expiresAt
+            // Usage counted since the offer can move the limit's reset later
+            // than the time the user allowed API credits until.
+            let until = consent.map { min(resets, $0) } ?? resets
             creditsUntil = until
             onRateLimit(limit)
             onCredits(ChatCredits(mode: .using, until: until, balanceDollars: ChatCredits.balance(of: value["credits"])))
