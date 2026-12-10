@@ -540,6 +540,11 @@ final class RunController: ObservableObject {
         let _: RawJSON = try await account.post(.cancel, request, keyless: true, threadId: request.threadId)
     }
 
+    /// Answers a call of a chat's run that waits for the user's approval.
+    func approve(_ answer: Components.Schemas.ApprovalInput) async throws {
+        let _: RawJSON = try await account.post(.approve, answer, keyless: true, threadId: answer.threadId)
+    }
+
     /// Asks the harness to have the account notified once a run ends, in a
     /// push that carries the tag, and says whether it will be. A run that
     /// ended, or is ending, as the request arrived needs no notification.

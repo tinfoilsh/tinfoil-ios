@@ -340,6 +340,12 @@ extension Components {
                 case browserTimeout = "BROWSER_TIMEOUT"
                 case chatFlagged = "CHAT_FLAGGED"
                 case compactionFailed = "COMPACTION_FAILED"
+                case connectorLimit = "CONNECTOR_LIMIT"
+                case connectorNotFound = "CONNECTOR_NOT_FOUND"
+                case connectorSignInFailed = "CONNECTOR_SIGN_IN_FAILED"
+                case connectorSignedOut = "CONNECTOR_SIGNED_OUT"
+                case connectorUnreachable = "CONNECTOR_UNREACHABLE"
+                case connectorUnsupported = "CONNECTOR_UNSUPPORTED"
                 case contextTooLarge = "CONTEXT_TOO_LARGE"
                 case credentialRequired = "CREDENTIAL_REQUIRED"
                 case importInvalid = "IMPORT_INVALID"
@@ -363,6 +369,7 @@ extension Components {
                 case runInFlight = "RUN_IN_FLIGHT"
                 case runLogFull = "RUN_LOG_FULL"
                 case runNotFound = "RUN_NOT_FOUND"
+                case runTimeout = "RUN_TIMEOUT"
                 case searchIndexFailed = "SEARCH_INDEX_FAILED"
                 case seatRequired = "SEAT_REQUIRED"
                 case serviceBusy = "SERVICE_BUSY"
@@ -567,7 +574,7 @@ extension Components {
             internal var composer: Components.Schemas.Composer
             /// - Remark: Generated from `#/components/schemas/Session/presets`.
             internal var presets: [Components.Schemas.Preset]
-            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller.
+            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. connectors is true while this caller may connect servers, whose tools a stored chat's replies call.
             ///
             /// - Remark: Generated from `#/components/schemas/Session/features`.
             internal struct FeaturesPayload: Codable, Hashable, Sendable {
@@ -587,7 +594,7 @@ extension Components {
                     try encoder.encodeAdditionalProperties(additionalProperties)
                 }
             }
-            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller.
+            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. connectors is true while this caller may connect servers, whose tools a stored chat's replies call.
             ///
             /// - Remark: Generated from `#/components/schemas/Session/features`.
             internal var features: Components.Schemas.Session.FeaturesPayload
@@ -604,7 +611,7 @@ extension Components {
             ///   - profileDefaults:
             ///   - composer:
             ///   - presets:
-            ///   - features: Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller.
+            ///   - features: Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. connectors is true while this caller may connect servers, whose tools a stored chat's replies call.
             internal init(
                 _protocol: Components.Schemas.Session._ProtocolPayload,
                 user: Components.Schemas.Session.UserPayload,
@@ -1291,7 +1298,8 @@ extension Components {
         /// executor identity and secret for each turn. The token is sent only in
         /// sealed bodies, never in prompts, events or persistent chat records.
         /// Browser actions run sequentially, as many as the turn's task takes
-        /// within the run's time. Only the first browser action of each model
+        /// within the run's time. A client carries on a task that outlasts it
+        /// with a new turn. Only the first browser action of each model
         /// response runs: the harness drops the others, and sends no event for
         /// them. Each waits at
         /// most five minutes for its executor; a timeout ends the run with
@@ -1330,6 +1338,7 @@ extension Components {
             internal enum ActionPayload: String, Codable, Hashable, Sendable, CaseIterable {
                 case tabs = "tabs"
                 case read = "read"
+                case text = "text"
                 case screenshot = "screenshot"
                 case click = "click"
                 case hover = "hover"
@@ -1383,6 +1392,20 @@ extension Components {
             internal var x: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/BrowserAction/y`.
             internal var y: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/BrowserAction/interactive`.
+            internal var interactive: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/BrowserAction/diff`.
+            internal var diff: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/BrowserAction/selector`.
+            internal var selector: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/BrowserAction/maxTokens`.
+            internal var maxTokens: Swift.Int?
+            /// - Remark: Generated from `#/components/schemas/BrowserAction/depth`.
+            internal var depth: Swift.Int?
+            /// - Remark: Generated from `#/components/schemas/BrowserAction/full`.
+            internal var full: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/BrowserAction/maxChars`.
+            internal var maxChars: Swift.Int?
             /// Creates a new `BrowserAction`.
             ///
             /// - Parameters:
@@ -1396,6 +1419,13 @@ extension Components {
             ///   - screenshotId: The fresh screenshot whose pixels a coordinate action uses.
             ///   - x:
             ///   - y:
+            ///   - interactive:
+            ///   - diff:
+            ///   - selector:
+            ///   - maxTokens:
+            ///   - depth:
+            ///   - full:
+            ///   - maxChars:
             internal init(
                 action: Components.Schemas.BrowserAction.ActionPayload,
                 tabId: Swift.Int? = nil,
@@ -1406,7 +1436,14 @@ extension Components {
                 direction: Components.Schemas.BrowserAction.DirectionPayload? = nil,
                 screenshotId: Swift.String? = nil,
                 x: Swift.Double? = nil,
-                y: Swift.Double? = nil
+                y: Swift.Double? = nil,
+                interactive: Swift.Bool? = nil,
+                diff: Swift.Bool? = nil,
+                selector: Swift.String? = nil,
+                maxTokens: Swift.Int? = nil,
+                depth: Swift.Int? = nil,
+                full: Swift.Bool? = nil,
+                maxChars: Swift.Int? = nil
             ) {
                 self.action = action
                 self.tabId = tabId
@@ -1418,6 +1455,13 @@ extension Components {
                 self.screenshotId = screenshotId
                 self.x = x
                 self.y = y
+                self.interactive = interactive
+                self.diff = diff
+                self.selector = selector
+                self.maxTokens = maxTokens
+                self.depth = depth
+                self.full = full
+                self.maxChars = maxChars
             }
             internal enum CodingKeys: String, CodingKey {
                 case action
@@ -1430,6 +1474,13 @@ extension Components {
                 case screenshotId
                 case x
                 case y
+                case interactive
+                case diff
+                case selector
+                case maxTokens
+                case depth
+                case full
+                case maxChars
             }
         }
         /// - Remark: Generated from `#/components/schemas/BrowserResult`.
@@ -1619,6 +1670,17 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/TurnOptions/research`.
             internal var research: Swift.Bool?
+            /// The turn offers the model the tools of the account's enabled,
+            /// signed-in connectors. A client sends it only while the session's
+            /// features.connectors is true, and only if it shows connector calls
+            /// and answers their approvals with threads/approve: without it, no
+            /// connector is called, so no call waits on an approval the client
+            /// cannot show. It applies to a stored chat's send, edit, regenerate,
+            /// continue or retry, and not to a research or browser turn.
+            ///
+            ///
+            /// - Remark: Generated from `#/components/schemas/TurnOptions/connectors`.
+            internal var connectors: Swift.Bool?
             /// 256 random bits the client keeps, hex encoded, which scope the model enclaves' prompt cache to the client. Turns without one share a cache only within their chat.
             ///
             /// - Remark: Generated from `#/components/schemas/TurnOptions/cacheSecret`.
@@ -1636,6 +1698,7 @@ extension Components {
             ///   - piiCheck:
             ///   - genUI:
             ///   - research: The turn researches its question on the web at length, for up to
+            ///   - connectors: The turn offers the model the tools of the account's enabled,
             ///   - cacheSecret: 256 random bits the client keeps, hex encoded, which scope the model enclaves' prompt cache to the client. Turns without one share a cache only within their chat.
             internal init(
                 model: Swift.String? = nil,
@@ -1648,6 +1711,7 @@ extension Components {
                 piiCheck: Swift.Bool? = nil,
                 genUI: Swift.Bool? = nil,
                 research: Swift.Bool? = nil,
+                connectors: Swift.Bool? = nil,
                 cacheSecret: Swift.String? = nil
             ) {
                 self.model = model
@@ -1660,6 +1724,7 @@ extension Components {
                 self.piiCheck = piiCheck
                 self.genUI = genUI
                 self.research = research
+                self.connectors = connectors
                 self.cacheSecret = cacheSecret
             }
             internal enum CodingKeys: String, CodingKey {
@@ -1673,6 +1738,7 @@ extension Components {
                 case piiCheck
                 case genUI
                 case research
+                case connectors
                 case cacheSecret
             }
         }
@@ -4543,7 +4609,7 @@ extension Components {
                 case invalidArguments
             }
         }
-        /// What a web search or page fetch shows, kept current while it runs.
+        /// What a web search, page fetch or call to a connector's tool shows, kept current while it runs. An ACTIVITY_DELTA's display replaces the call's.
         ///
         /// - Remark: Generated from `#/components/schemas/ToolDisplay`.
         internal struct ToolDisplay: Codable, Hashable, Sendable {
@@ -4586,6 +4652,8 @@ extension Components {
             internal typealias SourcesPayload = [Components.Schemas.ToolDisplay.SourcesPayloadPayload]
             /// - Remark: Generated from `#/components/schemas/ToolDisplay/sources`.
             internal var sources: Components.Schemas.ToolDisplay.SourcesPayload
+            /// - Remark: Generated from `#/components/schemas/ToolDisplay/connector`.
+            internal var connector: Components.Schemas.ConnectorCall?
             /// Creates a new `ToolDisplay`.
             ///
             /// - Parameters:
@@ -4593,22 +4661,434 @@ extension Components {
             ///   - url:
             ///   - status:
             ///   - sources:
+            ///   - connector:
             internal init(
                 query: Swift.String? = nil,
                 url: Swift.String? = nil,
                 status: Components.Schemas.ToolStatus,
-                sources: Components.Schemas.ToolDisplay.SourcesPayload
+                sources: Components.Schemas.ToolDisplay.SourcesPayload,
+                connector: Components.Schemas.ConnectorCall? = nil
             ) {
                 self.query = query
                 self.url = url
                 self.status = status
                 self.sources = sources
+                self.connector = connector
             }
             internal enum CodingKeys: String, CodingKey {
                 case query
                 case url
                 case status
                 case sources
+                case connector
+            }
+        }
+        /// The connector a call reached, the tool's name on its server, and the user's approval when the call needs one.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ConnectorCall`.
+        internal struct ConnectorCall: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ConnectorCall/id`.
+            internal var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ConnectorCall/name`.
+            internal var name: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ConnectorCall/url`.
+            internal var url: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ConnectorCall/tool`.
+            internal var tool: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ConnectorCall/title`.
+            internal var title: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ConnectorCall/approval`.
+            internal var approval: Components.Schemas.ToolApproval?
+            /// Creates a new `ConnectorCall`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - name:
+            ///   - url:
+            ///   - tool:
+            ///   - title:
+            ///   - approval:
+            internal init(
+                id: Swift.String,
+                name: Swift.String,
+                url: Swift.String,
+                tool: Swift.String,
+                title: Swift.String? = nil,
+                approval: Components.Schemas.ToolApproval? = nil
+            ) {
+                self.id = id
+                self.name = name
+                self.url = url
+                self.tool = tool
+                self.title = title
+                self.approval = approval
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case name
+                case url
+                case tool
+                case title
+                case approval
+            }
+        }
+        /// The user's answer to a call that needs it. A pending approval names the id threads/approve answers it under and when it expires; the call waits until then.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ToolApproval`.
+        internal struct ToolApproval: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ToolApproval/id`.
+            internal var id: Swift.String?
+            /// A client shows a status it does not know as declined.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ToolApproval/status`.
+            internal struct StatusPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/ToolApproval/status/value1`.
+                internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case pending = "pending"
+                    case approved = "approved"
+                    case declined = "declined"
+                    case expired = "expired"
+                }
+                /// - Remark: Generated from `#/components/schemas/ToolApproval/status/value1`.
+                internal var value1: Components.Schemas.ToolApproval.StatusPayload.Value1Payload?
+                /// - Remark: Generated from `#/components/schemas/ToolApproval/status/value2`.
+                internal var value2: Swift.String?
+                /// Creates a new `StatusPayload`.
+                ///
+                /// - Parameters:
+                ///   - value1:
+                ///   - value2:
+                internal init(
+                    value1: Components.Schemas.ToolApproval.StatusPayload.Value1Payload? = nil,
+                    value2: Swift.String? = nil
+                ) {
+                    self.value1 = value1
+                    self.value2 = value2
+                }
+                internal init(from decoder: any Swift.Decoder) throws {
+                    var errors: [any Swift.Error] = []
+                    do {
+                        self.value1 = try decoder.decodeFromSingleValueContainer()
+                    } catch {
+                        errors.append(error)
+                    }
+                    do {
+                        self.value2 = try decoder.decodeFromSingleValueContainer()
+                    } catch {
+                        errors.append(error)
+                    }
+                    try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                        [
+                            self.value1,
+                            self.value2
+                        ],
+                        type: Self.self,
+                        codingPath: decoder.codingPath,
+                        errors: errors
+                    )
+                }
+                internal func encode(to encoder: any Swift.Encoder) throws {
+                    try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                        self.value1,
+                        self.value2
+                    ])
+                }
+            }
+            /// A client shows a status it does not know as declined.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ToolApproval/status`.
+            internal var status: Components.Schemas.ToolApproval.StatusPayload
+            /// - Remark: Generated from `#/components/schemas/ToolApproval/expiresAt`.
+            internal var expiresAt: Components.Schemas.Timestamp?
+            /// Creates a new `ToolApproval`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - status: A client shows a status it does not know as declined.
+            ///   - expiresAt:
+            internal init(
+                id: Swift.String? = nil,
+                status: Components.Schemas.ToolApproval.StatusPayload,
+                expiresAt: Components.Schemas.Timestamp? = nil
+            ) {
+                self.id = id
+                self.status = status
+                self.expiresAt = expiresAt
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case status
+                case expiresAt
+            }
+        }
+        /// What a connector's tool may do in a chat. A reply reads it as each call is made. When a server offers a reply a tool its connector does not list, the reply lists the tool as ask. A tool allowed while its server said it only reads becomes ask once the server no longer says so. A client shows a permission it does not know as ask.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ToolPermission`.
+        internal struct ToolPermission: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ToolPermission/value1`.
+            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                case allow = "allow"
+                case ask = "ask"
+                case off = "off"
+            }
+            /// - Remark: Generated from `#/components/schemas/ToolPermission/value1`.
+            internal var value1: Components.Schemas.ToolPermission.Value1Payload?
+            /// - Remark: Generated from `#/components/schemas/ToolPermission/value2`.
+            internal var value2: Swift.String?
+            /// Creates a new `ToolPermission`.
+            ///
+            /// - Parameters:
+            ///   - value1:
+            ///   - value2:
+            internal init(
+                value1: Components.Schemas.ToolPermission.Value1Payload? = nil,
+                value2: Swift.String? = nil
+            ) {
+                self.value1 = value1
+                self.value2 = value2
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self.value1 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self.value2 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                    [
+                        self.value1,
+                        self.value2
+                    ],
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                    self.value1,
+                    self.value2
+                ])
+            }
+        }
+        /// A server the account connected, without anything it signs in with, which never leaves the enclave.
+        ///
+        /// - Remark: Generated from `#/components/schemas/Connector`.
+        internal struct Connector: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/Connector/id`.
+            internal var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/Connector/name`.
+            internal var name: Swift.String
+            /// - Remark: Generated from `#/components/schemas/Connector/url`.
+            internal var url: Swift.String
+            /// Whether chats call its tools.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Connector/enabled`.
+            internal var enabled: Swift.Bool
+            /// Whether its tools can be called, or the user must sign in first. A client shows a status it does not know as signedOut.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Connector/status`.
+            internal struct StatusPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/Connector/status/value1`.
+                internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case connected = "connected"
+                    case signedOut = "signedOut"
+                }
+                /// - Remark: Generated from `#/components/schemas/Connector/status/value1`.
+                internal var value1: Components.Schemas.Connector.StatusPayload.Value1Payload?
+                /// - Remark: Generated from `#/components/schemas/Connector/status/value2`.
+                internal var value2: Swift.String?
+                /// Creates a new `StatusPayload`.
+                ///
+                /// - Parameters:
+                ///   - value1:
+                ///   - value2:
+                internal init(
+                    value1: Components.Schemas.Connector.StatusPayload.Value1Payload? = nil,
+                    value2: Swift.String? = nil
+                ) {
+                    self.value1 = value1
+                    self.value2 = value2
+                }
+                internal init(from decoder: any Swift.Decoder) throws {
+                    var errors: [any Swift.Error] = []
+                    do {
+                        self.value1 = try decoder.decodeFromSingleValueContainer()
+                    } catch {
+                        errors.append(error)
+                    }
+                    do {
+                        self.value2 = try decoder.decodeFromSingleValueContainer()
+                    } catch {
+                        errors.append(error)
+                    }
+                    try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                        [
+                            self.value1,
+                            self.value2
+                        ],
+                        type: Self.self,
+                        codingPath: decoder.codingPath,
+                        errors: errors
+                    )
+                }
+                internal func encode(to encoder: any Swift.Encoder) throws {
+                    try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                        self.value1,
+                        self.value2
+                    ])
+                }
+            }
+            /// Whether its tools can be called, or the user must sign in first. A client shows a status it does not know as signedOut.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Connector/status`.
+            internal var status: Components.Schemas.Connector.StatusPayload
+            /// Whether the server asks the user to sign in.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Connector/signIn`.
+            internal var signIn: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/Connector/createdAt`.
+            internal var createdAt: Swift.String
+            /// - Remark: Generated from `#/components/schemas/Connector/updatedAt`.
+            internal var updatedAt: Swift.String
+            /// - Remark: Generated from `#/components/schemas/Connector/ToolsPayload`.
+            internal struct ToolsPayloadPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/Connector/ToolsPayload/name`.
+                internal var name: Swift.String
+                /// - Remark: Generated from `#/components/schemas/Connector/ToolsPayload/title`.
+                internal var title: Swift.String?
+                /// - Remark: Generated from `#/components/schemas/Connector/ToolsPayload/description`.
+                internal var description: Swift.String?
+                /// The server says the tool changes nothing.
+                ///
+                /// - Remark: Generated from `#/components/schemas/Connector/ToolsPayload/readOnly`.
+                internal var readOnly: Swift.Bool?
+                /// - Remark: Generated from `#/components/schemas/Connector/ToolsPayload/permission`.
+                internal var permission: Components.Schemas.ToolPermission
+                /// Creates a new `ToolsPayloadPayload`.
+                ///
+                /// - Parameters:
+                ///   - name:
+                ///   - title:
+                ///   - description:
+                ///   - readOnly: The server says the tool changes nothing.
+                ///   - permission:
+                internal init(
+                    name: Swift.String,
+                    title: Swift.String? = nil,
+                    description: Swift.String? = nil,
+                    readOnly: Swift.Bool? = nil,
+                    permission: Components.Schemas.ToolPermission
+                ) {
+                    self.name = name
+                    self.title = title
+                    self.description = description
+                    self.readOnly = readOnly
+                    self.permission = permission
+                }
+                internal enum CodingKeys: String, CodingKey {
+                    case name
+                    case title
+                    case description
+                    case readOnly
+                    case permission
+                }
+            }
+            /// - Remark: Generated from `#/components/schemas/Connector/tools`.
+            internal typealias ToolsPayload = [Components.Schemas.Connector.ToolsPayloadPayload]
+            /// - Remark: Generated from `#/components/schemas/Connector/tools`.
+            internal var tools: Components.Schemas.Connector.ToolsPayload
+            /// Creates a new `Connector`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - name:
+            ///   - url:
+            ///   - enabled: Whether chats call its tools.
+            ///   - status: Whether its tools can be called, or the user must sign in first. A client shows a status it does not know as signedOut.
+            ///   - signIn: Whether the server asks the user to sign in.
+            ///   - createdAt:
+            ///   - updatedAt:
+            ///   - tools:
+            internal init(
+                id: Swift.String,
+                name: Swift.String,
+                url: Swift.String,
+                enabled: Swift.Bool,
+                status: Components.Schemas.Connector.StatusPayload,
+                signIn: Swift.Bool,
+                createdAt: Swift.String,
+                updatedAt: Swift.String,
+                tools: Components.Schemas.Connector.ToolsPayload
+            ) {
+                self.id = id
+                self.name = name
+                self.url = url
+                self.enabled = enabled
+                self.status = status
+                self.signIn = signIn
+                self.createdAt = createdAt
+                self.updatedAt = updatedAt
+                self.tools = tools
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case name
+                case url
+                case enabled
+                case status
+                case signIn
+                case createdAt
+                case updatedAt
+                case tools
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/ApprovalInput`.
+        internal struct ApprovalInput: Codable, Hashable, Sendable {
+            /// The account's content key, base64.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ApprovalInput/key`.
+            internal var key: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ApprovalInput/threadId`.
+            internal var threadId: Components.Schemas.Identifier
+            /// - Remark: Generated from `#/components/schemas/ApprovalInput/runId`.
+            internal var runId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ApprovalInput/approvalId`.
+            internal var approvalId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ApprovalInput/approved`.
+            internal var approved: Swift.Bool
+            /// Creates a new `ApprovalInput`.
+            ///
+            /// - Parameters:
+            ///   - key: The account's content key, base64.
+            ///   - threadId:
+            ///   - runId:
+            ///   - approvalId:
+            ///   - approved:
+            internal init(
+                key: Swift.String? = nil,
+                threadId: Components.Schemas.Identifier,
+                runId: Swift.String,
+                approvalId: Swift.String,
+                approved: Swift.Bool
+            ) {
+                self.key = key
+                self.threadId = threadId
+                self.runId = runId
+                self.approvalId = approvalId
+                self.approved = approved
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case key
+                case threadId
+                case runId
+                case approvalId
+                case approved
             }
         }
         /// Where a web search or page fetch stands. A client shows a status it does not know as completed.

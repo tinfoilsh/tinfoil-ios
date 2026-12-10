@@ -67,6 +67,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case messageDelete = "/v1/threads/messages/delete"
     case messageUpdate = "/v1/threads/messages/update"
     case messageAnswer = "/v1/threads/messages/answer"
+    case approve = "/v1/threads/approve"
     case share = "/v1/threads/share"
     case shareStatus = "/v1/threads/share/status"
     case shareRevoke = "/v1/threads/share/revoke"
@@ -89,6 +90,13 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case artifactsList = "/v1/artifacts/list"
     case artifactGet = "/v1/artifacts/get"
     case artifactsThread = "/v1/artifacts/thread"
+    case connectorsList = "/v1/connectors/list"
+    case connectorsAdd = "/v1/connectors/add"
+    case connectorsAuthorize = "/v1/connectors/authorize"
+    case connectorsComplete = "/v1/connectors/complete"
+    case connectorsUpdate = "/v1/connectors/update"
+    case connectorsRefresh = "/v1/connectors/refresh"
+    case connectorsDelete = "/v1/connectors/delete"
     case favicon = "/v1/metadata/favicon"
     case remoteImage = "/v1/metadata/image"
     case linkMetadata = "/v1/metadata/link"
@@ -104,7 +112,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     /// The routes about a chat's run, which go to the instance holding it.
     var aboutRun: Bool {
         switch self {
-        case .browserResult, .follow, .cancel, .notify, .queueSend, .queueRemove: return true
+        case .browserResult, .follow, .cancel, .notify, .queueSend, .queueRemove, .approve: return true
         default: return false
         }
     }
@@ -117,7 +125,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
         case .session, .changes, .profileGet, .keysCurrent, .list, .search, .get, .shareStatus, .shareOpen,
              .transcript, .attachmentGet, .attachmentGetPublic, .projectsList, .projectsGet,
              .projectDocumentDownload, .artifactsList, .artifactGet, .artifactsThread, .favicon, .linkMetadata, .remoteImage,
-             .importStatus:
+             .connectorsList, .importStatus:
             return true
         default:
             return false
@@ -217,6 +225,18 @@ enum HarnessErrorCode {
     /// The request needs the chat access the client mints, which it lacked
     /// or which expired.
     static let credentialRequired = "CREDENTIAL_REQUIRED"
+    /// The account holds as many connectors as it may.
+    static let connectorLimit = "CONNECTOR_LIMIT"
+    static let connectorNotFound = "CONNECTOR_NOT_FOUND"
+    /// A sign-in to a connector's server did not finish.
+    static let connectorSignInFailed = "CONNECTOR_SIGN_IN_FAILED"
+    /// A connector's authorization server no longer accepts what the harness
+    /// signs in with.
+    static let connectorSignedOut = "CONNECTOR_SIGNED_OUT"
+    /// The address did not answer as an MCP server.
+    static let connectorUnreachable = "CONNECTOR_UNREACHABLE"
+    /// The server signs in only clients registered with it in advance.
+    static let connectorUnsupported = "CONNECTOR_UNSUPPORTED"
     /// The caller's seat in the organization whose workspace the request
     /// named is no longer active: the client leaves the workspace.
     static let seatRequired = "SEAT_REQUIRED"
