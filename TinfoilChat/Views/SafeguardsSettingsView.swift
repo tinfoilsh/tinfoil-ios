@@ -7,6 +7,7 @@ struct SafeguardsSettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.accent) private var accent
     @ObservedObject var store: SafeguardsStore
     let onOpenChat: () -> Void
 
@@ -30,7 +31,7 @@ struct SafeguardsSettingsView: View {
                             get: { store.usesExamples },
                             set: { store.setUsesExamples($0) }
                         ))
-                        .tint(Color.accentPrimary)
+                        .tint(accent.controlTrack)
 
                         if let chatId = chatViewModel.currentChat?.id {
                             Button(store.isSimulatedFlag(chatId)

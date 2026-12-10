@@ -123,24 +123,54 @@ final class KeyRegistry {
     static let noKey = "*"
 
     private weak var account: HarnessAccount?
+    /// The registry stays the account's it was pinned to, whichever account
+    /// is bound later.
+    private let pinned: Bool
 
-    private init() {}
+    private init() {
+        pinned = false
+    }
+
+    private init(pinnedTo account: HarnessAccount?) {
+        self.account = account
+        pinned = true
+    }
 
     /// The account whose session the registry is read through, which
     /// changes as the account does.
     func bind(_ account: HarnessAccount?) {
+        guard !pinned else { return }
         self.account = account
     }
 
+    /// The registry of the account bound now, which a flow that reads the
+    /// registry and then changes it keeps throughout, so it never changes
+    /// the key of a workspace opened meanwhile. Once that account is gone,
+    /// its requests end.
+    func pinnedToBoundAccount() -> KeyRegistry {
+        KeyRegistry(pinnedTo: account)
+    }
+
     private func post<T: Decodable>(_ route: HarnessRoute, _ body: some Encodable) async throws -> T {
-        guard let account else { throw HarnessError.unauthenticated }
+        guard let account else {
+            if pinned { throw CancellationError() }
+            throw HarnessError.unauthenticated
+        }
         return try await account.post(route, body, keyless: true)
     }
 
     /// The current key and its bundles. An account without a key is an
     /// ordinary state, not a failure.
     func current() async throws -> KeyState {
-        KeyState(try await post(.keysCurrent, EmptyBody()) as Components.Schemas.KeyCurrent)
+        let account = self.account
+        let state = KeyState(try await post(.keysCurrent, EmptyBody()) as Components.Schemas.KeyCurrent)
+        // A read that ends after its flow was cancelled, or its account
+        // closed, as by a sign-out, records nothing for it.
+        try Task.checkCancellation()
+        // A key made for another workspace is wrapped under a passkey this
+        // one already uses.
+        if let account, !account.disposed, let owner = account.userId { KnownPasskeys.remember(state, owner: owner) }
+        return state
     }
 
     /// Registers a key, as the account's first or in place of the current

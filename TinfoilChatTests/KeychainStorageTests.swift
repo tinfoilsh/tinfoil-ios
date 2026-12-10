@@ -47,6 +47,32 @@ struct KeychainStorageTests {
         #expect(keychain.items[MemoryKeychain.Item(Constants.Harness.Profile.keychainService, Constants.Harness.Profile.localProfileKey)] != nil)
     }
 
+    /// A workspace keeps settings of its own beside the personal ones, which
+    /// keep the names they always had, and imports nothing the previous
+    /// client kept for the personal workspace.
+    @Test func aWorkspaceKeepsItsOwnLocalProfile() throws {
+        let keychain = MemoryKeychain()
+        let (defaults, suiteName) = try previousClientDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let personal = DeviceProfileStorage(keychain: keychain, defaults: defaults)
+        let workspace = DeviceProfileStorage(keychain: keychain, defaults: defaults, workspace: "org_b")
+
+        #expect(try workspace.loadLocalProfile().isEmpty)
+        _ = try workspace.saveLocalProfile(["nickname": "Org"], replace: false)
+        workspace.pendingProfileMerge = "user-a"
+
+        #expect(try personal.loadLocalProfile()["selectedModel"] as? String == "gpt-oss-120b")
+        #expect(try personal.loadLocalProfile()["nickname"] == nil)
+        #expect(personal.localProfileChanges().isEmpty)
+        #expect(personal.pendingProfileMerge == nil)
+        #expect(keychain.items[MemoryKeychain.Item(Constants.Harness.Profile.keychainService, Constants.Harness.Profile.localProfileKey)] != nil)
+        #expect(try workspace.loadLocalProfile()["nickname"] as? String == "Org")
+
+        workspace.clearLocalProfile()
+        #expect(try workspace.loadLocalProfile().isEmpty)
+        #expect(try personal.loadLocalProfile()["selectedModel"] as? String == "gpt-oss-120b")
+    }
+
     @Test func undecodableProfileReadsAsEmptyWithoutAnImport() throws {
         let keychain = MemoryKeychain()
         keychain.items[localProfile] = Data("not json".utf8)
@@ -103,10 +129,10 @@ struct KeychainStorageTests {
             kind: .init(value1: .deprecated, value2: "deprecated"), label: "Deprecated", tooltip: "Retiring soon"
         )
         let models = [
-            Components.Schemas.SessionModel(id: "auto", label: "Auto", shortLabel: "Auto", icon: "", description: "", badges: [], deprecated: false, auto: true),
+            Components.Schemas.SessionModel(id: "auto", label: "Auto", shortLabel: "Auto", icon: "", description: "", badges: [], deprecated: false, multimodal: true, auto: true),
             Components.Schemas.SessionModel(
                 id: "kimi-k3", label: "Kimi K3", shortLabel: "Kimi", icon: "moonshot.png", description: "Reasons at length",
-                badges: [deprecated], reasoning: .init(toggle: true, effort: false, defaultEnabled: true), deprecated: true
+                badges: [deprecated], reasoning: .init(toggle: true, effort: false, defaultEnabled: true), deprecated: true, multimodal: false
             ),
         ]
         let storage = DeviceProfileStorage(keychain: MemoryKeychain(), defaults: defaults)

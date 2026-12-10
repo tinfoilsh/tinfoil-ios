@@ -27,11 +27,12 @@ struct GenUIToolCallView: View {
     let retryState: GenUIRetryState?
     let onRetry: (() -> Void)?
     var answering: GenUIAnswering? = nil
+    var laterArtifact: GenUILaterArtifact? = nil
 
     var body: some View {
         let widget = GenUIRegistry.shared.widget(named: toolCall.name)
         let parsedResult = parsedArgs(widget: widget)
-        let context = GenUIRenderContext(isDarkMode: isDarkMode, answering: answering)
+        let context = GenUIRenderContext(isDarkMode: isDarkMode, answering: answering, laterArtifact: laterArtifact)
 
         if isStreaming || retryState == .generating {
             return AnyView(streamingPlaceholder)

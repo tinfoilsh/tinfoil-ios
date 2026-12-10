@@ -23,15 +23,31 @@ class SettingsManager: ObservableObject {
             UserDefaults.standard.set(hapticFeedbackEnabled, forKey: Constants.StorageKeys.Settings.hapticFeedbackEnabled)
         }
     }
+
+    /// The size the conversation's text is set in on this device, which
+    /// stays as the account signs out or its data is deleted.
+    @Published var chatTextSize: ChatTextSize {
+        didSet {
+            UserDefaults.standard.set(chatTextSize.rawValue, forKey: Constants.StorageKeys.Settings.chatTextSize)
+        }
+    }
     
     /// While true, turning cloud sync off is not announced: clearing the
     /// settings is not the user's change.
     private var isClearingSettings = false
 
+    /// The organization whose workspace's cloud sync settings these are, or
+    /// nil for the personal workspace's.
+    private(set) var workspace: String?
+    /// While true, the settings are those of the workspace being bound,
+    /// read rather than changed.
+    private var isBindingWorkspace = false
+
     // Cloud sync toggle
     @Published var isCloudSyncEnabled: Bool {
         didSet {
-            UserDefaults.standard.set(isCloudSyncEnabled, forKey: Constants.StorageKeys.Settings.cloudSyncEnabled)
+            guard !isBindingWorkspace else { return }
+            UserDefaults.standard.set(isCloudSyncEnabled, forKey: workspaceKey(Constants.StorageKeys.Settings.cloudSyncEnabled))
             if isCloudSyncEnabled != oldValue, !isClearingSettings {
                 NotificationCenter.default.post(name: .cloudSyncSettingChanged, object: nil)
             }
@@ -41,8 +57,35 @@ class SettingsManager: ObservableObject {
     // Local-only mode toggle (only relevant when cloud sync is enabled)
     @Published var isLocalOnlyModeEnabled: Bool {
         didSet {
-            UserDefaults.standard.set(isLocalOnlyModeEnabled, forKey: Constants.StorageKeys.Settings.localOnlyModeEnabled)
+            guard !isBindingWorkspace else { return }
+            UserDefaults.standard.set(isLocalOnlyModeEnabled, forKey: workspaceKey(Constants.StorageKeys.Settings.localOnlyModeEnabled))
         }
+    }
+
+    /// The name a setting of the bound workspace's is kept under.
+    func workspaceKey(_ key: String) -> String {
+        ChatWorkspaceStore.scoped(key, workspace: workspace)
+    }
+
+    /// Reads the cloud sync settings of another workspace, as the settings
+    /// are read at launch, once its content key is bound. The session
+    /// opened for the workspace reads them, so the change is not announced.
+    func bindWorkspace(_ workspace: String?) {
+        guard workspace != self.workspace else { return }
+        self.workspace = workspace
+        isBindingWorkspace = true
+        defer { isBindingWorkspace = false }
+        let defaults = UserDefaults.standard
+        let cloudSyncKey = workspaceKey(Constants.StorageKeys.Settings.cloudSyncEnabled)
+        if let storedValue = defaults.object(forKey: cloudSyncKey) as? Bool {
+            isCloudSyncEnabled = storedValue
+        } else if EncryptionService.shared.hasEncryptionKey() {
+            isCloudSyncEnabled = true
+            defaults.set(true, forKey: cloudSyncKey)
+        } else {
+            isCloudSyncEnabled = false
+        }
+        isLocalOnlyModeEnabled = defaults.object(forKey: workspaceKey(Constants.StorageKeys.Settings.localOnlyModeEnabled)) as? Bool ?? false
     }
 
     // Available personality traits
@@ -55,6 +98,8 @@ class SettingsManager: ObservableObject {
     private init() {
         // Initialize with stored values or defaults if not present
         self.hapticFeedbackEnabled = UserDefaults.standard.object(forKey: Constants.StorageKeys.Settings.hapticFeedbackEnabled) as? Bool ?? true
+        self.chatTextSize = UserDefaults.standard.string(forKey: Constants.StorageKeys.Settings.chatTextSize)
+            .flatMap(ChatTextSize.init(rawValue:)) ?? .default
 
         // Initialize cloud sync setting
         // If no explicit value has been stored, auto-enable for existing users who already have an encryption key
@@ -114,7 +159,9 @@ struct SettingsView: View {
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var profileManager = ProfileManager.shared
     @ObservedObject private var passkeyManager = PasskeyManager.shared
+    @ObservedObject private var replyNotifications = ReplyNotifications.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accent) private var accent
     @State private var showAuthView = false
     @State private var showDeleteConfirmation = false
     @State private var showProfileEditor = false
@@ -126,17 +173,11 @@ struct SettingsView: View {
     @State private var showPremiumModal = false
     @State private var accountDeletionError: String? = nil
     @State private var showDeleteAllChatsConfirm = false
-    @State private var deleteAllChatsConfirmText = ""
     @State private var isDeletingAllChats = false
+    @State private var keepFavorites = true
     @State private var showDeleteAllProjectsConfirm = false
-    @State private var deleteAllProjectsConfirmText = ""
     @State private var isDeletingAllProjects = false
     @State private var dataActionMessage: String? = nil
-
-    /// Typed confirmation phrases gating the bulk deletions, matching the
-    /// webapp's safeguard for the same features.
-    private static let deleteAllChatsConfirmPhrase = "delete all chats"
-    private static let deleteAllProjectsConfirmPhrase = "delete all projects"
 
     // Complete list of languages based on ISO 639-1
     var languages: [String] {
@@ -181,12 +222,19 @@ struct SettingsView: View {
         }
     }
     
+    /// Signing out clears the keys of the organizations' workspaces opened
+    /// on this device too, whose backups the open workspace's cannot show.
+    private var hasWorkspacesOnDevice: Bool {
+        guard let userId = authManager.localUserId else { return false }
+        return !ChatViewModel.workspacesOnDevice(userId: userId).isEmpty
+    }
+
     /// Shared destructive cleanup used by both "Delete Everything" and "Delete Account".
     private func performFullDataCleanup() async {
         ProfileManager.shared.clearLocalProfileForAccountRemoval()
         await chatViewModel.clearAllChatsFromDevice()
         await PasskeyManager.shared.reset()
-        EncryptionService.shared.clearKey()
+        EncryptionService.shared.clearAllKeys()
         await DeviceEncryptionService.shared.clearKey()
         UserDefaults.standard.removeObject(forKey: Constants.StorageKeys.Settings.hasLaunchedBefore)
         settings.clearAllSettings()
@@ -197,6 +245,19 @@ struct SettingsView: View {
             if authManager.isAuthenticated {
                 NavigationLink(destination: manageAccountPage) {
                     accountSummaryRow
+                }
+                if chatViewModel.showsWorkspaceSwitcher {
+                    NavigationLink {
+                        WorkspaceSwitcherView(viewModel: chatViewModel) { dismiss() }
+                    } label: {
+                        HStack {
+                            Text("Workspace")
+                            Spacer()
+                            Text(chatViewModel.workspace?.name ?? Constants.Workspaces.personalName)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
                 }
             } else {
                 Button(action: {
@@ -326,12 +387,14 @@ struct SettingsView: View {
             Button("Sign Out") {
                 Task {
                     await performFullDataCleanup()
-                    await authManager.signOut()
+                    await authManager.signOut(unregisteringDevice: true)
                     dismiss()
                 }
             }
         } message: {
-            if settings.isLocalOnlyModeEnabled {
+            if hasWorkspacesOnDevice {
+                Text("All local data will be cleared from your personal workspace and every organization's workspace on this device. You will need each workspace's passkey backup or encryption key to recover its chats, and chats kept only on this device will be deleted forever.")
+            } else if settings.isLocalOnlyModeEnabled {
                 Text(passkeyManager.passkeyActive
                     ? "All local data will be cleared. You can recover your chats by signing back in.\n\n⚠️ Your local chats will be deleted forever."
                     : "All local data will be cleared. You will need your encryption key to recover your chats.\n\n⚠️ Your local chats will be deleted forever.")
@@ -355,7 +418,7 @@ struct SettingsView: View {
                     do {
                         try await user.delete()
                         await performFullDataCleanup()
-                        await authManager.signOut()
+                        await authManager.signOut(unregisteringDevice: false)
                         dismiss()
                     } catch {
                         accountDeletionError = error.localizedDescription
@@ -394,8 +457,19 @@ struct SettingsView: View {
 
     private var preferencesSection: some View {
         Section {
+            VStack(alignment: .leading, spacing: Constants.AccentPicker.rowSpacing) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Constants.AccentPicker.label)
+                    Text(Constants.AccentPicker.detail)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                AccentPicker(selection: profileManager.accent) { profileManager.setAccent($0) }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(Constants.AccentPicker.label)
+            }
             Toggle("Haptic Feedback", isOn: $settings.hapticFeedbackEnabled)
-                .tint(Color.accentPrimary)
+                .tint(accent.controlTrack)
             Picker("Read Aloud Speed", selection: Binding(
                 get: { profileManager.readAloudSpeed },
                 set: { profileManager.setReadAloudSpeed($0) }
@@ -403,6 +477,25 @@ struct SettingsView: View {
                 ForEach(Constants.Speech.speeds, id: \.self) { speed in
                     Text("\(speed.formatted())×").tag(speed)
                 }
+            }
+            if authManager.isAuthenticated && chatViewModel.offersAlwaysNotify {
+                Toggle(isOn: Binding(
+                    get: { profileManager.alwaysNotifyEnabled },
+                    set: { chatViewModel.setAlwaysNotifyEnabled($0) }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Always Notify Me")
+                        Text("Get a notification when a reply takes a while, without being asked each time, on each of your devices that allows notifications.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        if profileManager.alwaysNotifyEnabled && replyNotifications.permissionDenied {
+                            Text("Notifications for Tinfoil are off in iOS Settings.")
+                                .font(.caption)
+                                .foregroundColor(accent.highlight)
+                        }
+                    }
+                }
+                .tint(accent.controlTrack)
             }
             Toggle(isOn: Binding(
                 get: { profileManager.genUIEnabled },
@@ -415,7 +508,7 @@ struct SettingsView: View {
                         .foregroundColor(.secondary)
                 }
             }
-            .tint(Color.accentPrimary)
+            .tint(accent.controlTrack)
             Toggle(isOn: Binding(
                 get: { profileManager.webSearchAvailable },
                 set: { profileManager.setWebSearchAvailable($0) }
@@ -427,7 +520,7 @@ struct SettingsView: View {
                         .foregroundColor(.secondary)
                 }
             }
-            .tint(Color.accentPrimary)
+            .tint(accent.controlTrack)
             if profileManager.webSearchAvailable {
                 Toggle(isOn: Binding(
                     get: { profileManager.piiCheckEnabled },
@@ -441,7 +534,7 @@ struct SettingsView: View {
                     }
                     .padding(.leading)
                 }
-                .tint(Color.accentPrimary)
+                .tint(accent.controlTrack)
             }
         } header: {
             Text("Preferences")
@@ -462,6 +555,24 @@ struct SettingsView: View {
                 }
             }
 
+            NavigationLink(destination: ChatFontPickerView()) {
+                HStack {
+                    Text("Chat Font")
+                    Spacer()
+                    Text(profileManager.chatFont.displayName)
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            NavigationLink(destination: ChatTextSizePickerView()) {
+                HStack {
+                    Text("Text Size")
+                    Spacer()
+                    Text(settings.chatTextSize.displayName)
+                        .foregroundColor(.secondary)
+                }
+            }
+
             if authManager.isAuthenticated {
                 NavigationLink {
                     CloudSyncSettingsView(
@@ -473,7 +584,7 @@ struct SettingsView: View {
                         Text("Cloud Sync")
                         if settings.isCloudSyncEnabled && chatViewModel.account?.keyLocked == true {
                             Circle()
-                                .fill(Color.orange)
+                                .fill(accent.highlight)
                                 .frame(
                                     width: Constants.CloudSync.attentionBadgeSize,
                                     height: Constants.CloudSync.attentionBadgeSize
@@ -513,7 +624,7 @@ struct SettingsView: View {
             )) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Prompts")
+                        Text(Constants.PromptLibrary.title)
                             .font(.body)
                         Text("Browse and manage prompt presets")
                             .font(.caption)
@@ -536,7 +647,7 @@ struct SettingsView: View {
                     if profileManager.isUsingPersonalization {
                         Image(tinfoil: .checkmarkCircle)
                             .font(.caption)
-                            .foregroundColor(.green)
+                            .foregroundColor(accent.highlight)
                             .accessibilityLabel("Enabled")
                     }
                 }
@@ -595,6 +706,20 @@ struct SettingsView: View {
                 }
                 .disabled(isDeletingAllChats)
 
+                if chatViewModel.canKeepFavoritesOnDeleteAll {
+                    Toggle(isOn: $keepFavorites) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Keep Favorites")
+                            Text("Leave your favorite chats when deleting all chats.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.leading)
+                    }
+                    .tint(accent.controlTrack)
+                    .disabled(isDeletingAllChats)
+                }
+
                 if authManager.isAuthenticated && settings.isCloudSyncEnabled {
                     Button(action: {
                         showDeleteAllProjectsConfirm = true
@@ -625,30 +750,22 @@ struct SettingsView: View {
         .navigationTitle("Manage Data")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Delete All Chats", isPresented: $showDeleteAllChatsConfirm) {
-            TextField(Self.deleteAllChatsConfirmPhrase, text: $deleteAllChatsConfirmText)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-            Button("Cancel", role: .cancel) {
-                deleteAllChatsConfirmText = ""
-            }
+            Button("Cancel", role: .cancel) { }
             Button("Delete", role: .destructive) {
                 confirmDeleteAllChats()
             }
         } message: {
-            Text("This permanently deletes every chat and cannot be undone. Type \"\(Self.deleteAllChatsConfirmPhrase)\" to confirm.")
+            Text(keepsFavoritesOnDeleteAll
+                 ? "This permanently deletes every chat except your favorites and cannot be undone."
+                 : "This permanently deletes every chat and cannot be undone.")
         }
         .alert("Delete All Projects", isPresented: $showDeleteAllProjectsConfirm) {
-            TextField(Self.deleteAllProjectsConfirmPhrase, text: $deleteAllProjectsConfirmText)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-            Button("Cancel", role: .cancel) {
-                deleteAllProjectsConfirmText = ""
-            }
+            Button("Cancel", role: .cancel) { }
             Button("Delete", role: .destructive) {
                 confirmDeleteAllProjects()
             }
         } message: {
-            Text("This permanently deletes every project and cannot be undone. Type \"\(Self.deleteAllProjectsConfirmPhrase)\" to confirm.")
+            Text("This permanently deletes every project and cannot be undone.")
         }
         .alert("Manage Data", isPresented: Binding(
             get: { dataActionMessage != nil },
@@ -660,25 +777,22 @@ struct SettingsView: View {
         }
     }
 
+    private var keepsFavoritesOnDeleteAll: Bool {
+        keepFavorites && chatViewModel.canKeepFavoritesOnDeleteAll
+    }
+
     private func confirmDeleteAllChats() {
-        let typed = deleteAllChatsConfirmText
-        deleteAllChatsConfirmText = ""
-        confirmBulkDelete(
-            typed: typed,
-            phrase: Self.deleteAllChatsConfirmPhrase,
-            itemsName: "chats",
+        let keepingFavorites = keepsFavoritesOnDeleteAll
+        bulkDelete(
+            itemsName: keepingFavorites ? "chats except your favorites" : "chats",
             setDeleting: { isDeletingAllChats = $0 }
         ) {
-            try await chatViewModel.deleteAllChats()
+            try await chatViewModel.deleteAllChats(keepingFavorites: keepingFavorites)
         }
     }
 
     private func confirmDeleteAllProjects() {
-        let typed = deleteAllProjectsConfirmText
-        deleteAllProjectsConfirmText = ""
-        confirmBulkDelete(
-            typed: typed,
-            phrase: Self.deleteAllProjectsConfirmPhrase,
+        bulkDelete(
             itemsName: "projects",
             setDeleting: { isDeletingAllProjects = $0 }
         ) {
@@ -686,19 +800,11 @@ struct SettingsView: View {
         }
     }
 
-    /// Re-checks the typed phrase before deleting, mirroring the webapp's
-    /// defense-in-depth gate on its bulk delete actions.
-    private func confirmBulkDelete(
-        typed: String,
-        phrase: String,
+    private func bulkDelete(
         itemsName: String,
         setDeleting: @escaping (Bool) -> Void,
         delete: @escaping () async throws -> Void
     ) {
-        guard typed.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == phrase else {
-            dataActionMessage = "Deletion cancelled: the confirmation phrase didn't match."
-            return
-        }
         setDeleting(true)
         Task {
             do {
@@ -713,7 +819,15 @@ struct SettingsView: View {
 
     private var subscriptionSection: some View {
         Section {
-            if authManager.hasActiveSubscription {
+            if let workspace = chatViewModel.workspace {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Plan provided by \(workspace.name)")
+                        .foregroundColor(.primary)
+                    Text("Seats are managed by your organization's admins.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            } else if authManager.hasActiveSubscription {
                 Button(action: {
                     let isRevenueCat = checkIfRevenueCat()
                     let url = isRevenueCat
@@ -743,10 +857,10 @@ struct SettingsView: View {
                             .font(.body.weight(.semibold))
                         Spacer()
                     }
-                    .foregroundColor(.white)
+                    .foregroundColor(accent.primaryForeground)
                     .padding(.vertical, 4)
                 }
-                .listRowBackground(Color.tinfoilAccentDark)
+                .listRowBackground(accent.primary)
             }
         } header: {
             Text("Subscription")
@@ -930,6 +1044,7 @@ struct LanguagePickerView: View {
     @ObservedObject private var profileManager = ProfileManager.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accent) private var accent
 
     var body: some View {
         let normalizedSelection = ResponseLanguageResolver.normalizedSelection(profileManager.language)
@@ -943,7 +1058,7 @@ struct LanguagePickerView: View {
                     Spacer()
                     if normalizedSelection == language {
                         Image(tinfoil: .checkmark)
-                            .foregroundColor(.accentColor)
+                            .foregroundColor(accent.highlight)
                     }
                 }
             }
@@ -954,6 +1069,82 @@ struct LanguagePickerView: View {
         .scrollContentBackground(.hidden)
         .background(Color.settingsBackground(for: colorScheme))
         .navigationTitle("Response Language")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// Chat Font Picker View
+struct ChatFontPickerView: View {
+    @ObservedObject private var profileManager = ProfileManager.shared
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accent) private var accent
+
+    var body: some View {
+        List(ChatFont.choices, id: \.self) { font in
+            Button(action: {
+                profileManager.setChatFont(font)
+                dismiss()
+            }) {
+                HStack {
+                    Text(font.displayName)
+                        .font(font.font(.body))
+                    Spacer()
+                    if profileManager.chatFont == font {
+                        Image(tinfoil: .checkmark)
+                            .foregroundColor(accent.highlight)
+                    }
+                }
+            }
+            .foregroundColor(.primary)
+            .accessibilityAddTraits(profileManager.chatFont == font ? .isSelected : [])
+            .listRowBackground(Color.cardSurface(for: colorScheme))
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.settingsBackground(for: colorScheme))
+        .navigationTitle("Chat Font")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// Chat Text Size Picker View
+struct ChatTextSizePickerView: View {
+    @ObservedObject private var settings = SettingsManager.shared
+    @ObservedObject private var profileManager = ProfileManager.shared
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accent) private var accent
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(ChatTextSize.allCases, id: \.self) { size in
+                    Button(action: {
+                        settings.chatTextSize = size
+                        dismiss()
+                    }) {
+                        HStack {
+                            Text(size.displayName)
+                                .font(profileManager.chatFont.font(.body))
+                                .chatTextSize(size)
+                            Spacer()
+                            if settings.chatTextSize == size {
+                                Image(tinfoil: .checkmark)
+                                    .foregroundColor(accent.highlight)
+                            }
+                        }
+                    }
+                    .foregroundColor(.primary)
+                    .accessibilityAddTraits(settings.chatTextSize == size ? .isSelected : [])
+                    .listRowBackground(Color.cardSurface(for: colorScheme))
+                }
+            } footer: {
+                Text("Sets the size of chat messages on this device, relative to the text size in iOS Settings.")
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.settingsBackground(for: colorScheme))
+        .navigationTitle("Text Size")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -1037,6 +1228,7 @@ struct ProfileEditorView: View {
 struct DefaultPromptPresetView: View {
     @ObservedObject private var profileManager = ProfileManager.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accent) private var accent
 
     private var customPresets: [PromptPreset] {
         profileManager.allPromptPresets.filter { !$0.isBuiltIn }
@@ -1067,7 +1259,7 @@ struct DefaultPromptPresetView: View {
                         Spacer()
                         Image(tinfoil: .checkmark)
                             .font(.body.weight(.semibold))
-                            .foregroundColor(.green)
+                            .foregroundColor(accent.highlight)
                             .accessibilityLabel("Selected")
                     }
                 }
@@ -1126,7 +1318,7 @@ struct DefaultPromptPresetView: View {
                 if isSelected {
                     Image(tinfoil: .checkmark)
                         .font(.body.weight(.semibold))
-                        .foregroundColor(.green)
+                        .foregroundColor(accent.highlight)
                         .accessibilityLabel("Selected")
                 }
             }

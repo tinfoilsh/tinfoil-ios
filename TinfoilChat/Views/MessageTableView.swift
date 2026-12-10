@@ -20,9 +20,17 @@ struct MessageTableView: UIViewRepresentable {
     let scrollToUserTrigger: UUID
     @Binding var tableOpacity: Double
     let keyboardHeight: CGFloat
+    @Environment(\.chatFont) private var chatFont
+    @Environment(\.chatTextSize) private var chatTextSize
+    @Environment(\.dynamicTypeSize) private var systemTextSize
+    @Environment(\.accent) private var accent
 
     private var usesStreamingLayout: Bool {
         isLoading
+    }
+
+    private var typography: MessageTypography {
+        MessageTypography(chatFont: chatFont, textSize: chatTextSize.textSize(from: systemTextSize))
     }
 
     func makeUIView(context: Context) -> UITableView {
@@ -50,6 +58,8 @@ struct MessageTableView: UIViewRepresentable {
         }
 
         context.coordinator.tableView = tableView
+        context.coordinator.typography = typography
+        context.coordinator.accent = accent
         tableView.accessibilityCustomRotors = [context.coordinator.makeMessagesRotor()]
 
         let tapGesture = UITapGestureRecognizer(
@@ -198,6 +208,29 @@ struct MessageTableView: UIViewRepresentable {
             DispatchQueue.main.async {
                 for wrapper in context.coordinator.messageWrappers.values {
                     wrapper.isDarkMode = isDarkMode
+                }
+            }
+        }
+
+        // Another font or text size wraps every message again, at heights of
+        // its own.
+        let typography = typography
+        if context.coordinator.typography != typography {
+            context.coordinator.typography = typography
+            context.coordinator.discardRowHeights()
+            DispatchQueue.main.async {
+                for wrapper in context.coordinator.messageWrappers.values {
+                    wrapper.typography = typography
+                }
+            }
+        }
+
+        let accent = accent
+        if context.coordinator.accent != accent {
+            context.coordinator.accent = accent
+            DispatchQueue.main.async {
+                for wrapper in context.coordinator.messageWrappers.values {
+                    wrapper.accent = accent
                 }
             }
         }
@@ -452,6 +485,18 @@ struct MessageTableView: UIViewRepresentable {
         var cellReuseIdentifierSuffix: String = ""
         var lastKeyboardHeight: CGFloat = 0
         var lastIsDarkMode: Bool = false
+        /// The font and text size the rows are set in, which each row's cell
+        /// takes from its wrapper: a cell does not share the table's
+        /// environment.
+        var typography = MessageTypography() {
+            didSet { estimateScale = typography.bodyTextScale }
+        }
+        /// How much wider and taller than the system font, which the height
+        /// estimates are tuned for, the rows' font sets text at their size.
+        private var estimateScale = MessageTypography().bodyTextScale
+        /// The accent the rows are drawn in, which each row's cell takes from
+        /// its wrapper, as it does the font.
+        var accent = ProfileDefaults.accent
         var lastChatId: String? = nil
         var lastMessageIds: Set<String> = []
         private var isUpdatingContentInset = false
@@ -514,7 +559,7 @@ struct MessageTableView: UIViewRepresentable {
                 // Rows laid out while the table is hidden appear with it
                 // rather than each fading in on its own.
                 let animatesAppearance = isFirstTimeShown && parent.tableOpacity > 0
-                let wrapper = ObservableMessageWrapper(message: message, isDarkMode: isDarkMode, isLastMessage: isLastMessage, isLoading: isLoading, shouldAnimateAppearance: animatesAppearance, messageIndex: messageIndex)
+                let wrapper = ObservableMessageWrapper(message: message, isDarkMode: isDarkMode, isLastMessage: isLastMessage, isLoading: isLoading, shouldAnimateAppearance: animatesAppearance, messageIndex: messageIndex, typography: typography, accent: accent)
                 messageWrappers[message.id] = wrapper
                 return wrapper
             }
@@ -644,21 +689,24 @@ struct MessageTableView: UIViewRepresentable {
             if let cached = contentEstimateCache[message.id] {
                 return cached
             }
+            let result = Self.rowHeightEstimate(for: message, width: width, textScale: estimateScale)
+            contentEstimateCache[message.id] = result
+            return result
+        }
 
+        /// The estimate itself, which the message, the table's width and
+        /// the scale of the rows' font alone decide.
+        static func rowHeightEstimate(for message: Message, width: CGFloat, textScale: CGSize) -> CGFloat {
             let rowWidth = min(
                 width,
                 Constants.UI.messageColumnMaxWidth + 2 * Constants.UI.messageRowHorizontalPadding
             )
             let contentWidth = max(120, rowWidth - Constants.HeightEstimation.horizontalChrome)
-            let charsPerLine = max(1, contentWidth / Constants.HeightEstimation.averageCharacterWidth)
+            let charsPerLine = max(1, contentWidth / (Constants.HeightEstimation.averageCharacterWidth * textScale.width))
 
-            let wrappedLines = (CGFloat(message.content.count) / charsPerLine).rounded(.up)
-            let explicitLines = CGFloat(message.content.reduce(into: 1) { count, character in
-                if character == "\n" { count += 1 }
-            })
-            let lines = max(1, max(wrappedLines, explicitLines))
+            let lines = estimatedLines(of: message.content, charsPerLine: charsPerLine)
 
-            var height = lines * Constants.HeightEstimation.lineHeight + Constants.HeightEstimation.verticalChrome
+            var height = lines * Constants.HeightEstimation.lineHeight * textScale.height + Constants.HeightEstimation.verticalChrome
             if let thoughts = message.thoughts, !thoughts.isEmpty {
                 height += Constants.HeightEstimation.thoughtsHeight
             }
@@ -669,10 +717,34 @@ struct MessageTableView: UIViewRepresentable {
                 height += Constants.HeightEstimation.compactionHeight
             }
             height += CGFloat(message.attachments.count) * Constants.HeightEstimation.attachmentHeight
+            if let quote = message.quote, !quote.isEmpty {
+                height += quoteHeightEstimate(for: quote, contentWidth: contentWidth)
+            }
 
-            let result = max(height, Constants.HeightEstimation.minimumHeight)
-            contentEstimateCache[message.id] = result
-            return result
+            return max(height, Constants.HeightEstimation.minimumHeight)
+        }
+
+        /// The lines a text takes: those it wraps to, or those its line
+        /// breaks make when they are more.
+        private static func estimatedLines(of text: String, charsPerLine: CGFloat) -> CGFloat {
+            let wrappedLines = (CGFloat(text.count) / charsPerLine).rounded(.up)
+            let explicitLines = CGFloat(text.reduce(into: 1) { count, character in
+                if character == "\n" { count += 1 }
+            })
+            return max(1, max(wrappedLines, explicitLines))
+        }
+
+        /// Approximate height of the quote above a message, as it shows
+        /// before it is opened: the lines of its preview, which wraps beside
+        /// its icon in a bubble's share of the row, and one more for the
+        /// control that opens a long quote.
+        private static func quoteHeightEstimate(for quote: String, contentWidth: CGFloat) -> CGFloat {
+            let textWidth = contentWidth * Constants.UI.UserBubble.maximumWidthFraction
+                - Constants.HeightEstimation.quoteHorizontalChrome
+            let charsPerLine = max(1, textWidth / Constants.HeightEstimation.averageCharacterWidth)
+            var lines = estimatedLines(of: MessageQuote.preview(of: quote), charsPerLine: charsPerLine)
+            if MessageQuote.isLong(quote) { lines += 1 }
+            return lines * Constants.HeightEstimation.quoteLineHeight + Constants.HeightEstimation.quoteVerticalChrome
         }
 
         func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
@@ -1101,6 +1173,16 @@ final class MessageListTableView: UITableView {
     }
 }
 
+/// The font a row's text is set in and the text size it is set at, which a
+/// row's wrapper publishes as one value.
+struct MessageTypography: Equatable {
+    var chatFont = ProfileDefaults.chatFont
+    var textSize = DynamicTypeSize.large
+
+    /// How much wider and taller than the system font the row sets body text.
+    var bodyTextScale: CGSize { chatFont.bodyTextScale(at: textSize) }
+}
+
 class ObservableMessageWrapper: ObservableObject {
     @Published var message: Message
     @Published var isDarkMode: Bool
@@ -1108,19 +1190,23 @@ class ObservableMessageWrapper: ObservableObject {
     @Published var isLoading: Bool
     var shouldAnimateAppearance: Bool = false
     @Published var messageIndex: Int
+    @Published var typography: MessageTypography
+    @Published var accent: Accent
     var bufferMultiplier: CGFloat = Constants.StreamingBuffer.initialMultiplier
     var actualContentHeight: CGFloat = 0
     var cachedHeight: CGFloat?
     var cachedHeightKey: Int?
     let stepExpansion = WorkStepExpansion()
 
-    init(message: Message, isDarkMode: Bool, isLastMessage: Bool, isLoading: Bool, shouldAnimateAppearance: Bool = true, messageIndex: Int = 0) {
+    init(message: Message, isDarkMode: Bool, isLastMessage: Bool, isLoading: Bool, shouldAnimateAppearance: Bool = true, messageIndex: Int = 0, typography: MessageTypography = MessageTypography(), accent: Accent = ProfileDefaults.accent) {
         self.message = message
         self.isDarkMode = isDarkMode
         self.isLastMessage = isLastMessage
         self.isLoading = isLoading
         self.shouldAnimateAppearance = shouldAnimateAppearance
         self.messageIndex = messageIndex
+        self.typography = typography
+        self.accent = accent
     }
 
     func update(message: Message, isDarkMode: Bool, isLastMessage: Bool, isLoading: Bool, messageIndex: Int) {
@@ -1142,6 +1228,7 @@ class ObservableMessageWrapper: ObservableObject {
                             self.message.compaction != message.compaction ||
                             self.message.compactionAfter != message.compactionAfter ||
                             self.message.isResearch != message.isResearch ||
+                            self.message.quote != message.quote ||
                             self.isDarkMode != isDarkMode
 
         let metadataChanged = self.isLastMessage != isLastMessage ||
@@ -1258,7 +1345,9 @@ struct ObservableMessageCell: View {
                     }
                 }
                 .environmentObject(viewModel)
-                .markdownStyleHost(isDarkMode: wrapper.isDarkMode)
+                .markdownStyleHost(isDarkMode: wrapper.isDarkMode, chatFont: wrapper.typography.chatFont)
+                .dynamicTypeSize(wrapper.typography.textSize)
+                .environment(\.accent, wrapper.accent)
                 .padding(.vertical, 8)
                 .frame(maxWidth: Constants.UI.messageColumnMaxWidth, alignment: .leading)
                 .padding(.horizontal, Constants.UI.messageRowHorizontalPadding)
@@ -1305,17 +1394,46 @@ struct ObservableMessageCell: View {
 /// `EnvironmentBox.update` hangs in production.
 struct MarkdownStyleHost: ViewModifier {
     let isDarkMode: Bool
+    /// The font the conversation's text is set in, which the views that
+    /// draw that text read from the environment.
+    let chatFont: ChatFont
 
     func body(content: Content) -> some View {
         content
+            .if(chatFont.faceName != nil) { view in
+                view.textual.inlineStyle(.bundledFont)
+            }
+            // Set inside the GitHub style, whose own code block style would
+            // otherwise replace it.
+            .textual.codeBlockStyle(CopyableCodeBlockStyle())
             .textual.structuredTextStyle(.gitHub)
+            .environment(\.chatFont, chatFont)
             .environment(\.colorScheme, isDarkMode ? .dark : .light)
     }
 }
 
 extension View {
-    func markdownStyleHost(isDarkMode: Bool) -> some View {
-        modifier(MarkdownStyleHost(isDarkMode: isDarkMode))
+    func markdownStyleHost(isDarkMode: Bool, chatFont: ChatFont = ProfileDefaults.chatFont) -> some View {
+        modifier(MarkdownStyleHost(isDarkMode: isDarkMode, chatFont: chatFont))
+    }
+}
+
+private extension InlineStyle {
+    /// Textual's GitHub inline style for text set in a bundled font, with
+    /// its code left in the system's monospaced font.
+    static let bundledFont = InlineStyle.gitHub.code(
+        SystemMonospacedProperty(),
+        .fontScale(Constants.Rendering.inlineCodeFontScale),
+        .backgroundColor(DynamicColor(light: .inlineCodeBackgroundLight, dark: .inlineCodeBackgroundDark))
+    )
+}
+
+/// Sets inline code in the system's monospaced font, at the size of the
+/// text around it. Textual's own monospaced property keeps to the family of
+/// that text, and a family with no fixed-width face answers with Menlo.
+private struct SystemMonospacedProperty: TextProperty {
+    func apply(in attributes: inout AttributeContainer, environment: TextEnvironmentValues) {
+        attributes.font = .system(size: FontScaled<CGFloat>(1).resolve(in: environment), design: .monospaced)
     }
 }
 

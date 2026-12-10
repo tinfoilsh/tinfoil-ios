@@ -4,7 +4,7 @@ import Testing
 
 /// A control plane that issues one free key.
 private struct FreeKeyControlPlane: ControlPlaneTransport {
-    func get(_ path: String, identity: String?) async throws -> ControlPlaneAnswer {
+    func get(_ path: String, query: [URLQueryItem], identity: String?) async throws -> ControlPlaneAnswer {
         let body = #"{"key":"free_test","is_free_tier":true,"expires_at":"2999-01-01T00:00:00Z"}"#
         return ControlPlaneAnswer(status: 200, headers: [:], body: Data(body.utf8))
     }
@@ -60,8 +60,9 @@ struct RunControllerTests {
 
     /// A controller for a signed-out account whose requests go to transport,
     /// and whose waits before rejoining a run go to waits.
-    private static func controller(_ transport: ScriptedTransport, waits: Waits = Waits()) -> RunController {
-        RunController(account: account(transport), receipts: nil) { waits.wait($0) }
+    private static func controller(_ transport: ScriptedTransport, waits: Waits? = nil) -> RunController {
+        let waits = waits ?? Waits()
+        return RunController(account: account(transport), receipts: nil) { waits.wait($0) }
     }
 
     private static func turn() -> Turn {
@@ -211,7 +212,7 @@ struct RunControllerTests {
             try HarnessProtocolFixtures.frame([
                 "type": "RUN_FINISHED", "threadId": "t", "runId": runId, "metadata": ["thread": [
                     "id": "t", "title": "Cats", "titleState": "generated", "model": "gpt-oss-120b", "pinned": false, "webSearchEnabled": false,
-                    "messages": messages,
+                    "messages": messages, "recordVersion": 1,
                 ]],
             ]).event
         }

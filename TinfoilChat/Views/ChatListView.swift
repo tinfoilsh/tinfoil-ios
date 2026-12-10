@@ -10,10 +10,13 @@ import TinfoilIcons
 
 struct ChatListView: View {
     @EnvironmentObject private var authManager: AuthManager
+    @Environment(\.accent) private var accent
     let isDarkMode: Bool
     let isLoading: Bool
     let onRequestSignIn: () -> Void
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
+    @ObservedObject private var replyNotifications = ReplyNotifications.shared
+    @ObservedObject private var profileManager = ProfileManager.shared
     @Binding var messageText: String
 
     @State private var isAtBottom = true
@@ -31,9 +34,48 @@ struct ChatListView: View {
     /// A chat that opens stays behind the loading spinner until its messages
     /// have been laid out and scrolled into place.
     @State private var isPlacingOpenedChat = false
+    /// The questions the welcome screen suggests, picked again for each new
+    /// chat, and kept here so they stay the same while the keyboard comes
+    /// and goes.
+    @State private var suggestedQuestions = SuggestedQuestion.randomSelection()
+
+    /// Whether the composer holds a draft, which a suggested question would
+    /// be sent with, as a quote or attachments are, or would leave behind,
+    /// as typed or dictated text is.
+    private var composerHasDraft: Bool {
+        hasNonWhitespaceContent(messageText)
+            || viewModel.pendingQuote != nil
+            || !viewModel.pendingAttachments.isEmpty
+            || viewModel.isRecording
+            || viewModel.isTranscribing
+    }
 
     private var isCurrentChatReadOnly: Bool {
         viewModel.isCurrentChatSafeguardFlagged
+    }
+
+    private struct ReplyNotificationOffered: Equatable {
+        let run: NotifiableRun?
+        let offerable: Bool
+        /// A confirmation offers to always notify on a harness that keeps
+        /// the setting, while it is off.
+        let offersAlways: Bool
+        let automatic: Bool
+    }
+
+    /// The reply a notification can be offered for, whether one may be, and
+    /// whether it is set up without an offer: the account always asks to be
+    /// notified, on a harness that keeps the setting and so offers the switch
+    /// that turns it off. The setting follows the account to every device, so
+    /// a device the user has not yet let show notifications asks for that
+    /// permission as it sets the run up, rather than offering again.
+    private var replyNotificationOffered: ReplyNotificationOffered {
+        ReplyNotificationOffered(
+            run: viewModel.notifiableRun,
+            offerable: ReplyNotificationOffer.isOfferable(userId: viewModel.currentUserId, permissionDenied: replyNotifications.permissionDenied),
+            offersAlways: viewModel.currentUserId != nil && viewModel.offersAlwaysNotify && !profileManager.alwaysNotifyEnabled,
+            automatic: viewModel.offersAlwaysNotify && profileManager.alwaysNotifyEnabled
+        )
     }
 
     private var isShowingChatLoading: Bool {
@@ -109,15 +151,7 @@ struct ChatListView: View {
                         ProgressView()
                     }
                     if let error = viewModel.chatHydrationError {
-                        Text(error)
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                    }
-                    if viewModel.chatHydrationError != nil && viewModel.canRetryFailedChatHydration {
-                        Button("Try Again") {
-                            viewModel.retryFailedChatHydration()
-                        }
-                        .buttonStyle(.borderedProminent)
+                        chatLoadErrorBox(error)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -137,7 +171,7 @@ struct ChatListView: View {
                             Text("By using this chat, you agree to our [Terms of Service](\(Constants.Legal.termsOfServiceURL.absoluteString)) and [Privacy Policy](\(Constants.Legal.privacyPolicyURL.absoluteString)).")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                                .tint(Color.adaptiveAccent)
+                                .tint(accent.highlight)
                                 .multilineTextAlignment(.center)
                         }
                         .fixedSize(horizontal: false, vertical: true)
@@ -147,6 +181,8 @@ struct ChatListView: View {
 
                     PromptSuggestionsBar(
                         viewModel: viewModel,
+                        // None is sent while a message waits for its files.
+                        questions: composerHasDraft || viewModel.heldMessage != nil ? [] : suggestedQuestions,
                         onOpenLibrary: { showPromptLibrary = true }
                     )
                     .transition(.opacity)
@@ -173,6 +209,12 @@ struct ChatListView: View {
                         queue: viewModel.queuedMessages,
                         isDarkMode: isDarkMode,
                         onRemove: { viewModel.removeQueuedMessage(id: $0) }
+                    )
+                    ReplyNotificationBannerView(
+                        offer: viewModel.replyNotificationOffer,
+                        isDarkMode: isDarkMode,
+                        onNotify: viewModel.requestReplyNotification,
+                        onNotifyAlways: { viewModel.setAlwaysNotifyEnabled(true) }
                     )
                     MessageInputView(
                         messageText: $messageText,
@@ -216,6 +258,20 @@ struct ChatListView: View {
         .task(id: viewModel.hasActiveStreams) {
             guard !viewModel.hasActiveStreams, authManager.isAuthenticated, !Task.isCancelled else { return }
             await authManager.safeguards.refresh()
+        }
+        .onChange(of: replyNotificationOffered, initial: true) { _, offered in
+            viewModel.replyNotificationOffer.follow(
+                offered.run,
+                offerable: offered.offerable,
+                offersAlways: offered.offersAlways,
+                automatically: offered.automatic ? viewModel.replyNotificationSetUp : nil
+            )
+        }
+        // The user may turn the app's notifications on or off in Settings
+        // while it is away.
+        .task { await replyNotifications.refreshPermission() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            Task { await replyNotifications.refreshPermission() }
         }
         .onChange(of: isCurrentChatReadOnly, initial: true) { _, isReadOnly in
             guard isReadOnly else { return }
@@ -286,6 +342,7 @@ struct ChatListView: View {
             } else {
                 tableOpacity = 1.0
                 isAtBottom = true
+                suggestedQuestions = SuggestedQuestion.randomSelection()
             }
         }
         // The table is hidden while a chat opens, and shows once it has
@@ -350,6 +407,36 @@ struct ChatListView: View {
         .accessibilityAddTraits(.updatesFrequently)
         .transition(.opacity)
         .animation(.easeInOut(duration: Constants.ChatFork.overlayFadeSeconds), value: viewModel.forkingChatId)
+    }
+
+    /// Why the open chat could not be loaded, centered in a box with the
+    /// button that tries again.
+    private func chatLoadErrorBox(_ error: String) -> some View {
+        let layout = Constants.UI.ChatLoadError.self
+        return VStack(spacing: layout.spacing) {
+            BalancedTextLayout {
+                Text(error)
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            if viewModel.canRetryFailedChatHydration {
+                Button("Try Again") {
+                    viewModel.retryFailedChatHydration()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(accent.primary)
+                .foregroundStyle(accent.primaryForeground)
+            }
+        }
+        .padding(layout.padding)
+        .frame(maxWidth: layout.maxWidth)
+        .background(
+            RoundedRectangle(cornerRadius: layout.cornerRadius)
+                .fill(Color.chatSurface(isDarkMode: isDarkMode))
+        )
+        .padding(.horizontal)
     }
 }
 

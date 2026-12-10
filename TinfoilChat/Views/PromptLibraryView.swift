@@ -31,82 +31,85 @@ func ensureSystemTags(_ prompt: String) -> String {
     return "<system>\n\(trimmed)\n</system>"
 }
 
-/// Compact grid of prompt presets shown directly above the chat input on the
-/// welcome screen. Tapping a preset toggles it for the current chat; "More"
-/// opens the full library.
+/// Questions to ask shown directly above the chat input on the welcome
+/// screen, and "Prompts", which opens the full library. Tapping a question
+/// sends it as the user's message.
 struct PromptSuggestionsBar: View {
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
-    @ObservedObject private var profileManager = ProfileManager.shared
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @ScaledMetric(relativeTo: .footnote) private var symbolWidth = Constants.SuggestedQuestions.symbolWidth
+    let questions: [SuggestedQuestion]
     var onOpenLibrary: () -> Void
 
-    private var activePresetId: String? {
-        viewModel.currentChat?.promptPresetId
-    }
-
-    /// User-pinned favorites, with any remaining slots filled by the default
-    /// built-in presets so the home screen always offers a full set.
-    private var suggestions: [PromptPreset] {
-        let target = Constants.PromptLibrary.homeSuggestionCount
-        var result = profileManager.favoritePromptPresets
-        let pinnedIds = Set(result.map { $0.id })
-        for preset in PromptPreset.builtIns where result.count < target {
-            if !pinnedIds.contains(preset.id) {
-                result.append(preset)
-            }
-        }
-        return Array(result.prefix(target))
-    }
-
     var body: some View {
-        let suggested = suggestions
-        // A short window, as an iPhone's in landscape, keeps the suggestions
-        // and "More" to one row, leaving room for the conversation.
-        let columnCount = verticalSizeClass == .compact
-            ? suggested.count + 1
-            : Constants.PromptLibrary.homeSuggestionColumnCount
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: columnCount)
-        LazyVGrid(columns: columns, spacing: 8) {
-            ForEach(suggested) { preset in
-                let isActive = activePresetId == preset.id
-                Button {
-                    viewModel.setPromptPreset(isActive ? nil : preset.id)
-                } label: {
-                    pill(icon: preset.icon, title: preset.name, isActive: isActive)
+        // A short window, as an iPhone's in landscape, keeps the questions
+        // and "Prompts" to one row, leaving room for the conversation.
+        if verticalSizeClass == .compact {
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    questionButtons
+                    promptsButton
                 }
-                .buttonStyle(.plain)
+                .padding(.horizontal, 12)
             }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .padding(.bottom, 8)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                questionButtons
+                promptsButton
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+        }
+    }
 
+    private var questionButtons: some View {
+        ForEach(questions) { question in
             Button {
-                onOpenLibrary()
+                if viewModel.sendMessage(text: question.text) {
+                    HapticFeedback.trigger(.messageSent)
+                }
             } label: {
-                pill(icon: .tools, title: "More", isActive: false)
+                pill(icon: question.icon, title: question.text)
             }
             .buttonStyle(.plain)
+            // Unavailable whenever the composer's send button is.
+            .disabled(!viewModel.canSendInCurrentContext)
+            .accessibilityHint(Constants.SuggestedQuestions.askHint)
         }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
     }
 
-    @ViewBuilder
-    private func pill(icon: TinfoilIcon, title: String, isActive: Bool) -> some View {
+    private var promptsButton: some View {
+        Button {
+            onOpenLibrary()
+        } label: {
+            pill(
+                icon: Constants.SuggestedQuestions.promptsIcon,
+                title: Constants.PromptLibrary.title
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func pill(icon: TinfoilIcon, title: String) -> some View {
         HStack(spacing: 6) {
             Image(tinfoil: icon)
-                .font(.system(size: 13))
+                .frame(width: symbolWidth)
+                .accessibilityHidden(true)
             Text(title)
-                .font(.system(.footnote, weight: .medium))
                 .lineLimit(1)
         }
-        .foregroundColor(isActive ? Color.adaptiveAccent : .secondary)
-        .frame(maxWidth: .infinity)
+        .font(.system(.footnote, weight: .medium))
+        .foregroundColor(.primary)
+        .padding(.horizontal, Constants.SuggestedQuestions.horizontalPadding)
         .padding(.vertical, 10)
         .background(
             RoundedRectangle(cornerRadius: 10)
-                .fill(isActive ? Color.adaptiveAccent.opacity(0.12) : Color.secondary.opacity(0.12))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(isActive ? Color.adaptiveAccent.opacity(0.4) : Color.clear, lineWidth: 1)
+                .fill(Color.chatSurface(isDarkMode: colorScheme == .dark))
         )
     }
 }
@@ -114,6 +117,7 @@ struct PromptSuggestionsBar: View {
 struct PromptLibraryView: View {
     @ObservedObject private var profileManager = ProfileManager.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accent) private var accent
 
     /// When set, the library shows per-chat selection affordances and a
     /// checkmark next to the active preset.
@@ -141,7 +145,7 @@ struct PromptLibraryView: View {
             } header: {
                 Text("Built-in")
             } footer: {
-                Text("Pin up to \(Constants.PromptLibrary.maxFavorites) favorites to show them on the home screen.")
+                Text("Pin up to \(Constants.PromptLibrary.maxFavorites) favorites.")
             }
             .listRowBackground(Color.cardSurface(for: colorScheme))
 
@@ -171,7 +175,7 @@ struct PromptLibraryView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Color.settingsBackground(for: colorScheme))
-        .navigationTitle("Prompts")
+        .navigationTitle(Constants.PromptLibrary.title)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editorTarget) { target in
             PromptEditorView(target: target)
@@ -231,19 +235,19 @@ struct PromptLibraryView: View {
                 if profileManager.isDefaultPreset(preset.id) {
                     Image(tinfoil: .bookmarkFilled)
                         .font(.caption)
-                        .foregroundColor(.accentColor)
+                        .foregroundColor(accent.highlight)
                         .accessibilityLabel("Default for new chats")
                 }
                 if profileManager.isFavoritePreset(preset.id) {
                     Image(tinfoil: .thumbtack)
                         .font(.caption)
-                        .foregroundColor(.yellow)
+                        .foregroundColor(accent.highlight)
                         .accessibilityLabel("Favorite")
                 }
                 if activePresetId == preset.id {
                     Image(tinfoil: .checkmarkCircle)
                         .font(.caption)
-                        .foregroundColor(.green)
+                        .foregroundColor(accent.highlight)
                         .accessibilityLabel("Active")
                 }
             }

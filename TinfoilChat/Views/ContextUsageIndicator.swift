@@ -23,6 +23,7 @@ struct ContextUsageIndicator: View {
     /// The chat service summarizes the earlier messages of a chat that
     /// fills its context, rather than refusing its next turn.
     let compacts: Bool
+    @Environment(\.accent) private var accent
 
     private static let ringDiameter: CGFloat = 14
     private static let ringLineWidth: CGFloat = 2
@@ -36,7 +37,7 @@ struct ContextUsageIndicator: View {
     }
 
     private var ringColor: Color {
-        isNearLimit ? .orange : .secondary
+        isNearLimit ? accent.highlight : .secondary
     }
 
     private var accessibilityText: String {

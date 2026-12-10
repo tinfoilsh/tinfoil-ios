@@ -88,6 +88,7 @@ struct MessageRowContext: Equatable {
     var isSafeguardFlagged = false
     var canDelete = false
     var canFork = false
+    var canQuote = false
     var canUseReadAloud = false
     var chatId: String?
     var genUIRetryStates: [String: GenUIRetryState] = [:]
@@ -96,6 +97,9 @@ struct MessageRowContext: Equatable {
     /// The user's answers to the row's connector calls that wait for their
     /// approval, as they are sent, by call.
     var connectorApprovals: [String: ConnectorApprovalState] = [:]
+    /// The latest versions of the artifacts the row's cards drew that
+    /// another version followed, by widget call.
+    var laterArtifacts: [String: ListedArtifact] = [:]
     /// The open chat's error, which only the row that failed shows.
     var failure: HarnessErrorBody?
     var failureAt: Date?
@@ -106,16 +110,21 @@ struct MessageRowContext: Equatable {
         canGenerateInCurrentChat = viewModel.canGenerateInCurrentChat
         isChatLoading = viewModel.isLoading
         isEditingMessage = viewModel.messageEditSession != nil
-        hasPendingAttachments = !viewModel.pendingAttachments.isEmpty
+        hasPendingAttachments = !viewModel.pendingAttachments.isEmpty || viewModel.heldMessage != nil
         isSafeguardFlagged = viewModel.isCurrentChatSafeguardFlagged
         canDelete = viewModel.canDeleteMessage(id: message.id)
         canFork = viewModel.canForkMessage(at: messageIndex)
+        canQuote = viewModel.canQuote
         canUseReadAloud = viewModel.canUseReadAloud
         chatId = viewModel.currentChat?.id
         for toolCall in message.toolCalls {
             if let state = viewModel.genUIRetryState(toolCallId: toolCall.id) { genUIRetryStates[toolCall.id] = state }
             if toolCall.name == QuestionSet.widgetName {
                 answers[toolCall.id] = viewModel.answersState(of: toolCall, isRenderingStream: isRenderingStream)
+            }
+            if toolCall.name == HarnessArtifacts.widgetName,
+               let latest = viewModel.laterArtifactVersion(messageId: viewModel.messageId(ofRow: message.id), toolCallId: toolCall.id) {
+                laterArtifacts[toolCall.id] = latest
             }
         }
         for call in message.connectorCalls {
@@ -258,6 +267,17 @@ struct MessageView: View, Equatable {
         case nil:
             return nil
         }
+    }
+
+    /// What a selection of the reply's text offers besides copying and
+    /// sharing it: quoting it for the next message, where one can be sent.
+    private var selectionActions: [TextSelectionAction] {
+        guard message.role == .assistant, context.canQuote else { return [] }
+        return [
+            TextSelectionAction(Constants.Quote.actionLabel, image: UIImage(tinfoil: Constants.Quote.icon)) { [viewModel] selection in
+                viewModel.quote(selection)
+            }
+        ]
     }
 
     private var showsAssistantActionSection: Bool {
@@ -588,6 +608,11 @@ struct MessageView: View, Equatable {
                     retry: { viewModel.retryAnswers() },
                     submit: { viewModel.submitAnswers() }
                 )
+            },
+            laterArtifact: context.laterArtifacts[toolCall.id].map { latest in
+                GenUILaterArtifact(latest: latest, inThisChat: latest.threadId == context.chatId) {
+                    try await viewModel.latestArtifact(latest.artifactId)
+                }
             }
         )
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -656,6 +681,17 @@ struct MessageView: View, Equatable {
             }
 
             VStack(alignment: .trailing, spacing: 4) {
+            // The text a message quotes shows above everything it sent.
+            if message.role == .user, let quote = message.quote, !quote.isEmpty {
+                MessageQuoteView(quote: quote, isDarkMode: isDarkMode, expansion: stepExpansion)
+                    .modifier(MessageBubbleModifier(isUserMessage: true))
+                    .if(message.content.isEmpty && canDeleteMessage) { view in
+                        view.contextMenu {
+                            deleteMessageButton
+                        }
+                    }
+            }
+
             // Show attachment indicators above the message bubble
             if message.role == .user && !message.attachments.isEmpty {
                 MessageAttachmentIndicator(
@@ -682,7 +718,7 @@ struct MessageView: View, Equatable {
             }
 
             VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 2) {
-                // Show the loading dots for a fresh streaming assistant response (but not if we have thoughts or are thinking)
+                // Show the streaming indicator for a fresh streaming assistant response (but not if we have thoughts or are thinking)
                 if message.role == .assistant &&
                     message.content.isEmpty &&
                     message.thoughts == nil &&
@@ -692,11 +728,10 @@ struct MessageView: View, Equatable {
                     VStack(alignment: .leading, spacing: 4) {
                         legacyFetchAndSearchBoxes
 
-                        // Show loading dots unless a web search is actively in
+                        // Show the streaming indicator unless a web search is actively in
                         // flight, in which case the search box itself pulses
                         if message.webSearchState?.status != .searching {
-                            LoadingDotsView(isDarkMode: isDarkMode)
-                                .padding(.horizontal)
+                            StreamingIndicator(isDarkMode: isDarkMode, spokenText: "Generating response")
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -837,7 +872,7 @@ struct MessageView: View, Equatable {
                 // Persistent streaming indicator at the bottom of the
                 // currently rendered assistant content. Only shown once
                 // initial content has started arriving so we don't double up
-                // with the initial `LoadingDotsView` placeholder above, nor
+                // with the initial placeholder indicator above, nor
                 // with a working step's header.
                 if Self.showsIndicatorBelowReply(message, isRenderingStream: isRenderingStream) {
                     StreamingIndicator(isDarkMode: isDarkMode)
@@ -854,7 +889,7 @@ struct MessageView: View, Equatable {
                         details: failure.message,
                         occurredAt: context.failureAt,
                         isDarkMode: isDarkMode,
-                        onUpgrade: { viewModel.showRateLimitPaywall = true },
+                        onUpgrade: viewModel.offersUpgrade ? { viewModel.showRateLimitPaywall = true } : nil,
                         onUnlock: { Task { await viewModel.reattemptPasskeyRecovery() } },
                         retry: streamErrorRetryButton(resends: presentation.resends)
                     )
@@ -1007,6 +1042,7 @@ struct MessageView: View, Equatable {
 
                         Button {
                             UIPasteboard.general.string = message.content
+                            HapticFeedback.trigger(.copied)
                         } label: {
                             Label("Copy", tinfoil: .copy)
                         }
@@ -1090,6 +1126,7 @@ struct MessageView: View, Equatable {
         .onChange(of: isAnyMessageSheetPresented) { _, value in
             viewModel.showMessageSheet = value
         }
+        .textual.textSelectionActions(selectionActions)
         .environment(\.openURL, OpenURLAction { url in
             if url.scheme == "cite" {
                 let path = url.absoluteString.dropFirst(5)
@@ -1166,13 +1203,13 @@ enum UserMessagePresentation {
     }
 }
 
-private func userMessageAttributedText(content: String, isDarkMode: Bool) -> NSAttributedString {
+func userMessageAttributedText(content: String, isDarkMode: Bool, chatFont: ChatFont, textSize: DynamicTypeSize) -> NSAttributedString {
     var parsed = (try? AttributedString(
         markdown: content,
         options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
     )) ?? AttributedString(content)
     let runs = parsed.runs.map { ($0.range, $0.inlinePresentationIntent) }
-    let bodyFont = UIFont.preferredFont(forTextStyle: .body)
+    let bodyFont = chatFont.uiFont(forTextStyle: .body, at: textSize)
     let paragraphStyle = NSMutableParagraphStyle()
     paragraphStyle.lineSpacing = 2
 
@@ -1191,9 +1228,8 @@ private func userMessageAttributedText(content: String, isDarkMode: Bool) -> NSA
             var traits: UIFontDescriptor.SymbolicTraits = []
             if intent.contains(.stronglyEmphasized) { traits.insert(.traitBold) }
             if intent.contains(.emphasized) { traits.insert(.traitItalic) }
-            if !traits.isEmpty,
-               let descriptor = bodyFont.fontDescriptor.withSymbolicTraits(traits) {
-                parsed[range].uiKit.font = UIFont(descriptor: descriptor, size: bodyFont.pointSize)
+            if !traits.isEmpty {
+                parsed[range].uiKit.font = chatFont.uiFont(forTextStyle: .body, traits: traits, at: textSize)
             }
         }
         if intent.contains(.strikethrough) {
@@ -1207,11 +1243,15 @@ private struct LongUserMessagePreview: View {
     let content: String
     let isDarkMode: Bool
     let openAction: () -> Void
+    @Environment(\.chatFont) private var chatFont
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var attributedPreview: AttributedString {
         AttributedString(userMessageAttributedText(
             content: UserMessagePresentation.preview(for: content),
-            isDarkMode: isDarkMode
+            isDarkMode: isDarkMode,
+            chatFont: chatFont,
+            textSize: textSize
         ))
     }
 
@@ -1274,6 +1314,8 @@ private struct AttributedSelectableUserTextView: UIViewRepresentable {
     let content: String
     let isDarkMode: Bool
     let activateSelection: Bool
+    @Environment(\.chatFont) private var chatFont
+    @Environment(\.dynamicTypeSize) private var textSize
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -1291,10 +1333,12 @@ private struct AttributedSelectableUserTextView: UIViewRepresentable {
     }
 
     func updateUIView(_ textView: UITextView, context: Context) {
-        if context.coordinator.needsTextUpdate(content: content, isDarkMode: isDarkMode) {
+        if context.coordinator.needsTextUpdate(content: content, isDarkMode: isDarkMode, chatFont: chatFont, textSize: textSize) {
             textView.attributedText = userMessageAttributedText(
                 content: content,
-                isDarkMode: isDarkMode
+                isDarkMode: isDarkMode,
+                chatFont: chatFont,
+                textSize: textSize
             )
             textView.linkTextAttributes = [
                 .foregroundColor: UIColor(Color.userMessageForeground(isDarkMode: isDarkMode)),
@@ -1315,11 +1359,15 @@ private struct AttributedSelectableUserTextView: UIViewRepresentable {
         var didActivateSelection = false
         private var lastContent: String?
         private var lastIsDarkMode: Bool?
+        private var lastChatFont: ChatFont?
+        private var lastTextSize: DynamicTypeSize?
 
-        func needsTextUpdate(content: String, isDarkMode: Bool) -> Bool {
-            guard lastContent != content || lastIsDarkMode != isDarkMode else { return false }
+        func needsTextUpdate(content: String, isDarkMode: Bool, chatFont: ChatFont, textSize: DynamicTypeSize) -> Bool {
+            guard lastContent != content || lastIsDarkMode != isDarkMode || lastChatFont != chatFont || lastTextSize != textSize else { return false }
             lastContent = content
             lastIsDarkMode = isDarkMode
+            lastChatFont = chatFont
+            lastTextSize = textSize
             return true
         }
     }
@@ -1489,6 +1537,7 @@ private struct RawContentModalView: View {
 
     private func copyAll() {
         UIPasteboard.general.string = fullRawContent
+        HapticFeedback.trigger(.copied)
         withAnimation {
             showCopyAllFeedback = true
         }
@@ -1501,6 +1550,7 @@ private struct RawContentModalView: View {
 
     private func copyResponse() {
         UIPasteboard.general.string = responseContent
+        HapticFeedback.trigger(.copied)
         withAnimation {
             showCopyResponseFeedback = true
         }
@@ -1514,6 +1564,7 @@ private struct RawContentModalView: View {
     private func copyThoughts() {
         if let thoughts = thoughtsContent {
             UIPasteboard.general.string = thoughts
+            HapticFeedback.trigger(.copied)
             withAnimation {
                 showCopyThoughtsFeedback = true
             }
@@ -1625,6 +1676,8 @@ private struct InlineSelectableUserText: UIViewRepresentable {
     let isDarkMode: Bool
     let selectionRequestID: Int
     let bubbleContextMenuEnabled: Bool
+    @Environment(\.chatFont) private var chatFont
+    @Environment(\.dynamicTypeSize) private var textSize
 
     func makeCoordinator() -> Coordinator {
         Coordinator(selectionRequestID: selectionRequestID)
@@ -1690,12 +1743,12 @@ private struct InlineSelectableUserText: UIViewRepresentable {
 
         return CGSize(
             width: measuredWidth,
-            height: ceil(max(finalRect.height, UIFont.preferredFont(forTextStyle: .body).lineHeight))
+            height: ceil(max(finalRect.height, context.environment.chatFont.uiFont(forTextStyle: .body, at: context.environment.dynamicTypeSize).lineHeight))
         )
     }
 
     private func makeAttributedText() -> NSAttributedString {
-        userMessageAttributedText(content: content, isDarkMode: isDarkMode)
+        userMessageAttributedText(content: content, isDarkMode: isDarkMode, chatFont: chatFont, textSize: textSize)
     }
 
     final class Coordinator: NSObject, UITextViewDelegate {
@@ -1738,6 +1791,7 @@ private final class InlineSelectableUITextView: UITextView {
 struct ThinkingChunkView: View, Equatable {
     let chunk: ThinkingChunk
     let isDarkMode: Bool
+    @Environment(\.chatFont) private var chatFont
 
     static func == (lhs: ThinkingChunkView, rhs: ThinkingChunkView) -> Bool {
         if lhs.chunk.isComplete && rhs.chunk.isComplete {
@@ -1750,76 +1804,16 @@ struct ThinkingChunkView: View, Equatable {
 
     var body: some View {
         Text(chunk.content)
-            .font(.system(.body))
+            .font(chatFont.font(.body))
             .foregroundColor(isDarkMode ? .white.opacity(0.9) : Color.black.opacity(0.8))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, Constants.UI.WorkSteps.thoughtParagraphSpacing)
     }
 }
 
-struct LoadingDotsView: View {    
-    let isDarkMode: Bool
-    
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(0..<3) { index in
-                Circle()
-                    .frame(width: 6, height: 6)
-                    .modifier(PulsingAnimation(delay: 0.2 * Double(index)))
-            }
-        }
-        .foregroundColor(isDarkMode ? .white : .black)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Generating response")
-    }
-}
-
-struct InlineLoadingDotsView: View {
-    let isDarkMode: Bool
-    
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(0..<3) { index in
-                Circle()
-                    .frame(width: 4, height: 4)
-                    .modifier(PulsingAnimation(delay: 0.2 * Double(index)))
-            }
-        }
-        .foregroundColor(isDarkMode ? .white.opacity(0.8) : Color.black.opacity(0.7))
-        .accessibilityHidden(true)
-    }
-}
-
 struct NoHighlightButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-    }
-}
-
-struct PulsingAnimation: ViewModifier {
-    let delay: Double
-    @State private var isPulsing = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        if reduceMotion {
-            content
-        } else {
-            content
-                .scaleEffect(isPulsing ? 1.0 : 0.6)
-                .opacity(isPulsing ? 1.0 : 0.3)
-                .animation(
-                    Animation.easeInOut(duration: 0.6)
-                        .repeatForever(autoreverses: true)
-                        .delay(delay),
-                    value: isPulsing
-                )
-                .onAppear {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                        isPulsing = true
-                    }
-                }
-        }
     }
 }
 
@@ -1869,12 +1863,13 @@ struct TextShimmerAnimation: ViewModifier {
 
 struct UnsupportedGenUINoticeView: View {
     let isDarkMode: Bool
+    @Environment(\.accent) private var accent
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(tinfoil: .sparkle)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundColor(.orange)
+                .foregroundColor(accent.highlight)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("Component unavailable")
@@ -1891,10 +1886,10 @@ struct UnsupportedGenUINoticeView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 12)
-                .fill(Color.orange.opacity(0.1))
+                .fill(accent.highlight.opacity(0.1))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12)
-                        .stroke(Color.orange.opacity(0.3), lineWidth: 1)
+                        .stroke(accent.highlight.opacity(0.3), lineWidth: 1)
                 )
         )
     }
@@ -1919,10 +1914,11 @@ struct ErrorMessageView: View {
 
     @State private var shownAt = Date()
     @State private var showsDetails = false
+    @Environment(\.accent) private var accent
 
     private var accentColor: Color {
         switch presentation.kind {
-        case .rateLimit, .busy, .queueFull: return .orange
+        case .rateLimit, .busy, .queueFull: return accent.highlight
         default: return .red
         }
     }
@@ -1992,12 +1988,12 @@ struct ErrorMessageView: View {
                 Button(action: onUpgrade) {
                     Text("Upgrade to Premium")
                         .font(.subheadline.weight(.medium))
-                        .foregroundColor(.white)
+                        .foregroundColor(accent.primaryForeground)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                         .background(
                             RoundedRectangle(cornerRadius: 8)
-                                .fill(Color.accentPrimary)
+                                .fill(accent.primary)
                         )
                 }
                 .buttonStyle(PlainButtonStyle())

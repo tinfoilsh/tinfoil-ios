@@ -112,6 +112,23 @@ final class PasskeyService {
         }
     }
 
+    func wrapKeyWithPRFResult(
+        key: Data,
+        credentialId: String,
+        prfResult: PRFResult
+    ) throws -> WrappedKey {
+        do {
+            let keyManager = try keyManager()
+            return try keyManager.wrapKeyWithPRFResult(
+                keyMaterial: key,
+                credentialId: credentialId,
+                prfResult: prfResult
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
     func unwrapKeyWithPRFResult(
         wrappedKey: WrappedKey,
         prfResult: PRFResult
@@ -149,6 +166,14 @@ final class PasskeyService {
     func clearLocalCredential() {
         if case .success(let keyManager) = keyManagerResult {
             keyManager.clearLocalState()
+        }
+    }
+
+    /// Ends the passkey prompt in progress, as when the workspace it is for
+    /// is left.
+    func cancelActiveCeremony() {
+        if case .success(let keyManager) = keyManagerResult {
+            keyManager.cancelActiveCeremony()
         }
     }
 

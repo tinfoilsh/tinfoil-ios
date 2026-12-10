@@ -30,24 +30,41 @@ struct ChatContainer: View {
     @State private var messageText = ""
     @State private var scrollProxy: ScrollViewProxy?
     @State private var dragOffset: CGFloat = 0
+    /// The drag moving the sidebar, while the finger is down.
+    @State private var sidebarDrag: SidebarDrag?
+    /// Whether the toolbar shows the sidebar a drag moves as open, while
+    /// the drag lasts.
+    @State private var draggedSidebarShownOpen: Bool?
     @State private var showAuthView = false
     @State private var lastBackgroundTime: Date?
     @State private var showPremiumModal = false
     @State private var isVerificationBadgeExpanded = false
     @State private var isVerificationBadgeCollapsed = false
     @State private var sidebarNavigationRequest: ChatNavigationRequest?
+    /// Whether the sidebar shows its search field, which the search button
+    /// in a vertical bar shows and hides.
+    @State private var isSidebarSearchShown = false
+    /// The rename the prompt holds that the chat's title in the top bar
+    /// opens.
+    @State private var chatRename: ChatRename?
+    @State private var showChatRenameAlert = false
     /// The fold while it runs down the middle of the chat area, as when
     /// iPhone Duo is partly folded like a book.
     @State private var verticalFold: CGRect?
 
     private var isAnySheetPresented: Bool {
-        viewModel.showVerifierSheet || viewModel.showAddSheet || viewModel.showModelSelectorSheet || viewModel.showRateLimitPaywall || viewModel.showDocumentPicker || viewModel.showPhotoPicker || viewModel.showCamera || viewModel.showDocumentScanner || viewModel.showMessageSheet || viewModel.showImageViewer || viewModel.showSidebarSettings || showAuthView || showPremiumModal
+        viewModel.sharedAttachmentFile != nil || viewModel.showVerifierSheet || viewModel.showAddSheet || viewModel.showModelSelectorSheet || viewModel.showRateLimitPaywall || viewModel.showDocumentPicker || viewModel.showPhotoPicker || viewModel.showCamera || viewModel.showDocumentScanner || viewModel.showMessageSheet || viewModel.showImageViewer || viewModel.showSidebarSettings || showAuthView || showPremiumModal
     }
     
     // Sidebar constants
     private let sidebarWidth: CGFloat = 300
     private let toolbarPrimaryLabelHeight: CGFloat = 22
     private let sidebarLogoHeight: CGFloat = 28
+    /// The largest text size at which a chat's title fits the first line of
+    /// the top bar's label.
+    private let toolbarTitleMaxTypeSize: DynamicTypeSize = .xxxLarge
+    private let toolbarContextIconSize: CGFloat = 9
+    private let toolbarContextLabelSpacing: CGFloat = 4
 
     private let backgroundTimeThreshold: TimeInterval = 300 // 5 minutes in seconds
 
@@ -59,17 +76,22 @@ struct ChatContainer: View {
     /// temporary chat or the storage. In a vertical bar the ghost button
     /// shows a temporary chat, and beside the open sidebar the line shows
     /// only a project.
+    /// In a horizontal bar the line also shows the title of a chat that can
+    /// be renamed.
     private func showsPrimaryToolbarLabel(usesVerticalBar: Bool) -> Bool {
         if viewModel.activeProject != nil {
             return true
         }
         if usesVerticalBar {
-            return showsStorageLabel && !isSidebarOpen
+            return showsStorageLabel && !toolbarSidebarOpen
         }
         if viewModel.isTemporaryMode {
             return true
         }
-        if isSidebarOpen {
+        if toolbarSidebarOpen {
+            return true
+        }
+        if toolbarChatRename(usesVerticalBar: usesVerticalBar) != nil {
             return true
         }
         return authManager.isAuthenticated
@@ -88,11 +110,33 @@ struct ChatContainer: View {
         profileManager.promptPreset(for: viewModel.currentChat?.promptPresetId)
     }
 
+    /// The rename the label's first line offers, as the open chat's title:
+    /// a button that renames the chat. A vertical bar keeps the label it
+    /// has, and a project's page shows no chat.
+    private func toolbarChatRename(usesVerticalBar: Bool) -> ChatRename? {
+        guard !usesVerticalBar, !isShowingProjectLanding else { return nil }
+        return ChatManagementPolicy.rename(of: viewModel.currentChat, isAuthenticated: authManager.isAuthenticated)
+    }
+
+    /// Whether the chat's title has the label's first line, which beside the
+    /// open sidebar is the logo's or the project's.
+    private func showsToolbarChatTitle(usesVerticalBar: Bool) -> Bool {
+        toolbarChatRename(usesVerticalBar: usesVerticalBar) != nil && !toolbarSidebarOpen
+    }
+
+    /// Whether the label's second line shows the project or the storage the
+    /// chat is in, which the chat's title takes the first line from. The
+    /// shorter bar of a short window has room for the title alone.
+    private func showsToolbarTitleContext(usesVerticalBar: Bool, isBadgeExpanded: Bool) -> Bool {
+        showsToolbarChatTitle(usesVerticalBar: usesVerticalBar) && !isBadgeExpanded
+            && verticalSizeClass != .compact
+    }
+
     /// Whether the label's second line shows the chat's prompt. The shorter
     /// bar of a short window, as an iPhone's in landscape, has room for the
     /// chat's label or its prompt's, not both.
     private func showsPromptToolbarLabel(usesVerticalBar: Bool, isBadgeExpanded: Bool) -> Bool {
-        activePromptPreset != nil && !isSidebarOpen && !isBadgeExpanded
+        activePromptPreset != nil && !toolbarSidebarOpen && !isBadgeExpanded
             && !(verticalSizeClass == .compact && showsPrimaryToolbarLabel(usesVerticalBar: usesVerticalBar))
     }
 
@@ -106,13 +150,22 @@ struct ChatContainer: View {
             || showsPromptToolbarLabel(usesVerticalBar: true, isBadgeExpanded: false)
     }
 
+    /// The sidebar as the toolbar shows it: while a drag moves the sidebar,
+    /// open once the drag has taken it clearly past halfway, so the
+    /// toolbar's buttons change during the drag. In a vertical bar the
+    /// system draws them and only animates one set into the next, never
+    /// part way.
+    private var toolbarSidebarOpen: Bool {
+        draggedSidebarShownOpen ?? isSidebarOpen
+    }
+
     /// The sidebar is on screen while open and while dragged open.
     private var isSidebarShown: Bool {
         isSidebarOpen || dragOffset != 0
     }
 
     private var showsSidebarLogo: Bool {
-        isSidebarOpen && viewModel.activeProject == nil
+        toolbarSidebarOpen && viewModel.activeProject == nil
     }
 
     /// With room for both, as on iPad or an open iPhone Duo, the sidebar sits
@@ -124,7 +177,7 @@ struct ChatContainer: View {
     /// The open sidebar covers the chat when it slides over it, so the
     /// chat's own toolbar actions are hidden until it closes.
     private var showsChatToolbarActions: Bool {
-        !(isSidebarOpen && sidebarOverlaysChat)
+        !(toolbarSidebarOpen && sidebarOverlaysChat)
     }
     
     var body: some View {
@@ -192,6 +245,18 @@ struct ChatContainer: View {
         } message: {
             Text(viewModel.actionFailure?.message ?? "")
         }
+        .alert(Constants.ChatTitle.renamePromptTitle, isPresented: $showChatRenameAlert) {
+            TextField(Constants.ChatTitle.renameFieldPlaceholder, text: Binding(
+                get: { chatRename?.title ?? "" },
+                set: { chatRename?.title = $0 }
+            ))
+            Button("Cancel", role: .cancel) {
+                chatRename = nil
+            }
+            Button(Constants.ChatTitle.renameSaveLabel) {
+                saveChatRename()
+            }
+        }
         .sheet(isPresented: $viewModel.showVerifierSheet) {
             if let verifierView = viewModel.verifierView {
                 verifierView
@@ -218,7 +283,11 @@ struct ChatContainer: View {
                 .environment(Clerk.shared)
                 .environmentObject(authManager)
                 .environmentObject(viewModel)
+                // Settings open on another workspace start again from their
+                // first page, so nothing shown acts on the workspace left.
+                .id(viewModel.workspaceOwnerId)
         }
+        .shareSheet(for: $viewModel.sharedAttachmentFile)
         .sheet(isPresented: $showPremiumModal) {
             GatedPaywallView {
                 showPremiumModal = false
@@ -242,13 +311,14 @@ struct ChatContainer: View {
                 mainSurface
                     .frame(width: geometry.size.width - chatLeadingEdge)
                     .frame(maxWidth: .infinity, alignment: .trailing)
+                    .offset(x: chatDragShift(leadingInset: geometry.safeAreaInsets.leading))
                     // The open sidebar covers the chat when it slides over it,
                     // so VoiceOver should only reach the sidebar and the
                     // navigation bar.
                     .accessibilityHidden(isSidebarOpen && sidebarOverlaysChat)
 
                 if sidebarOverlaysChat {
-                    sidebarDimming
+                    sidebarDimming(travel: sidebarTravel(leadingInset: geometry.safeAreaInsets.leading))
                 }
 
                 activeSidebar
@@ -264,6 +334,29 @@ struct ChatContainer: View {
                     // in the middle of the chat.
                     .accessibilityHidden(!isSidebarOpen)
             }
+            .readsVerticalBar()
+            .gesture(SidebarDragGesture(
+                isOpen: isSidebarOpen,
+                onBegan: {
+                    sidebarDrag = SidebarDrag(
+                        travel: sidebarTravel(leadingInset: geometry.safeAreaInsets.leading),
+                        startsOpen: isSidebarOpen
+                    )
+                    draggedSidebarShownOpen = isSidebarOpen
+                    HapticFeedback.prepare(.sidebarSettled)
+                },
+                onChanged: { translation in
+                    guard let sidebarDrag else { return }
+                    dragOffset = sidebarDrag.offset(translation: translation)
+                    let showsOpen = sidebarDrag.toolbarShowsOpen(translation: translation, showingOpen: toolbarSidebarOpen)
+                    if showsOpen != toolbarSidebarOpen {
+                        withAnimation(.snappy) {
+                            draggedSidebarShownOpen = showsOpen
+                        }
+                    }
+                },
+                onEnded: settleSidebarDrag
+            ))
         }
         .onGeometryChange(for: CGRect?.self) { proxy in
             Self.verticalFold(in: proxy)
@@ -283,37 +376,6 @@ struct ChatContainer: View {
                 chatToolbar(usesVerticalBar: usesVerticalBar)
             }
         }
-        .gesture(
-            sidebarOverlaysChat ?
-            DragGesture()
-                .onChanged { gesture in
-                    if isSidebarOpen {
-                        // When sidebar is open, allow dragging left (negative values)
-                        dragOffset = max(-sidebarWidth, min(0, gesture.translation.width))
-                    } else {
-                        // When sidebar is closed, allow dragging right (positive values)
-                        dragOffset = max(0, min(sidebarWidth, gesture.translation.width))
-                    }
-                }
-                .onEnded { gesture in
-                    let threshold: CGFloat = 100
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) {
-                        if isSidebarOpen {
-                            // Close if dragged left past threshold
-                            if gesture.translation.width < -threshold {
-                                isSidebarOpen = false
-                            }
-                        } else {
-                            // Open if dragged right past threshold
-                            if gesture.translation.width > threshold {
-                                isSidebarOpen = true
-                                dismissKeyboard()
-                            }
-                        }
-                        dragOffset = 0
-                    }
-                } : nil
-        )
         .onChange(of: isSidebarShown, initial: true) { _, shown in
             viewModel.sidebarChanges.isShown = shown
         }
@@ -337,7 +399,7 @@ struct ChatContainer: View {
     }
     
     private var showsProjectBackButton: Bool {
-        viewModel.activeProject != nil && !isSidebarOpen
+        viewModel.activeProject != nil && !toolbarSidebarOpen
     }
 
     private var showsTemporaryToggle: Bool {
@@ -348,6 +410,18 @@ struct ChatContainer: View {
     private var showsNewChatButton: Bool {
         authManager.isAuthenticated && viewModel.activeProject == nil && showsChatToolbarActions
             && !(viewModel.currentChat?.isBlankChat ?? true)
+    }
+
+    private var showsSidebarSearchButton: Bool {
+        isSidebarChatSearchEnabled(
+            isAuthenticated: authManager.isAuthenticated,
+            isCloudSyncEnabled: settings.isCloudSyncEnabled,
+            activeTab: viewModel.activeStorageTab
+        )
+    }
+
+    private var settingsNeedAttention: Bool {
+        authManager.isAuthenticated && settings.isCloudSyncEnabled && viewModel.account?.keyLocked == true
     }
 
     /// The chat's toolbar. In a vertical bar along the side, as on iPhone
@@ -366,12 +440,12 @@ struct ChatContainer: View {
             ToolbarItem(placement: .navigationBarLeading) {
                 Button(action: toggleSidebar) {
                     Label {
-                        Text(isSidebarOpen ? "Close menu" : "Open menu")
+                        Text(toolbarSidebarOpen ? "Close menu" : "Open menu")
                     } icon: {
-                        Image(tinfoil: isSidebarOpen ? .xmark : .hamburgerMenu)
+                        Image(tinfoil: toolbarSidebarOpen ? .xmark : .hamburgerMenu)
                     }
                 }
-                .accessibilityHint(isSidebarOpen ? "" : "Shows chats, projects and settings")
+                .accessibilityHint(toolbarSidebarOpen ? "" : "Shows chats, projects and settings")
             }
         } else {
             ToolbarItem(placement: .navigationBarLeading) {
@@ -386,12 +460,12 @@ struct ChatContainer: View {
                     .accessibleHitTarget()
                 } else {
                     Button(action: toggleSidebar) {
-                        MenuToXButton(isX: isSidebarOpen)
+                        MenuToXButton(isX: toolbarSidebarOpen)
                             .frame(width: 24, height: 24)
                             .foregroundColor(toolbarContentColor)
                     }
-                    .accessibilityLabel(isSidebarOpen ? "Close menu" : "Open menu")
-                    .accessibilityHint(isSidebarOpen ? "" : "Shows chats, projects and settings")
+                    .accessibilityLabel(toolbarSidebarOpen ? "Close menu" : "Open menu")
+                    .accessibilityHint(toolbarSidebarOpen ? "" : "Shows chats, projects and settings")
                     .accessibleHitTarget()
                 }
             }
@@ -492,6 +566,27 @@ struct ChatContainer: View {
                 }
             }
         }
+        // A vertical bar along a short screen, as on iPhone Duo, takes the
+        // open sidebar's settings and search, which leaves the sidebar's
+        // height to its chats.
+        if usesVerticalBar && toolbarSidebarOpen {
+            ToolbarItemGroup(placement: .bottomBar) {
+                Button {
+                    viewModel.showSidebarSettings = true
+                } label: {
+                    Label("Settings", tinfoil: .setting)
+                }
+                // A badge without text shows as a dot.
+                .badge(settingsNeedAttention ? Text(verbatim: "") : nil)
+                .accessibilityValue(settingsNeedAttention ? Constants.CloudSync.attentionAccessibilityLabel : "")
+                if showsSidebarSearchButton {
+                    Toggle(isOn: $isSidebarSearchShown) {
+                        Label("Search chats", tinfoil: .magnifyingGlass)
+                    }
+                    .toggleStyle(.button)
+                }
+            }
+        }
     }
 
     /// The scrollable chat message area
@@ -505,6 +600,8 @@ struct ChatContainer: View {
             viewModel: viewModel,
             messageText: $messageText
         )
+        .environment(\.chatFont, profileManager.chatFont)
+        .environment(\.chatTextSize, settings.chatTextSize)
         .background(
             Color.chatBackground(isDarkMode: colorScheme == .dark)
                 .ignoresSafeArea(edges: .bottom)
@@ -526,6 +623,9 @@ struct ChatContainer: View {
     /// The chat's label in the middle of the top bar: the logo beside the
     /// open sidebar, or the project, temporary chat, storage and prompt the
     /// chat is in.
+    /// A chat that can be renamed shows its title on the first line, as a
+    /// button that renames it, and on the second line the first of the
+    /// project, the storage and the prompt it is in.
     private func toolbarLabel(usesVerticalBar: Bool, isBadgeExpanded: Bool) -> some View {
         VStack(spacing: 1) {
             ZStack {
@@ -537,10 +637,10 @@ struct ChatContainer: View {
                     .accessibilityLabel("Tinfoil")
                     .accessibilityHidden(!showsSidebarLogo)
 
-                if showsStorageLabel {
+                if showsStorageLabel && toolbarChatRename(usesVerticalBar: usesVerticalBar) == nil {
                     chatStorageLabel
-                        .opacity(isSidebarOpen || isBadgeExpanded ? 0 : 1)
-                        .accessibilityHidden(isSidebarOpen || isBadgeExpanded)
+                        .opacity(toolbarSidebarOpen || isBadgeExpanded ? 0 : 1)
+                        .accessibilityHidden(toolbarSidebarOpen || isBadgeExpanded)
                 }
 
                 if let activeProject = viewModel.activeProject {
@@ -552,10 +652,10 @@ struct ChatContainer: View {
                             .lineLimit(1)
                             .foregroundColor(toolbarContentColor)
                     }
-                    .opacity(isBadgeExpanded ? 0 : 1)
+                    .opacity(isBadgeExpanded || showsToolbarChatTitle(usesVerticalBar: usesVerticalBar) ? 0 : 1)
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("Project: \(activeProject.name)")
-                    .accessibilityHidden(isBadgeExpanded)
+                    .accessibilityHidden(isBadgeExpanded || showsToolbarChatTitle(usesVerticalBar: usesVerticalBar))
                 }
 
                 if viewModel.isTemporaryMode && viewModel.activeProject == nil && !usesVerticalBar {
@@ -566,15 +666,50 @@ struct ChatContainer: View {
                             .fontWeight(.semibold)
                             .foregroundColor(toolbarContentColor)
                     }
-                    .opacity(isSidebarOpen || isBadgeExpanded ? 0 : 1)
+                    .opacity(toolbarSidebarOpen || isBadgeExpanded ? 0 : 1)
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("Temporary chat")
-                    .accessibilityHidden(isSidebarOpen || isBadgeExpanded)
+                    .accessibilityHidden(toolbarSidebarOpen || isBadgeExpanded)
+                }
+
+                if let rename = toolbarChatRename(usesVerticalBar: usesVerticalBar) {
+                    Button {
+                        startChatRename(rename)
+                    } label: {
+                        Text(rename.originalTitle)
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .lineLimit(1)
+                            .foregroundColor(toolbarContentColor)
+                            .dynamicTypeSize(...toolbarTitleMaxTypeSize)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(Constants.ChatTitle.renameHint)
+                    .accessibleHitTarget()
+                    .opacity(toolbarSidebarOpen || isBadgeExpanded ? 0 : 1)
+                    .allowsHitTesting(!(toolbarSidebarOpen || isBadgeExpanded))
+                    .accessibilityHidden(toolbarSidebarOpen || isBadgeExpanded)
                 }
             }
             .frame(height: showsPrimaryToolbarLabel(usesVerticalBar: usesVerticalBar) ? (showsSidebarLogo ? sidebarLogoHeight : toolbarPrimaryLabelHeight) : 0)
 
-            if let preset = activePromptPreset,
+            if let activeProject = viewModel.activeProject,
+               showsToolbarTitleContext(usesVerticalBar: usesVerticalBar, isBadgeExpanded: isBadgeExpanded) {
+                HStack(spacing: toolbarContextLabelSpacing) {
+                    Image(tinfoil: .folder)
+                        .font(.system(size: toolbarContextIconSize, weight: .semibold))
+                        .foregroundColor(Color.projectColor(activeProject.color))
+                    Text(activeProject.name)
+                        .font(.system(.caption2, weight: .medium))
+                        .lineLimit(1)
+                        .foregroundColor(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Project: \(activeProject.name)")
+            } else if showsStorageLabel,
+                      showsToolbarTitleContext(usesVerticalBar: usesVerticalBar, isBadgeExpanded: isBadgeExpanded) {
+                chatStorageLabel
+            } else if let preset = activePromptPreset,
                showsPromptToolbarLabel(usesVerticalBar: usesVerticalBar, isBadgeExpanded: isBadgeExpanded) {
                 HStack(spacing: 4) {
                     Image(tinfoil: preset.icon)
@@ -590,7 +725,7 @@ struct ChatContainer: View {
         }
         // Centered over the chat rather than the whole screen.
         .offset(x: chatLeadingEdge / 2)
-        .animation(.easeInOut(duration: 0.2), value: isSidebarOpen)
+        .animation(.easeInOut(duration: 0.2), value: toolbarSidebarOpen)
         .animation(.easeInOut(duration: 0.35), value: isBadgeExpanded)
     }
 
@@ -622,16 +757,31 @@ struct ChatContainer: View {
             return dragOffset
         }
         // When closed, hide completely (extra 1pt for border)
-        return -(shownSidebarWidth + 1 + leadingInset) + dragOffset
+        return -sidebarTravel(leadingInset: leadingInset) + dragOffset
+    }
+
+    /// How far the sidebar moves between closed and open.
+    private func sidebarTravel(leadingInset: CGFloat) -> CGFloat {
+        shownSidebarWidth + 1 + leadingInset
+    }
+
+    /// How far a drag moves the chat beside the sidebar: its leading edge
+    /// follows the sidebar's trailing edge, and it takes its new width only
+    /// once the finger lifts, so its messages are laid out again once. Past
+    /// a fold, or under a sidebar that slides over it, the chat stays put.
+    private func chatDragShift(leadingInset: CGFloat) -> CGFloat {
+        guard dragOffset != 0, !sidebarOverlaysChat, chatFold == nil else { return 0 }
+        let sidebarTrailingEdge = sidebarOffset(leadingInset: leadingInset) + shownSidebarWidth
+        return max(0, sidebarTrailingEdge) - chatLeadingEdge
     }
 
     /// Dims the chat under the sidebar while it slides over it.
-    private var sidebarDimming: some View {
+    private func sidebarDimming(travel: CGFloat) -> some View {
         Color.black
             .opacity({
                 // Compute overlay opacity only when the sidebar is active or being dragged
                 let base = 0.4
-                let fraction = (dragOffset / sidebarWidth * 0.4)
+                let fraction = (dragOffset / travel * 0.4)
                 return isSidebarOpen ? (base + fraction) : max(0, fraction)
             }())
             .ignoresSafeArea()
@@ -650,6 +800,7 @@ struct ChatContainer: View {
         ChatSidebar(
             isOpen: $isSidebarOpen,
             navigationRequest: $sidebarNavigationRequest,
+            isSearchShown: $isSidebarSearchShown,
             overlaysChat: sidebarOverlaysChat,
             viewModel: viewModel,
             changes: viewModel.sidebarChanges,
@@ -702,7 +853,7 @@ struct ChatContainer: View {
         switch request.destination {
         case .chat:
             sidebarNavigationRequest = nil
-            messageText = ""
+            if !request.keepsDraft { messageText = "" }
             withAnimation(.easeInOut(duration: 0.3)) {
                 isSidebarOpen = false
                 dragOffset = 0
@@ -730,10 +881,14 @@ struct ChatContainer: View {
         // 2. There are existing messages in the current chat
         // 3. User is authenticated (to avoid issues with unauthenticated state)
         // 4. No reply is still running in it, as a long research may be
+        // 5. No notification the user tapped to return asked for a chat
+        // 6. No message in it still waits for its files to upload
         if timeSinceBackground > backgroundTimeThreshold && 
            !viewModel.messages.isEmpty && 
            authManager.isAuthenticated &&
-           !viewModel.openChatHasLiveRun {
+           !viewModel.openChatHasLiveRun &&
+           viewModel.heldMessage == nil &&
+           !AppIntentCoordinator.shared.requestedChat(since: lastBackgroundTime) {
             viewModel.createNewChat()
             messageText = ""
         }
@@ -750,6 +905,31 @@ struct ChatContainer: View {
             withAnimation {
                 isSidebarOpen = true
             }
+        }
+    }
+
+    /// Settles the sidebar open or closed as the finger lifts from a drag,
+    /// setting off at the finger's speed.
+    private func settleSidebarDrag(translation: CGFloat, velocity: CGFloat) {
+        guard let drag = sidebarDrag else { return }
+        sidebarDrag = nil
+        let opens = drag.endsOpen(translation: translation, velocity: velocity)
+        var transaction = Transaction(animation: .interpolatingSpring(
+            SidebarDrag.settleSpring,
+            initialVelocity: drag.settleVelocity(translation: translation, velocity: velocity)
+        ))
+        // The spring carries on from the finger, which the sidebar's own
+        // animation would otherwise replace.
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            isSidebarOpen = opens
+            dragOffset = 0
+            draggedSidebarShownOpen = nil
+        }
+        guard opens != drag.startsOpen else { return }
+        HapticFeedback.trigger(.sidebarSettled)
+        if opens {
+            dismissKeyboard()
         }
     }
 
@@ -772,6 +952,23 @@ struct ChatContainer: View {
     /// Shows the authentication view
     private func showAuthenticationView() {
         showAuthView = true
+    }
+
+    /// Opens the prompt that renames the chat whose title was tapped.
+    private func startChatRename(_ rename: ChatRename) {
+        chatRename = rename
+        showChatRenameAlert = true
+    }
+
+    /// Renames the chat the prompt was opened for, whichever chat is open by
+    /// now. A title left empty or as it was changes nothing.
+    private func saveChatRename() {
+        guard let rename = chatRename else { return }
+        chatRename = nil
+        guard let title = rename.newTitle else { return }
+        Task {
+            await viewModel.updateChatTitle(rename.chatId, newTitle: title)
+        }
     }
     
     /// Label showing whether current chat is local or cloud-synced.
@@ -821,6 +1018,7 @@ struct ChatContainer: View {
     private func toggleTemporaryMode() {
         let saves = viewModel.isTemporaryMode && !viewModel.messages.isEmpty
         viewModel.toggleTemporaryMode()
+        HapticFeedback.trigger(.temporaryChatToggled)
         if !saves { messageText = "" }
     }
 
@@ -1072,12 +1270,13 @@ struct VerificationStatusIndicator: View {
     /// removes and re-adds the indicator.
     @Binding var isCollapsed: Bool
     @State private var collapseTask: Task<Void, Never>?
+    @Environment(\.accent) private var accent
 
     private var iconColor: Color {
         if viewModel.isVerified && viewModel.verificationError == nil {
             return .primary
         } else if viewModel.isVerifying {
-            return .orange
+            return accent.highlight
         } else {
             return .red
         }

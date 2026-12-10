@@ -4,8 +4,24 @@ import Testing
 
 /// A control plane that issues one free key.
 private struct FreeKeyControlPlane: ControlPlaneTransport {
-    func get(_ path: String, identity: String?) async throws -> ControlPlaneAnswer {
+    func get(_ path: String, query: [URLQueryItem], identity: String?) async throws -> ControlPlaneAnswer {
         let body = #"{"key":"free_test","is_free_tier":true,"expires_at":"2999-01-01T00:00:00Z"}"#
+        return ControlPlaneAnswer(status: 200, headers: [:], body: Data(body.utf8))
+    }
+}
+
+/// A control plane that mints a chat token for an organization's workspace,
+/// and only for that organization.
+private struct WorkspaceTokenControlPlane: ControlPlaneTransport {
+    let organization: String
+
+    func get(_ path: String, query: [URLQueryItem], identity: String?) async throws -> ControlPlaneAnswer {
+        guard path == Constants.API.SessionToken.chatPath,
+              query == [URLQueryItem(name: Constants.API.SessionToken.workspaceQuery, value: organization)] else {
+            Issue.record("a workspace asked for access other than its organization's chat token: \(path) \(query)")
+            throw HarnessError(code: HarnessErrorCode.connection, message: "unexpected", action: .stop)
+        }
+        let body = #"{"key":"tok_org","is_free_tier":false,"expires_at":"2999-01-01T00:00:00Z"}"#
         return ControlPlaneAnswer(status: 200, headers: [:], body: Data(body.utf8))
     }
 }
@@ -33,6 +49,7 @@ private let sessionAnswer: [String: Any] = [
 @MainActor
 private func makeAccount(
     userId: String?,
+    workspace: String? = nil,
     answers: [ScriptedTransport.Answer],
     key: HeldKey? = nil,
     settings: MemoryProfileStorage = MemoryProfileStorage(),
@@ -41,17 +58,23 @@ private func makeAccount(
 ) -> (account: HarnessAccount, transport: ScriptedTransport) {
     let key = key ?? HeldKey()
     let transport = ScriptedTransport(answers)
-    let controlPlane = FreeKeyControlPlane()
+    let controlPlane: ControlPlaneTransport
+    if let workspace {
+        controlPlane = WorkspaceTokenControlPlane(organization: workspace)
+    } else {
+        controlPlane = FreeKeyControlPlane()
+    }
     // An account whose session ended still holds the token last issued, and
     // is issued no other.
     let credentials = HarnessCredentialProvider(
         identity: { refresh in userId == nil || (refresh && sessionEnded) ? nil : "jwt" },
-        chatAccess: ChatAccessCache(controlPlane: controlPlane) { _ in },
+        chatAccess: ChatAccessCache(controlPlane: controlPlane, workspace: workspace) { _ in },
         anonymousAccess: AnonymousAccessCache(controlPlane: controlPlane)
     )
-    let client = HarnessClient(credentials: credentials, transport: transport, languages: { ["en"] })
+    let client = HarnessClient(credentials: credentials, transport: transport, workspace: workspace, languages: { ["en"] })
     let account = HarnessAccount(
         userId: userId,
+        workspace: workspace,
         client: client,
         credentials: credentials,
         keyBytes: {
@@ -82,6 +105,188 @@ struct HarnessAccountTests {
         #expect(request.json["url"] as? String == imageURL)
         #expect(request.json["key"] == nil)
         #expect(!request.headers.values.contains { $0.contains(imageURL) })
+        account.dispose()
+    }
+
+    @Test func projectsListInTheHarnesssOrderEachLastActiveWhenItSays() async throws {
+        let (account, transport) = makeAccount(userId: "user-1", answers: [
+            Answers.json(["projects": [[
+                "id": "used", "name": "Taxes", "description": "", "systemInstructions": "", "color": NSNull(),
+                "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z", "activityAt": "2026-01-09T00:00:00Z",
+            ]], "nextCursor": "c2"]),
+            Answers.json(["projects": [[
+                "id": "edited", "name": "Trips", "description": "", "systemInstructions": "", "color": "blue",
+                "createdAt": "2026-01-02T00:00:00Z", "updatedAt": "2026-01-05T00:00:00Z", "activityAt": "2026-01-05T00:00:00Z",
+            ]], "nextCursor": ""]),
+        ])
+
+        let projects = try await HarnessProjects.list(account).map(Project.init)
+
+        // The project whose chat was used last lists first, though the other
+        // was created and changed after it.
+        #expect(projects.map(\.id) == ["used", "edited"])
+        #expect(projects.first?.lastActive == ISO8601DateFormatter().date(from: "2026-01-09T00:00:00Z"))
+        let requests = await transport.requests
+        #expect(requests.map(\.route) == [.projectsList, .projectsList])
+        #expect(requests.map { $0.json["cursor"] as? String } == [nil, "c2"])
+        account.dispose()
+    }
+
+    @Test func aDocumentThatReplacesAnotherNamesItBeforeItsFile() async throws {
+        var session = sessionAnswer
+        var composer = try #require(session["composer"] as? [String: Any])
+        composer["projectDocuments"] = [["accept": [".txt"], "maxBytes": 1000]]
+        session["composer"] = composer
+        let stored: [String: Any] = [
+            "id": "doc-1", "projectId": "project-1", "filename": "notes.txt", "contentType": "text/plain", "sizeBytes": 5, "hasFile": true,
+        ]
+        let (account, transport) = makeAccount(userId: "user-1", answers: [Answers.json(session), Answers.json(stored)])
+
+        let document = try await HarnessProjects.uploadDocument(
+            account, projectId: "project-1", replacing: "doc-1", file: Data("Notes".utf8), fileName: "notes.txt", mimeType: "text/plain"
+        )
+
+        #expect(document.id == "doc-1")
+        #expect(ProjectDocument(document).hasFile)
+        let upload = try #require(await transport.requests.last)
+        #expect(upload.route == .projectDocumentUpload)
+        let form = String(decoding: upload.body, as: UTF8.self)
+        let file = try #require(form.range(of: "name=\"file\""))
+        for field in ["documentId", "key", "projectId"] {
+            let named = try #require(form.range(of: "name=\"\(field)\""))
+            #expect(named.upperBound < file.lowerBound)
+        }
+        #expect(form.contains("name=\"documentId\"\r\n\r\ndoc-1\r\n"))
+        #expect(form.contains("name=\"projectId\"\r\n\r\nproject-1\r\n"))
+        account.dispose()
+    }
+
+    @Test func aNewDocumentNamesNoDocumentToReplace() async throws {
+        var session = sessionAnswer
+        var composer = try #require(session["composer"] as? [String: Any])
+        composer["projectDocuments"] = [["accept": [".txt"], "maxBytes": 1000]]
+        session["composer"] = composer
+        let stored: [String: Any] = [
+            "id": "doc-2", "projectId": "project-1", "filename": "notes.txt", "contentType": "text/plain", "sizeBytes": 5,
+        ]
+        let (account, transport) = makeAccount(userId: "user-1", answers: [Answers.json(session), Answers.json(stored)])
+
+        let document = try await HarnessProjects.uploadDocument(
+            account, projectId: "project-1", file: Data("Notes".utf8), fileName: "notes.txt", mimeType: "text/plain"
+        )
+
+        #expect(!ProjectDocument(document).hasFile)
+        let upload = try #require(await transport.requests.last)
+        #expect(!String(decoding: upload.body, as: UTF8.self).contains("documentId"))
+        account.dispose()
+    }
+
+    @Test func aDocumentsFileIsDownloadedWithTheContentKey() async throws {
+        let file = Data([1, 2, 3])
+        let (account, transport) = makeAccount(userId: "user-1", answers: [{ _ in
+            HarnessResponse.collected(status: 200, headers: ["content-type": "application/octet-stream"], sealed: true, body: file)
+        }])
+
+        let downloaded = try await HarnessProjects.downloadDocument(account, projectId: "project-1", documentId: "doc-1")
+
+        #expect(downloaded == file)
+        let request = try #require(await transport.requests.first)
+        #expect(request.route == .projectDocumentDownload)
+        #expect(request.json["projectId"] as? String == "project-1")
+        #expect(request.json["documentId"] as? String == "doc-1")
+        #expect(request.json["key"] as? String == Data(repeating: 7, count: 32).base64EncodedString())
+        account.dispose()
+    }
+
+    @Test func artifactsAreListedByProjectAndCursorWithTheContentKey() async throws {
+        let listed: [String: Any] = [
+            "artifacts": [[
+                "artifactId": "art-1", "threadId": "thread-1", "threadTitle": "Plans", "projectId": NSNull(), "messageId": "msg-1", "toolCallId": "call-1",
+                "title": "", "sourceType": "slides", "createdAt": "2026-01-01T00:00:00Z",
+            ]],
+            "nextCursor": "c2",
+            "indexing": true,
+        ]
+        let (account, transport) = makeAccount(userId: "user-1", answers: [
+            Answers.json(listed), Answers.json(["artifacts": [], "nextCursor": "", "indexing": false]),
+        ])
+
+        let page = try await HarnessArtifacts.list(account, projectId: "project-1", cursor: "c1")
+
+        #expect(page.nextCursor == "c2")
+        #expect(page.indexing)
+        let artifact = try #require(page.artifacts.first)
+        #expect(artifact.projectId == nil)
+        // A kind a later harness adds shows as a generic artifact.
+        #expect(artifact.kind == nil)
+        #expect(artifact.sourceType.value2 == "slides")
+        let request = try #require(await transport.requests.first)
+        #expect(request.route == .artifactsList)
+        #expect(request.json["projectId"] as? String == "project-1")
+        #expect(request.json["cursor"] as? String == "c1")
+        #expect(request.json["key"] as? String == Data(repeating: 7, count: 32).base64EncodedString())
+
+        // The first page of every chat's artifacts names neither.
+        let all = try await HarnessArtifacts.list(account)
+        #expect(all.artifacts.isEmpty)
+        #expect(!all.indexing)
+        let first = try #require(await transport.requests.last)
+        #expect(first.json["projectId"] == nil)
+        #expect(first.json["cursor"] == nil)
+        account.dispose()
+    }
+
+    @Test func anArtifactOpensByItsIdAtItsLatestVersionWithTheArgumentsItsWidgetReads() async throws {
+        let latest: [String: Any] = [
+            "artifactId": "art-1", "threadId": "thread-2", "threadTitle": "Plans", "projectId": "project-1", "messageId": "msg-7", "toolCallId": "call-3",
+            "title": "Plan", "sourceType": "markdown", "createdAt": "2026-01-02T00:00:00Z",
+        ]
+        // A call that revises an artifact names it among its arguments.
+        let arguments = ##"{"artifactId":"art-1","title":"Plan","source":{"type":"markdown","markdown":"# Plan"}}"##
+        let (account, transport) = makeAccount(userId: "user-1", answers: [Answers.json(["artifact": latest, "arguments": arguments])])
+        let listed = try JSONDecoder().decode(ListedArtifact.self, from: JSONSerialization.data(withJSONObject: latest))
+        #expect(listed.kind == .markdown)
+
+        let opened = try await HarnessArtifacts.get(account, artifactId: "art-1")
+
+        #expect(opened.artifact == listed)
+        let args = try JSONDecoder().decode(ArtifactPreviewWidget.Args.self, from: Data(opened.arguments.utf8))
+        #expect(args.title == "Plan")
+        #expect(args.source.type == .markdown)
+        #expect(args.source.markdown == "# Plan")
+        let request = try #require(await transport.requests.first)
+        #expect(request.route == .artifactGet)
+        #expect(request.json["artifactId"] as? String == "art-1")
+        #expect(request.json["threadId"] == nil)
+        #expect(request.json["messageId"] == nil)
+        #expect(request.json["toolCallId"] == nil)
+        #expect(request.json["key"] as? String == Data(repeating: 7, count: 32).base64EncodedString())
+        account.dispose()
+    }
+
+    @Test func aChatsArtifactsAreReadByItsIdWithTheLatestVersionOfThoseRevisedSince() async throws {
+        let latest: [String: Any] = [
+            "artifactId": "art-1", "threadId": "thread-2", "threadTitle": "Plans", "projectId": NSNull(), "messageId": "msg-7", "toolCallId": "call-3",
+            "title": "Plan v2", "sourceType": "html", "createdAt": "2026-01-02T00:00:00Z",
+        ]
+        let (account, transport) = makeAccount(userId: "user-1", answers: [Answers.json(["artifacts": [
+            ["messageId": "msg-1", "toolCallId": "call-1", "artifactId": "art-1", "latest": latest],
+            ["messageId": "msg-1", "toolCallId": "call-2", "artifactId": "art-2"],
+        ]])])
+
+        let drawn = try await HarnessArtifacts.thread(account, threadId: "thread-1")
+
+        #expect(drawn.map(\.call) == [ArtifactCall(messageId: "msg-1", toolCallId: "call-1"), ArtifactCall(messageId: "msg-1", toolCallId: "call-2")])
+        #expect(drawn.map(\.artifactId) == ["art-1", "art-2"])
+        let revised = try #require(drawn.first?.latest)
+        #expect(revised.threadId == "thread-2")
+        #expect(revised.title == "Plan v2")
+        #expect(revised.kind == .html)
+        #expect(drawn.last?.latest == nil)
+        let request = try #require(await transport.requests.first)
+        #expect(request.route == .artifactsThread)
+        #expect(request.json["threadId"] as? String == "thread-1")
+        #expect(request.json["key"] as? String == Data(repeating: 7, count: 32).base64EncodedString())
         account.dispose()
     }
 
@@ -296,11 +501,11 @@ struct HarnessAccountTests {
 
     @Test func theModelsTheLastSessionOfferedShowUntilTheSessionLoadsWhichKeepsItsOwn() async throws {
         let settings = MemoryProfileStorage()
-        settings.keptModels = [Components.Schemas.SessionModel(id: "kimi-k3", label: "Kimi K3", shortLabel: "Kimi", icon: "moonshot.png", description: "", badges: [], deprecated: false)]
+        settings.keptModels = [Components.Schemas.SessionModel(id: "kimi-k3", label: "Kimi K3", shortLabel: "Kimi", icon: "moonshot.png", description: "", badges: [], deprecated: false, multimodal: false)]
         var opened = sessionAnswer
         opened["models"] = [
-            ["id": "auto", "label": "Auto", "shortLabel": "Auto", "icon": "", "description": "", "badges": [], "reasoning": NSNull(), "deprecated": false, "auto": true],
-            ["id": "gpt-oss-120b", "label": "GPT-OSS 120B", "shortLabel": "GPT-OSS", "icon": "openai.png", "description": "", "badges": [], "reasoning": NSNull(), "deprecated": false],
+            ["id": "auto", "label": "Auto", "shortLabel": "Auto", "icon": "", "description": "", "badges": [], "reasoning": NSNull(), "deprecated": false, "multimodal": true, "auto": true],
+            ["id": "gpt-oss-120b", "label": "GPT-OSS 120B", "shortLabel": "GPT-OSS", "icon": "openai.png", "description": "", "badges": [], "reasoning": NSNull(), "deprecated": false, "multimodal": false],
         ]
         let (account, _) = makeAccount(userId: nil, answers: [Answers.json(opened)], settings: settings)
         #expect(account.models.map(\.id) == ["kimi-k3"])
@@ -427,5 +632,53 @@ struct HarnessAccountTests {
 
         #expect(await transport.requests.count == sent)
         #expect(account.profile["customPromptPresets"] == nil)
+    }
+
+    /// A chat service that ignores the workspace serves the user's personal
+    /// account instead, whose data the workspace must never show or change.
+    @Test func aWorkspaceAsksNothingOfASessionServingAnotherAccount() async throws {
+        var personal = sessionAnswer
+        personal["user"] = ["id": "user-1", "anonymous": false] as [String: Any]
+        let (account, transport) = makeAccount(userId: "user-1~org_b", workspace: "org_b", answers: [Answers.json(personal)])
+
+        do {
+            let _: RawJSON = try await account.post(.changes, keyless: true)
+            Issue.record("the workspace asked a session serving another account")
+        } catch {
+            #expect((error as? HarnessError)?.code == HarnessErrorCode.workspaceMismatch)
+        }
+
+        #expect(await transport.requests.map(\.route) == [.session])
+        #expect(account.session == nil)
+        account.dispose()
+    }
+
+    @Test func aWorkspaceAsksAboutItsDataOnceItsSessionNamesIt() async throws {
+        var workspace = sessionAnswer
+        workspace["user"] = ["id": "user-1", "anonymous": false, "org": "org_b"] as [String: Any]
+        let (account, transport) = makeAccount(userId: "user-1~org_b", workspace: "org_b", answers: [
+            Answers.json(workspace), Answers.json(["chats": "1", "profile": "1", "projects": "1"]),
+        ])
+
+        let _: RawJSON = try await account.post(.changes, keyless: true)
+
+        let requests = await transport.requests
+        #expect(requests.map(\.route) == [.session, .changes])
+        #expect(requests.allSatisfy { $0.headers[HarnessHeader.workspace] == "org_b" && $0.headers[HarnessHeader.inferenceKey] == "tok_org" })
+        account.dispose()
+    }
+
+    @Test func aPersonalSessionNamingAWorkspaceIsRefused() async throws {
+        var workspace = sessionAnswer
+        workspace["user"] = ["id": "user-1", "anonymous": false, "org": "org_b"] as [String: Any]
+        let (account, _) = makeAccount(userId: "user-1", answers: [Answers.json(workspace)])
+
+        do {
+            try await account.refresh()
+            Issue.record("a personal account took a session naming a workspace")
+        } catch {
+            #expect((error as? HarnessError)?.code == HarnessErrorCode.workspaceMismatch)
+        }
+        #expect(account.session == nil)
     }
 }

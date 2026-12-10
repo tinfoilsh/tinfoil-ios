@@ -26,6 +26,9 @@ enum ProfileDefaults {
     static let webSearchAvailable = true
     static let piiCheckEnabled = true
     static let genUIEnabled = true
+    static let alwaysNotifyEnabled = false
+    static let chatFont = ChatFont.system
+    static let accent = Accent.teal
 }
 
 /// A prompt the user saved, as the profile stores it. Field names are part
@@ -115,7 +118,12 @@ class ProfileManager: ObservableObject {
     @Published private(set) var webSearchAvailable: Bool = ProfileDefaults.webSearchAvailable
     @Published private(set) var piiCheckEnabled: Bool = ProfileDefaults.piiCheckEnabled
     @Published private(set) var genUIEnabled: Bool = ProfileDefaults.genUIEnabled
+    /// Whether each reply that runs a while is notified without an offer, on
+    /// every device of the account that lets the app show notifications.
+    @Published private(set) var alwaysNotifyEnabled: Bool = ProfileDefaults.alwaysNotifyEnabled
     @Published private(set) var readAloudSpeed: Double = Constants.Speech.voiceSpeed
+    @Published private(set) var chatFont: ChatFont = ProfileDefaults.chatFont
+    @Published private(set) var accent: Accent = ProfileDefaults.accent
     /// Why the last change the chat service or this device refused was not
     /// saved, until the user has seen it.
     @Published var saveError: String?
@@ -123,7 +131,8 @@ class ProfileManager: ObservableObject {
     private weak var account: HarnessAccount?
     private var cancellable: AnyCancellable?
 
-    private init() {}
+    /// The app uses the shared one; a test makes its own.
+    init() {}
 
     /// Mirrors the account's profile, as its session keeps it.
     func bind(_ account: HarnessAccount?) {
@@ -155,7 +164,10 @@ class ProfileManager: ObservableObject {
         webSearchAvailable = profile.webSearchAvailable ?? ProfileDefaults.webSearchAvailable
         piiCheckEnabled = profile.piiCheckEnabled ?? ProfileDefaults.piiCheckEnabled
         genUIEnabled = profile.genUIEnabled ?? ProfileDefaults.genUIEnabled
+        alwaysNotifyEnabled = profile.alwaysNotifyEnabled ?? ProfileDefaults.alwaysNotifyEnabled
         readAloudSpeed = ReadAloudSpeed.offered(profile.readAloudSpeed)
+        chatFont = ChatFont.shown(profile.chatFont)
+        accent = Accent.shown(profile.accent)
     }
 
     /// Saves a change to the profile. The change shows at once through the
@@ -218,10 +230,28 @@ class ProfileManager: ObservableObject {
         save(["genUIEnabled": enabled])
     }
 
+    func setAlwaysNotifyEnabled(_ enabled: Bool) {
+        guard enabled != alwaysNotifyEnabled else { return }
+        alwaysNotifyEnabled = enabled
+        save(["alwaysNotifyEnabled": enabled])
+    }
+
     func setReadAloudSpeed(_ speed: Double) {
         guard speed != readAloudSpeed else { return }
         readAloudSpeed = speed
         save(["readAloudSpeed": speed])
+    }
+
+    func setChatFont(_ font: ChatFont) {
+        guard font != chatFont else { return }
+        chatFont = font
+        save(["chatFont": font.rawValue])
+    }
+
+    func setAccent(_ accent: Accent) {
+        guard accent != self.accent else { return }
+        self.accent = accent
+        save(["accent": accent.rawValue])
     }
 
     var personalizationDraft: PersonalizationDraft {
@@ -370,7 +400,8 @@ class ProfileManager: ObservableObject {
 
     // MARK: - Favorites
 
-    /// Presets pinned as homescreen favorites, resolved in pinned order.
+    /// Presets pinned as favorites, which the prompt library marks with a
+    /// pin, resolved in pinned order.
     /// Ids that no longer resolve (e.g. a deleted custom preset synced from
     /// another device) are skipped.
     var favoritePromptPresets: [PromptPreset] {

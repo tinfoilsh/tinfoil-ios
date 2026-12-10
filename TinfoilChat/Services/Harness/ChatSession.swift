@@ -24,8 +24,18 @@ struct OpenChat: Equatable {
     var projectId: String?
     /// The user turned deep research on for the chat's next question.
     var research = false
+    /// The text the user quoted from a reply, which the chat's next message
+    /// is sent with.
+    var quote: String?
 
     var onDevice: Bool { local || temporary }
+}
+
+/// A run streaming a stored chat's reply, whose end the account can be
+/// notified of.
+struct NotifiableRun: Hashable, Sendable {
+    let threadId: String
+    let runId: String
 }
 
 /// What a new chat's saved prompt chooses and the user did not change, which
@@ -80,6 +90,12 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// The turns that answer the user, whose replies may call the tools of
     /// the account's connectors.
     private static let connectorKinds: Set<Turn.Kind> = [.send, .edit, .regenerate, .continue, .retry]
+    /// The session feature under which the harness keeps the favorites when
+    /// it deletes every stored chat.
+    private static let keepPinnedFeature = "keepPinned"
+    /// The session feature under which the profile keeps whether to always
+    /// be notified of replies; a harness without it refuses a change to it.
+    private static let alwaysNotifyFeature = "alwaysNotify"
 
     let account: HarnessAccount
     let controller: RunController
@@ -108,15 +124,20 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// Why a chat refused a widget's answers, which shows the chat as stored
     /// once its other answers are saved.
     private var answerRefusals: [String: HarnessError] = [:]
+    /// The artifacts the open stored chat's cards drew, by card, with the
+    /// latest version of those another version followed.
+    @Published private(set) var artifactVersions: [ArtifactCall: ThreadArtifact] = [:]
+    /// The read of the open chat's artifacts under way, or the last one.
+    private(set) var artifactsRead: Task<Void, Never>?
 
     private lazy var cloudStore = CloudThreads(account: account, list: list.cloud, attachments: attachments)
     private lazy var deviceStore = DeviceThreads(account: account, store: device, controller: controller, attachments: attachments, list: list.deviceEdits) { [weak self] in self?.markSaved($0) }
 
-    init(account: HarnessAccount, device: LocalThreadStore, cache: ChatListCache, receipts: RunReceiptStore?) {
+    init(account: HarnessAccount, device: LocalThreadStore, cache: ChatListCache, receipts: RunReceiptStore?, listOrder: ChatListOrder = .activity) {
         self.account = account
         self.device = device
         controller = RunController(account: account, receipts: receipts)
-        list = ChatList(account: account, device: device, cache: cache)
+        list = ChatList(account: account, device: device, cache: cache, order: listOrder)
         temporaryStore = DeviceThreadStore(directory: nil)
         open = OpenChat(local: !account.cloud)
         controller.delegate = self
@@ -131,6 +152,16 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     var stopping: Bool { state.isStopping }
     /// A compaction the user asked for runs, without a reply of its own.
     var compacting: Bool { running && state.compactTurn }
+
+    /// The run streaming the open chat's reply, once it started and until it
+    /// ends or the user stops it, when the account can be notified of its
+    /// end: the chat is a signed-in account's stored chat. A compaction
+    /// streams no reply, and a turn queued behind a run has not started one.
+    var notifiableRun: NotifiableRun? {
+        guard account.userId != nil, !open.onDevice, let threadId = open.id, let runId = state.runId,
+              state.status == .streaming, !state.stopping, !state.compactTurn else { return nil }
+        return NotifiableRun(threadId: threadId, runId: runId)
+    }
 
     /// The open chat ends on a reply explicitly marked as failed.
     var hasUnfinishedReply: Bool {
@@ -242,6 +273,9 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     func reset() {
         controller.reset()
         attachments.clear()
+        artifactsRead?.cancel()
+        artifactsRead = nil
+        artifactVersions = [:]
         patch {
             $0.id = nil
             $0.loadingId = nil
@@ -255,6 +289,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             $0.modelChosen = false
             $0.webSearch = nil
             $0.research = false
+            $0.quote = nil
         }
     }
 
@@ -325,6 +360,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
                 $0.chosenPresetId = result.window.presetId
                 $0.webSearch = nil
             }
+            followArtifacts()
             // A run of the chat may still be live: one this app started, one
             // a relaunched app left behind, or one the harness names.
             guard let live = store.liveRun(result.window) else { return .opened }
@@ -375,6 +411,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
                 }
             }
             if let run, !replies.isEmpty { await runCutOff(run, state: streamed) }
+            if shown(), result != nil { followArtifacts() }
             guard followingLiveRun, shown(), let window = result?.window, let live = store.liveRun(window) else { return }
             await account.client.locate(threadId: threadId, instance: live.instance)
             let (body, followed) = try await store.follow(threadId, runId: live.runId)
@@ -396,12 +433,22 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         let shown = controller.track()
         do {
             guard var result = try await cloudStore.get(id) else { return false }
-            let wanted = state.messages.count
-            while result.window.hasOlder, result.window.messages.count < wanted {
-                let older = try await cloudStore.older(id, before: result.window.messages.first?.id)
-                if older.messages.isEmpty { break }
-                result.window.messages.insert(contentsOf: older.messages, at: 0)
-                result.window.hasOlder = older.hasOlder
+            // The chat is read back as far as the first message the view
+            // shows, with the compaction marker above it, and no further: the
+            // messages above the reader stay as they were.
+            if let first = state.messages.first?.id {
+                while result.window.hasOlder, !result.window.messages.contains(where: { $0.id == first }) {
+                    let before = result.window.messages.first?.id
+                    let older = try await cloudStore.older(id, before: before)
+                    guard let next = older.messages.first?.id, next != before else { break }
+                    result.window.messages.insert(contentsOf: older.messages, at: 0)
+                    result.window.hasOlder = older.hasOlder
+                }
+                if let start = result.window.messages.firstIndex(where: { $0.id == first }),
+                   let above = result.window.messages[..<start].lastIndex(where: \.isShown) {
+                    result.window.messages.removeFirst(above + 1)
+                    result.window.hasOlder = true
+                }
             }
             guard shown(), state.status == .idle else { return false }
             // The compaction the chat points out outlives the chat read
@@ -416,6 +463,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
                 $0.presetChosen = true
                 $0.webSearch = nil
             }
+            followArtifacts()
         } catch {
             guard shown() else { return false }
             if (error as? HarnessError)?.code == HarnessErrorCode.threadNotFound {
@@ -466,8 +514,9 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         }
     }
 
-    func runEnded() {
+    func runEnded(threadId: String) {
         list.reload()
+        if open.id == threadId { followArtifacts() }
     }
 
     func runGone(threadId: String, applied: Bool, device: DeviceRun?) async {
@@ -618,6 +667,10 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         let threads = openStore()
         guard acceptsTurn else { return false }
         patch { $0.failure = nil }
+        var fields = fields
+        // An upload made for a stored chat names where the harness kept its
+        // file. A chat on this device neither sends nor keeps that.
+        if threads.local { fields.attachments = fields.attachments?.map(\.withoutOriginal) }
         attachments.rememberSent(fields.attachments)
         // A turn the key could not be read for is not shown as sent.
         do { _ = try threads.runKey() } catch { report(error); return false }
@@ -627,7 +680,6 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         let threadId = startChat(choice)
         var defaults = turnDefaults(threadId)
         defaults.options = leaveToPreset(defaults.options, choice)
-        var fields = fields
         fields.options = fields.options.flatMap { leaveToPreset($0, choice) }
         // Where the harness offers it, a compaction on request summarizes the
         // latest exchange too, as the chat shows a marker at its end.
@@ -767,6 +819,14 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         try await controller.approve(Components.Schemas.ApprovalInput(
             key: try openStore().runKey(), threadId: threadId, runId: runId, approvalId: approvalId, approved: approved
         ))
+    }
+
+    /// Has the account notified, on the device the push token names alone,
+    /// once a run of a chat ends, and says whether it will be. The request
+    /// carries what a stop of the run would: the content key of a chat the
+    /// harness stores.
+    func notifyWhenDone(_ run: NotifiableRun, tag: String, device: String) async throws -> Bool {
+        try await controller.notify(NotifyInput(key: try storeOf(run.threadId).runKey(), threadId: run.threadId, runId: run.runId, tag: tag, device: device))
     }
 
     /// The harness regenerates the reply it is named. A message is named by
@@ -930,6 +990,20 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         patch { $0.research = enabled }
     }
 
+    /// Quotes text for the open chat's next message, in place of any quoted
+    /// before, or quotes none.
+    func setQuote(_ quote: String?) {
+        patch { $0.quote = quote }
+    }
+
+    /// The text quoted for the open chat's next message, which the message
+    /// being sent takes: the quote goes with that message alone.
+    func takeQuote() -> String? {
+        guard let quote = open.quote else { return nil }
+        setQuote(nil)
+        return quote
+    }
+
     func setTemporary(_ temporary: Bool) {
         patch { $0.temporary = temporary }
     }
@@ -1050,13 +1124,26 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         controller.forgetReceipt(of: threadId)
     }
 
+    /// Every chat can be deleted but the favorites: only stored chats are
+    /// favorites, and the harness keeps them.
+    var canKeepFavorites: Bool {
+        account.cloud && account.session?.features.additionalProperties[Self.keepPinnedFeature] == true
+    }
+
+    /// Whether the profile can keep always being notified of replies.
+    var offersAlwaysNotify: Bool {
+        account.session?.features.additionalProperties[Self.alwaysNotifyFeature] == true
+    }
+
     /// Deletes every chat the user can see here: the harness's stored chats
-    /// with cloud sync, and the chats kept on this device.
-    func removeAll() async throws {
+    /// with cloud sync, and the chats kept on this device. The favorites
+    /// stay stored and listed when they are to be kept and can be.
+    func removeAll(keepingFavorites: Bool = false) async throws {
         for move in moving.values { _ = try? await move.value }
+        let keepPinned = keepingFavorites && canKeepFavorites
         var cloudDeleted = false
         if account.cloud {
-            let _: Deleted = try await account.post(.deleteAll)
+            let _: Deleted = try await account.post(.deleteAll, DeleteAllRequest(keepPinned: keepPinned ? true : nil))
             cloudDeleted = true
         }
         try await device.deleteAll()
@@ -1072,8 +1159,9 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             }
         }
         reset()
-        list.clearCloud(confirmedEmpty: cloudDeleted)
+        list.clearCloud(confirmedEmpty: cloudDeleted && !keepPinned, keepingFavorites: keepPinned)
         list.reloadDevice()
+        if keepPinned { await list.reload().value }
     }
 
     /// Forks the open chat from a message into a new chat holding the
@@ -1188,6 +1276,35 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         rewritten.content = text
         rewritten.timeline = blocks.isEmpty ? nil : blocks
         return rewritten
+    }
+
+    // MARK: - Artifacts
+
+    private static func drawsArtifact(_ message: HarnessMessage) -> Bool {
+        message.timeline?.contains { $0._type.value1 == .toolCall && $0.name == HarnessArtifacts.widgetName } == true
+    }
+
+    /// Reads which of the open stored chat's artifact cards another version
+    /// followed, where the harness keeps artifacts apart from the chats that
+    /// drew them. A chat on this device keeps its artifacts to itself, and a
+    /// chat that shows no card has none to read.
+    private func followArtifacts() {
+        guard account.session?.features.additionalProperties[HarnessArtifacts.versionsFeature] == true,
+              !open.onDevice, let threadId = open.id, open.unsaved != threadId,
+              state.messages.contains(where: Self.drawsArtifact) else { return }
+        let shown = controller.track()
+        let account = account
+        artifactsRead?.cancel()
+        artifactsRead = Task { [weak self] in
+            do {
+                let drawn = try await HarnessArtifacts.thread(account, threadId: threadId)
+                guard !Task.isCancelled, let self, shown(), self.open.id == threadId else { return }
+                self.artifactVersions = Dictionary(drawn.map { ($0.call, $0) }) { _, last in last }
+            } catch {
+                guard !(error is CancellationError) else { return }
+                Self.logger.error("Failed to read the artifacts of a chat: \(error, privacy: .public)")
+            }
+        }
     }
 
     // MARK: - Answers
@@ -1334,6 +1451,9 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     func older() async throws {
         guard let threadId = open.id else { return }
         let shown = controller.track()
+        // A chat whose cards are all among its earlier messages reads its
+        // artifacts once a page shows one.
+        defer { if shown(), artifactsRead == nil { followArtifacts() } }
         // Each page is read from the first message of the page after it,
         // which may be one this client leaves out.
         var before = state.messages.first?.id
@@ -1419,7 +1539,12 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// image's attachment carries the copy the harness gives models; the
     /// file itself is kept apart, to show and download.
     func upload(_ data: Data, fileName: String, mimeType: String) async throws -> Components.Schemas.Attachment {
-        let attachment = try await HarnessUploads.upload(account, data: data, fileName: fileName, mimeType: mimeType)
+        let cloudChat = account.cloud && !open.onDevice
+        if cloudChat && !account.keyReady, try await account.loadedSession().features.additionalProperties["imageOriginals"] == true {
+            throw HarnessError(code: HarnessErrorCode.keyRequired, message: "Unlock cloud sync before attaching a file so its original can be kept.", action: .unlock)
+        }
+        let stored = cloudChat && account.keyReady
+        let attachment = try await HarnessUploads.upload(account, data: data, fileName: fileName, mimeType: mimeType, forStoredChat: stored)
         if attachment.kind.value1 == .image {
             attachments.keepOriginal(attachment.id, AttachmentOriginal(base64: data.base64EncodedString(), mimeType: mimeType.isEmpty ? attachment.mimeType : mimeType))
         }
@@ -1443,6 +1568,11 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
 
     func image(_ attachment: Attachment) async throws -> (data: Data, mimeType: String) {
         try await openStore().image(open.id, attachmentId: attachment.id, mimeType: attachment.mimeType)
+    }
+
+    /// The file an attachment of the open chat was uploaded as.
+    func originalFile(_ attachment: Attachment) async throws -> Data {
+        try await openStore().originalFile(open.id, attachmentId: attachment.id)
     }
 }
 

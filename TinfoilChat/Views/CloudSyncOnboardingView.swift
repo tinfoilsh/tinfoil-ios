@@ -35,7 +35,7 @@ private struct OnboardingButtonModifier: ViewModifier {
             .background(
                 RoundedRectangle(cornerRadius: 14)
                     .fill(isDisabled
-                        ? Color.secondary.opacity(0.2)
+                        ? Color.secondary.opacity(Constants.UI.disabledButtonFillOpacity)
                         : (colorScheme == .dark ? Color.white : Color.black))
             )
     }
@@ -102,6 +102,7 @@ private struct FrowningFace: Shape {
 struct CloudSyncOnboardingView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accent) private var accent
 
     var mode: CloudSyncOnboardingMode = .setup
     var onSetupComplete: ((String, CloudKeyActivationMode) async -> String?)?
@@ -157,7 +158,7 @@ struct CloudSyncOnboardingView: View {
                 HStack(spacing: 8) {
                     ForEach(0..<totalPages, id: \.self) { index in
                         Capsule()
-                            .fill(index == currentPageIndex ? Color.accentPrimary : Color.secondary.opacity(0.3))
+                            .fill(index == currentPageIndex ? accent.highlight : Color.secondary.opacity(0.3))
                             .frame(width: index == currentPageIndex ? 24 : 8, height: 8)
                             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: currentPageIndex)
                     }
@@ -300,7 +301,7 @@ struct CloudSyncOnboardingView: View {
                     Spacer()
                     Toggle("", isOn: $cloudSyncToggle)
                         .labelsHidden()
-                        .tint(Color.accentPrimary)
+                        .tint(accent.controlTrack)
                         .accessibilityLabel("Enable Cloud Sync")
                 }
                 .padding()

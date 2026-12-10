@@ -1,10 +1,11 @@
+import Combine
 import Foundation
 import Testing
 @testable import TinfoilChat
 
 /// A control plane that issues one free key.
 private struct FreeKeyControlPlane: ControlPlaneTransport {
-    func get(_ path: String, identity: String?) async throws -> ControlPlaneAnswer {
+    func get(_ path: String, query: [URLQueryItem], identity: String?) async throws -> ControlPlaneAnswer {
         let body = #"{"key":"free_test","is_free_tier":true,"expires_at":"2999-01-01T00:00:00Z"}"#
         return ControlPlaneAnswer(status: 200, headers: [:], body: Data(body.utf8))
     }
@@ -90,6 +91,20 @@ private func researchRun(_ runId: String, reply: String, researched: Bool) -> Sc
             ["type": "RUN_FINISHED", "threadId": threadId, "runId": runId, "metadata": ["messages": [committed]]],
         ])(request)
     }
+}
+
+/// A reply that drew an artifact's card under a call id.
+private func artifactReply(_ id: String, call: String) -> [String: Any] {
+    ["id": id, "role": "assistant", "createdAt": "2026-01-01T00:00:01Z", "content": "", "timeline": [[
+        "id": call, "type": "tool_call", "toolCallId": call, "name": HarnessArtifacts.widgetName, "complete": true,
+        "arguments": ##"{"title":"Plan","source":{"type":"markdown","markdown":"# Plan"}}"##, "result": ["artifactId": "art-\(id)"],
+    ]]]
+}
+
+/// A version of an artifact, drawn by a reply of a chat.
+private func artifactVersion(_ artifactId: String, in chat: String, message: String) -> [String: Any] {
+    ["artifactId": artifactId, "threadId": chat, "threadTitle": "Plans", "projectId": NSNull(), "messageId": message, "toolCallId": "call-9",
+     "title": "Plan v2", "sourceType": "markdown", "createdAt": "2026-01-02T00:00:00Z"]
 }
 
 /// A stored chat as the harness opens it, holding its first question.
@@ -318,6 +333,48 @@ struct ChatSessionTests {
         #expect(everything.route == .deleteAll)
         #expect(everything.json["local"] as? Bool == true)
         #expect(everything.json["key"] == nil)
+    }
+
+    @Test(arguments: [true, false])
+    func alwaysBeingNotifiedIsOfferedOnlyByAHarnessThatKeepsIt(harnessKeeps: Bool) async throws {
+        let opened = signedInSession.merging(["features": harnessKeeps ? ["alwaysNotify": true] : [:]]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(opened), Answers.json([:])])
+        try await fixture.account.refresh()
+
+        #expect(fixture.session.offersAlwaysNotify == harnessKeeps)
+    }
+
+    @Test(arguments: [true, false])
+    func deletingEveryChatKeepsTheFavoritesOnlyOnAHarnessThatKeepsThem(harnessKeeps: Bool) async throws {
+        let favoriteId = "0000000000002_00000000-0000-4000-8000-000000000002"
+        let favorite = summary(id: favoriteId).merging(["pinned": true]) { $1 }
+        let opened = signedInSession.merging(["features": harnessKeeps ? ["keepPinned": true] : [:]]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [
+            Answers.json(opened), Answers.json([:]),
+            Answers.json(["threads": [summary(), favorite], "pinned": [favorite], "nextCursor": NSNull()]),
+        ])
+        try await fixture.account.refresh()
+        let session = fixture.session
+        try await session.list.refresh()
+        try #require(session.list.pinnedListed.map(\.id) == [favoriteId])
+        #expect(session.canKeepFavorites == harnessKeeps)
+
+        // Once the chats are deleted the harness lists the favorite it kept.
+        // It hears of the device's deletion meanwhile.
+        let harness: ScriptedTransport.Answer = { request in
+            guard request.route == .list else { return try Answers.json(["deleted": 1])(request) }
+            return try Answers.json(["threads": [favorite], "pinned": [favorite], "nextCursor": NSNull()])(request)
+        }
+        for _ in 0..<3 { await fixture.transport.push(harness) }
+        try await session.removeAll(keepingFavorites: true)
+
+        let deletion = try #require(await fixture.transport.requests.first { $0.route == .deleteAll })
+        #expect(deletion.json["key"] as? String == Data(repeating: 7, count: 32).base64EncodedString())
+        #expect(deletion.json["local"] == nil)
+        #expect(deletion.json["keepPinned"] as? Bool == (harnessKeeps ? true : nil))
+        let kept = harnessKeeps ? [favoriteId] : []
+        #expect(session.list.pinnedListed.map(\.id) == kept)
+        #expect(session.list.cloudListed.map(\.id) == kept)
     }
 
     @Test func aChatOpenedOnAnUnansweredMessageAsksTheHarnessToAnswerIt() async throws {
@@ -642,6 +699,86 @@ struct ChatSessionTests {
         #expect(session.state.messages.last?.timeline?.first?.content == "Hi.")
     }
 
+    @Test func aStoredChatsArtifactCardsFollowTheirArtifactsToTheirLatestVersionsAgainAfterEachRun() async throws {
+        let messages: [[String: Any]] = [
+            ["id": "u1", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "a plan"],
+            artifactReply("a1", call: "art"),
+            ["id": "u2", "role": "user", "createdAt": "2026-01-01T00:00:02Z", "content": "another plan"],
+            // A model may name calls in different replies alike.
+            artifactReply("a2", call: "art"),
+        ]
+        let window = summary(messageCount: 4).merging(["revision": "rev-1", "presetId": NSNull(), "flagged": false, "messages": messages, "hasOlder": false]) { $1 }
+        let opened = signedInSession.merging(["features": ["artifactVersions": true]]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [
+            Answers.json(opened), Answers.json(window),
+            // The first card's artifact was revised in another chat since.
+            Answers.json(["artifacts": [
+                ["messageId": "a1", "toolCallId": "art", "artifactId": "art-1", "latest": artifactVersion("art-1", in: "other-chat", message: "msg-9")],
+                ["messageId": "a2", "toolCallId": "art", "artifactId": "art-2"],
+            ]]),
+        ])
+        _ = try await fixture.account.loadedSession()
+        let session = fixture.session
+
+        #expect(try await session.openChat(threadId, local: false) == .opened)
+        await session.artifactsRead?.value
+
+        let read = try #require(await fixture.transport.requests.last)
+        #expect(read.route == .artifactsThread)
+        #expect(read.json["threadId"] as? String == threadId)
+        #expect(read.json["key"] as? String == Data(repeating: 7, count: 32).base64EncodedString())
+        let first = ArtifactCall(messageId: "a1", toolCallId: "art")
+        let second = ArtifactCall(messageId: "a2", toolCallId: "art")
+        #expect(session.artifactVersions[first]?.latest?.threadId == "other-chat")
+        #expect(session.artifactVersions[second]?.artifactId == "art-2")
+        #expect(session.artifactVersions[second]?.latest == nil)
+
+        // A reply in this chat revises the second card's artifact.
+        await fixture.transport.push(Answers.events([
+            ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_3", "instance": "i"],
+            ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_6", "role": "assistant", "delta": "Revised."],
+            ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_3", "metadata": [:]],
+        ]))
+        await fixture.transport.push(Answers.json(["artifacts": [
+            ["messageId": "a1", "toolCallId": "art", "artifactId": "art-1", "latest": artifactVersion("art-1", in: "other-chat", message: "msg-9")],
+            ["messageId": "a2", "toolCallId": "art", "artifactId": "art-2", "latest": artifactVersion("art-2", in: threadId, message: "msg_6")],
+        ]]))
+        #expect(await session.send(TurnFields(kind: .send, content: "revise it")))
+        await session.artifactsRead?.value
+
+        #expect(await fixture.transport.requests.map(\.route) == [.session, .get, .artifactsThread, .turn, .artifactsThread])
+        #expect(session.artifactVersions[second]?.latest?.threadId == threadId)
+        #expect(session.artifactVersions[second]?.latest?.messageId == "msg_6")
+        #expect(session.artifactVersions[first]?.latest?.threadId == "other-chat")
+    }
+
+    @Test(arguments: zip([true, false], [true, false]))
+    func aDeviceChatOrAHarnessThatKeepsArtifactsInTheirChatsReadsNoArtifacts(local: Bool, offered: Bool) async throws {
+        let messages: [[String: Any]] = [
+            ["id": "u1", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "a plan"],
+            artifactReply("a1", call: "art"),
+        ]
+        let opened = signedInSession.merging(["features": offered ? ["artifactVersions": true] : [:]]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(opened)])
+        _ = try await fixture.account.loadedSession()
+        let session = fixture.session
+        if local {
+            let stored = try #require(StoredThread(json: record(messages: messages)))
+            _ = try await session.device.add(stored, originals: [:])
+        } else {
+            await fixture.transport.push(Answers.json(summary(messageCount: 2).merging([
+                "revision": "rev-1", "presetId": NSNull(), "flagged": false, "messages": messages, "hasOlder": false,
+            ]) { $1 }))
+        }
+
+        #expect(try await session.openChat(threadId, local: local) == .opened)
+
+        #expect(session.state.messages.last?.timeline?.first?.name == HarnessArtifacts.widgetName)
+        #expect(session.artifactsRead == nil)
+        #expect(session.artifactVersions.isEmpty)
+        #expect(await fixture.transport.requests.map(\.route) == (local ? [.session] : [.session, .get]))
+    }
+
     @Test func aStopShowsAtOnceAndATurnSentMeanwhileGoesOnceTheReplyStopped() async throws {
         let window = firstQuestionWindow
         let (release, stopped) = AsyncStream<Void>.makeStream()
@@ -689,6 +826,130 @@ struct ChatSessionTests {
         #expect(turn.json["content"] as? String == "more")
         #expect(session.controller.canceled == ["msg_6"])
         #expect(!session.stopping)
+    }
+
+    @Test func askingToBeNotifiedOfAReplyNamesItsRunToTheInstanceHoldingIt() async throws {
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(firstQuestionWindow)])
+        let session = fixture.session
+        #expect(try await session.openChat(threadId, local: false) == .opened)
+        let (release, ended) = AsyncStream<Void>.makeStream()
+        await fixture.transport.push(heldRun([
+            ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_3", "instance": "i"],
+            ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_6", "role": "assistant", "delta": "Half"],
+        ], then: [
+            ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_3", "metadata": [:]],
+        ], until: release))
+        let sending = Task { await session.send(TurnFields(kind: .send, content: "again")) }
+        for await state in session.controller.$view.values where state.messages.last?.id == "msg_6" { break }
+        let run = try #require(session.notifiableRun)
+        #expect(run == NotifiableRun(threadId: threadId, runId: "run_3"))
+
+        await fixture.transport.push(Answers.json([:]))
+        #expect(try await session.notifyWhenDone(run, tag: "tag_0123456789abcdef", device: "fcm-token"))
+        let request = try #require(await fixture.transport.requests.last)
+        #expect(request.route == .notify)
+        #expect(request.headers[HarnessHeader.instance] == "i")
+        #expect(request.json["key"] as? String == Data(repeating: 7, count: 32).base64EncodedString())
+        #expect(request.json["threadId"] as? String == threadId)
+        #expect(request.json["runId"] as? String == "run_3")
+        #expect(request.json["tag"] as? String == "tag_0123456789abcdef")
+        #expect(request.json["device"] as? String == "fcm-token")
+
+        // A run that is ending, or has ended, as the request arrives needs no
+        // notification, and the chat shows nothing of the refusal.
+        await fixture.transport.push(Answers.refusal(404, code: HarnessErrorCode.runNotFound, action: "reload"))
+        #expect(try await session.notifyWhenDone(run, tag: "tag_0123456789abcdef", device: "fcm-token") == false)
+        await fixture.transport.push(Answers.refusal(409, code: HarnessErrorCode.runInFlight, action: "reload"))
+        #expect(try await session.notifyWhenDone(run, tag: "tag_0123456789abcdef", device: "fcm-token") == false)
+        await fixture.transport.push(Answers.refusal(503, code: HarnessErrorCode.upstreamRefused, action: "retry"))
+        await #expect(throws: HarnessError.self) { try await session.notifyWhenDone(run, tag: "tag_0123456789abcdef", device: "fcm-token") }
+        #expect(session.open.failure == nil)
+        #expect(session.state.status == .streaming)
+
+        ended.yield(())
+        #expect(await sending.value)
+        #expect(session.notifiableRun == nil)
+    }
+
+    @Test func aReplyNotificationKeepsItsChatOnlyWhileTheChatServiceWillSendIt() async throws {
+        let (defaults, remove) = try scratchDefaults()
+        defer { remove() }
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(firstQuestionWindow)])
+        let session = fixture.session
+        #expect(try await session.openChat(threadId, local: false) == .opened)
+        let (release, ended) = AsyncStream<Void>.makeStream()
+        await fixture.transport.push(heldRun([
+            ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_3", "instance": "i"],
+            ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_6", "role": "assistant", "delta": "Half"],
+        ], then: [
+            ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_3", "metadata": [:]],
+        ], until: release))
+        let sending = Task { await session.send(TurnFields(kind: .send, content: "again")) }
+        for await state in session.controller.$view.values where state.messages.last?.id == "msg_6" { break }
+        let run = try #require(session.notifiableRun)
+        let tags = ReplyTagStore(defaults: defaults)
+        let devices = RecordingDevices()
+        let notifications = ReplyNotifications(push: FakePush(), devices: devices, tags: tags, defaults: defaults)
+        let target = ReplyTarget(userId: "user-1", workspace: nil, threadId: threadId, projectId: nil)
+        func notify(answer: @escaping ScriptedTransport.Answer) async throws -> (ReplyNotificationOutcome, String) {
+            await fixture.transport.push(answer)
+            let outcome = await notifications.notifyWhenReplyReady(target, isCurrent: { true }) { tag, device in
+                try await session.notifyWhenDone(run, tag: tag, device: device)
+            }
+            let request = try #require(await fixture.transport.requests.last)
+            #expect(request.route == .notify)
+            // This device alone is notified.
+            #expect(request.json["device"] as? String == "fcm-token")
+            return (outcome, try #require(request.json["tag"] as? String))
+        }
+
+        let (confirmed, kept) = try await notify(answer: Answers.json([:]))
+        #expect(confirmed == .confirmed)
+        #expect(tags.target(of: kept) == target)
+        #expect(await devices.calls.first == .register(token: "fcm-token", userId: "user-1"))
+        // A run that is ending or over needs no notification, and one the
+        // chat service refused will send none: no push carries their tags.
+        for (answer, expected) in [
+            (Answers.refusal(404, code: HarnessErrorCode.runNotFound, action: "reload"), ReplyNotificationOutcome.unneeded),
+            (Answers.refusal(409, code: HarnessErrorCode.runInFlight, action: "reload"), .unneeded),
+            (Answers.refusal(503, code: HarnessErrorCode.upstreamRefused, action: "retry"), .failed),
+        ] {
+            let (outcome, tag) = try await notify(answer: answer)
+            #expect(outcome == expected)
+            #expect(tags.target(of: tag) == nil)
+        }
+        #expect(tags.target(of: kept) == target)
+
+        ended.yield(())
+        #expect(await sending.value)
+    }
+
+    enum ChatPlace: CaseIterable { case stored, device, temporary }
+
+    @Test(arguments: ChatPlace.allCases)
+    func onlyAStoredChatsReplyCanBeNotified(place: ChatPlace) async throws {
+        let fixture = Fixture(userId: "user-1", answers: [])
+        let session = fixture.session
+        session.newChat(local: place == .device)
+        if place == .temporary { session.setTemporary(true) }
+        let (release, ended) = AsyncStream<Void>.makeStream()
+        await fixture.transport.push { request in
+            let id = request.json["threadId"] as? String ?? ""
+            return try heldRun([
+                ["type": "RUN_STARTED", "threadId": id, "runId": "run_7", "instance": "i"],
+                ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_8", "role": "assistant", "delta": "Half"],
+            ], then: [
+                ["type": "RUN_FINISHED", "threadId": id, "runId": "run_7", "metadata": [:]],
+            ], until: release)(request)
+        }
+        let sending = Task { await session.send(TurnFields(kind: .send, content: "hello")) }
+        for await state in session.controller.$view.values where state.status == .streaming && state.messages.last?.id == "msg_8" { break }
+
+        #expect(session.notifiableRun?.runId == (place == .stored ? "run_7" : nil))
+
+        ended.yield(())
+        _ = await sending.value
+        #expect(session.notifiableRun == nil)
     }
 
     @Test func aReplyTheModelRanOutOfRoomForIsNamedUntilAContinuationFinishesIt() async throws {
@@ -818,6 +1079,8 @@ struct ChatSessionTests {
         #expect(turn.json["kind"] as? String == "send")
         #expect(turn.json["content"] as? String == "third question")
         #expect(session.compacting)
+        // A compaction streams no reply to be notified of.
+        #expect(session.notifiableRun == nil)
         compacted.yield(())
         _ = await compacting.value
         #expect(!session.compacting)
@@ -1015,6 +1278,72 @@ struct ChatSessionTests {
         #expect(session.state.messages.map(\.id) == ["u1", "u3"])
         #expect(!session.state.hasOlder)
         #expect(await fixture.transport.requests.map { $0.json["before"] as? String } == [nil, "u3", "n2"])
+    }
+
+    @Test func aStoredChatReadAgainAfterAReplyLoadsNoMessagesBeforeThoseShown() async throws {
+        func question(_ id: String, _ content: String) -> [String: Any] {
+            ["id": id, "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": content]
+        }
+        func reply(_ id: String, _ content: String) -> [String: Any] {
+            ["id": id, "role": "assistant", "createdAt": "2026-01-01T00:00:01Z", "timeline": [["id": "\(id)_content_0", "type": "content", "content": content]]]
+        }
+        let marker: [String: Any] = [
+            "id": "c1", "role": "compaction", "createdAt": "2026-01-01T00:00:02Z", "content": "## Goals and context\nOne question.",
+            "compaction": ["messages": 2, "startedAt": 1767225600000, "endedAt": 1767225601000, "model": "gpt-oss-120b", "version": 2],
+        ]
+        let (u2, a2, u3) = (question("u2", "second question"), reply("a2", "second answer"), question("u3", "third question"))
+        let stored = [question("u1", "first question"), reply("a1", "first answer"), marker, u2, a2, u3, reply("msg_3", "Third answer.")]
+        // The harness once the reply is stored, which reports the change. It
+        // shows the chat in windows of its latest three messages, and the
+        // messages before one in pages of three.
+        let harness: ScriptedTransport.Answer = { request in
+            switch request.route {
+            case .list:
+                return try Answers.json(["threads": [summary(messageCount: 6)], "nextCursor": NSNull()])(request)
+            case .changes:
+                return try Answers.json(["chats": "c2", "profile": "p2", "projects": "j2"])(request)
+            case .profileGet:
+                return try Answers.json([:])(request)
+            default:
+                let before = request.json["before"] as? String
+                let end = before.flatMap { id in stored.firstIndex { $0["id"] as? String == id } } ?? stored.count
+                return try Answers.json(summary(messageCount: 6).merging([
+                    "revision": "rev-2", "presetId": NSNull(), "flagged": false,
+                    "messages": Array(stored[max(0, end - 3)..<end]), "hasOlder": end > 3,
+                ]) { $1 })(request)
+            }
+        }
+        let fixture = Fixture(userId: "user-1", answers: [
+            Answers.json(signedInSession), Answers.json([:]),
+            Answers.json(summary(messageCount: 4).merging([
+                "revision": "rev-1", "presetId": NSNull(), "flagged": false, "messages": [marker, u2, a2], "hasOlder": true,
+            ]) { $1 }),
+        ])
+        try await fixture.account.refresh()
+        try #require(fixture.account.keyReady)
+        let session = fixture.session
+        #expect(try await session.openChat(threadId, local: false) == .opened)
+        await fixture.transport.push(Answers.events([
+            ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_3", "instance": "i"],
+            ["type": "MESSAGES_SNAPSHOT", "messages": [u2, a2, u3], "hasOlder": true],
+            ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_3", "role": "assistant", "delta": "Third answer."],
+            ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_3", "metadata": ["messages": [["id": "msg_3", "isInterrupted": false]]]],
+        ]))
+        // The chats are listed as the reply ends and again once the change
+        // is reported, around the chat's two reads.
+        for _ in 0..<6 { await fixture.transport.push(harness) }
+        #expect(await session.send(TurnFields(kind: .send, content: "third question")))
+        try #require(session.state.messages.map(\.id) == ["u2", "a2", "u3", "msg_3"])
+
+        await fixture.account.checkChanges()
+        try #require(fixture.account.chatRevision == "c2")
+        await session.refreshIfChanged()
+
+        #expect(session.state.messages.map(\.id) == ["u2", "a2", "u3", "msg_3"])
+        #expect(session.state.markers.mapValues(\.id) == ["u2": "c1"])
+        #expect(session.state.hasOlder)
+        let reads = await fixture.transport.requests.filter { $0.route == .get }.dropFirst()
+        #expect(reads.map { $0.json["before"] as? String } == [nil, "a2"])
     }
 
     @Test(arguments: [false, true], [false, true])
@@ -1316,6 +1645,164 @@ struct ChatSessionTests {
         #expect(fixture.account.session != nil)
     }
 
+    /// The session of an account whose composer takes text files and images.
+    private static let composerSession: [String: Any] = signedInSession.merging([
+        "composer": [
+            "attachments": [["accept": [".txt"], "maxBytes": 1000], ["accept": [".png"], "maxBytes": 10_000, "imageMaxSide": 100]],
+            "projectDocuments": [], "pasteAsFileChars": 1000, "dictationMaxSeconds": 60, "dictationSegmentSeconds": 30,
+        ],
+    ]) { $1 }
+
+    /// Where an upload kept its file as it was uploaded.
+    private static let keptFile: [String: Any] = ["id": "att_file", "encryptionKey": "file-key", "storageThreadId": "0000000000002_staged"]
+
+    /// A text file as the harness converts it, with or without where it
+    /// kept the file.
+    private static func convertedFile(keepingFile: Bool) -> [String: Any] {
+        var converted: [String: Any] = ["id": "att_1", "kind": "document", "fileName": "notes.txt", "mimeType": "text/plain", "textContent": "Notes"]
+        if keepingFile { converted["original"] = keptFile }
+        return converted
+    }
+
+    /// Whether the last request, an upload, carried the content key.
+    private static func lastUploadCarriedTheKey(_ fixture: Fixture) async throws -> Bool {
+        let upload = try #require(await fixture.transport.requests.last)
+        #expect(upload.route == .attachmentUpload)
+        return String(decoding: upload.body, as: UTF8.self).contains("name=\"key\"")
+    }
+
+    @Test func aFileAttachedToAStoredChatUploadsWithTheKeySoItsFileIsKept() async throws {
+        let fixture = Fixture(userId: "user-1", answers: [
+            Answers.json(Self.composerSession), Answers.json([:]),
+            Answers.json(["attachment": Self.convertedFile(keepingFile: true)]),
+        ])
+        try await fixture.account.refresh()
+        #expect(fixture.account.keyReady)
+        fixture.session.newChat(local: false)
+
+        let attachment = try await fixture.session.upload(Data("Notes".utf8), fileName: "notes.txt", mimeType: "text/plain")
+
+        let upload = try #require(await fixture.transport.requests.last)
+        #expect(upload.route == .attachmentUpload)
+        let key = Data(repeating: 7, count: 32).base64EncodedString()
+        #expect(String(decoding: upload.body, as: UTF8.self).contains("name=\"key\"\r\n\r\n\(key)\r\n"))
+        #expect(attachment.original == Components.Schemas.OriginalFile(id: "att_file", encryptionKey: "file-key", storageThreadId: "0000000000002_staged"))
+    }
+
+    @Test func aFileAChatOnThisDeviceMayTakeAndAnyImageUploadWithoutTheKey() async throws {
+        let converted = Answers.json(["attachment": Self.convertedFile(keepingFile: false)])
+        let image: [String: Any] = ["id": "att_2", "kind": "image", "fileName": "photo.png", "mimeType": "image/png", "base64": "QUJD"]
+        let fixture = Fixture(userId: "user-1", answers: [
+            Answers.json(Self.composerSession), Answers.json([:]), converted, converted, Answers.json(["attachment": image]),
+        ])
+        try await fixture.account.refresh()
+        let session = fixture.session
+        let notes = Data("Notes".utf8)
+
+        session.newChat(local: true)
+        _ = try await session.upload(notes, fileName: "notes.txt", mimeType: "text/plain")
+        #expect(!(try await Self.lastUploadCarriedTheKey(fixture)))
+
+        session.newChat(local: false)
+        session.setTemporary(true)
+        _ = try await session.upload(notes, fileName: "notes.txt", mimeType: "text/plain")
+        #expect(!(try await Self.lastUploadCarriedTheKey(fixture)))
+
+        // An image uploads as the copy models read, so no other is kept.
+        session.newChat(local: false)
+        _ = try await session.upload(Data("pixels".utf8), fileName: "photo.png", mimeType: "image/png")
+        #expect(!(try await Self.lastUploadCarriedTheKey(fixture)))
+
+        // A signed-out caller has no key to send.
+        let signedOut = Fixture(answers: [Answers.json(Self.composerSession.merging(["user": ["id": "", "anonymous": true]]) { $1 }), converted])
+        signedOut.session.newChat()
+        _ = try await signedOut.session.upload(notes, fileName: "notes.txt", mimeType: "text/plain")
+        #expect(!(try await Self.lastUploadCarriedTheKey(signedOut)))
+    }
+
+    @Test func aFileAttachedBeforeTheAccountsKeyIsUnlockedUploadsWithoutIt() async throws {
+        let fixture = Fixture(userId: "user-1", answers: [
+            Answers.json(Self.composerSession), Answers.json(["attachment": Self.convertedFile(keepingFile: false)]),
+        ])
+        #expect(!fixture.account.keyReady)
+        fixture.session.newChat(local: false)
+
+        _ = try await fixture.session.upload(Data("Notes".utf8), fileName: "notes.txt", mimeType: "text/plain")
+
+        #expect(!(try await Self.lastUploadCarriedTheKey(fixture)))
+    }
+
+    @Test func aTurnOfAStoredChatSendsBackWhereItsUploadKeptTheFile() async throws {
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(firstQuestionWindow)])
+        let session = fixture.session
+        #expect(try await session.openChat(threadId, local: false) == .opened)
+        let attachment = try Components.Schemas.Attachment(jsonObject: Self.convertedFile(keepingFile: true))
+        await fixture.transport.push(Answers.events([
+            ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_3", "instance": "i"],
+            ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_3", "metadata": [:]],
+        ]))
+
+        #expect(await session.send(TurnFields(kind: .send, content: "Read this", attachments: [.uploaded(attachment)])))
+
+        let turn = try #require(await fixture.transport.requests.last)
+        #expect(turn.route == .turn)
+        let sent = try #require((turn.json["attachments"] as? [[String: Any]])?.first)
+        #expect(NSDictionary(dictionary: sent) == NSDictionary(dictionary: Self.convertedFile(keepingFile: true)))
+    }
+
+    @Test func aChatOnThisDeviceNeitherSendsNorKeepsWhereAnUploadKeptItsFile() async throws {
+        let fixture = Fixture(answers: [])
+        let session = fixture.session
+        session.newChat()
+        // The file was attached while a stored chat was open.
+        let attachment = try Components.Schemas.Attachment(jsonObject: Self.convertedFile(keepingFile: true))
+        await fixture.transport.push { request in
+            let turn = request.json
+            return try Answers.events(deviceRun(id: turn["threadId"] as! String, question: "Read this", questionId: turn["clientRequestId"] as! String))(request)
+        }
+        await fixture.transport.hold()
+        let sending = Task { await session.send(TurnFields(kind: .send, content: "Read this", attachments: [.uploaded(attachment)])) }
+        await fixture.transport.arrived()
+
+        let turn = try #require(await fixture.transport.requests.last)
+        #expect(turn.route == .turn)
+        let sent = try #require((turn.json["attachments"] as? [[String: Any]])?.first)
+        #expect(NSDictionary(dictionary: sent) == NSDictionary(dictionary: Self.convertedFile(keepingFile: false)))
+        // Nor does the message this device keeps until the run returns the
+        // chat, or what the open chat remembers of the upload.
+        let opened = try #require(session.open.id)
+        let kept = try #require(try await session.device.get(opened))
+        #expect(kept.attachments.map(\.id) == ["att_1"])
+        #expect(kept.attachments.first?.original == nil)
+        #expect(session.attachments.uploads["att_1"]?.original == nil)
+        await fixture.transport.release()
+        #expect(await sending.value)
+    }
+
+    @Test func theFileAnAttachmentWasUploadedAsIsReadFromAStoredChatAlone() async throws {
+        let file = Data([1, 2, 3])
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(firstQuestionWindow), { _ in
+            HarnessResponse.collected(status: 200, headers: ["content-type": "application/octet-stream"], sealed: true, body: file)
+        }])
+        let session = fixture.session
+        #expect(try await session.openChat(threadId, local: false) == .opened)
+        let attachment = Attachment(id: "att_1", type: .document, fileName: "notes.pdf")
+
+        #expect(try await session.originalFile(attachment) == file)
+
+        let request = try #require(await fixture.transport.requests.last)
+        #expect(request.route == .attachmentGet)
+        #expect(request.json["id"] as? String == "att_1")
+        #expect(request.json["threadId"] as? String == threadId)
+        #expect(request.json["original"] as? Bool == true)
+        #expect(request.json["key"] as? String == Data(repeating: 7, count: 32).base64EncodedString())
+
+        // A chat on this device keeps no such file, and asks for none.
+        session.newChat(local: true)
+        await #expect(throws: HarnessError.self) { _ = try await session.originalFile(attachment) }
+        #expect(await fixture.transport.requests.count == 2)
+    }
+
     @Test func deepResearchAsksForTheNextQuestionAlone() async throws {
         let fixture = Fixture(answers: [Answers.json(researchSession)])
         try await fixture.account.refresh()
@@ -1411,6 +1898,143 @@ struct ChatSessionTests {
         #expect(session.state.messages.first?.research?.version == 1)
         await fixture.transport.release()
         #expect(!(await editing.value))
+    }
+
+    /// A session that shows a device chat holding one exchange, whose reply
+    /// can be quoted.
+    private static func answeredChat() async throws -> Fixture {
+        let fixture = Fixture(answers: [])
+        let stored = try #require(StoredThread(json: record(messages: [questionRecord("u1"), replyRecord("a1")])))
+        _ = try await fixture.session.device.add(stored, originals: [:])
+        fixture.session.list.reloadDevice()
+        #expect(try await fixture.session.openChat(threadId, local: true) == .opened)
+        return fixture
+    }
+
+    @Test func aMessageIsSentWithTheTextQuotedForItWhichGoesWithItAlone() async throws {
+        let fixture = try await Self.answeredChat()
+        let session = fixture.session
+        session.setQuote("answer")
+        // Quoting again quotes the new text instead.
+        session.setQuote("answer a1")
+        await fixture.transport.push(answeringRun)
+        await fixture.transport.hold()
+
+        // A quote alone is a message.
+        let sending = Task { await session.send(TurnFields(kind: .send, content: "", quote: session.takeQuote())) }
+        await fixture.transport.arrived()
+
+        #expect(session.open.quote == nil)
+        let turn = try #require(await fixture.transport.requests.last).json
+        #expect(turn["kind"] as? String == "send")
+        #expect(turn["content"] as? String == "")
+        #expect(turn["quote"] as? String == "answer a1")
+        // The message shows what it quotes as soon as it is sent.
+        let sent = try #require(session.state.messages.last)
+        #expect(sent.id == turn["clientRequestId"] as? String)
+        #expect(ChatViewMapping.message(sent).quote == "answer a1")
+        await fixture.transport.release()
+        #expect(await sending.value)
+
+        // The message after it quotes nothing.
+        await fixture.transport.push(Answers.refusal(429, code: "QUOTA_EXHAUSTED", action: "wait"))
+        #expect(!(await session.send(TurnFields(kind: .send, content: "And then?", quote: session.takeQuote()))))
+        let next = try #require(await fixture.transport.requests.last).json
+        #expect(next["content"] as? String == "And then?")
+        #expect(next["quote"] == nil)
+    }
+
+    @Test func aQuoteStaysBehindWhenAnotherChatOrANewOneOpens() async throws {
+        let otherId = "0000000000002_00000000-0000-4000-8000-000000000002"
+        let fixture = try await Self.answeredChat()
+        let session = fixture.session
+        let other = try #require(StoredThread(json: record(id: otherId, messages: [Self.questionRecord("u2"), Self.replyRecord("a2")])))
+        _ = try await session.device.add(other, originals: [:])
+        session.list.reloadDevice()
+
+        session.setQuote("answer a1")
+        #expect(try await session.openChat(otherId, local: true) == .opened)
+        #expect(session.open.quote == nil)
+
+        session.setQuote("answer a2")
+        session.newChat()
+        #expect(session.open.quote == nil)
+        // Nothing of either chat is sent with the new chat's first message.
+        await fixture.transport.push(Answers.refusal(429, code: "QUOTA_EXHAUSTED", action: "wait"))
+        #expect(!(await session.send(TurnFields(kind: .send, content: "hello", quote: session.takeQuote()))))
+        #expect(try #require(await fixture.transport.requests.last).json["quote"] == nil)
+    }
+
+    @Test func anEditedQuestionKeepsTheTextItQuoted() async throws {
+        let fixture = Fixture(answers: [])
+        let session = fixture.session
+        let quoting = try #require(StoredThread(json: record(messages: [
+            Self.questionRecord("u1"), Self.replyRecord("a1"),
+            ["id": "u2", "role": "user", "createdAt": "2026-01-01T00:00:02Z", "content": "Why?", "quote": "answer a1"],
+            Self.replyRecord("a2"),
+        ])))
+        _ = try await session.device.add(quoting, originals: [:])
+        session.list.reloadDevice()
+        #expect(try await session.openChat(threadId, local: true) == .opened)
+        await fixture.transport.push(Answers.refusal(429, code: "QUOTA_EXHAUSTED", action: "wait"))
+        await fixture.transport.hold()
+
+        let editing = Task { await session.send(TurnFields(kind: .edit, content: "Why exactly?", messageId: "u2")) }
+        await fixture.transport.arrived()
+
+        // The edit names no quote, and its message shows the one it had.
+        #expect(try #require(await fixture.transport.requests.last).json["quote"] == nil)
+        let edited = try #require(session.state.messages.last)
+        #expect(edited.content == "Why exactly?")
+        #expect(ChatViewMapping.message(edited).quote == "answer a1")
+        await fixture.transport.release()
+        #expect(!(await editing.value))
+    }
+
+    @Test func aMessageQueuedBehindAReplyKeepsTheTextItQuotes() async throws {
+        let fixture = try await Self.answeredChat()
+        let session = fixture.session
+        let first = [Self.questionRecord("u1"), Self.replyRecord("a1")]
+        let second = first + [Self.questionRecord("u2"), Self.replyRecord("a2")]
+        let quoting: [String: Any] = ["id": "u3", "role": "user", "createdAt": "2026-01-01T00:00:04Z", "content": "", "quote": "answer a1"]
+        let third = second + [quoting, Self.replyRecord("a3")]
+        let (secondEnd, endSecond) = AsyncStream<Void>.makeStream()
+        await fixture.transport.push(heldRun([
+            ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_2", "instance": "i"],
+            ["type": "TEXT_MESSAGE_CHUNK", "messageId": "a2", "role": "assistant", "delta": "answer"],
+        ], then: [
+            ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_2", "metadata": ["thread": record(messages: second)]],
+        ], until: secondEnd))
+        let replying = Task { await session.send(TurnFields(kind: .send, content: "question u2")) }
+        for await state in session.controller.$view.values where state.status == .streaming { break }
+
+        // The harness lists the turn it queued with what the turn quotes.
+        session.setQuote("answer a1")
+        let queued: [String: Any] = ["queueId": "run_3", "kind": "send", "content": "", "quote": "answer a1", "attachments": [], "createdAt": "2026-01-01T00:00:04Z"]
+        let (thirdEnd, endThird) = AsyncStream<Void>.makeStream()
+        await fixture.transport.push(heldRun([
+            ["type": "STATE_DELTA", "threadId": threadId, "runId": "run_3", "delta": [["op": "add", "path": "/queue/-", "value": queued]]],
+        ], then: [
+            ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_3", "instance": "i"],
+            ["type": "MESSAGES_SNAPSHOT", "messages": second + [quoting], "hasOlder": false],
+            ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_3", "metadata": ["thread": record(messages: third)]],
+        ], until: thirdEnd))
+        let queueing = Task { await session.send(TurnFields(kind: .send, content: "", quote: session.takeQuote())) }
+        for await state in session.controller.$view.values where !state.snapshot.queue.isEmpty { break }
+
+        #expect(try #require(await fixture.transport.requests.last).json["quote"] as? String == "answer a1")
+        #expect(session.open.quote == nil)
+        // It waits in the queue with its quote, rather than among the messages.
+        let waiting = session.state.snapshot.queue.map(ChatViewMapping.queuedMessage)
+        #expect(waiting.map(\.id) == ["run_3"])
+        #expect(waiting.map(\.quote) == ["answer a1"])
+        #expect(!session.state.messages.contains { $0.quote != nil })
+
+        endSecond.yield(())
+        _ = await replying.value
+        endThird.yield(())
+        _ = await queueing.value
+        #expect(session.state.messages.compactMap(\.quote) == ["answer a1"])
     }
 
     /// The marker of a compaction that summarized a chat's first exchange.

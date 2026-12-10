@@ -81,6 +81,7 @@ private struct AutoIntelligencePopover: View {
 struct SteppedSlider: View {
     let stepCount: Int
     @Binding var index: Int
+    @Environment(\.accent) private var accent
 
     private let trackHeight = Constants.UI.AutoIntelligenceSlider.trackHeight
     private let thumbDiameter = Constants.UI.AutoIntelligenceSlider.thumbDiameter
@@ -97,11 +98,11 @@ struct SteppedSlider: View {
                 Capsule()
                     .fill(Color.secondary.opacity(0.25))
                 Capsule()
-                    .fill(Color.tinfoilAccentBlue)
+                    .fill(accent.controlTrack)
                     .frame(width: thumbCenterX + thumbDiameter / 2)
                 ForEach(0..<stepCount, id: \.self) { step in
                     Circle()
-                        .fill(step <= index ? Color.white.opacity(0.6) : Color.secondary.opacity(0.7))
+                        .fill(step <= index ? accent.primaryForeground.opacity(0.6) : Color.secondary.opacity(0.7))
                         .frame(width: dotDiameter, height: dotDiameter)
                         .offset(x: thumbDiameter / 2 - dotDiameter / 2 + CGFloat(step) * stepWidth)
                 }

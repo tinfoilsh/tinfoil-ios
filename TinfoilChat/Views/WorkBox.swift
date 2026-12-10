@@ -374,8 +374,8 @@ struct WorkHeader: View {
     let isDarkMode: Bool
     /// What VoiceOver says of the header in place of its text, if anything.
     var spokenText: String? = nil
-    /// The symbol running work leads with in place of the progress dots, if
-    /// any.
+    /// The symbol running work leads with in place of the progress indicator,
+    /// if any.
     var runningIcon: TinfoilIcon? = nil
     let onToggle: () -> Void
 
@@ -407,7 +407,7 @@ struct WorkHeader: View {
                             .symbolEffect(.pulse, isActive: !reduceMotion)
                             .accessibilityHidden(true)
                     } else {
-                        InlineLoadingDotsView(isDarkMode: isDarkMode)
+                        StreamingIndicator(isDarkMode: isDarkMode)
                     }
                 }
                 labelText
@@ -458,8 +458,7 @@ struct WorkHeader: View {
         switch label.tone {
         case .live: return isDarkMode ? .white : .black.opacity(0.8)
         case .settled: return isDarkMode ? .white.opacity(0.7) : .black.opacity(0.6)
-        case .failed: return .red.opacity(0.8)
-        case .blocked: return .orange.opacity(0.8)
+        case .failed, .blocked: return .red.opacity(0.8)
         }
     }
 }

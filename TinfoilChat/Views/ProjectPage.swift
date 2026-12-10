@@ -11,10 +11,13 @@ import TinfoilIcons
 
 struct ProjectPage: View {
     @Environment(\.colorScheme) private var colorScheme
+    @EnvironmentObject private var authManager: AuthManager
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
 
     @State private var deletingChatId: String?
     @State private var showDeleteChatAlert = false
+    @State private var chatRename: ChatRename?
+    @State private var showChatRenameAlert = false
     @State private var editingName: String = ""
     @FocusState private var isNameFieldFocused: Bool
 
@@ -73,6 +76,15 @@ struct ProjectPage: View {
                         }
                     }
 
+                    if viewModel.listsArtifacts, let project {
+                        NavigationLink {
+                            ArtifactsListView(viewModel: viewModel, projectId: project.id)
+                                .id(viewModel.account.map(ObjectIdentifier.init))
+                        } label: {
+                            Label("Artifacts", tinfoil: .applicationWindow)
+                        }
+                    }
+
                     NavigationLink {
                         ProjectSettingsView(viewModel: viewModel)
                     } label: {
@@ -116,7 +128,13 @@ struct ProjectPage: View {
                         }
                     }
                 } header: {
-                    Text("Project chats")
+                    HStack {
+                        Text("Project chats")
+                        Spacer()
+                        if viewModel.canChooseChatListOrder {
+                            ChatListOrderMenu(order: Binding(get: { viewModel.chatListOrder }, set: viewModel.setChatListOrder))
+                        }
+                    }
                 }
                 .listRowBackground(Color.cardSurface(for: colorScheme))
             }
@@ -140,6 +158,18 @@ struct ProjectPage: View {
                     viewModel.deleteChat(deletingChatId)
                 }
                 deletingChatId = nil
+            }
+        }
+        .alert(Constants.ChatTitle.renamePromptTitle, isPresented: $showChatRenameAlert) {
+            TextField(Constants.ChatTitle.renameFieldPlaceholder, text: Binding(
+                get: { chatRename?.title ?? "" },
+                set: { chatRename?.title = $0 }
+            ))
+            Button("Cancel", role: .cancel) {
+                chatRename = nil
+            }
+            Button(Constants.ChatTitle.renameSaveLabel) {
+                saveChatRename()
             }
         }
     }
@@ -217,6 +247,14 @@ struct ProjectPage: View {
                 Label("Remove", tinfoil: .detach)
             }
             .tint(.orange)
+            if let rename = offeredRename(of: chat) {
+                Button {
+                    startChatRename(rename)
+                } label: {
+                    Label(Constants.ChatTitle.renameActionLabel, tinfoil: .writing)
+                }
+                .tint(.gray)
+            }
         }
         .contextMenu {
             if viewModel.canPinChat(chat) || viewModel.isChatPinned(chat.id) {
@@ -246,6 +284,47 @@ struct ProjectPage: View {
                     await viewModel.moveChatToProject(chatId: chat.id, projectId: destination.id)
                 }
             }
+
+            if canManageChat(chat) {
+                Divider()
+                if let rename = offeredRename(of: chat) {
+                    Button {
+                        startChatRename(rename)
+                    } label: {
+                        Label(Constants.ChatTitle.renameActionLabel, tinfoil: .writing)
+                    }
+                }
+                Button(role: .destructive) {
+                    deletingChatId = chat.id
+                    showDeleteChatAlert = true
+                } label: {
+                    Label("Delete", tinfoil: .trash)
+                }
+            }
+        }
+    }
+
+    private func canManageChat(_ chat: ChatListSummary) -> Bool {
+        ChatManagementPolicy.canManage(isAuthenticated: authManager.isAuthenticated, isBlankChat: chat.isBlankChat)
+    }
+
+    private func offeredRename(of chat: ChatListSummary) -> ChatRename? {
+        ChatManagementPolicy.rename(of: chat, isAuthenticated: authManager.isAuthenticated)
+    }
+
+    private func startChatRename(_ rename: ChatRename) {
+        chatRename = rename
+        showChatRenameAlert = true
+    }
+
+    /// Renames the chat the prompt was opened for. A title left empty or as
+    /// it was changes nothing.
+    private func saveChatRename() {
+        guard let rename = chatRename else { return }
+        chatRename = nil
+        guard let title = rename.newTitle else { return }
+        Task {
+            await viewModel.updateChatTitle(rename.chatId, newTitle: title)
         }
     }
 
@@ -362,6 +441,9 @@ struct ProjectDocumentsView: View {
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
     @State private var showDocumentPicker = false
+    @State private var replacingDocument: ProjectDocument?
+    @State private var downloadingDocumentId: String?
+    @State private var sharedFile: ExportedFile?
 
     var body: some View {
         Form {
@@ -423,6 +505,22 @@ struct ProjectDocumentsView: View {
                 }
             )
         }
+        .sheet(item: $replacingDocument) { document in
+            DocumentPickerView(
+                allowedKinds: [.documents, .images],
+                allowsMultipleSelection: false,
+                onDocumentsPicked: { batch in
+                    Task {
+                        await viewModel.replaceProjectDocument(
+                            document.id,
+                            handles: batch.files,
+                            pickerFailures: batch.failures
+                        )
+                    }
+                }
+            )
+        }
+        .shareSheet(for: $sharedFile)
         .alert("Document Error", isPresented: Binding(
             get: { viewModel.projectError != nil },
             set: { if !$0 { viewModel.projectError = nil } }
@@ -449,6 +547,11 @@ struct ProjectDocumentsView: View {
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
+            if downloadingDocumentId == document.id {
+                Spacer()
+                ProgressView()
+                    .scaleEffect(0.8)
+            }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if viewModel.hasPremiumAccess {
@@ -461,6 +564,32 @@ struct ProjectDocumentsView: View {
                 }
                 .tint(.red)
             }
+        }
+        .contextMenu {
+            Button {
+                download(document)
+            } label: {
+                Label("Download", tinfoil: .download)
+            }
+            .disabled(downloadingDocumentId != nil)
+
+            if viewModel.canReplaceProjectDocuments {
+                Button {
+                    replacingDocument = document
+                } label: {
+                    Label("Replace…", tinfoil: .refreshTwoArrows)
+                }
+                .disabled(viewModel.isUploadingProjectDocument)
+            }
+        }
+    }
+
+    private func download(_ document: ProjectDocument) {
+        guard downloadingDocumentId == nil else { return }
+        downloadingDocumentId = document.id
+        Task {
+            sharedFile = await viewModel.exportProjectDocument(document)
+            downloadingDocumentId = nil
         }
     }
 
@@ -491,7 +620,7 @@ struct ProjectSettingsView: View {
             if let project {
                 Section("Project info") {
                     if let created = relativeDate(project.createdAt) { LabeledContent("Created", value: created) }
-                    if let updated = relativeDate(project.updatedAt) { LabeledContent("Updated", value: updated) }
+                    if let updated = viewModel.activeProjectLastActive { LabeledContent("Updated", value: relativeDate(updated)) }
                     LabeledContent("Documents", value: "\(viewModel.projectDocuments.count)")
                     LabeledContent("Chats", value: "\(viewModel.activeProjectChats.count)")
                 }
@@ -529,6 +658,10 @@ struct ProjectSettingsView: View {
     /// A date relative to now, or nil for one the harness did not give.
     private func relativeDate(_ iso: String?) -> String? {
         guard let iso, let date = ChatAccessCache.date(of: iso) else { return nil }
+        return relativeDate(date)
+    }
+
+    private func relativeDate(_ date: Date) -> String {
         let style = RelativeDateTimeFormatter()
         style.unitsStyle = .abbreviated
         return style.localizedString(for: date, relativeTo: Date())

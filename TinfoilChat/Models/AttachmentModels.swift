@@ -23,6 +23,12 @@ func attachmentsAreReadyToSend(_ attachments: [Attachment]) -> Bool {
     attachments.allSatisfy { $0.processingState == .completed }
 }
 
+/// A message can be sent with its attachments unless one failed: those
+/// still processing go with it once they are ready.
+func attachmentsCanBeSent(_ attachments: [Attachment]) -> Bool {
+    !attachments.contains { $0.processingState == .failed }
+}
+
 /// An attachment as the views show it, from one the chat service holds or
 /// one it is converting for the next turn.
 struct Attachment: Identifiable, Equatable {
@@ -37,6 +43,10 @@ struct Attachment: Identifiable, Equatable {
     var fileSize: Int64
     var sharedImportRequestID: UUID?
     var processingState: AttachmentProcessingState
+    /// Whether the chat service keeps the file as it was uploaded, beside
+    /// what the chat reads of it.
+    var hasOriginalFile = false
+    var originalFileName: String?
 
     init(
         id: String = UUID().uuidString.lowercased(),

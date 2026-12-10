@@ -3,22 +3,25 @@ import Foundation
 struct AccountOperationFence {
     struct Token: Equatable, Sendable {
         let userId: String
+        /// The organization whose workspace the operation is for, or nil for
+        /// the personal workspace.
+        let workspace: String?
         let generation: UInt64
     }
 
     private var generation: UInt64 = 0
 
-    mutating func begin(userId: String) -> Token {
+    mutating func begin(userId: String, workspace: String?) -> Token {
         generation += 1
-        return Token(userId: userId, generation: generation)
+        return Token(userId: userId, workspace: workspace, generation: generation)
     }
 
     mutating func invalidate() {
         generation += 1
     }
 
-    func isCurrent(_ token: Token, currentUserId: String?) -> Bool {
-        token.generation == generation && token.userId == currentUserId
+    func isCurrent(_ token: Token, currentUserId: String?, currentWorkspace: String?) -> Bool {
+        token.generation == generation && token.userId == currentUserId && token.workspace == currentWorkspace
     }
 }
 

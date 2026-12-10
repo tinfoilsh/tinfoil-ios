@@ -41,4 +41,37 @@ struct ArtifactHTMLViewTests {
     func contentRulesCompile() async throws {
         _ = try await ArtifactContentRules.compiled()
     }
+
+    /// A frame the preview refuses to load keeps its first, empty document,
+    /// which scripts added to the page never run in.
+    ///
+    /// The time limit leaves room for WebKit's first start in a simulator that
+    /// has just booted, which takes most of a minute on a slow machine.
+    @Test("An artifact's scripts cannot open peer connections, in the page or a frame", .timeLimit(.minutes(3)))
+    @MainActor
+    func removesPeerConnections() async {
+        let coordinator = ArtifactHTMLView.Coordinator()
+        let webView = coordinator.makeWebView()
+        let html = """
+            <iframe src="https://example.invalid/"></iframe>
+            <script>
+            document.title = [typeof RTCPeerConnection, typeof frames[0].RTCPeerConnection].join(' ')
+            </script>
+            """
+
+        let (titles, continuation) = AsyncStream.makeStream(of: String?.self)
+        let observation = webView.observe(\.title, options: [.initial, .new]) { _, change in
+            continuation.yield(change.newValue ?? nil)
+        }
+        coordinator.load(html, into: webView) {
+            Issue.record("The preview did not load")
+            continuation.finish()
+        }
+        let report = await titles.first { $0?.isEmpty == false }
+        observation.invalidate()
+
+        #expect(report == "undefined undefined")
+        // Nothing else holds the coordinator, which SwiftUI owns in the app.
+        withExtendedLifetime(coordinator) {}
+    }
 }

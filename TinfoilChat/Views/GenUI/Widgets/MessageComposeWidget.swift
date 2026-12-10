@@ -218,6 +218,7 @@ private struct MessageComposeView: View {
     private func copy() {
         guard let body = variant?.body else { return }
         UIPasteboard.general.string = body
+        HapticFeedback.trigger(.copied)
         copied = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
     }

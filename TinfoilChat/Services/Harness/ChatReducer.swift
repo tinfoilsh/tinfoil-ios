@@ -341,11 +341,28 @@ enum ChatReducer {
                 }
             case .case4(let replace) where replace.op.value as? String == "replace" && replace.path.value as? String == "/thread/titleState":
                 next.thread?.titleState = replace.value
+            // A change to a turn the chat does not list yet changes nothing.
+            case .case5(let move) where move.op.value as? String == "move" && move.path.value as? String == "/queue/0":
+                guard let queueId = queuedTurnID(move.from) else { throw invalidPatch() }
+                if let index = next.queue.firstIndex(where: { $0.queueId == queueId }) {
+                    next.queue.insert(next.queue.remove(at: index), at: 0)
+                }
+            case .case6(let remove) where remove.op.value as? String == "remove":
+                guard let queueId = queuedTurnID(remove.path) else { throw invalidPatch() }
+                next.queue.removeAll { $0.queueId == queueId }
             default:
                 throw invalidPatch()
             }
         }
         return next
+    }
+
+    /// A queued turn's path: queuedTurnPath and its queueId.
+    private static let queuedTurnPath = "/queue/"
+
+    private static func queuedTurnID(_ path: String) -> String? {
+        guard path.hasPrefix(queuedTurnPath), path.count > queuedTurnPath.count else { return nil }
+        return String(path.dropFirst(queuedTurnPath.count))
     }
 
     /// A tool's progress and the output lines it adds.

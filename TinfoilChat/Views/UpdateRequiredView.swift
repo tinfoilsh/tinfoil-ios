@@ -10,6 +10,7 @@ import SwiftUI
 /// View displayed when the app version is below the minimum supported version
 struct UpdateRequiredView: View {
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.accent) private var accent
     
     private let appStoreURL = "https://apps.apple.com/app/tinfoil/id6745201750"
     
@@ -63,10 +64,10 @@ struct UpdateRequiredView: View {
                     Text("Update Now")
                         .font(.headline)
                         .fontWeight(.semibold)
-                        .foregroundColor(.white)
+                        .foregroundColor(accent.primaryForeground)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 16)
-                        .background(Color.accentPrimary)
+                        .background(accent.primary)
                         .cornerRadius(12)
                 }
                 .padding(.horizontal, 32)

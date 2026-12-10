@@ -31,6 +31,7 @@ struct SentAnswersView: View {
     let showsResearchLip: Bool
 
     @State private var isExpanded = false
+    @Environment(\.chatFont) private var chatFont
 
     private var answeredCount: Int {
         answers.reduce(0) { count, widget in count + widget.questions.filter(\.answered).count }
@@ -74,7 +75,7 @@ struct SentAnswersView: View {
                     VStack(alignment: .leading, spacing: SentAnswersLayout.spacing) {
                         if let title = widget.title, !title.isEmpty {
                             Text(title)
-                                .font(.caption.weight(.semibold))
+                                .font(chatFont.font(.caption).weight(.semibold))
                                 .foregroundColor(foreground.opacity(SentAnswersLayout.mutedOpacity))
                                 .accessibilityAddTraits(.isHeader)
                         }
@@ -85,7 +86,7 @@ struct SentAnswersView: View {
                                 Text(Self.answer(question))
                                     .foregroundColor(foreground.opacity(SentAnswersLayout.mutedOpacity))
                             }
-                            .font(.subheadline)
+                            .font(chatFont.font(.subheadline))
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityElement(children: .combine)
                         }

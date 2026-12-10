@@ -460,12 +460,64 @@ struct PasskeyCompositionTests {
         #expect(PasskeyKeyFlow.failureFromRegistryError(HarnessError.unauthenticated) == .registerFailed)
     }
 
+    /// A passkey made for the user replaces the one they have, stranding
+    /// every key wrapped under it: any workspace's key is wrapped under a
+    /// passkey the user has, once one is known.
+    @Test func aKeyIsWrappedUnderAPasskeyTheUserHasWheneverOneIsKnown() {
+        #expect(PasskeySource.choose(
+            localCredentialId: "AQ", requiredRegistries: [["Ag", "AQ"], nil],
+            otherCredentialIds: ["Aw"], workspacesListed: false
+        ) == .existing(["AQ", "Ag", "Aw"]))
+        #expect(PasskeySource.choose(
+            localCredentialId: nil, requiredRegistries: [[], ["Ag"]],
+            otherCredentialIds: [], workspacesListed: true
+        ) == .existing(["Ag"]))
+        // A key of a workspace no longer listed, whose bundles stay.
+        #expect(PasskeySource.choose(
+            localCredentialId: nil, requiredRegistries: [[]],
+            otherCredentialIds: ["Aw"], workspacesListed: true
+        ) == .existing(["Aw"]))
+    }
+
+    @Test func aPasskeyIsMadeOnlyForAUserKnownToHaveNone() {
+        #expect(PasskeySource.choose(
+            localCredentialId: nil, requiredRegistries: [[], []],
+            otherCredentialIds: [], workspacesListed: true
+        ) == .create)
+        // The workspaces could not be listed.
+        #expect(PasskeySource.choose(
+            localCredentialId: nil, requiredRegistries: [[]],
+            otherCredentialIds: [], workspacesListed: false
+        ) == nil)
+        // A listed workspace's registry was never read on this device.
+        #expect(PasskeySource.choose(
+            localCredentialId: nil, requiredRegistries: [[], nil],
+            otherCredentialIds: [], workspacesListed: true
+        ) == nil)
+    }
+
+    @Test func eachKeysPasskeysAreRememberedByTheAccountWhoseKeyItIs() throws {
+        let suiteName = "PasskeyCompositionTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        #expect(KnownPasskeys.credentialIds(owner: "user-a", defaults: defaults) == nil)
+        KnownPasskeys.remember(currentKeyState(keyId: nil, credentialIds: []), owner: "user-a", defaults: defaults)
+        #expect(KnownPasskeys.credentialIds(owner: "user-a", defaults: defaults) == [])
+        KnownPasskeys.remember(currentKeyState(keyId: "k", credentialIds: ["Ag", "AQ"]), owner: "user-a~org_b", defaults: defaults)
+        #expect(KnownPasskeys.credentialIds(owner: "user-a~org_b", defaults: defaults) == ["AQ", "Ag"])
+        #expect(KnownPasskeys.credentialIds(owner: "user-a", defaults: defaults) == [])
+        #expect(KnownPasskeys.credentialIds(owner: "user-b", defaults: defaults) == nil)
+        KnownPasskeys.forget(owner: "user-a~org_b", defaults: defaults)
+        #expect(KnownPasskeys.credentialIds(owner: "user-a~org_b", defaults: defaults) == nil)
+    }
+
     @Test func accountGenerationRejectsPasskeyCompletionFromPriorAccount() {
         var fence = AccountOperationFence()
-        let passkeyOperation = fence.begin(userId: "user-a")
-        _ = fence.begin(userId: "user-b")
+        let passkeyOperation = fence.begin(userId: "user-a", workspace: nil)
+        _ = fence.begin(userId: "user-b", workspace: nil)
 
-        #expect(!fence.isCurrent(passkeyOperation, currentUserId: "user-b"))
+        #expect(!fence.isCurrent(passkeyOperation, currentUserId: "user-b", currentWorkspace: nil))
     }
 
     private func bundle(id: String, wrappedByteCount: Int) -> KeyState.Bundle {

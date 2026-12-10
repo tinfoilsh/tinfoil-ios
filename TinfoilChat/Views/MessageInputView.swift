@@ -131,6 +131,8 @@ struct MessageInputView: View {
     @Binding var messageText: String
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.accent) private var accent
+    @Environment(\.chatTextSize) private var chatTextSize
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject private var authManager: AuthManager
@@ -138,6 +140,7 @@ struct MessageInputView: View {
     @State private var textHeight: CGFloat = Layout.defaultHeight
     @State private var messageTextHasNonWhitespace = false
     @State private var isCheckingRateLimit = false
+    @State private var isConfirmingCredits = false
     @State private var isUnlockingChats = false
     /// Reflects whether the editor has grown beyond a single line, so callers
     /// can hide content that would otherwise be pushed off-screen.
@@ -196,13 +199,16 @@ struct MessageInputView: View {
             && viewModel.pendingAttachments.isEmpty
     }
 
-    /// A draft that can actually be sent or queued right now: attachments
-    /// all processed, plus either non-whitespace text or at least one
-    /// attachment. Matches `sendMessage`'s own guards so the button never
-    /// offers a send that would be rejected.
+    /// A draft that can actually be sent or queued right now: no attachment
+    /// failed and no earlier message waits for its files, plus either
+    /// non-whitespace text or at least one attachment. Matches
+    /// `sendMessage`'s own guards so the button never offers a send that
+    /// would be rejected.
     private var hasSubmittableContent: Bool {
-        guard attachmentsAreReadyToSend(viewModel.pendingAttachments) else { return false }
+        guard attachmentsCanBeSent(viewModel.pendingAttachments), viewModel.heldMessage == nil else { return false }
         return messageTextHasNonWhitespace
+            // A quote alone is enough to send, as in the webapp.
+            || viewModel.pendingQuote != nil
             || !viewModel.pendingAttachments.isEmpty
     }
 
@@ -219,7 +225,7 @@ struct MessageInputView: View {
     }
 
     private var hasDraftContent: Bool {
-        messageTextHasNonWhitespace || !viewModel.pendingAttachments.isEmpty
+        messageTextHasNonWhitespace || viewModel.pendingQuote != nil || !viewModel.pendingAttachments.isEmpty
     }
 
     /// The trailing button doubles as voice input while the draft is empty
@@ -262,9 +268,10 @@ struct MessageInputView: View {
     }
 
     /// The send action greys out while a draft can't be dispatched because
-    /// an attachment is still processing, or while a recording is still
-    /// capturing or transcribing text that belongs in the draft; voice
-    /// greys out while a recording is being transcribed.
+    /// an attachment failed or an earlier message still waits for its files,
+    /// or while a recording is still capturing or transcribing text that
+    /// belongs in the draft; voice greys out while a recording is being
+    /// transcribed.
     private var isTrailingActionDisabled: Bool {
         if trailingAction == .voice && showsRecordingState {
             return isTranscribingAudio
@@ -277,7 +284,8 @@ struct MessageInputView: View {
         switch trailingAction {
         case .voice: return isTranscribingAudio
         case .send:
-            return !attachmentsAreReadyToSend(viewModel.pendingAttachments)
+            return !attachmentsCanBeSent(viewModel.pendingAttachments)
+                || viewModel.heldMessage != nil
                 || showsRecordingState
                 || isTranscribingAudio
         case .stop: return false
@@ -290,12 +298,12 @@ struct MessageInputView: View {
 
     private var trailingActionForegroundColor: Color {
         if isTrailingVoiceRecording { return .white }
-        return isDarkMode ? Color.sendButtonForegroundDark : Color.sendButtonForegroundLight
+        return accent.primaryForeground
     }
 
     private var trailingActionBackgroundColor: Color {
         if isTrailingVoiceRecording { return .red }
-        return isDarkMode ? Color.sendButtonBackgroundDark : Color.sendButtonBackgroundLight
+        return accent.primary
     }
 
     /// Icon content shared by both input layouts' trailing action button.
@@ -346,9 +354,16 @@ struct MessageInputView: View {
                 messageTextHasNonWhitespace = hasNonWhitespaceContent(messageText)
                 handleMessageEditSessionChange(viewModel.messageEditSession)
                 insertDictatedText()
+                insertReturnedDraft()
             }
             .onChange(of: messageText) { _, newValue in
                 messageTextHasNonWhitespace = hasNonWhitespaceContent(newValue)
+            }
+            .onChange(of: viewModel.returnedDraft) { _, _ in
+                insertReturnedDraft()
+            }
+            .onChange(of: viewModel.navigationRequest) { _, _ in
+                insertReturnedDraft()
             }
             .onChange(of: viewModel.dictationReadyChatIds) { _, _ in
                 insertDictatedText()
@@ -407,6 +422,15 @@ struct MessageInputView: View {
             } message: {
                 Text(viewModel.attachmentError ?? "An error occurred")
             }
+            .alert(Constants.RateLimit.Credits.consentTitle, isPresented: $isConfirmingCredits) {
+                Button(Constants.RateLimit.Credits.useLabel) {
+                    Task { await viewModel.useCredits() }
+                }
+                .keyboardShortcut(.defaultAction)
+                Button(Constants.RateLimit.Credits.declineLabel, role: .cancel) {}
+            } message: {
+                Text(viewModel.creditsConsentMessage)
+            }
             .sheet(isPresented: $viewModel.showDocumentPicker) {
                 DocumentPickerView(
                     allowedKinds: viewModel.currentModel.isMultimodal
@@ -420,7 +444,7 @@ struct MessageInputView: View {
             }
             .sheet(isPresented: $viewModel.showPhotoPicker, onDismiss: processSelectedPhotos) {
                 NavigationStack {
-                    PhotosPicker(selection: $selectedPhotoItems, matching: .images) {
+                    PhotosPicker(selection: $selectedPhotoItems, matching: .images, preferredItemEncoding: .current) {
                         Text("Select Photos")
                     }
                     .photosPickerStyle(.inline)
@@ -513,36 +537,54 @@ struct MessageInputView: View {
     /// Small label shown with the input when remaining free requests are low
     @ViewBuilder
     private var rateLimitLabel: some View {
-        if let rl = viewModel.rateLimit, rl.kind == .hourly, rl.exhausted {
-            HStack {
-                Text("Hourly limit reached")
-                Button(isCheckingRateLimit ? Constants.RateLimit.checkingLabel : Constants.RateLimit.checkAgainLabel) {
-                    isCheckingRateLimit = true
-                    Task { @MainActor in
-                        defer { isCheckingRateLimit = false }
-                        await viewModel.checkRateLimit()
-                    }
-                }
-                .buttonStyle(.plain)
-                .underline()
-                .disabled(isCheckingRateLimit)
-            }
+        if let creditsInUse = viewModel.creditsInUseNotice {
+            Text(creditsInUse)
                 .font(.system(size: 11, weight: .medium))
-                .foregroundColor(.orange)
+                .foregroundColor(.secondary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .modifier(RateLimitNoticeBackground(color: Color.orange.opacity(0.08)))
+                .modifier(RateLimitNoticeBackground(color: Color.secondary.opacity(0.06)))
+                .transition(.opacity)
+        } else if let rl = viewModel.rateLimit, rl.kind == .hourly, rl.exhausted {
+            VStack(spacing: 2) {
+                HStack {
+                    Text("\(Constants.RateLimit.usageWindow) limit reached")
+                    if viewModel.offersCredits {
+                        Button(Constants.RateLimit.Credits.useLabel) { isConfirmingCredits = true }
+                            .buttonStyle(.plain)
+                            .underline()
+                    }
+                    Button(isCheckingRateLimit ? Constants.RateLimit.checkingLabel : Constants.RateLimit.checkAgainLabel) {
+                        isCheckingRateLimit = true
+                        Task { @MainActor in
+                            defer { isCheckingRateLimit = false }
+                            await viewModel.checkRateLimit()
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .underline()
+                    .disabled(isCheckingRateLimit)
+                }
+                if let unavailable = viewModel.creditsUnavailableNotice {
+                    Text(unavailable)
+                }
+            }
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(accent.highlight)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .modifier(RateLimitNoticeBackground(color: accent.highlight.opacity(0.08)))
                 .transition(.opacity)
         } else if let rl = viewModel.rateLimit, let remaining = rl.remaining, remaining <= Constants.RateLimit.warningThreshold {
             let isOutOfRequests = remaining <= 0
             Text(freeRequestsRemainingText(remaining))
                 .font(.system(size: 11, weight: .medium))
-                .foregroundColor(isOutOfRequests ? .orange : .secondary)
+                .foregroundColor(isOutOfRequests ? accent.highlight : .secondary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .modifier(
                     RateLimitNoticeBackground(
-                        color: isOutOfRequests ? Color.orange.opacity(0.08) : Color.secondary.opacity(0.06)
+                        color: isOutOfRequests ? accent.highlight.opacity(0.08) : Color.secondary.opacity(0.06)
                     )
                 )
                 .transition(.opacity)
@@ -582,10 +624,10 @@ struct MessageInputView: View {
                     .underline()
             }
             .font(.system(size: 11, weight: .medium))
-            .foregroundColor(.orange)
+            .foregroundColor(accent.highlight)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .modifier(RateLimitNoticeBackground(color: Color.orange.opacity(0.08)))
+            .modifier(RateLimitNoticeBackground(color: accent.highlight.opacity(0.08)))
             .transition(.opacity)
         }
     }
@@ -605,10 +647,10 @@ struct MessageInputView: View {
                     .underline()
             }
             .font(.system(size: 11, weight: .medium))
-            .foregroundColor(.orange)
+            .foregroundColor(accent.highlight)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .modifier(RateLimitNoticeBackground(color: Color.orange.opacity(0.08)))
+            .modifier(RateLimitNoticeBackground(color: accent.highlight.opacity(0.08)))
             .transition(.opacity)
         } else if viewModel.dictationRetrying > 0 {
             Text("Part of your dictation is taking longer to transcribe")
@@ -651,10 +693,10 @@ struct MessageInputView: View {
                 }
             }
             .font(.system(size: 11, weight: .medium))
-            .foregroundColor(block == .loading ? .secondary : .orange)
+            .foregroundColor(block == .loading ? .secondary : accent.highlight)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .modifier(RateLimitNoticeBackground(color: block == .loading ? Color.secondary.opacity(0.06) : Color.orange.opacity(0.08)))
+            .modifier(RateLimitNoticeBackground(color: block == .loading ? Color.secondary.opacity(0.06) : accent.highlight.opacity(0.08)))
             .transition(.opacity)
         }
     }
@@ -702,6 +744,7 @@ struct MessageInputView: View {
                          onPasteImage: isEditingMessage ? nil : { data, fileName in viewModel.addImageAttachment(data: data, fileName: fileName) },
                          onPasteFile: isEditingMessage ? nil : { handle in viewModel.addDocumentAttachment(handle: handle) },
                          onPasteFileError: { message in viewModel.attachmentError = message })
+            .chatTextSize(chatTextSize)
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.height
             } action: { height in
@@ -726,6 +769,8 @@ struct MessageInputView: View {
                 accountNotices
 
                 dictationNotice
+
+                pendingQuotePreview
 
                 // Attachment preview bar
                 if !viewModel.pendingAttachments.isEmpty {
@@ -764,6 +809,8 @@ struct MessageInputView: View {
 
                 dictationNotice
 
+                pendingQuotePreview
+
                 // Attachment preview bar
                 if !viewModel.pendingAttachments.isEmpty {
                     AttachmentPreviewBar(
@@ -793,6 +840,16 @@ struct MessageInputView: View {
             }
             .padding(.horizontal, 12)
             .padding(.bottom, inputBottomPadding)
+        }
+    }
+
+    /// The quote the next message is sent with, above what else it holds.
+    @ViewBuilder
+    private var pendingQuotePreview: some View {
+        if let quote = viewModel.pendingQuote {
+            PendingQuoteView(quote: quote, onRemove: viewModel.removePendingQuote)
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
         }
     }
 
@@ -831,7 +888,7 @@ struct MessageInputView: View {
             if !viewModel.pendingAttachments.isEmpty {
                 Text("Remove pending attachments before saving this edit.")
                     .font(.caption)
-                    .foregroundColor(.orange)
+                    .foregroundColor(accent.highlight)
             }
         }
         .padding(.horizontal, 16)
@@ -1116,6 +1173,7 @@ struct MessageInputView: View {
     /// already holds, so a drafted message can still be extended by voice.
     private func beginHoldToRecord() -> Bool {
         guard allowsHoldToRecord else { return false }
+        HapticFeedback.trigger(.recordingStarted)
         isHoldToRecordActive = true
         holdToRecordStartTask = Task {
             await viewModel.startAudioRecording()
@@ -1191,9 +1249,10 @@ struct MessageInputView: View {
     private func submitEditorText(_ text: String) -> Bool {
         guard !showsRecordingState, !isTranscribingAudio else { return false }
         guard isEditingMessage else {
-            return viewModel.sendMessage(text: text)
+            return send(text)
         }
         guard viewModel.saveMessageEdit(newContent: text) else { return false }
+        HapticFeedback.trigger(.messageSent)
         activeMessageEditSessionID = nil
         activeMessageEditChatID = nil
         preservedMessageDraft = nil
@@ -1207,12 +1266,19 @@ struct MessageInputView: View {
         } else if hasSubmittableContent {
             // Only clear the input when the message was actually sent or
             // queued; a rejected draft (full queue, rate limit) stays put.
-            if viewModel.sendMessage(text: messageText) {
+            if send(messageText) {
                 messageText = ""
                 editorHandle.clearDraft()
                 textHeight = Layout.defaultHeight
             }
         }
+    }
+
+    /// Sends a message, with a tap the user feels once the chat takes it.
+    private func send(_ text: String) -> Bool {
+        guard viewModel.sendMessage(text: text) else { return false }
+        HapticFeedback.trigger(.messageSent)
+        return true
     }
 
     private func processSelectedPhotos() {
@@ -1221,7 +1287,8 @@ struct MessageInputView: View {
         for (index, item) in items.enumerated() {
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self) {
-                    let fileName = items.count > 1 ? "Photo \(index + 1).jpg" : "Photo.jpg"
+                    let ext = HarnessUploads.imageType(of: data)?.preferredFilenameExtension ?? "jpg"
+                    let fileName = items.count > 1 ? "Photo \(index + 1).\(ext)" : "Photo.\(ext)"
                     viewModel.addImageAttachment(data: data, fileName: fileName)
                 }
             }
@@ -1255,6 +1322,15 @@ struct MessageInputView: View {
             }
         }
         messageTextHasNonWhitespace = hasNonWhitespaceContent(messageText)
+    }
+
+    /// A message that waited for its files and was not sent comes back to
+    /// the composer, ahead of what was typed since.
+    private func insertReturnedDraft() {
+        guard let returned = viewModel.takeReturnedDraft() else { return }
+        let draft = composerDraft(returning: returned, before: messageText)
+        editorHandle.replaceDraft(draft)
+        messageText = draft
     }
 
     private func processDocumentScan() {
@@ -1627,6 +1703,7 @@ private final class FloatingRecordingBubbleView: UIView {
 /// Bottom sheet presented from the "+" button with attachment options and chat features
 struct AddToSheetView: View {
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
+    @Environment(\.accent) private var accent
     @EnvironmentObject private var authManager: AuthManager
     @ObservedObject private var profileManager = ProfileManager.shared
     let isDarkMode: Bool
@@ -1695,7 +1772,7 @@ struct AddToSheetView: View {
                     )) {
                         Label("Web Search", tinfoil: .globe)
                     }
-                    .tint(.green)
+                    .tint(accent.controlTrack)
                     .padding(.horizontal, 20)
                 }
 
@@ -1706,7 +1783,7 @@ struct AddToSheetView: View {
                     )) {
                         Label(Constants.Research.label, tinfoil: Constants.Research.icon)
                     }
-                    .tint(.green)
+                    .tint(accent.controlTrack)
                     .padding(.horizontal, 20)
                 }
 
@@ -1835,6 +1912,7 @@ struct AddToSheetView: View {
 /// Bottom sheet for selecting a model from the input bar
 struct ModelSelectorSheetView: View {
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
+    @Environment(\.accent) private var accent
     let isDarkMode: Bool
     @Environment(\.dismiss) private var dismiss
 
@@ -1863,6 +1941,9 @@ struct ModelSelectorSheetView: View {
             List(availableModels) { model in
                 let isSelected = viewModel.currentModel.id == model.id
                 Button {
+                    if !isSelected {
+                        HapticFeedback.trigger(.modelPicked)
+                    }
                     viewModel.changeModel(to: model)
                     dismiss()
                 } label: {
@@ -1884,7 +1965,7 @@ struct ModelSelectorSheetView: View {
                         if isSelected {
                             Image(tinfoil: .checkmark)
                                 .font(.system(size: 14, weight: .semibold))
-                                .foregroundColor(.blue)
+                                .foregroundColor(accent.highlight)
                         }
                     }
                     .padding(.vertical, 4)
@@ -1955,6 +2036,9 @@ struct CustomTextEditor: UIViewRepresentable {
     var onPasteImage: ((Data, String) -> Void)? = nil
     var onPasteFile: ((ManagedStagedFile) -> Void)? = nil
     var onPasteFileError: ((String) -> Void)? = nil
+    @Environment(\.chatFont) private var chatFont
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accent) private var accent
 
     func makeUIView(context: Context) -> UITextView {
         let textView = PastingTextView()
@@ -1964,7 +2048,7 @@ struct CustomTextEditor: UIViewRepresentable {
         textView.onPasteFile = onPasteFile
         textView.onPasteFileError = onPasteFileError
         textView.delegate = context.coordinator
-        textView.font = UIFont.preferredFont(forTextStyle: .body)
+        textView.font = chatFont.uiFont(forTextStyle: .body, at: textSize)
         textView.backgroundColor = .clear
         textView.isScrollEnabled = true
         textView.isEditable = true
@@ -1973,7 +2057,7 @@ struct CustomTextEditor: UIViewRepresentable {
         textView.scrollsToTop = false
         textView.textContainerInset = UIEdgeInsets(top: 16, left: 2, bottom: 8, right: 5)
         textView.textContainer.lineFragmentPadding = 0
-        textView.tintColor = UIColor.systemBlue
+        textView.tintColor = UIColor(accent.highlight)
         textView.adjustsFontForContentSizeCategory = true
         textView.accessibilityLabel = "Message"
         // On macOS the inline prediction panel re-enters itself through nested
@@ -1985,6 +2069,8 @@ struct CustomTextEditor: UIViewRepresentable {
 
         context.coordinator.textView = textView
         context.coordinator.currentTextSnapshot = text
+        context.coordinator.chatFont = chatFont
+        context.coordinator.accent = accent
 
         textView.placeholder = placeholderText
         textView.text = text
@@ -2007,6 +2093,17 @@ struct CustomTextEditor: UIViewRepresentable {
             pastingView.onPasteFile = onPasteFile
             pastingView.onPasteFileError = onPasteFileError
             pastingView.placeholder = placeholderText
+        }
+        // Set only as the font changes: the field follows the system text
+        // size on its own.
+        if context.coordinator.chatFont != chatFont {
+            context.coordinator.chatFont = chatFont
+            uiView.font = chatFont.uiFont(forTextStyle: .body, at: textSize)
+            uiView.invalidateIntrinsicContentSize()
+        }
+        if context.coordinator.accent != accent {
+            context.coordinator.accent = accent
+            uiView.tintColor = UIColor(accent.highlight)
         }
         let isCurrentlyEditing = context.coordinator.isEditing
 
@@ -2096,7 +2193,9 @@ struct CustomTextEditor: UIViewRepresentable {
         /// editor and then resynced into the binding, undoing the clear.
         var clearedDraft: String?
         var draftReplacement: (replaced: String, replacement: String)?
-        private var lastMeasurement: (text: String, width: CGFloat, pointSize: CGFloat, showsPlaceholder: Bool, height: CGFloat)?
+        var chatFont = ProfileDefaults.chatFont
+        var accent = ProfileDefaults.accent
+        private var lastMeasurement: (text: String, width: CGFloat, font: UIFont?, showsPlaceholder: Bool, height: CGFloat)?
 
         init(_ parent: CustomTextEditor) {
             self.parent = parent
@@ -2137,12 +2236,12 @@ struct CustomTextEditor: UIViewRepresentable {
         /// measurement entirely.
         func measuredHeight(for textView: UITextView, width: CGFloat) -> CGFloat {
             let text = currentTextSnapshot
-            let pointSize = textView.font?.pointSize ?? 0
+            let font = textView.font
             // An empty editor is as tall as the placeholder it shows.
             let showsPlaceholder = (textView as? PastingTextView)?.showsPlaceholder ?? false
 
             if let last = lastMeasurement,
-               last.text == text, last.width == width, last.pointSize == pointSize, last.showsPlaceholder == showsPlaceholder {
+               last.text == text, last.width == width, last.font == font, last.showsPlaceholder == showsPlaceholder {
                 return last.height
             }
 
@@ -2154,7 +2253,7 @@ struct CustomTextEditor: UIViewRepresentable {
                 height = min(MessageInputView.Layout.maximumHeight, max(MessageInputView.Layout.minimumHeight, size.height))
             }
 
-            lastMeasurement = (text, width, pointSize, showsPlaceholder, height)
+            lastMeasurement = (text, width, font, showsPlaceholder, height)
             return height
         }
 

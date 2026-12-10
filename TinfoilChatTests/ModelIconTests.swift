@@ -11,7 +11,8 @@ struct ModelIconTests {
             icon: "thinkingmachines.png",
             description: "",
             badges: [],
-            deprecated: false
+            deprecated: false,
+            multimodal: false
         ))
 
         #expect(model.iconName == "thinkingmachines-icon")

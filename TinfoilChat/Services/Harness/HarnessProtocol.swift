@@ -8,7 +8,7 @@ typealias TimelineBlock = Components.Schemas.Block
 typealias ThreadSummary = Components.Schemas.ThreadSummary
 typealias QueueItem = Components.Schemas.QueueItem
 typealias HarnessRateLimit = Components.Schemas.RateLimit
-typealias RateLimitKind = Components.Schemas.RateLimit.KindPayload.Value1Payload
+typealias RateLimitKind = Components.Schemas.RateLimitKind.Value1Payload
 /// How a content key came to be registered.
 typealias KeyOrigin = Components.Schemas.KeyOrigin.Value1Payload
 /// A passkey bundle as it is registered: the key wrapped under the
@@ -22,6 +22,20 @@ typealias RemoteImageReply = Components.Schemas.RemoteImage
 typealias ThreadWindow = Components.Schemas.ThreadWindow
 /// What a message sent of one questions widget's answers.
 typealias WidgetAnswers = Components.Schemas.WidgetAnswers
+/// An artifact a reply in a stored chat drew, as a list holds it: where it
+/// is and what its card shows, without its source.
+typealias ListedArtifact = Components.Schemas.Artifact
+/// A project as the list of projects holds it, with when it or one of its
+/// chats was last active.
+typealias ListedProject = Components.Schemas.ListedProject
+/// The fonts a profile can name for the conversation.
+typealias ChatFont = Components.Schemas.Profile.ChatFontPayload.Value1Payload
+/// The accent colors a profile can name for actions, selections and
+/// highlights.
+typealias Accent = Components.Schemas.Profile.AccentPayload.Value1Payload
+/// A run whose end its caller asks to be notified of, under a tag the
+/// notification carries.
+typealias NotifyInput = Components.Schemas.NotifyInput
 
 /// The harness's routes. Every one is a POST.
 enum HarnessRoute: String, CaseIterable, Sendable {
@@ -37,8 +51,10 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case keysRemoveBundle = "/v1/keys/remove-bundle"
     case keysMigrateAll = "/v1/keys/migrate-all"
     case turn = "/v1/threads/turn"
+    case browserResult = "/v1/threads/browser/result"
     case follow = "/v1/threads/follow"
     case cancel = "/v1/threads/cancel"
+    case notify = "/v1/threads/notify"
     case queueSend = "/v1/threads/queue/send"
     case queueRemove = "/v1/threads/queue/remove"
     case list = "/v1/threads/list"
@@ -52,7 +68,6 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case messageUpdate = "/v1/threads/messages/update"
     case messageAnswer = "/v1/threads/messages/answer"
     case approve = "/v1/threads/approve"
-    case browserResult = "/v1/threads/browser/result"
     case share = "/v1/threads/share"
     case shareStatus = "/v1/threads/share/status"
     case shareRevoke = "/v1/threads/share/revoke"
@@ -70,7 +85,11 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case projectsDelete = "/v1/projects/delete"
     case projectsDeleteAll = "/v1/projects/delete-all"
     case projectDocumentUpload = "/v1/projects/documents/upload"
+    case projectDocumentDownload = "/v1/projects/documents/download"
     case projectDocumentDelete = "/v1/projects/documents/delete"
+    case artifactsList = "/v1/artifacts/list"
+    case artifactGet = "/v1/artifacts/get"
+    case artifactsThread = "/v1/artifacts/thread"
     case connectorsList = "/v1/connectors/list"
     case connectorsAdd = "/v1/connectors/add"
     case connectorsAuthorize = "/v1/connectors/authorize"
@@ -93,7 +112,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     /// The routes about a chat's run, which go to the instance holding it.
     var aboutRun: Bool {
         switch self {
-        case .follow, .cancel, .queueSend, .queueRemove, .approve, .browserResult: return true
+        case .browserResult, .follow, .cancel, .notify, .queueSend, .queueRemove, .approve: return true
         default: return false
         }
     }
@@ -104,8 +123,9 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     var onlyReads: Bool {
         switch self {
         case .session, .changes, .profileGet, .keysCurrent, .list, .search, .get, .shareStatus, .shareOpen,
-             .transcript, .attachmentGet, .attachmentGetPublic, .projectsList, .projectsGet, .connectorsList,
-             .favicon, .linkMetadata, .remoteImage, .importStatus:
+             .transcript, .attachmentGet, .attachmentGetPublic, .projectsList, .projectsGet,
+             .projectDocumentDownload, .artifactsList, .artifactGet, .artifactsThread, .favicon, .linkMetadata, .remoteImage,
+             .connectorsList, .importStatus:
             return true
         default:
             return false
@@ -131,11 +151,11 @@ enum HarnessEventType: String, CaseIterable, Sendable {
     case activityDelta = "ACTIVITY_DELTA"
     case compactionStart = "COMPACTION_START"
     case compactionEnd = "COMPACTION_END"
-    /// Asks the device that operates a browser for the chat to act in it.
-    /// This client operates none, and asks the harness for no browser tools.
-    case browserToolRequest = "BROWSER_TOOL_REQUEST"
     case runFinished = "RUN_FINISHED"
     case runError = "RUN_ERROR"
+    /// Asks the device a turn gave browser access to act in its browser.
+    /// This client gives no turn that access, and reads past the event.
+    case browserToolRequest = "BROWSER_TOOL_REQUEST"
 }
 
 /// The headers a request says more in than who is asking.
@@ -149,6 +169,9 @@ enum HarnessHeader {
     /// Names the last event of a run a client applied, which following the
     /// run resumes after.
     static let lastEventId = "Last-Event-ID"
+    /// Names the organization whose workspace a signed-in caller acts in.
+    /// Without it the caller acts in their personal workspace.
+    static let workspace = "X-Tinfoil-Workspace"
 }
 
 /// Every widget the harness declares is named with this prefix.
@@ -214,6 +237,9 @@ enum HarnessErrorCode {
     static let connectorUnreachable = "CONNECTOR_UNREACHABLE"
     /// The server signs in only clients registered with it in advance.
     static let connectorUnsupported = "CONNECTOR_UNSUPPORTED"
+    /// The caller's seat in the organization whose workspace the request
+    /// named is no longer active: the client leaves the workspace.
+    static let seatRequired = "SEAT_REQUIRED"
 
     // The codes of errors this client meets on its own, which the harness
     // never sends.
@@ -237,6 +263,18 @@ enum HarnessErrorCode {
     /// The chat ends on a reply that did not finish or on a message no reply
     /// answers.
     static let unfinishedReply = "UNFINISHED_REPLY"
+    /// The session the chat service opened serves another workspace than
+    /// the one the client asked for.
+    static let workspaceMismatch = "WORKSPACE_MISMATCH"
+}
+
+/// The quotas a QUOTA_EXHAUSTED error names as its kind that this client
+/// acts on by name.
+enum HarnessQuotaKind {
+    static let hourly = "hourly"
+    /// The API credits paying for replies past the hourly limit can pay no
+    /// more.
+    static let credits = "credits"
 }
 
 /// A list of values the protocol leaves open to values a later harness
@@ -258,13 +296,19 @@ extension Components.Schemas.Role: OpenValue {}
 extension Components.Schemas.Block._TypePayload: OpenValue {}
 extension Components.Schemas.TitleState: OpenValue {}
 extension Components.Schemas.AttachmentKind: OpenValue {}
-extension Components.Schemas.RateLimit.KindPayload: OpenValue {}
+extension Components.Schemas.RateLimitKind: OpenValue {}
+extension Components.Schemas.Artifact.SourceTypePayload: OpenValue {}
+
+extension HarnessMessage {
+    /// Whether a chat shows the message as a message of its own.
+    var isShown: Bool { role.value1 != nil && role.value1 != .compaction }
+}
 
 extension Array where Element == HarnessMessage {
     /// The messages a chat shows: a message whose role this client does not
     /// know is left out, as the protocol says, and a compaction marker shows
     /// above the message after it rather than as a message of its own.
-    var shown: [HarnessMessage] { filter { $0.role.value1 != nil && $0.role.value1 != .compaction } }
+    var shown: [HarnessMessage] { filter(\.isShown) }
 
     /// The compaction markers among the messages, by the id of the message
     /// each one sits before. One after the last of them sits before

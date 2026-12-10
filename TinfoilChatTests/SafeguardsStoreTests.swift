@@ -323,7 +323,11 @@ struct SafeguardsStoreTests {
 
 @MainActor
 private final class ControlledFlagFetcher {
-    private static let requestTimeout: Duration = .seconds(5)
+    /// Only stops a test that never completes or starts a request from
+    /// hanging. While the whole suite runs at once on a slow machine, a step
+    /// can wait many seconds for the main actor, so this must not be a
+    /// deadline the store has to meet.
+    private static let requestTimeout: Duration = .seconds(60)
     private enum WaitError: Error {
         case requestNotStarted(Int)
         case responseNotCompleted(Int)

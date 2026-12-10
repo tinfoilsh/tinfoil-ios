@@ -133,8 +133,9 @@ protocol RunControllerDelegate: AnyObject {
     /// A device run's final event returns the thread to store. Returns
     /// whether it was stored.
     func runSaved(_ run: DeviceRun, event: RunEvent, attached: Bool) async -> Bool
-    /// A run ended, which may have changed the chat list.
-    func runEnded()
+    /// A run of a chat ended, which may have changed the chat list and the
+    /// chat's artifacts.
+    func runEnded(threadId: String)
     /// The open chat's run is over though its stream did not say so, or the
     /// harness had applied the turn sent again, whose run another instance
     /// of it may still be running. A device run's chat holds nothing it
@@ -329,6 +330,8 @@ final class RunController: ObservableObject {
                             reportQuota(event)
                             if case .runError(let failed) = event {
                                 if let widgetRetry { widgetRetry.failure = failed.error } else if shown { errorAt = Date() }
+                                account.noteSeatRequired(failed.error)
+                                account.noteQuotaExhausted(failed.error)
                             }
                         }
                         if event.isTerminal {
@@ -364,13 +367,13 @@ final class RunController: ObservableObject {
                         // A reply this device could not store keeps the run's
                         // receipt, so the run can be followed again.
                         guard await delegate?.runSaved(device, event: event, attached: attached()) != false else {
-                            delegate?.runEnded()
+                            delegate?.runEnded(threadId: outcome.threadId)
                             continue
                         }
                         device.saved = true
                     }
                     forgetReceipt(outcome.runId)
-                    delegate?.runEnded()
+                    delegate?.runEnded(threadId: outcome.threadId)
                     if case .runError(let failed) = event, failed.error.action == .reload, attached() {
                         pending = nil
                         await delegate?.runGone(threadId: outcome.threadId, applied: false, device: device)
@@ -540,6 +543,18 @@ final class RunController: ObservableObject {
     /// Answers a call of a chat's run that waits for the user's approval.
     func approve(_ answer: Components.Schemas.ApprovalInput) async throws {
         let _: RawJSON = try await account.post(.approve, answer, keyless: true, threadId: answer.threadId)
+    }
+
+    /// Asks the harness to have the account notified once a run ends, in a
+    /// push that carries the tag, and says whether it will be. A run that
+    /// ended, or is ending, as the request arrived needs no notification.
+    func notify(_ input: NotifyInput) async throws -> Bool {
+        do {
+            let _: RawJSON = try await account.post(.notify, input, keyless: true, threadId: input.threadId)
+            return true
+        } catch let error as HarnessError where error.code == HarnessErrorCode.runNotFound || error.code == HarnessErrorCode.runInFlight {
+            return false
+        }
     }
 
     func markCanceled(_ messageIds: [String]) {

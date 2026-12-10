@@ -19,6 +19,7 @@ private enum ConnectorDetailLayout {
 struct ConnectorDetailView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accent) private var accent
     @ObservedObject var store: ConnectorStore
     let connectorId: String
 
@@ -96,7 +97,7 @@ struct ConnectorDetailView: View {
                         run(.enable) { try await store.update(connectorId, enabled: enabled) }
                     }
                 ))
-                .tint(Color.accentPrimary)
+                .tint(accent.controlTrack)
                 .disabled(busy != nil)
                 if isBusy(.enable) {
                     ProgressView()

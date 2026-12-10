@@ -13,15 +13,22 @@ struct AttachmentPreviewBar: View {
     let onRemove: (String) -> Void
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(attachments) { attachment in
-                    AttachmentPreviewChip(
-                        attachment: attachment,
-                        thumbnailBase64: thumbnails[attachment.id],
-                        onRemove: { onRemove(attachment.id) }
-                    )
+        VStack(alignment: .leading, spacing: 4) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(attachments) { attachment in
+                        AttachmentPreviewChip(
+                            attachment: attachment,
+                            thumbnailBase64: thumbnails[attachment.id],
+                            onRemove: { onRemove(attachment.id) }
+                        )
+                    }
                 }
+            }
+            if !attachmentsCanBeSent(attachments) {
+                Text(Constants.Attachments.failedNotice)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.red)
             }
         }
     }

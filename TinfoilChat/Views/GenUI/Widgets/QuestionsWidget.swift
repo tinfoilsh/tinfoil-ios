@@ -49,6 +49,7 @@ private struct QuestionsView: View {
     let args: QuestionSet
     let isDarkMode: Bool
     let answering: GenUIAnswering?
+    @Environment(\.accent) private var accent
 
     private var state: GenUIAnswersState {
         answering?.state ?? GenUIAnswersState()
@@ -111,7 +112,7 @@ private struct QuestionsView: View {
             HStack(alignment: .firstTextBaseline, spacing: QuestionsLayout.indicatorSpacing) {
                 Image(tinfoil: indicator(for: question.selection, selected: selected))
                     .font(.body)
-                    .foregroundColor(selected ? GenUIStyle.accent : GenUIStyle.mutedText(isDarkMode))
+                    .foregroundColor(selected ? accent.highlight : GenUIStyle.mutedText(isDarkMode))
                     .accessibilityHidden(true)
                 Text(option.label)
                     .font(.subheadline)
@@ -123,11 +124,11 @@ private struct QuestionsView: View {
             .padding(.horizontal, QuestionsLayout.optionHorizontalPadding)
             .padding(.vertical, QuestionsLayout.optionVerticalPadding)
             .background(
-                shape.fill(selected ? GenUIStyle.accent.opacity(QuestionsLayout.selectedFillOpacity) : GenUIStyle.subtleBackground(isDarkMode))
+                shape.fill(selected ? accent.highlight.opacity(QuestionsLayout.selectedFillOpacity) : GenUIStyle.subtleBackground(isDarkMode))
             )
             .overlay(
                 shape.stroke(
-                    selected ? GenUIStyle.accent.opacity(QuestionsLayout.selectedBorderOpacity) : GenUIStyle.borderColor(isDarkMode),
+                    selected ? accent.highlight.opacity(QuestionsLayout.selectedBorderOpacity) : GenUIStyle.borderColor(isDarkMode),
                     lineWidth: QuestionsLayout.optionBorderWidth
                 )
             )
@@ -219,10 +220,10 @@ private struct QuestionsView: View {
         Button(action: answering.submit) {
             Text("Submit answers")
                 .font(.subheadline.weight(.semibold))
-                .foregroundColor(isDarkMode ? .black : .white)
+                .foregroundColor(accent.primaryForeground)
                 .padding(.horizontal, QuestionsLayout.submitHorizontalPadding)
                 .padding(.vertical, QuestionsLayout.submitVerticalPadding)
-                .background(Capsule().fill(GenUIStyle.primaryText(isDarkMode)))
+                .background(Capsule().fill(accent.primary))
         }
         .buttonStyle(.plain)
         .disabled(!answering.state.canSubmit)

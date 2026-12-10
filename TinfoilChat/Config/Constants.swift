@@ -60,6 +60,9 @@ enum Constants {
         static let loadingSpinnerSpacing: CGFloat = 24
         static let loadingSpinnerScale: CGFloat = 1.2
         static let actionButtonCornerRadius: CGFloat = 6
+        /// A disabled filled button draws its label in the secondary color on
+        /// the secondary color at this opacity.
+        static let disabledButtonFillOpacity = 0.2
         static let regularWidthInputBottomPadding: CGFloat = 16
         /// The widest the message input grows; on a wider chat it is centered.
         static let composerMaxWidth: CGFloat = 600
@@ -71,6 +74,8 @@ enum Constants {
         static let composerActionSpacing: CGFloat = 4
         static let modelSelectorLayoutPriority: Double = 1
         static let chatTitleActionHitTargetSize: CGFloat = 44
+        /// The sort button in a chat list's header.
+        static let chatListOrderHitTargetSize: CGFloat = 44
 
         /// A user's message bubble, which hugs its text against the
         /// trailing edge of its row.
@@ -146,6 +151,98 @@ enum Constants {
             /// Messages the model reads a summary of instead show faded.
             static let summarizedOpacity = 0.6
         }
+
+        /// A code block of a reply: the code as Textual's GitHub style shows
+        /// it, under a header that names its language and copies it.
+        enum CodeBlock {
+            static let cornerRadius: CGFloat = 6
+            static let padding: CGFloat = 16
+            static let bottomSpacing: CGFloat = 16
+            /// The size of the code and of its header, as a share of the
+            /// size of the text around the block.
+            static let fontScale: CGFloat = 0.85
+            /// The space between lines of code, as a share of their size.
+            static let lineSpacingScale: CGFloat = 0.225
+            static let headerSpacing: CGFloat = 8
+            static let copyIconPadding: CGFloat = 8
+            static let headerForegroundOpacity = 0.5
+            static let headerDividerThickness: CGFloat = 1
+            static let headerDividerOpacity = 0.1
+            static let copyIcon: TinfoilIcon = .copy
+            static let copiedIcon: TinfoilIcon = .checkmark
+            static let copyLabel = "Copy code"
+            static let copiedLabel = "Code copied"
+        }
+
+        /// The picture a code block of SVG code shows in place of its code,
+        /// as the web app shows it.
+        enum SVGPreview {
+            /// The language a code block's fence names for SVG code.
+            static let language = "svg"
+            /// The picture is as wide as the code block and, as on the web,
+            /// no taller than this.
+            static let maxHeight: CGFloat = 400
+            /// Longer code only shows as code: it is read on the main thread
+            /// as the reply is laid out.
+            static let maxSourceBytes = 50_000
+            static let imageCacheCostLimitBytes = 32 * 1024 * 1024
+            static let bytesPerPixel = 4
+            static let showPreviewIcon: TinfoilIcon = .image
+            static let showCodeIcon: TinfoilIcon = .code2
+            static let showPreviewLabel = "Show preview"
+            static let showCodeLabel = "Show code"
+            static let accessibilityLabel = "SVG preview"
+        }
+
+        /// The box that says why a chat could not be opened, where its
+        /// messages would be.
+        enum ChatLoadError {
+            static let maxWidth: CGFloat = 420
+            static let cornerRadius: CGFloat = 16
+            static let padding: CGFloat = 16
+            static let spacing: CGFloat = 12
+        }
+
+        /// The card a reply shows the weather in, as the web app shows it.
+        enum WeatherCard {
+            static let sectionSpacing: CGFloat = 16
+            static let headerSpacing: CGFloat = 4
+            static let headerIconSpacing: CGFloat = 16
+            static let unitSpacing: CGFloat = 2
+            static let sectionLabelTracking: CGFloat = 0.8
+            static let sectionLabelSpacing: CGFloat = 8
+            static let detailSpacing: CGFloat = 8
+            static let detailLabelSpacing: CGFloat = 4
+            static let detailIconSpacing: CGFloat = 6
+            static let detailHorizontalPadding: CGFloat = 12
+            static let detailVerticalPadding: CGFloat = 8
+            /// The narrowest a detail grows before the grid drops a column,
+            /// at the default text size.
+            static let detailMinimumWidth: CGFloat = 130
+            static let hourSpacing: CGFloat = 6
+            static let hourContentSpacing: CGFloat = 6
+            static let hourHorizontalPadding: CGFloat = 8
+            static let hourVerticalPadding: CGFloat = 10
+            static let hourMinimumWidth: CGFloat = 56
+            /// Every hour's symbol takes this height, so the temperatures
+            /// under symbols of different heights line up.
+            static let hourIconHeight: CGFloat = 28
+            static let dayRowSpacing: CGFloat = 8
+            static let dayRowVerticalPadding: CGFloat = 8
+            static let dayStackedSpacing: CGFloat = 2
+            static let dayLabelWidth: CGFloat = 48
+            static let dayIconWidth: CGFloat = 24
+            static let dayPrecipitationWidth: CGFloat = 34
+            static let dayTemperatureWidth: CGFloat = 36
+            static let rangeBarHeight: CGFloat = 6
+            static let rangeBarMinimumWidth: CGFloat = 32
+            static let rangeTrackOpacity = 0.1
+            /// A day whose low and high are equal still shows a sliver of
+            /// its range, as a share of the track.
+            static let minimumRangeFill = 0.04
+            static let dividerOpacity = 0.6
+            static let footerSpacing: CGFloat = 12
+        }
     }
 
     enum Accessibility {
@@ -159,6 +256,8 @@ enum Constants {
         static let compactingChat = "Compacting chat"
         static let chatCompacted = "Chat compacted"
         static let compactionFailed = "Chat could not be compacted"
+        static let messageWaitsForUploads = "Message will send when its files finish uploading"
+        static let heldMessageReturned = "Message not sent. It is back in the message field."
 
         /// Name of the VoiceOver custom rotor used to jump between messages
         /// in the conversation pane.
@@ -192,6 +291,9 @@ enum Constants {
         /// Thinking/reasoning chunks larger than this are hard-split so no
         /// single Text view forces an unbounded CoreText layout pass.
         static let maxThinkingChunkCharacters = 8_000
+        /// How much smaller than the text around it Textual's GitHub style
+        /// sets inline code, which a reply set in a bundled font repeats.
+        static let inlineCodeFontScale: CGFloat = 0.85
     }
 
     enum Observability {
@@ -233,6 +335,11 @@ enum Constants {
         /// markdown each time, which stalls scrolling; 100 ms is not perceived
         /// as a delay.
         static let uiUpdateInterval: TimeInterval = 0.1
+        /// How long each character of a streaming reply takes to fade in. The
+        /// characters of one redraw start fading in one after another over
+        /// `uiUpdateInterval`, so the reply flows in rather than jumping a
+        /// redraw at a time.
+        static let textFadeDuration: TimeInterval = 0.3
         /// A reply's first text ticks a light haptic a few times, spaced out.
         static let hapticTicks = 5
         static let hapticInterval: TimeInterval = 0.1
@@ -271,6 +378,9 @@ enum Constants {
         static let averageCharacterWidth: CGFloat = 7.2
         /// Approximate height of one wrapped line of body text.
         static let lineHeight: CGFloat = 20
+        /// Text whose width in a chat font, against its width in the system
+        /// font, says how much wider than the system font that font runs.
+        static let widthSample = "The quick brown fox jumps over the lazy dog"
         /// Vertical padding and chrome around a message's text.
         static let verticalChrome: CGFloat = 56
         /// Extra height for a collapsed reasoning/thoughts pill.
@@ -278,6 +388,13 @@ enum Constants {
         /// Extra height for a collapsed compaction marker above or under a
         /// message.
         static let compactionHeight: CGFloat = 36
+        /// Approximate height of one wrapped line of the quote above a
+        /// message, and of the control under a long quote that opens it.
+        static let quoteLineHeight: CGFloat = 20
+        /// Horizontal space the quote's icon takes beside its text.
+        static let quoteHorizontalChrome: CGFloat = 18
+        /// Vertical space between a quote and what its message shows next.
+        static let quoteVerticalChrome: CGFloat = 4
         /// Approximate height contributed by each image attachment.
         static let attachmentHeight: CGFloat = 220
         /// Smallest estimate we ever return for a populated row.
@@ -291,7 +408,21 @@ enum Constants {
 
         enum SessionToken {
             static let chatPath = "/api/chat/token"
+            /// Names the organization whose workspace a chat token is minted
+            /// for.
+            static let workspaceQuery = "org_id"
             static let retryAfterHeader = "Retry-After"
+            /// Asks for chat access paid with API credits past the hourly
+            /// limit, which the user allowed. A chat token minted so says
+            /// it is billed to them.
+            static let billingQuery = "billing"
+            static let creditsBilling = "credits"
+        }
+
+        /// The organizations whose Tinfoil Chat workspace the user holds a
+        /// seat in.
+        enum Workspaces {
+            static let path = "/api/chat/workspaces"
         }
 
         enum ErrorCode {
@@ -394,6 +525,39 @@ enum Constants {
             static let unavailableStatus = 503
             static let serverErrorStatus = 500
             static let accountProvisioningCode = "ACCOUNT_PROVISIONING"
+            /// Where an organization's workspace keeps the chat token last
+            /// minted for it, by the workspace's account.
+            static let workspaceTokenKeyPrefix = "tinfoil-harness-workspace-chat-token-"
+        }
+    }
+
+    /// The Tinfoil Chat workspaces organizations give the user seats in.
+    enum Workspaces {
+        /// An organization's id as a workspace names it, as the chat service
+        /// checks it: the prefix, then from one to the most ASCII letters
+        /// and digits.
+        static let organizationIdPrefix = "org_"
+        static let organizationIdMaxCharacters = 60
+        /// Joins a name the personal workspace keeps its data under to the
+        /// organization whose workspace keeps its own data under the result.
+        static let storageSeparator = "~"
+        static let personalName = "Personal"
+        static let switcherSpacing: CGFloat = 8
+
+        /// The choice of workspace offered once, on the first sign-in with a
+        /// seat in an organization's workspace.
+        enum Choice {
+            static let title = "Choose a workspace"
+            static let subtitle = "You can switch workspaces later in Settings."
+            static let organizationSubtitle = "Organization workspace"
+            static let personalSubtitle = "Personal workspace"
+            static let iconSize: CGFloat = 40
+            static let iconCornerRadius: CGFloat = 10
+            static let personalIconOpacity = 0.15
+            static let cardCornerRadius: CGFloat = 20
+            static let rowSpacing: CGFloat = 14
+            static let headerSpacing: CGFloat = 8
+            static let sectionSpacing: CGFloat = 24
         }
     }
 
@@ -484,21 +648,70 @@ enum Constants {
     }
 
     enum PromptLibrary {
+        static let title = "Prompt library"
         /// Maximum number of prompt presets a user can pin as favorites.
         static let maxFavorites = 3
-        /// Number of prompt suggestions shown on the welcome screen.
-        static let homeSuggestionCount = 3
-        /// The suggestions and "More" sit in this many columns where the
-        /// window is tall enough for more than one row of them.
-        static let homeSuggestionColumnCount = 2
         /// Label for an unset per-preset model or web search override, shown
         /// in the editor pickers and the detail view.
         static let noOverrideLabel = "No override set"
     }
 
+    /// The questions the welcome screen suggests asking, and the button
+    /// beside them that opens the prompt library.
+    enum SuggestedQuestions {
+        /// How many of the questions a new chat shows.
+        static let shownCount = 3
+        static let askHint = "Sends this question"
+        static let promptsIcon: TinfoilIcon = .tools
+        /// The width each question's symbol sits in at the default text
+        /// size, so the questions beside them line up.
+        static let symbolWidth: CGFloat = 20
+        static let horizontalPadding: CGFloat = 12
+    }
+
     enum ChatFavorites {
         /// The most chats a user can pin to favorites.
         static let maxChats = 50
+    }
+
+    /// The open chat's title in the top bar, and the prompt it opens to
+    /// rename the chat.
+    enum ChatTitle {
+        static let renameHint = "Renames the chat"
+        static let renamePromptTitle = "Rename Chat"
+        static let renameFieldPlaceholder = "Chat Title"
+        static let renameSaveLabel = "Save"
+        /// The action on a chat's row that opens the rename prompt.
+        static let renameActionLabel = "Rename"
+        /// The most Unicode scalars a title holds, as the harness keeps it;
+        /// it refuses a rename past them.
+        static let maxLength = 256
+    }
+
+    /// The sidebar a sideways drag opens or closes, over the chat or beside
+    /// it.
+    enum Sidebar {
+        /// Once the finger lifts, the sidebar settles open when it would
+        /// coast further open than this share of the way.
+        static let settleOpenFraction: CGFloat = 0.5
+        /// While a drag moves the sidebar, the toolbar shows it open once
+        /// it is this share of the way past halfway, and closed again once
+        /// it is this share short of it, so a finger lingering near halfway
+        /// does not switch the toolbar back and forth.
+        static let toolbarSwitchMargin: CGFloat = 0.1
+        /// The sidebar coasts as a scroll view does at its normal pace,
+        /// keeping this share of its speed each millisecond.
+        static let coastDecelerationRate: CGFloat = 0.998
+        static let millisecondsPerSecond: CGFloat = 1_000
+        /// A finger held still this long before lifting counts as still,
+        /// however fast it last moved.
+        static let restSeconds: CFTimeInterval = 0.1
+        /// The spring the sidebar settles with once the finger lifts. It
+        /// never bounces, which suits Reduce Motion too.
+        static let settleDuration: TimeInterval = 0.35
+        /// Content no more than this much wider than its scroll view, as
+        /// rounding can leave it, does not scroll sideways.
+        static let scrollableOverflowTolerance: CGFloat = 1
     }
 
     enum AddToChatSheet {
@@ -578,6 +791,20 @@ enum Constants {
         static let concealedLabel = "Hidden"
         static let concealedAccessibilityLabel = "Hidden while the screen is recorded or shared"
         static let concealedLabelMinimumScale: CGFloat = 0.5
+    }
+
+    enum AccentPicker {
+        static let label = "Accent Color"
+        static let detail = "Choose the color of buttons, selections and highlights"
+        /// The space between the setting's description and its swatches.
+        static let rowSpacing: CGFloat = 10
+        static let swatchSize: CGFloat = 28
+        static let swatchSpacing: CGFloat = 6
+        static let hitTargetSize: CGFloat = 44
+        static let checkmarkSize: CGFloat = 14
+        /// The gap between a chosen swatch and the ring around it.
+        static let ringGap: CGFloat = 3
+        static let ringWidth: CGFloat = 2
     }
 
     enum CloudSync {
@@ -715,6 +942,39 @@ enum Constants {
         static let actionIconSize: CGFloat = 16
     }
 
+    /// The offer above the composer to notify the user once a reply that
+    /// streams for a while is ready, and the push notifications it sets up.
+    /// Mirrors the web app's StreamNotifyBanner.
+    enum ReplyNotifications {
+        /// Where the control plane keeps the devices it notifies for an
+        /// account.
+        static let devicesURL = URL(string: "\(API.baseURL)/api/notifications/devices")!
+        static let requestTimeoutSeconds: TimeInterval = 30
+        /// How long signing out waits for the control plane to forget this
+        /// device before it goes on without it.
+        static let unregisterTimeoutSeconds: TimeInterval = 5
+        /// How long a reply streams before the offer shows.
+        static let offerDelaySeconds: TimeInterval = 5
+        /// How long the offer says it will notify, or could not, before it
+        /// goes.
+        static let answerShownSeconds: TimeInterval = 4
+        /// How long a notification's tag opens its chat. One tapped later
+        /// opens the app.
+        static let tagRetentionSeconds: TimeInterval = 7 * 24 * 60 * 60
+        /// What a reply notification's push names itself, and its tag.
+        static let typeKey = "type"
+        static let replyReadyType = "reply-ready"
+        static let tagKey = "tag"
+        static let offerMessage = "Want to be notified when the reply is ready?"
+        static let confirmedMessage = "You'll be notified when the reply is ready."
+        static let offerAlwaysMessage = "You'll be notified when the reply is ready. Would you like to always be notified?"
+        static let failedMessage = "Notifications couldn't be enabled on this device."
+        static let notifyLabel = "Notify"
+        static let notifyAlwaysLabel = "Notify always"
+        static let enablingLabel = "Enabling…"
+        static let dismissLabel = "Dismiss"
+    }
+
     enum WebApp {
         /// Chat export lives on the web app's cloud-sync settings tab.
         static let exportChatsURL = URL(string: "https://chat.tinfoil.sh/#settings/cloud-sync")!
@@ -759,6 +1019,10 @@ enum Constants {
             static let thinkingEnabled = "tinfoil-settings-thinking-enabled"
             static let cloudSyncEnabled = "tinfoil-settings-cloud-sync-enabled"
             static let cloudSyncActiveTab = "tinfoil-settings-cloud-sync-active-tab"
+            /// The order every chat list on this device shows its chats in.
+            static let chatListOrder = "tinfoil-settings-chat-list-order"
+            /// The size the conversation's text is set in on this device.
+            static let chatTextSize = "tinfoil-settings-chat-text-size"
             static let localOnlyModeEnabled = "tinfoil-settings-local-only-mode-enabled"
             static let hasLaunchedBefore = "tinfoil-settings-has-launched-before"
             static let hasSeenPasskeyIntro = "tinfoil-settings-has-seen-passkey-intro"
@@ -790,6 +1054,33 @@ enum Constants {
             static let passkeyEnclaveKeyId = "tinfoil-secret-passkey-enclave-key-id"
             static let passkeyEnclaveCredentialId = "tinfoil-secret-passkey-enclave-credential-id"
             static let passkeyRecoveryDismissedKeyId = "tinfoil-secret-passkey-recovery-dismissed-key-id"
+            /// The passkeys each key is wrapped under, by the account whose
+            /// key it is.
+            static let knownPasskeyCredentialIdsPrefix = "tinfoil-secret-passkey-credential-ids-"
+        }
+
+        // MARK: - Workspaces
+        enum Workspace {
+            /// The workspace last open, by user.
+            static let selectedPrefix = "tinfoil-workspace-selected-"
+            /// Every organization's workspace opened on this device, by user,
+            /// whose data signing out removes.
+            static let openedPrefix = "tinfoil-workspace-opened-"
+            /// Whether the user chose a workspace on this device, by user.
+            static let chosenPrefix = "tinfoil-workspace-chosen-"
+        }
+
+        // MARK: - Reply notifications
+        enum ReplyNotifications {
+            /// The chat each reply notification opens, by the tag its push
+            /// carries.
+            static let tags = "tinfoil-reply-notifications-tags"
+            /// The FCM token this device registered with the control plane,
+            /// and the account it registered it for.
+            static let registeredDevice = "tinfoil-reply-notifications-device"
+            /// Whether Firebase holds a registration token of this device, and
+            /// whether that token is still to be deleted.
+            static let tokenState = "tinfoil-reply-notifications-token-state"
         }
 
         // MARK: - One-shot migration flags
@@ -810,9 +1101,26 @@ enum Constants {
     }
 
     enum RateLimit {
+        /// The window of a subscriber's rolling usage limit, as its copy
+        /// names it: "3-hour limit reached".
+        static let usageWindow = "3-hour"
         static let warningThreshold = 3
         static let checkAgainLabel = "Check again"
         static let checkingLabel = "Checking…"
+
+        /// Chat paid with the workspace owner's API credits past the hourly
+        /// limit. The app offers no way to buy them.
+        enum Credits {
+            static let useLabel = "Use API credits"
+            static let consentTitle = "Keep chatting with API credits?"
+            static let declineLabel = "Not now"
+            static let spendLimitNotice = "Your API spend limit has been reached."
+            static let failureTitle = "Couldn't Use API Credits"
+            /// Who the API credits are charged to, in the confirmation.
+            static let personalPayer = "your"
+            static let unnamedOrganizationPayer = "the organization's"
+            static let balanceCurrencyCode = "USD"
+        }
     }
 
     enum MessageQueue {
@@ -822,6 +1130,33 @@ enum Constants {
         static let previewMaxLength = 240
         static let previewLineLimit = 2
         static let imageThumbnailSize: CGFloat = 48
+        /// What a message sent while its files were still uploading says
+        /// while it waits for them.
+        static let waitingForUploadsLabel = "Sends when uploads finish"
+        static let uploadingAttachmentLabel = "Uploading"
+        /// Between a message that came back to the composer unsent and what
+        /// the user typed after it.
+        static let returnedDraftSeparator = "\n\n"
+    }
+
+    enum Quote {
+        /// The fewest characters a selection holds to be quoted; mirrors the
+        /// webapp's MIN_SELECTION_LENGTH.
+        static let minSelectionLength = 2
+        /// Longest quote shown whole; a longer one shows this much of its
+        /// start. Mirrors the webapp's QUOTE_PREVIEW_MAX_LENGTH.
+        static let previewMaxLength = 240
+        /// The lines the quote above the composer shows at most.
+        static let previewLineLimit = 3
+        static let actionLabel = "Quote"
+        /// What a queued message holding only a quote is called; mirrors the
+        /// webapp's queue.
+        static let queuedLabel = "Quoted reply"
+        static let icon: TinfoilIcon = .quote
+        static let showMoreLabel = "Show more"
+        static let showLessLabel = "Show less"
+        /// The row a message's quote is, among those its row opens.
+        static let expansionRowId = "quote"
     }
 
     enum Attachments {
@@ -836,6 +1171,8 @@ enum Constants {
         static let messageThumbnailColumns: Int = 3
         static let supportedDocumentExtensions = SharedImportConfiguration.supportedDocumentExtensions
         static let defaultImageMimeType = "image/jpeg"
+        /// Why the composer will not send while it holds a file that failed.
+        static let failedNotice = "Remove failed files to send your message"
     }
 
     /// Tiles that stand in for a file: an image thumbnail, a miniature

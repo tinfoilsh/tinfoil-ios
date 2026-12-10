@@ -1,0 +1,89 @@
+name: Unit tests
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  unit-tests:
+    name: Unit tests
+    runs-on: xcode-27
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      XCODE_VERSION: "27.2"
+      PROJECT: TinfoilChat.xcodeproj
+      SCHEME: TinfoilChat
+      TEST_TARGET: TinfoilChatTests
+      SIMULATOR_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
+      DERIVED_DATA_PATH: ${{ github.workspace }}/DerivedData
+      RESULT_BUNDLE_PATH: ${{ github.workspace }}/TestResults.xcresult
+      NSUnbufferedIO: "YES"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select --switch "/Applications/Xcode_${XCODE_VERSION}.app"
+          xcodebuild -version
+
+      - name: Resolve Swift packages
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -derivedDataPath "$DERIVED_DATA_PATH" \
+            -onlyUsePackageVersionsFromResolvedFile
+
+      - name: Build for testing
+        run: |
+          xcodebuild build-for-testing \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -destination "$SIMULATOR_DESTINATION" \
+            -derivedDataPath "$DERIVED_DATA_PATH" \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -only-testing:"$TEST_TARGET" \
+            | xcbeautify --renderer github-actions
+
+      # Most suites run on the main actor, so on this small runner a test run
+      # alongside all the others spends most of its time limit waiting for it.
+      - name: Run unit tests
+        id: unit-tests
+        run: |
+          xcodebuild test-without-building \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -destination "$SIMULATOR_DESTINATION" \
+            -derivedDataPath "$DERIVED_DATA_PATH" \
+            -resultBundlePath "$RESULT_BUNDLE_PATH" \
+            -only-testing:"$TEST_TARGET" \
+            -parallel-testing-enabled NO \
+            | xcbeautify --renderer github-actions
+
+      - name: Show why tests failed
+        if: failure() && steps.unit-tests.outcome == 'failure'
+        run: |
+          xcrun xcresulttool get test-results summary --path "$RESULT_BUNDLE_PATH" \
+            | jq -r '.testFailures[] | "\(.testIdentifierString): \(.failureText)"'
+
+      - name: Upload test results
+        if: failure() && steps.unit-tests.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results
+          path: ${{ env.RESULT_BUNDLE_PATH }}

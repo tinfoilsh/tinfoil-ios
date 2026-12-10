@@ -27,6 +27,7 @@ enum ChatViewMapping {
         }
         message.attachments = wire.attachments?.map(attachment) ?? []
         message.answers = wire.answers ?? []
+        message.quote = wire.quote
         message.isResearch = wire.research != nil
         guard role == .assistant else { return message }
 
@@ -218,10 +219,13 @@ enum ChatViewMapping {
     }
 
     static func attachment(_ view: Components.Schemas.AttachmentView) -> Attachment {
-        attachment(
+        var mapped = attachment(
             id: view.id, kind: view.kind, fileName: view.fileName, mimeType: view.mimeType, size: view.size,
             thumbnail: view.thumbnail, textContent: view.textContent, description: view.description
         )
+        mapped.hasOriginalFile = view.hasOriginal == true
+        mapped.originalFileName = view.originalFileName
+        return mapped
     }
 
     /// An upload also carries the copy of an image the chat sends models.
@@ -262,14 +266,22 @@ enum ChatViewMapping {
         }
     }
 
+    /// A queued turn as the queue shows it, with the text it quotes.
+    static func queuedMessage(_ item: QueueItem) -> QueuedMessage {
+        QueuedMessage(id: item.queueId, text: item.content ?? "", quote: item.quote, attachments: queuedAttachments(item))
+    }
+
     /// A chat waiting for its generated title shows the default one.
     static func title(_ summary: ThreadSummary) -> String {
         summary.titleState.value1 == .placeholder && summary.title == Constants.Harness.placeholderTitle ? Chat.defaultTitle : summary.title
     }
 
     /// A chat as the view shows it, from its summary and the messages shown.
+    /// A chat that says nothing of its creation was created as long ago as
+    /// its latest activity, so a list does not show it as new.
     static func chat(_ summary: ThreadSummary, messages: [Message] = [], local: Bool, temporary: Bool = false, presetId: String? = nil) -> Chat {
-        var chat = Chat(id: summary.id, title: title(summary), messages: messages, createdAt: summary.createdAt.flatMap(ChatAccessCache.date(of:)) ?? Date())
+        let createdAt = summary.createdAt.flatMap(ChatAccessCache.date(of:)) ?? ChatAccessCache.date(of: summary.activityAt) ?? Date()
+        var chat = Chat(id: summary.id, title: title(summary), messages: messages, createdAt: createdAt)
         // A title state this client does not know shows its title as it is.
         switch summary.titleState.value1 {
         case .placeholder: chat.titleState = .placeholder

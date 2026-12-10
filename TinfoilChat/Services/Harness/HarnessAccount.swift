@@ -16,7 +16,12 @@ typealias ProfileFields = [String: Any]
 final class HarnessAccount: ObservableObject {
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TinfoilChat", category: "Harness")
 
+    /// Who this device keeps the account's data for: the signed-in user, or
+    /// in an organization's workspace, the user in that workspace.
     let userId: String?
+    /// The organization whose workspace the account is, or nil for the
+    /// user's personal one.
+    let workspace: String?
     let client: HarnessClient
     let credentials: HarnessCredentialProvider
     /// The held content key, or nil when none is held. Throws when the key
@@ -39,6 +44,10 @@ final class HarnessAccount: ObservableObject {
     @Published private(set) var error: String?
     /// The account's quota as the session and its runs last reported it.
     @Published private(set) var rateLimit: HarnessRateLimit?
+    /// Paying for chat with API credits past the hourly limit, as the
+    /// account's chat access last said of it; nil while it says nothing,
+    /// as under the limit or where the control plane offers no credits.
+    @Published private(set) var credits: ChatCredits?
     /// What the harness holds of the account's chats, projects and
     /// connectors, as a revision that changes when another device changes
     /// them. A harness that keeps no connectors names no revision of them.
@@ -78,6 +87,7 @@ final class HarnessAccount: ObservableObject {
 
     init(
         userId: String?,
+        workspace: String? = nil,
         client: HarnessClient,
         credentials: HarnessCredentialProvider,
         keyBytes: @escaping @MainActor () throws -> Data?,
@@ -85,6 +95,7 @@ final class HarnessAccount: ObservableObject {
         cloudSync: Bool
     ) {
         self.userId = userId
+        self.workspace = workspace
         self.client = client
         self.credentials = credentials
         self.keyBytes = keyBytes
@@ -182,23 +193,42 @@ final class HarnessAccount: ObservableObject {
         guard !disposed, keyless || generation == keyGeneration else { throw CancellationError() }
     }
 
+    /// An organization's workspace asks nothing about its data before the
+    /// harness opened a session naming the workspace, so the data of an
+    /// account the harness serves instead is never shown or changed.
+    private func confirmWorkspace(before route: HarnessRoute) async throws {
+        guard workspace != nil, route != .session, session == nil else { return }
+        _ = try await loadedSession()
+    }
+
+    /// A session serves the account when it names the account's workspace,
+    /// and none for the personal one.
+    private func confirmServes(_ session: HarnessSession) throws {
+        guard session.user.org == workspace else {
+            throw HarnessError(code: HarnessErrorCode.workspaceMismatch, message: "The chat service did not open this workspace.", action: .stop)
+        }
+    }
+
     func post<T: Decodable>(_ route: HarnessRoute, _ body: some Encodable = EmptyBody(), keyless: Bool = false, threadId: String? = nil) async throws -> T {
+        try await confirmWorkspace(before: route)
         let generation = keyGeneration
         let result: T = try await client.post(route, try keyed(body, keyless: keyless), threadId: threadId)
         try guardKey(generation, keyless: keyless)
         return result
     }
 
-    func upload<T: Decodable>(_ route: HarnessRoute, file: Data, fileName: String, mimeType: String, fields: [String: String] = [:], keyless: Bool = false) async throws -> T {
+    func upload<T: Decodable>(_ route: HarnessRoute, file: Data, fileName: String, mimeType: String, fields: [String: String] = [:], keyless: Bool = false, original: MultipartForm.Original? = nil) async throws -> T {
+        try await confirmWorkspace(before: route)
         let generation = keyGeneration
         var fields = fields
         if !keyless, let key = try key() { fields["key"] = key }
-        let result: T = try await client.upload(route, file: file, fileName: fileName, mimeType: mimeType, fields: fields)
+        let result: T = try await client.upload(route, file: file, fileName: fileName, mimeType: mimeType, fields: fields, original: original)
         try guardKey(generation, keyless: keyless)
         return result
     }
 
     func download(_ route: HarnessRoute, _ body: some Encodable, keyless: Bool = false) async throws -> Data {
+        try await confirmWorkspace(before: route)
         let generation = keyGeneration
         let data = try await client.download(route, try keyed(body, keyless: keyless))
         try guardKey(generation, keyless: keyless)
@@ -207,6 +237,7 @@ final class HarnessAccount: ObservableObject {
 
     /// A request whose answer streams, such as speech.
     func stream(_ route: HarnessRoute, _ body: some Encodable, keyless: Bool = false) async throws -> HarnessResponse {
+        try await confirmWorkspace(before: route)
         let generation = keyGeneration
         let response = try await client.stream(route, try keyed(body, keyless: keyless))
         try guardKey(generation, keyless: keyless)
@@ -217,6 +248,7 @@ final class HarnessAccount: ObservableObject {
     /// chat is stored.
     func events(_ route: HarnessRoute, _ body: some Encodable, threadId: String? = nil, lastEventId: Int? = nil) async throws -> AsyncThrowingStream<Frame, Error> {
         guard !disposed else { throw CancellationError() }
+        try await confirmWorkspace(before: route)
         return try await client.events(route, body, threadId: threadId, lastEventId: lastEventId)
     }
 
@@ -254,6 +286,31 @@ final class HarnessAccount: ObservableObject {
         rateLimit = limit
     }
 
+    // MARK: - API credits
+
+    func reportCredits(_ credits: ChatCredits?) {
+        guard !disposed, credits != self.credits else { return }
+        self.credits = credits
+    }
+
+    /// The user allowed API credits to pay for chat until the hourly limit
+    /// resets, on this device and in this workspace.
+    func useCredits() async throws {
+        guard !disposed else { throw CancellationError() }
+        try await credentials.allowCredits()
+    }
+
+    /// A run that ended at the hourly limit has the account's chat access
+    /// minted again, which says whether API credits can pay past it. One
+    /// whose API credits ran out ends the consent to them first.
+    func noteQuotaExhausted(_ error: HarnessErrorBody) {
+        guard !disposed, userId != nil, error.code == HarnessErrorCode.quotaExhausted,
+              error.kind == HarnessQuotaKind.hourly || error.kind == HarnessQuotaKind.credits else { return }
+        let credentials = credentials
+        let creditsRanOut = error.kind == HarnessQuotaKind.credits
+        Task { await credentials.renewChatAccess(creditsRanOut: creditsRanOut) }
+    }
+
     // MARK: - Session
 
     /// Opens the app: the session, and the settings of the storage mode.
@@ -262,6 +319,7 @@ final class HarnessAccount: ObservableObject {
         if renew { await credentials.resetChatAccess() }
         let session: HarnessSession = try await post(.session, keyless: true)
         guard !disposed else { throw CancellationError() }
+        try confirmServes(session)
         self.session = session
         settings.keptModels = session.models
         error = nil
@@ -276,6 +334,7 @@ final class HarnessAccount: ObservableObject {
         if let session { return session }
         let loaded: HarnessSession = try await post(.session, keyless: true)
         guard !disposed else { throw CancellationError() }
+        try confirmServes(loaded)
         if session == nil {
             session = loaded
             settings.keptModels = loaded.models
@@ -593,6 +652,14 @@ final class HarnessAccount: ObservableObject {
     static func noteAuthenticationRequired(_ cause: Error) {
         guard let error = cause as? HarnessError, error.action == .reauthenticate else { return }
         NotificationCenter.default.post(name: .chatAuthenticationRequired, object: nil)
+    }
+
+    /// A run the workspace's seat was refused for ends with the refusal,
+    /// which leaves the workspace as a refused request does.
+    func noteSeatRequired(_ error: HarnessErrorBody) {
+        guard workspace != nil, error.code == HarnessErrorCode.seatRequired else { return }
+        let client = client
+        Task { await client.noteRunRefusal(error) }
     }
 }
 

@@ -15,6 +15,7 @@ struct EncryptionKeyInputView: View {
     var description: String = "Your encryption key secures all your chat data. You can enter it manually or scan the QR code from your other device."
     var submitLabel: String = "Import Key"
     let onKeyImported: ((String) async -> String?)?
+    @Environment(\.accent) private var accent
     
     @State private var keyInput: String = ""
     @State private var keyError: String? = nil
@@ -85,7 +86,7 @@ struct EncryptionKeyInputView: View {
                                 RoundedRectangle(cornerRadius: 12)
                                     .strokeBorder(
                                         keyError != nil ? Color.red.opacity(0.5) : 
-                                        isKeyFieldFocused ? Color.accentPrimary : Color.clear,
+                                        isKeyFieldFocused ? accent.highlight : Color.clear,
                                         lineWidth: 1
                                     )
                             )
@@ -143,10 +144,10 @@ struct EncryptionKeyInputView: View {
                                 Text("Scan QR Code")
                                     .fontWeight(.medium)
                             }
-                            .foregroundColor(.white)
+                            .foregroundColor(accent.primaryForeground)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 16)
-                            .background(Color.accentPrimary)
+                            .background(accent.primary)
                             .cornerRadius(12)
                         }
                     }
@@ -161,19 +162,19 @@ struct EncryptionKeyInputView: View {
                             if isImporting {
                                 ProgressView()
                                     .progressViewStyle(.circular)
-                                    .tint(.white)
+                                    .tint(accent.primaryForeground)
                             } else {
                                 Text(submitLabel)
                             }
                         }
                             .fontWeight(.semibold)
-                            .foregroundColor(.white)
+                            .foregroundColor(keyInput.isEmpty || keyError != nil ? .secondary : accent.primaryForeground)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 16)
                             .background(
                                 RoundedRectangle(cornerRadius: 12)
-                                    .fill(keyInput.isEmpty || keyError != nil ? 
-                                          Color.gray.opacity(0.5) : Color.accentPrimary)
+                                    .fill(keyInput.isEmpty || keyError != nil ?
+                                          Color.secondary.opacity(Constants.UI.disabledButtonFillOpacity) : accent.primary)
                             )
                     }
                     .disabled(keyInput.isEmpty || keyError != nil || isImporting)

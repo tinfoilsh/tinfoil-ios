@@ -12,6 +12,9 @@ import RevenueCat
 
 import UIKit
 import ClerkKit
+import FirebaseCore
+import FirebaseMessaging
+import UserNotifications
 
 @main
 struct TinfoilChatApp: App {
@@ -19,6 +22,7 @@ struct TinfoilChatApp: App {
     @State private var clerk: Clerk
     @StateObject private var appConfig = AppConfig.shared
     @StateObject private var authManager = AuthManager()
+    @ObservedObject private var profileManager = ProfileManager.shared
     @State private var isReplayingOnboarding = false
 
     init() {
@@ -114,6 +118,7 @@ struct TinfoilChatApp: App {
                     LoadingScreen()
                 }
             }
+            .environment(\.accent, profileManager.accent)
         }
     }
 }
@@ -162,6 +167,11 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         } catch {
             SentrySDK.capture(error: error)
         }
+        do {
+            try ExportedFile.removeAll()
+        } catch {
+            SentrySDK.capture(error: error)
+        }
 
         Task.detached(priority: .utility) {
             for error in ManagedFileStore.shared.sweepOnStartup() {
@@ -173,7 +183,27 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         // Must be set after SentrySDK.start which installs its own signal handlers.
         signal(SIGPIPE, SIG_IGN)
 
+        FirebasePush.shared.resumeRevocation()
+        // Set before launching ends, so a notification tapped to launch the
+        // app reaches it.
+        UNUserNotificationCenter.current().delegate = self
+
         return true
+    }
+
+    // MARK: Remote notifications
+
+    // Firebase does not swizzle the app delegate, so it is given the
+    // device's APNs token here.
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        if FirebaseApp.app() != nil {
+            Messaging.messaging().apnsToken = deviceToken
+        }
+        FirebasePush.shared.apnsRegistered()
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        FirebasePush.shared.apnsRegistrationFailed(error)
     }
 
     // MARK: UISceneSession Lifecycle
@@ -187,6 +217,26 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didDiscardSceneSessions sceneSessions: Set<UISceneSession>) {
         // Called when the user discards a scene session
+    }
+}
+
+// MARK: - Notifications
+// UIKit calls these on the main thread and requires its completion handlers
+// to be called there too, which the async forms of these methods do not do.
+extension AppDelegate: @preconcurrency UNUserNotificationCenterDelegate {
+    // A reply's notification shows while the app is open too, over its own
+    // chat as well.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list, .sound])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        defer { completionHandler() }
+        let push = response.notification.request.content.userInfo
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              push[Constants.ReplyNotifications.typeKey] as? String == Constants.ReplyNotifications.replyReadyType,
+              let tag = push[Constants.ReplyNotifications.tagKey] as? String else { return }
+        AppIntentCoordinator.shared.openReplyChat(tag: tag)
     }
 }
 

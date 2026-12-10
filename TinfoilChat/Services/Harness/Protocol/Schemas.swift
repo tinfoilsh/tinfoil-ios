@@ -170,7 +170,7 @@ extension Components {
             internal var message: Swift.String
             /// - Remark: Generated from `#/components/schemas/ErrorBody/action`.
             internal var action: Components.Schemas.ErrorAction
-            /// For QUOTA_EXHAUSTED, the kind of quota: free_daily or hourly.
+            /// For QUOTA_EXHAUSTED, the kind of quota: free_daily, hourly, or credits for a chat paid with API credits that can no longer pay.
             ///
             /// - Remark: Generated from `#/components/schemas/ErrorBody/kind`.
             internal var kind: Swift.String?
@@ -200,7 +200,7 @@ extension Components {
             ///   - code:
             ///   - message: A description for logs and developers, in English. Clients choose what to show from the code and action.
             ///   - action:
-            ///   - kind: For QUOTA_EXHAUSTED, the kind of quota: free_daily or hourly.
+            ///   - kind: For QUOTA_EXHAUSTED, the kind of quota: free_daily, hourly, or credits for a chat paid with API credits that can no longer pay.
             ///   - retryAfter: Seconds to wait before retrying.
             ///   - resetsAt:
             ///   - status: The status a downstream service answered with.
@@ -370,7 +370,9 @@ extension Components {
                 case runLogFull = "RUN_LOG_FULL"
                 case runNotFound = "RUN_NOT_FOUND"
                 case searchIndexFailed = "SEARCH_INDEX_FAILED"
+                case seatRequired = "SEAT_REQUIRED"
                 case serviceBusy = "SERVICE_BUSY"
+                case subscriptionRequired = "SUBSCRIPTION_REQUIRED"
                 case syncOutcomeUnknown = "SYNC_OUTCOME_UNKNOWN"
                 case tempSpaceBusy = "TEMP_SPACE_BUSY"
                 case threadExists = "THREAD_EXISTS"
@@ -468,21 +470,29 @@ extension Components {
                 internal var id: Swift.String
                 /// - Remark: Generated from `#/components/schemas/Session/user/anonymous`.
                 internal var anonymous: Swift.Bool
+                /// The organization whose workspace the session serves, as X-Tinfoil-Workspace named it. Absent in the personal workspace.
+                ///
+                /// - Remark: Generated from `#/components/schemas/Session/user/org`.
+                internal var org: Swift.String?
                 /// Creates a new `UserPayload`.
                 ///
                 /// - Parameters:
                 ///   - id: Empty for a signed-out caller.
                 ///   - anonymous:
+                ///   - org: The organization whose workspace the session serves, as X-Tinfoil-Workspace named it. Absent in the personal workspace.
                 internal init(
                     id: Swift.String,
-                    anonymous: Swift.Bool
+                    anonymous: Swift.Bool,
+                    org: Swift.String? = nil
                 ) {
                     self.id = id
                     self.anonymous = anonymous
+                    self.org = org
                 }
                 internal enum CodingKeys: String, CodingKey {
                     case id
                     case anonymous
+                    case org
                 }
             }
             /// - Remark: Generated from `#/components/schemas/Session/user`.
@@ -563,7 +573,7 @@ extension Components {
             internal var composer: Components.Schemas.Composer
             /// - Remark: Generated from `#/components/schemas/Session/presets`.
             internal var presets: [Components.Schemas.Preset]
-            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. connectors is true while this caller may connect servers, whose tools a stored chat's replies call.
+            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. connectors is true while this caller may connect servers, whose tools a stored chat's replies call.
             ///
             /// - Remark: Generated from `#/components/schemas/Session/features`.
             internal struct FeaturesPayload: Codable, Hashable, Sendable {
@@ -583,7 +593,7 @@ extension Components {
                     try encoder.encodeAdditionalProperties(additionalProperties)
                 }
             }
-            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. connectors is true while this caller may connect servers, whose tools a stored chat's replies call.
+            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. connectors is true while this caller may connect servers, whose tools a stored chat's replies call.
             ///
             /// - Remark: Generated from `#/components/schemas/Session/features`.
             internal var features: Components.Schemas.Session.FeaturesPayload
@@ -600,7 +610,7 @@ extension Components {
             ///   - profileDefaults:
             ///   - composer:
             ///   - presets:
-            ///   - features: Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. connectors is true while this caller may connect servers, whose tools a stored chat's replies call.
+            ///   - features: Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. connectors is true while this caller may connect servers, whose tools a stored chat's replies call.
             internal init(
                 _protocol: Components.Schemas.Session._ProtocolPayload,
                 user: Components.Schemas.Session.UserPayload,
@@ -654,64 +664,8 @@ extension Components {
             internal var description: Swift.String
             /// - Remark: Generated from `#/components/schemas/SessionModel/BadgesPayload`.
             internal struct BadgesPayloadPayload: Codable, Hashable, Sendable {
-                /// A client shows no badge of a kind it does not know.
-                ///
                 /// - Remark: Generated from `#/components/schemas/SessionModel/BadgesPayload/kind`.
-                internal struct KindPayload: Codable, Hashable, Sendable {
-                    /// - Remark: Generated from `#/components/schemas/SessionModel/BadgesPayload/kind/value1`.
-                    internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
-                        case experimental = "experimental"
-                        case deprecated = "deprecated"
-                    }
-                    /// - Remark: Generated from `#/components/schemas/SessionModel/BadgesPayload/kind/value1`.
-                    internal var value1: Components.Schemas.SessionModel.BadgesPayloadPayload.KindPayload.Value1Payload?
-                    /// - Remark: Generated from `#/components/schemas/SessionModel/BadgesPayload/kind/value2`.
-                    internal var value2: Swift.String?
-                    /// Creates a new `KindPayload`.
-                    ///
-                    /// - Parameters:
-                    ///   - value1:
-                    ///   - value2:
-                    internal init(
-                        value1: Components.Schemas.SessionModel.BadgesPayloadPayload.KindPayload.Value1Payload? = nil,
-                        value2: Swift.String? = nil
-                    ) {
-                        self.value1 = value1
-                        self.value2 = value2
-                    }
-                    internal init(from decoder: any Swift.Decoder) throws {
-                        var errors: [any Swift.Error] = []
-                        do {
-                            self.value1 = try decoder.decodeFromSingleValueContainer()
-                        } catch {
-                            errors.append(error)
-                        }
-                        do {
-                            self.value2 = try decoder.decodeFromSingleValueContainer()
-                        } catch {
-                            errors.append(error)
-                        }
-                        try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
-                            [
-                                self.value1,
-                                self.value2
-                            ],
-                            type: Self.self,
-                            codingPath: decoder.codingPath,
-                            errors: errors
-                        )
-                    }
-                    internal func encode(to encoder: any Swift.Encoder) throws {
-                        try encoder.encodeFirstNonNilValueToSingleValueContainer([
-                            self.value1,
-                            self.value2
-                        ])
-                    }
-                }
-                /// A client shows no badge of a kind it does not know.
-                ///
-                /// - Remark: Generated from `#/components/schemas/SessionModel/BadgesPayload/kind`.
-                internal var kind: Components.Schemas.SessionModel.BadgesPayloadPayload.KindPayload
+                internal var kind: Components.Schemas.ModelBadgeKind
                 /// - Remark: Generated from `#/components/schemas/SessionModel/BadgesPayload/label`.
                 internal var label: Swift.String
                 /// - Remark: Generated from `#/components/schemas/SessionModel/BadgesPayload/tooltip`.
@@ -719,11 +673,11 @@ extension Components {
                 /// Creates a new `BadgesPayloadPayload`.
                 ///
                 /// - Parameters:
-                ///   - kind: A client shows no badge of a kind it does not know.
+                ///   - kind:
                 ///   - label:
                 ///   - tooltip:
                 internal init(
-                    kind: Components.Schemas.SessionModel.BadgesPayloadPayload.KindPayload,
+                    kind: Components.Schemas.ModelBadgeKind,
                     label: Swift.String,
                     tooltip: Swift.String
                 ) {
@@ -774,6 +728,10 @@ extension Components {
             internal var reasoning: Components.Schemas.SessionModel.ReasoningPayload?
             /// - Remark: Generated from `#/components/schemas/SessionModel/deprecated`.
             internal var deprecated: Swift.Bool
+            /// The model reads images. Auto does: the router gives a turn that carries images to a model that reads them.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SessionModel/multimodal`.
+            internal var multimodal: Swift.Bool
             /// The entry that has the router choose a model for each turn.
             ///
             /// - Remark: Generated from `#/components/schemas/SessionModel/auto`.
@@ -789,6 +747,7 @@ extension Components {
             ///   - badges:
             ///   - reasoning:
             ///   - deprecated:
+            ///   - multimodal: The model reads images. Auto does: the router gives a turn that carries images to a model that reads them.
             ///   - auto: The entry that has the router choose a model for each turn.
             internal init(
                 id: Swift.String,
@@ -799,6 +758,7 @@ extension Components {
                 badges: Components.Schemas.SessionModel.BadgesPayload,
                 reasoning: Components.Schemas.SessionModel.ReasoningPayload? = nil,
                 deprecated: Swift.Bool,
+                multimodal: Swift.Bool,
                 auto: Swift.Bool? = nil
             ) {
                 self.id = id
@@ -809,6 +769,7 @@ extension Components {
                 self.badges = badges
                 self.reasoning = reasoning
                 self.deprecated = deprecated
+                self.multimodal = multimodal
                 self.auto = auto
             }
             internal enum CodingKeys: String, CodingKey {
@@ -820,7 +781,62 @@ extension Components {
                 case badges
                 case reasoning
                 case deprecated
+                case multimodal
                 case auto
+            }
+        }
+        /// The kind of a model's badge. A client shows no badge of a kind it does not know.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ModelBadgeKind`.
+        internal struct ModelBadgeKind: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ModelBadgeKind/value1`.
+            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                case experimental = "experimental"
+                case deprecated = "deprecated"
+            }
+            /// - Remark: Generated from `#/components/schemas/ModelBadgeKind/value1`.
+            internal var value1: Components.Schemas.ModelBadgeKind.Value1Payload?
+            /// - Remark: Generated from `#/components/schemas/ModelBadgeKind/value2`.
+            internal var value2: Swift.String?
+            /// Creates a new `ModelBadgeKind`.
+            ///
+            /// - Parameters:
+            ///   - value1:
+            ///   - value2:
+            internal init(
+                value1: Components.Schemas.ModelBadgeKind.Value1Payload? = nil,
+                value2: Swift.String? = nil
+            ) {
+                self.value1 = value1
+                self.value2 = value2
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self.value1 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self.value2 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                    [
+                        self.value1,
+                        self.value2
+                    ],
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                    self.value1,
+                    self.value2
+                ])
             }
         }
         /// - Remark: Generated from `#/components/schemas/Preset`.
@@ -925,92 +941,47 @@ extension Components {
             internal var accept: [Swift.String]
             /// - Remark: Generated from `#/components/schemas/FileGroup/maxBytes`.
             internal var maxBytes: Swift.Int
+            /// The longest side a client scales an image of the group down to before it uploads it, unless the group has imageMaxLongSide: then imageMaxSide bounds the image's shorter side, and imageMaxLongSide its longer.
+            ///
             /// - Remark: Generated from `#/components/schemas/FileGroup/imageMaxSide`.
             internal var imageMaxSide: Swift.Int?
+            /// With imageMaxSide, how far a client scales an image of the group down before it uploads it: by min(1, imageMaxSide / its shorter side, imageMaxLongSide / its longer side), keeping its proportions, each side rounded down and at least 1. An image that scale leaves as it is uploads as it is. The harness makes the copy models read of what is uploaded, which keeps a long screenshot's width so its text stays legible.
+            ///
+            /// - Remark: Generated from `#/components/schemas/FileGroup/imageMaxLongSide`.
+            internal var imageMaxLongSide: Swift.Int?
             /// Creates a new `FileGroup`.
             ///
             /// - Parameters:
             ///   - accept:
             ///   - maxBytes:
-            ///   - imageMaxSide:
+            ///   - imageMaxSide: The longest side a client scales an image of the group down to before it uploads it, unless the group has imageMaxLongSide: then imageMaxSide bounds the image's shorter side, and imageMaxLongSide its longer.
+            ///   - imageMaxLongSide: With imageMaxSide, how far a client scales an image of the group down before it uploads it: by min(1, imageMaxSide / its shorter side, imageMaxLongSide / its longer side), keeping its proportions, each side rounded down and at least 1. An image that scale leaves as it is uploads as it is. The harness makes the copy models read of what is uploaded, which keeps a long screenshot's width so its text stays legible.
             internal init(
                 accept: [Swift.String],
                 maxBytes: Swift.Int,
-                imageMaxSide: Swift.Int? = nil
+                imageMaxSide: Swift.Int? = nil,
+                imageMaxLongSide: Swift.Int? = nil
             ) {
                 self.accept = accept
                 self.maxBytes = maxBytes
                 self.imageMaxSide = imageMaxSide
+                self.imageMaxLongSide = imageMaxLongSide
             }
             internal enum CodingKeys: String, CodingKey {
                 case accept
                 case maxBytes
                 case imageMaxSide
+                case imageMaxLongSide
             }
         }
         /// A free key's daily request quota, or a subscriber's hourly token budgets.
         ///
         /// - Remark: Generated from `#/components/schemas/RateLimit`.
         internal struct RateLimit: Codable, Hashable, Sendable {
-            /// A client shows no quota of a kind it does not know.
+            /// Null for a quota of no kind the harness names.
             ///
             /// - Remark: Generated from `#/components/schemas/RateLimit/kind`.
-            internal struct KindPayload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/RateLimit/kind/value1`.
-                internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case freeDaily = "free_daily"
-                    case hourly = "hourly"
-                    case _empty_ = ""
-                }
-                /// - Remark: Generated from `#/components/schemas/RateLimit/kind/value1`.
-                internal var value1: Components.Schemas.RateLimit.KindPayload.Value1Payload?
-                /// - Remark: Generated from `#/components/schemas/RateLimit/kind/value2`.
-                internal var value2: Swift.String?
-                /// Creates a new `KindPayload`.
-                ///
-                /// - Parameters:
-                ///   - value1:
-                ///   - value2:
-                internal init(
-                    value1: Components.Schemas.RateLimit.KindPayload.Value1Payload? = nil,
-                    value2: Swift.String? = nil
-                ) {
-                    self.value1 = value1
-                    self.value2 = value2
-                }
-                internal init(from decoder: any Swift.Decoder) throws {
-                    var errors: [any Swift.Error] = []
-                    do {
-                        self.value1 = try decoder.decodeFromSingleValueContainer()
-                    } catch {
-                        errors.append(error)
-                    }
-                    do {
-                        self.value2 = try decoder.decodeFromSingleValueContainer()
-                    } catch {
-                        errors.append(error)
-                    }
-                    try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
-                        [
-                            self.value1,
-                            self.value2
-                        ],
-                        type: Self.self,
-                        codingPath: decoder.codingPath,
-                        errors: errors
-                    )
-                }
-                internal func encode(to encoder: any Swift.Encoder) throws {
-                    try encoder.encodeFirstNonNilValueToSingleValueContainer([
-                        self.value1,
-                        self.value2
-                    ])
-                }
-            }
-            /// A client shows no quota of a kind it does not know.
-            ///
-            /// - Remark: Generated from `#/components/schemas/RateLimit/kind`.
-            internal var kind: Components.Schemas.RateLimit.KindPayload?
+            internal var kind: Components.Schemas.RateLimitKind?
             /// - Remark: Generated from `#/components/schemas/RateLimit/maxRequests`.
             internal var maxRequests: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/RateLimit/remaining`.
@@ -1024,14 +995,14 @@ extension Components {
             /// Creates a new `RateLimit`.
             ///
             /// - Parameters:
-            ///   - kind: A client shows no quota of a kind it does not know.
+            ///   - kind: Null for a quota of no kind the harness names.
             ///   - maxRequests:
             ///   - remaining:
             ///   - resetsAt:
             ///   - inputTokens:
             ///   - outputTokens:
             internal init(
-                kind: Components.Schemas.RateLimit.KindPayload? = nil,
+                kind: Components.Schemas.RateLimitKind? = nil,
                 maxRequests: Swift.Int? = nil,
                 remaining: Swift.Int? = nil,
                 resetsAt: Components.Schemas.Timestamp? = nil,
@@ -1052,6 +1023,60 @@ extension Components {
                 case resetsAt
                 case inputTokens
                 case outputTokens
+            }
+        }
+        /// The kind of a quota. A client shows no quota of a kind it does not know.
+        ///
+        /// - Remark: Generated from `#/components/schemas/RateLimitKind`.
+        internal struct RateLimitKind: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RateLimitKind/value1`.
+            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                case freeDaily = "free_daily"
+                case hourly = "hourly"
+            }
+            /// - Remark: Generated from `#/components/schemas/RateLimitKind/value1`.
+            internal var value1: Components.Schemas.RateLimitKind.Value1Payload?
+            /// - Remark: Generated from `#/components/schemas/RateLimitKind/value2`.
+            internal var value2: Swift.String?
+            /// Creates a new `RateLimitKind`.
+            ///
+            /// - Parameters:
+            ///   - value1:
+            ///   - value2:
+            internal init(
+                value1: Components.Schemas.RateLimitKind.Value1Payload? = nil,
+                value2: Swift.String? = nil
+            ) {
+                self.value1 = value1
+                self.value2 = value2
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self.value1 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self.value2 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                    [
+                        self.value1,
+                        self.value2
+                    ],
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                    self.value1,
+                    self.value2
+                ])
             }
         }
         /// - Remark: Generated from `#/components/schemas/TokenBudget`.
@@ -1152,10 +1177,12 @@ extension Components {
             internal var projectId: Swift.String?
             /// - Remark: Generated from `#/components/schemas/Turn/presetId`.
             internal var presetId: Swift.String?
-            /// A send without content, a quote or an attachment sends only the answers the user changed since their last question, and is refused when there are none.
+            /// A send without content, a quote or an attachment sends only the answers the user changed since their last question, and is refused when there are none. At most 1 MiB of UTF-8.
             ///
             /// - Remark: Generated from `#/components/schemas/Turn/content`.
             internal var content: Swift.String?
+            /// At most 1 MiB of UTF-8.
+            ///
             /// - Remark: Generated from `#/components/schemas/Turn/quote`.
             internal var quote: Swift.String?
             /// The message an edit, regenerate, continue or retry acts on.
@@ -1193,8 +1220,8 @@ extension Components {
             ///   - profile:
             ///   - projectId:
             ///   - presetId:
-            ///   - content: A send without content, a quote or an attachment sends only the answers the user changed since their last question, and is refused when there are none.
-            ///   - quote:
+            ///   - content: A send without content, a quote or an attachment sends only the answers the user changed since their last question, and is refused when there are none. At most 1 MiB of UTF-8.
+            ///   - quote: At most 1 MiB of UTF-8.
             ///   - messageId: The message an edit, regenerate, continue or retry acts on.
             ///   - toolCallId: The widget call a retryToolCall regenerates.
             ///   - attachments:
@@ -1269,7 +1296,10 @@ extension Components {
         /// without research. The client controls selected tabs and supplies a new
         /// executor identity and secret for each turn. The token is sent only in
         /// sealed bodies, never in prompts, events or persistent chat records.
-        /// Browser actions run sequentially, at most 40 per turn. Each waits at
+        /// Browser actions run sequentially, as many as the turn's task takes
+        /// within the run's time. Only the first browser action of each model
+        /// response runs: the harness drops the others, and sends no event for
+        /// them. Each waits at
         /// most five minutes for its executor; a timeout ends the run with
         /// BROWSER_TIMEOUT and leaves later actions unexecuted. Clients cancel a run when they
         /// relinquish browser control, and stop local dispatch immediately.
@@ -1691,6 +1721,8 @@ extension Components {
             internal var pages: [Components.Schemas.DocumentPage]?
             /// - Remark: Generated from `#/components/schemas/SentAttachment/base64`.
             internal var base64: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/SentAttachment/original`.
+            internal var original: Components.Schemas.OriginalFile?
             /// Creates a new `SentAttachment`.
             ///
             /// - Parameters:
@@ -1704,6 +1736,7 @@ extension Components {
             ///   - description:
             ///   - pages:
             ///   - base64:
+            ///   - original:
             internal init(
                 id: Components.Schemas.Identifier,
                 kind: Components.Schemas.AttachmentKind? = nil,
@@ -1714,7 +1747,8 @@ extension Components {
                 textContent: Swift.String? = nil,
                 description: Swift.String? = nil,
                 pages: [Components.Schemas.DocumentPage]? = nil,
-                base64: Swift.String? = nil
+                base64: Swift.String? = nil,
+                original: Components.Schemas.OriginalFile? = nil
             ) {
                 self.id = id
                 self.kind = kind
@@ -1726,6 +1760,7 @@ extension Components {
                 self.description = description
                 self.pages = pages
                 self.base64 = base64
+                self.original = original
             }
             internal enum CodingKeys: String, CodingKey {
                 case id
@@ -1738,6 +1773,7 @@ extension Components {
                 case description
                 case pages
                 case base64
+                case original
             }
         }
         /// - Remark: Generated from `#/components/schemas/FollowInput`.
@@ -1808,6 +1844,57 @@ extension Components {
                 case threadId
                 case runId
                 case queueId
+            }
+        }
+        /// A run, or a turn queued behind one, whose end its caller asks to be notified of.
+        ///
+        /// - Remark: Generated from `#/components/schemas/NotifyInput`.
+        internal struct NotifyInput: Codable, Hashable, Sendable {
+            /// The account's content key, base64. Absent for device chats.
+            ///
+            /// - Remark: Generated from `#/components/schemas/NotifyInput/key`.
+            internal var key: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/NotifyInput/threadId`.
+            internal var threadId: Components.Schemas.Identifier
+            /// The run, or the queueId of a turn still queued.
+            ///
+            /// - Remark: Generated from `#/components/schemas/NotifyInput/runId`.
+            internal var runId: Swift.String
+            /// An opaque value the client chose, which the notification carries. The client keeps which chat it stands for on its own device.
+            ///
+            /// - Remark: Generated from `#/components/schemas/NotifyInput/tag`.
+            internal var tag: Swift.String
+            /// The push token the device that asks registered with the control plane, which alone is notified. Without it, every device the caller registered is.
+            ///
+            /// - Remark: Generated from `#/components/schemas/NotifyInput/device`.
+            internal var device: Swift.String?
+            /// Creates a new `NotifyInput`.
+            ///
+            /// - Parameters:
+            ///   - key: The account's content key, base64. Absent for device chats.
+            ///   - threadId:
+            ///   - runId: The run, or the queueId of a turn still queued.
+            ///   - tag: An opaque value the client chose, which the notification carries. The client keeps which chat it stands for on its own device.
+            ///   - device: The push token the device that asks registered with the control plane, which alone is notified. Without it, every device the caller registered is.
+            internal init(
+                key: Swift.String? = nil,
+                threadId: Components.Schemas.Identifier,
+                runId: Swift.String,
+                tag: Swift.String,
+                device: Swift.String? = nil
+            ) {
+                self.key = key
+                self.threadId = threadId
+                self.runId = runId
+                self.tag = tag
+                self.device = device
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case key
+                case threadId
+                case runId
+                case tag
+                case device
             }
         }
         /// One event of a run.
@@ -2095,7 +2182,7 @@ extension Components {
                 case snapshot
             }
         }
-        /// Changes to the run's state. One that names a run is about a turn queued behind the running reply.
+        /// Changes to the run's state. One that names a run is about a turn queued behind the running reply. The running reply's queue changes one turn at a time, each named by its queueId; only a turn's add carries its text. A client applies a change to a turn it does not list as nothing.
         ///
         /// - Remark: Generated from `#/components/schemas/StateDeltaEvent`.
         internal struct StateDeltaEvent: Codable, Hashable, Sendable {
@@ -2140,6 +2227,8 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/StatePatch`.
         internal enum StatePatch: Codable, Hashable, Sendable {
+            /// A turn joins the end of the queue, unless the queue already lists it.
+            ///
             /// - Remark: Generated from `#/components/schemas/StatePatch/case1`.
             internal struct Case1Payload: Codable, Hashable, Sendable {
                 /// - Remark: Generated from `#/components/schemas/StatePatch/case1/op`.
@@ -2169,8 +2258,12 @@ extension Components {
                     case value
                 }
             }
+            /// A turn joins the end of the queue, unless the queue already lists it.
+            ///
             /// - Remark: Generated from `#/components/schemas/StatePatch/case1`.
             case case1(Components.Schemas.StatePatch.Case1Payload)
+            /// The whole queue, which earlier harnesses sent for each change.
+            ///
             /// - Remark: Generated from `#/components/schemas/StatePatch/case2`.
             internal struct Case2Payload: Codable, Hashable, Sendable {
                 /// - Remark: Generated from `#/components/schemas/StatePatch/case2/op`.
@@ -2200,6 +2293,8 @@ extension Components {
                     case value
                 }
             }
+            /// The whole queue, which earlier harnesses sent for each change.
+            ///
             /// - Remark: Generated from `#/components/schemas/StatePatch/case2`.
             case case2(Components.Schemas.StatePatch.Case2Payload)
             /// - Remark: Generated from `#/components/schemas/StatePatch/case3`.
@@ -2264,6 +2359,74 @@ extension Components {
             }
             /// - Remark: Generated from `#/components/schemas/StatePatch/case4`.
             case case4(Components.Schemas.StatePatch.Case4Payload)
+            /// A turn moves to the front of the queue, to start next.
+            ///
+            /// - Remark: Generated from `#/components/schemas/StatePatch/case5`.
+            internal struct Case5Payload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/StatePatch/case5/op`.
+                internal var op: OpenAPIRuntime.OpenAPIValueContainer
+                /// /queue/ and the turn's queueId.
+                ///
+                /// - Remark: Generated from `#/components/schemas/StatePatch/case5/from`.
+                internal var from: Swift.String
+                /// - Remark: Generated from `#/components/schemas/StatePatch/case5/path`.
+                internal var path: OpenAPIRuntime.OpenAPIValueContainer
+                /// Creates a new `Case5Payload`.
+                ///
+                /// - Parameters:
+                ///   - op:
+                ///   - from: /queue/ and the turn's queueId.
+                ///   - path:
+                internal init(
+                    op: OpenAPIRuntime.OpenAPIValueContainer,
+                    from: Swift.String,
+                    path: OpenAPIRuntime.OpenAPIValueContainer
+                ) {
+                    self.op = op
+                    self.from = from
+                    self.path = path
+                }
+                internal enum CodingKeys: String, CodingKey {
+                    case op
+                    case from
+                    case path
+                }
+            }
+            /// A turn moves to the front of the queue, to start next.
+            ///
+            /// - Remark: Generated from `#/components/schemas/StatePatch/case5`.
+            case case5(Components.Schemas.StatePatch.Case5Payload)
+            /// A turn leaves the queue without starting.
+            ///
+            /// - Remark: Generated from `#/components/schemas/StatePatch/case6`.
+            internal struct Case6Payload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/StatePatch/case6/op`.
+                internal var op: OpenAPIRuntime.OpenAPIValueContainer
+                /// /queue/ and the turn's queueId.
+                ///
+                /// - Remark: Generated from `#/components/schemas/StatePatch/case6/path`.
+                internal var path: Swift.String
+                /// Creates a new `Case6Payload`.
+                ///
+                /// - Parameters:
+                ///   - op:
+                ///   - path: /queue/ and the turn's queueId.
+                internal init(
+                    op: OpenAPIRuntime.OpenAPIValueContainer,
+                    path: Swift.String
+                ) {
+                    self.op = op
+                    self.path = path
+                }
+                internal enum CodingKeys: String, CodingKey {
+                    case op
+                    case path
+                }
+            }
+            /// A turn leaves the queue without starting.
+            ///
+            /// - Remark: Generated from `#/components/schemas/StatePatch/case6`.
+            case case6(Components.Schemas.StatePatch.Case6Payload)
             internal init(from decoder: any Swift.Decoder) throws {
                 var errors: [any Swift.Error] = []
                 do {
@@ -2290,6 +2453,18 @@ extension Components {
                 } catch {
                     errors.append(error)
                 }
+                do {
+                    self = .case5(try .init(from: decoder))
+                    return
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self = .case6(try .init(from: decoder))
+                    return
+                } catch {
+                    errors.append(error)
+                }
                 throw Swift.DecodingError.failedToDecodeOneOfSchema(
                     type: Self.self,
                     codingPath: decoder.codingPath,
@@ -2305,6 +2480,10 @@ extension Components {
                 case let .case3(value):
                     try value.encode(to: encoder)
                 case let .case4(value):
+                    try value.encode(to: encoder)
+                case let .case5(value):
+                    try value.encode(to: encoder)
+                case let .case6(value):
                     try value.encode(to: encoder)
                 }
             }
@@ -4393,65 +4572,8 @@ extension Components {
             internal var query: Swift.String?
             /// - Remark: Generated from `#/components/schemas/ToolDisplay/url`.
             internal var url: Swift.String?
-            /// A client shows a status it does not know as completed.
-            ///
             /// - Remark: Generated from `#/components/schemas/ToolDisplay/status`.
-            internal struct StatusPayload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/ToolDisplay/status/value1`.
-                internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case running = "running"
-                    case completed = "completed"
-                    case failed = "failed"
-                }
-                /// - Remark: Generated from `#/components/schemas/ToolDisplay/status/value1`.
-                internal var value1: Components.Schemas.ToolDisplay.StatusPayload.Value1Payload?
-                /// - Remark: Generated from `#/components/schemas/ToolDisplay/status/value2`.
-                internal var value2: Swift.String?
-                /// Creates a new `StatusPayload`.
-                ///
-                /// - Parameters:
-                ///   - value1:
-                ///   - value2:
-                internal init(
-                    value1: Components.Schemas.ToolDisplay.StatusPayload.Value1Payload? = nil,
-                    value2: Swift.String? = nil
-                ) {
-                    self.value1 = value1
-                    self.value2 = value2
-                }
-                internal init(from decoder: any Swift.Decoder) throws {
-                    var errors: [any Swift.Error] = []
-                    do {
-                        self.value1 = try decoder.decodeFromSingleValueContainer()
-                    } catch {
-                        errors.append(error)
-                    }
-                    do {
-                        self.value2 = try decoder.decodeFromSingleValueContainer()
-                    } catch {
-                        errors.append(error)
-                    }
-                    try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
-                        [
-                            self.value1,
-                            self.value2
-                        ],
-                        type: Self.self,
-                        codingPath: decoder.codingPath,
-                        errors: errors
-                    )
-                }
-                internal func encode(to encoder: any Swift.Encoder) throws {
-                    try encoder.encodeFirstNonNilValueToSingleValueContainer([
-                        self.value1,
-                        self.value2
-                    ])
-                }
-            }
-            /// A client shows a status it does not know as completed.
-            ///
-            /// - Remark: Generated from `#/components/schemas/ToolDisplay/status`.
-            internal var status: Components.Schemas.ToolDisplay.StatusPayload
+            internal var status: Components.Schemas.ToolStatus
             /// - Remark: Generated from `#/components/schemas/ToolDisplay/SourcesPayload`.
             internal struct SourcesPayloadPayload: Codable, Hashable, Sendable {
                 /// - Remark: Generated from `#/components/schemas/ToolDisplay/SourcesPayload/url`.
@@ -4492,13 +4614,13 @@ extension Components {
             /// - Parameters:
             ///   - query:
             ///   - url:
-            ///   - status: A client shows a status it does not know as completed.
+            ///   - status:
             ///   - sources:
             ///   - connector:
             internal init(
                 query: Swift.String? = nil,
                 url: Swift.String? = nil,
-                status: Components.Schemas.ToolDisplay.StatusPayload,
+                status: Components.Schemas.ToolStatus,
                 sources: Components.Schemas.ToolDisplay.SourcesPayload,
                 connector: Components.Schemas.ConnectorCall? = nil
             ) {
@@ -4924,6 +5046,61 @@ extension Components {
                 case approved
             }
         }
+        /// Where a web search or page fetch stands. A client shows a status it does not know as completed.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ToolStatus`.
+        internal struct ToolStatus: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ToolStatus/value1`.
+            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                case running = "running"
+                case completed = "completed"
+                case failed = "failed"
+            }
+            /// - Remark: Generated from `#/components/schemas/ToolStatus/value1`.
+            internal var value1: Components.Schemas.ToolStatus.Value1Payload?
+            /// - Remark: Generated from `#/components/schemas/ToolStatus/value2`.
+            internal var value2: Swift.String?
+            /// Creates a new `ToolStatus`.
+            ///
+            /// - Parameters:
+            ///   - value1:
+            ///   - value2:
+            internal init(
+                value1: Components.Schemas.ToolStatus.Value1Payload? = nil,
+                value2: Swift.String? = nil
+            ) {
+                self.value1 = value1
+                self.value2 = value2
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self.value1 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self.value2 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                    [
+                        self.value1,
+                        self.value2
+                    ],
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                    self.value1,
+                    self.value2
+                ])
+            }
+        }
         /// A reply's citation of a page.
         ///
         /// - Remark: Generated from `#/components/schemas/Annotation`.
@@ -5059,6 +5236,18 @@ extension Components {
             internal var textContent: Swift.String?
             /// - Remark: Generated from `#/components/schemas/AttachmentView/description`.
             internal var description: Swift.String?
+            /// Whether the file is kept as it was uploaded, which /v1/attachments/get returns with original. Absent for an attachment stored before files were kept.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AttachmentView/hasOriginal`.
+            internal var hasOriginal: Swift.Bool?
+            /// Download name when the original differs from the preview.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AttachmentView/originalFileName`.
+            internal var originalFileName: Swift.String?
+            /// Download type when the original differs from the preview.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AttachmentView/originalMimeType`.
+            internal var originalMimeType: Swift.String?
             /// Creates a new `AttachmentView`.
             ///
             /// - Parameters:
@@ -5070,6 +5259,9 @@ extension Components {
             ///   - thumbnail:
             ///   - textContent:
             ///   - description:
+            ///   - hasOriginal: Whether the file is kept as it was uploaded, which /v1/attachments/get returns with original. Absent for an attachment stored before files were kept.
+            ///   - originalFileName: Download name when the original differs from the preview.
+            ///   - originalMimeType: Download type when the original differs from the preview.
             internal init(
                 id: Swift.String,
                 kind: Components.Schemas.AttachmentKind,
@@ -5078,7 +5270,10 @@ extension Components {
                 size: Swift.Int? = nil,
                 thumbnail: Swift.String? = nil,
                 textContent: Swift.String? = nil,
-                description: Swift.String? = nil
+                description: Swift.String? = nil,
+                hasOriginal: Swift.Bool? = nil,
+                originalFileName: Swift.String? = nil,
+                originalMimeType: Swift.String? = nil
             ) {
                 self.id = id
                 self.kind = kind
@@ -5088,6 +5283,9 @@ extension Components {
                 self.thumbnail = thumbnail
                 self.textContent = textContent
                 self.description = description
+                self.hasOriginal = hasOriginal
+                self.originalFileName = originalFileName
+                self.originalMimeType = originalMimeType
             }
             internal enum CodingKeys: String, CodingKey {
                 case id
@@ -5098,6 +5296,9 @@ extension Components {
                 case thumbnail
                 case textContent
                 case description
+                case hasOriginal
+                case originalFileName
+                case originalMimeType
             }
         }
         /// An attachment as an upload returns it and a device chat keeps it.
@@ -5130,6 +5331,8 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Attachment/originalBase64`.
             internal var originalBase64: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/Attachment/original`.
+            internal var original: Components.Schemas.OriginalFile?
             /// Creates a new `Attachment`.
             ///
             /// - Parameters:
@@ -5144,6 +5347,7 @@ extension Components {
             ///   - pages:
             ///   - base64: The copy of an image models read.
             ///   - originalBase64: An imported image's original, only in an import's lines. A client keeps it apart from the chat.
+            ///   - original:
             internal init(
                 id: Swift.String,
                 kind: Components.Schemas.AttachmentKind,
@@ -5155,7 +5359,8 @@ extension Components {
                 description: Swift.String? = nil,
                 pages: [Components.Schemas.DocumentPage]? = nil,
                 base64: Swift.String? = nil,
-                originalBase64: Swift.String? = nil
+                originalBase64: Swift.String? = nil,
+                original: Components.Schemas.OriginalFile? = nil
             ) {
                 self.id = id
                 self.kind = kind
@@ -5168,6 +5373,7 @@ extension Components {
                 self.pages = pages
                 self.base64 = base64
                 self.originalBase64 = originalBase64
+                self.original = original
             }
             internal enum CodingKeys: String, CodingKey {
                 case id
@@ -5181,6 +5387,50 @@ extension Components {
                 case pages
                 case base64
                 case originalBase64
+                case original
+            }
+        }
+        /// Where an upload kept the file as it was uploaded. A turn sends it back as the upload returned it.
+        ///
+        /// - Remark: Generated from `#/components/schemas/OriginalFile`.
+        internal struct OriginalFile: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/OriginalFile/id`.
+            internal var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/OriginalFile/encryptionKey`.
+            internal var encryptionKey: Swift.String
+            /// - Remark: Generated from `#/components/schemas/OriginalFile/storageThreadId`.
+            internal var storageThreadId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/OriginalFile/fileName`.
+            internal var fileName: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/OriginalFile/mimeType`.
+            internal var mimeType: Swift.String?
+            /// Creates a new `OriginalFile`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - encryptionKey:
+            ///   - storageThreadId:
+            ///   - fileName:
+            ///   - mimeType:
+            internal init(
+                id: Swift.String,
+                encryptionKey: Swift.String,
+                storageThreadId: Swift.String,
+                fileName: Swift.String? = nil,
+                mimeType: Swift.String? = nil
+            ) {
+                self.id = id
+                self.encryptionKey = encryptionKey
+                self.storageThreadId = storageThreadId
+                self.fileName = fileName
+                self.mimeType = mimeType
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case encryptionKey
+                case storageThreadId
+                case fileName
+                case mimeType
             }
         }
         /// - Remark: Generated from `#/components/schemas/DocumentPage`.
@@ -5520,6 +5770,8 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ThreadInput/recordVersion`.
             internal var recordVersion: Swift.Int?
+            /// Read cut to its first 256 characters.
+            ///
             /// - Remark: Generated from `#/components/schemas/ThreadInput/title`.
             internal var title: Swift.String?
             /// - Remark: Generated from `#/components/schemas/ThreadInput/titleState`.
@@ -5644,7 +5896,7 @@ extension Components {
             ///
             /// - Parameters:
             ///   - recordVersion: The version of the ThreadRecord the harness returned. Absent from a record an older client kept or a client made.
-            ///   - title:
+            ///   - title: Read cut to its first 256 characters.
             ///   - titleState:
             ///   - model:
             ///   - lastRequestId:
@@ -5908,6 +6160,41 @@ extension Components {
                     internal var description: Swift.String?
                     /// - Remark: Generated from `#/components/schemas/SharedThread/MessagesPayload/AttachmentsPayload/attKey`.
                     internal var attKey: Swift.String?
+                    /// - Remark: Generated from `#/components/schemas/SharedThread/MessagesPayload/AttachmentsPayload/hasOriginal`.
+                    internal var hasOriginal: Swift.Bool?
+                    /// - Remark: Generated from `#/components/schemas/SharedThread/MessagesPayload/AttachmentsPayload/originalFileName`.
+                    internal var originalFileName: Swift.String?
+                    /// - Remark: Generated from `#/components/schemas/SharedThread/MessagesPayload/AttachmentsPayload/originalMimeType`.
+                    internal var originalMimeType: Swift.String?
+                    /// The file as it was uploaded, which /v1/attachments/get-public returns with original.
+                    ///
+                    /// - Remark: Generated from `#/components/schemas/SharedThread/MessagesPayload/AttachmentsPayload/original`.
+                    internal struct OriginalPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/components/schemas/SharedThread/MessagesPayload/AttachmentsPayload/original/id`.
+                        internal var id: Swift.String
+                        /// - Remark: Generated from `#/components/schemas/SharedThread/MessagesPayload/AttachmentsPayload/original/attKey`.
+                        internal var attKey: Swift.String
+                        /// Creates a new `OriginalPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - id:
+                        ///   - attKey:
+                        internal init(
+                            id: Swift.String,
+                            attKey: Swift.String
+                        ) {
+                            self.id = id
+                            self.attKey = attKey
+                        }
+                        internal enum CodingKeys: String, CodingKey {
+                            case id
+                            case attKey
+                        }
+                    }
+                    /// The file as it was uploaded, which /v1/attachments/get-public returns with original.
+                    ///
+                    /// - Remark: Generated from `#/components/schemas/SharedThread/MessagesPayload/AttachmentsPayload/original`.
+                    internal var original: Components.Schemas.SharedThread.MessagesPayloadPayload.AttachmentsPayloadPayload.OriginalPayload?
                     /// Creates a new `AttachmentsPayloadPayload`.
                     ///
                     /// - Parameters:
@@ -5920,6 +6207,10 @@ extension Components {
                     ///   - textContent:
                     ///   - description:
                     ///   - attKey:
+                    ///   - hasOriginal:
+                    ///   - originalFileName:
+                    ///   - originalMimeType:
+                    ///   - original: The file as it was uploaded, which /v1/attachments/get-public returns with original.
                     internal init(
                         id: Swift.String,
                         kind: Components.Schemas.AttachmentKind,
@@ -5929,7 +6220,11 @@ extension Components {
                         thumbnail: Swift.String? = nil,
                         textContent: Swift.String? = nil,
                         description: Swift.String? = nil,
-                        attKey: Swift.String? = nil
+                        attKey: Swift.String? = nil,
+                        hasOriginal: Swift.Bool? = nil,
+                        originalFileName: Swift.String? = nil,
+                        originalMimeType: Swift.String? = nil,
+                        original: Components.Schemas.SharedThread.MessagesPayloadPayload.AttachmentsPayloadPayload.OriginalPayload? = nil
                     ) {
                         self.id = id
                         self.kind = kind
@@ -5940,6 +6235,10 @@ extension Components {
                         self.textContent = textContent
                         self.description = description
                         self.attKey = attKey
+                        self.hasOriginal = hasOriginal
+                        self.originalFileName = originalFileName
+                        self.originalMimeType = originalMimeType
+                        self.original = original
                     }
                     internal enum CodingKeys: String, CodingKey {
                         case id
@@ -5951,6 +6250,10 @@ extension Components {
                         case textContent
                         case description
                         case attKey
+                        case hasOriginal
+                        case originalFileName
+                        case originalMimeType
+                        case original
                     }
                 }
                 /// - Remark: Generated from `#/components/schemas/SharedThread/MessagesPayload/attachments`.
@@ -6073,6 +6376,10 @@ extension Components {
             internal var textContent: Swift.String?
             /// - Remark: Generated from `#/components/schemas/AttachmentRequest/pages`.
             internal var pages: [Components.Schemas.DocumentPage]?
+            /// Asks for the file as it was uploaded: of the attachment a stored chat names by id, or, for a share, the original that id and attKey name.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AttachmentRequest/original`.
+            internal var original: Swift.Bool?
             /// Creates a new `AttachmentRequest`.
             ///
             /// - Parameters:
@@ -6086,6 +6393,7 @@ extension Components {
             ///   - mimeType:
             ///   - textContent:
             ///   - pages:
+            ///   - original: Asks for the file as it was uploaded: of the attachment a stored chat names by id, or, for a share, the original that id and attKey name.
             internal init(
                 _type: Swift.String? = nil,
                 key: Swift.String? = nil,
@@ -6096,7 +6404,8 @@ extension Components {
                 fileName: Swift.String? = nil,
                 mimeType: Swift.String? = nil,
                 textContent: Swift.String? = nil,
-                pages: [Components.Schemas.DocumentPage]? = nil
+                pages: [Components.Schemas.DocumentPage]? = nil,
+                original: Swift.Bool? = nil
             ) {
                 self._type = _type
                 self.key = key
@@ -6108,6 +6417,7 @@ extension Components {
                 self.mimeType = mimeType
                 self.textContent = textContent
                 self.pages = pages
+                self.original = original
             }
             internal enum CodingKeys: String, CodingKey {
                 case _type = "type"
@@ -6120,6 +6430,7 @@ extension Components {
                 case mimeType
                 case textContent
                 case pages
+                case original
             }
         }
         /// The account's settings. A field a profile leaves out takes its value from the session's profileDefaults.
@@ -6195,6 +6506,9 @@ extension Components {
                     case serif = "serif"
                     case mono = "mono"
                     case dyslexic = "dyslexic"
+                    case hyperlegible = "hyperlegible"
+                    case book = "book"
+                    case code = "code"
                 }
                 /// - Remark: Generated from `#/components/schemas/Profile/chatFont/value1`.
                 internal var value1: Components.Schemas.Profile.ChatFontPayload.Value1Payload?
@@ -6245,6 +6559,67 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Profile/chatFont`.
             internal var chatFont: Components.Schemas.Profile.ChatFontPayload?
+            /// The color of the clients' actions, selections and highlights. A client applies its own default for a value it does not know, and keeps the value.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Profile/accent`.
+            internal struct AccentPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/Profile/accent/value1`.
+                internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case blue = "blue"
+                    case oak = "oak"
+                    case teal = "teal"
+                    case twilight = "twilight"
+                    case neutral = "neutral"
+                }
+                /// - Remark: Generated from `#/components/schemas/Profile/accent/value1`.
+                internal var value1: Components.Schemas.Profile.AccentPayload.Value1Payload?
+                /// - Remark: Generated from `#/components/schemas/Profile/accent/value2`.
+                internal var value2: Swift.String?
+                /// Creates a new `AccentPayload`.
+                ///
+                /// - Parameters:
+                ///   - value1:
+                ///   - value2:
+                internal init(
+                    value1: Components.Schemas.Profile.AccentPayload.Value1Payload? = nil,
+                    value2: Swift.String? = nil
+                ) {
+                    self.value1 = value1
+                    self.value2 = value2
+                }
+                internal init(from decoder: any Swift.Decoder) throws {
+                    var errors: [any Swift.Error] = []
+                    do {
+                        self.value1 = try decoder.decodeFromSingleValueContainer()
+                    } catch {
+                        errors.append(error)
+                    }
+                    do {
+                        self.value2 = try decoder.decodeFromSingleValueContainer()
+                    } catch {
+                        errors.append(error)
+                    }
+                    try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                        [
+                            self.value1,
+                            self.value2
+                        ],
+                        type: Self.self,
+                        codingPath: decoder.codingPath,
+                        errors: errors
+                    )
+                }
+                internal func encode(to encoder: any Swift.Encoder) throws {
+                    try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                        self.value1,
+                        self.value2
+                    ])
+                }
+            }
+            /// The color of the clients' actions, selections and highlights. A client applies its own default for a value it does not know, and keeps the value.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Profile/accent`.
+            internal var accent: Components.Schemas.Profile.AccentPayload?
             /// - Remark: Generated from `#/components/schemas/Profile/language`.
             internal var language: Swift.String?
             /// - Remark: Generated from `#/components/schemas/Profile/nickname`.
@@ -6289,6 +6664,10 @@ extension Components {
             internal var browserTabChatTitleEnabled: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/Profile/enterToNewlineEnabled`.
             internal var enterToNewlineEnabled: Swift.Bool?
+            /// Whether a client asks to be notified of every reply still running after a short wait, instead of offering to each time. A client asks only on a device that may show notifications, and offers the setting only while the session's features.alwaysNotify is true.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Profile/alwaysNotifyEnabled`.
+            internal var alwaysNotifyEnabled: Swift.Bool?
             /// How fast replies are read aloud, as the speed a speech request sends.
             ///
             /// - Remark: Generated from `#/components/schemas/Profile/readAloudSpeed`.
@@ -6322,6 +6701,7 @@ extension Components {
             /// - Parameters:
             ///   - themeMode: A client applies its own default for a value it does not know, and keeps the value.
             ///   - chatFont: A client applies its own default for a value it does not know, and keeps the value.
+            ///   - accent: The color of the clients' actions, selections and highlights. A client applies its own default for a value it does not know, and keeps the value.
             ///   - language:
             ///   - nickname:
             ///   - profession:
@@ -6344,6 +6724,7 @@ extension Components {
             ///   - pixelateSidebarChatTitlesEnabled:
             ///   - browserTabChatTitleEnabled:
             ///   - enterToNewlineEnabled:
+            ///   - alwaysNotifyEnabled: Whether a client asks to be notified of every reply still running after a short wait, instead of offering to each time. A client asks only on a device that may show notifications, and offers the setting only while the session's features.alwaysNotify is true.
             ///   - readAloudSpeed: How fast replies are read aloud, as the speed a speech request sends.
             ///   - hasSeenOnboarding:
             ///   - hasSeenWebSearchIntro:
@@ -6351,6 +6732,7 @@ extension Components {
             internal init(
                 themeMode: Components.Schemas.Profile.ThemeModePayload? = nil,
                 chatFont: Components.Schemas.Profile.ChatFontPayload? = nil,
+                accent: Components.Schemas.Profile.AccentPayload? = nil,
                 language: Swift.String? = nil,
                 nickname: Swift.String? = nil,
                 profession: Swift.String? = nil,
@@ -6373,6 +6755,7 @@ extension Components {
                 pixelateSidebarChatTitlesEnabled: Swift.Bool? = nil,
                 browserTabChatTitleEnabled: Swift.Bool? = nil,
                 enterToNewlineEnabled: Swift.Bool? = nil,
+                alwaysNotifyEnabled: Swift.Bool? = nil,
                 readAloudSpeed: Swift.Double? = nil,
                 hasSeenOnboarding: Swift.Bool? = nil,
                 hasSeenWebSearchIntro: Swift.Bool? = nil,
@@ -6380,6 +6763,7 @@ extension Components {
             ) {
                 self.themeMode = themeMode
                 self.chatFont = chatFont
+                self.accent = accent
                 self.language = language
                 self.nickname = nickname
                 self.profession = profession
@@ -6402,6 +6786,7 @@ extension Components {
                 self.pixelateSidebarChatTitlesEnabled = pixelateSidebarChatTitlesEnabled
                 self.browserTabChatTitleEnabled = browserTabChatTitleEnabled
                 self.enterToNewlineEnabled = enterToNewlineEnabled
+                self.alwaysNotifyEnabled = alwaysNotifyEnabled
                 self.readAloudSpeed = readAloudSpeed
                 self.hasSeenOnboarding = hasSeenOnboarding
                 self.hasSeenWebSearchIntro = hasSeenWebSearchIntro
@@ -6410,6 +6795,7 @@ extension Components {
             internal enum CodingKeys: String, CodingKey {
                 case themeMode
                 case chatFont
+                case accent
                 case language
                 case nickname
                 case profession
@@ -6432,6 +6818,7 @@ extension Components {
                 case pixelateSidebarChatTitlesEnabled
                 case browserTabChatTitleEnabled
                 case enterToNewlineEnabled
+                case alwaysNotifyEnabled
                 case readAloudSpeed
                 case hasSeenOnboarding
                 case hasSeenWebSearchIntro
@@ -6509,6 +6896,9 @@ extension Components {
                     case serif = "serif"
                     case mono = "mono"
                     case dyslexic = "dyslexic"
+                    case hyperlegible = "hyperlegible"
+                    case book = "book"
+                    case code = "code"
                 }
                 /// - Remark: Generated from `#/components/schemas/ProfileView/chatFont/value1`.
                 internal var value1: Components.Schemas.ProfileView.ChatFontPayload.Value1Payload?
@@ -6559,6 +6949,67 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ProfileView/chatFont`.
             internal var chatFont: Components.Schemas.ProfileView.ChatFontPayload?
+            /// The color of the clients' actions, selections and highlights. A client applies its own default for a value it does not know, and keeps the value.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProfileView/accent`.
+            internal struct AccentPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/ProfileView/accent/value1`.
+                internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case blue = "blue"
+                    case oak = "oak"
+                    case teal = "teal"
+                    case twilight = "twilight"
+                    case neutral = "neutral"
+                }
+                /// - Remark: Generated from `#/components/schemas/ProfileView/accent/value1`.
+                internal var value1: Components.Schemas.ProfileView.AccentPayload.Value1Payload?
+                /// - Remark: Generated from `#/components/schemas/ProfileView/accent/value2`.
+                internal var value2: Swift.String?
+                /// Creates a new `AccentPayload`.
+                ///
+                /// - Parameters:
+                ///   - value1:
+                ///   - value2:
+                internal init(
+                    value1: Components.Schemas.ProfileView.AccentPayload.Value1Payload? = nil,
+                    value2: Swift.String? = nil
+                ) {
+                    self.value1 = value1
+                    self.value2 = value2
+                }
+                internal init(from decoder: any Swift.Decoder) throws {
+                    var errors: [any Swift.Error] = []
+                    do {
+                        self.value1 = try decoder.decodeFromSingleValueContainer()
+                    } catch {
+                        errors.append(error)
+                    }
+                    do {
+                        self.value2 = try decoder.decodeFromSingleValueContainer()
+                    } catch {
+                        errors.append(error)
+                    }
+                    try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                        [
+                            self.value1,
+                            self.value2
+                        ],
+                        type: Self.self,
+                        codingPath: decoder.codingPath,
+                        errors: errors
+                    )
+                }
+                internal func encode(to encoder: any Swift.Encoder) throws {
+                    try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                        self.value1,
+                        self.value2
+                    ])
+                }
+            }
+            /// The color of the clients' actions, selections and highlights. A client applies its own default for a value it does not know, and keeps the value.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProfileView/accent`.
+            internal var accent: Components.Schemas.ProfileView.AccentPayload?
             /// - Remark: Generated from `#/components/schemas/ProfileView/language`.
             internal var language: Swift.String?
             /// - Remark: Generated from `#/components/schemas/ProfileView/nickname`.
@@ -6603,6 +7054,10 @@ extension Components {
             internal var browserTabChatTitleEnabled: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ProfileView/enterToNewlineEnabled`.
             internal var enterToNewlineEnabled: Swift.Bool?
+            /// Whether a client asks to be notified of every reply still running after a short wait, instead of offering to each time. A client asks only on a device that may show notifications, and offers the setting only while the session's features.alwaysNotify is true.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProfileView/alwaysNotifyEnabled`.
+            internal var alwaysNotifyEnabled: Swift.Bool?
             /// How fast replies are read aloud, as the speed a speech request sends.
             ///
             /// - Remark: Generated from `#/components/schemas/ProfileView/readAloudSpeed`.
@@ -6638,6 +7093,7 @@ extension Components {
             /// - Parameters:
             ///   - themeMode: A client applies its own default for a value it does not know, and keeps the value.
             ///   - chatFont: A client applies its own default for a value it does not know, and keeps the value.
+            ///   - accent: The color of the clients' actions, selections and highlights. A client applies its own default for a value it does not know, and keeps the value.
             ///   - language:
             ///   - nickname:
             ///   - profession:
@@ -6660,6 +7116,7 @@ extension Components {
             ///   - pixelateSidebarChatTitlesEnabled:
             ///   - browserTabChatTitleEnabled:
             ///   - enterToNewlineEnabled:
+            ///   - alwaysNotifyEnabled: Whether a client asks to be notified of every reply still running after a short wait, instead of offering to each time. A client asks only on a device that may show notifications, and offers the setting only while the session's features.alwaysNotify is true.
             ///   - readAloudSpeed: How fast replies are read aloud, as the speed a speech request sends.
             ///   - hasSeenOnboarding:
             ///   - hasSeenWebSearchIntro:
@@ -6668,6 +7125,7 @@ extension Components {
             internal init(
                 themeMode: Components.Schemas.ProfileView.ThemeModePayload? = nil,
                 chatFont: Components.Schemas.ProfileView.ChatFontPayload? = nil,
+                accent: Components.Schemas.ProfileView.AccentPayload? = nil,
                 language: Swift.String? = nil,
                 nickname: Swift.String? = nil,
                 profession: Swift.String? = nil,
@@ -6690,6 +7148,7 @@ extension Components {
                 pixelateSidebarChatTitlesEnabled: Swift.Bool? = nil,
                 browserTabChatTitleEnabled: Swift.Bool? = nil,
                 enterToNewlineEnabled: Swift.Bool? = nil,
+                alwaysNotifyEnabled: Swift.Bool? = nil,
                 readAloudSpeed: Swift.Double? = nil,
                 hasSeenOnboarding: Swift.Bool? = nil,
                 hasSeenWebSearchIntro: Swift.Bool? = nil,
@@ -6698,6 +7157,7 @@ extension Components {
             ) {
                 self.themeMode = themeMode
                 self.chatFont = chatFont
+                self.accent = accent
                 self.language = language
                 self.nickname = nickname
                 self.profession = profession
@@ -6720,6 +7180,7 @@ extension Components {
                 self.pixelateSidebarChatTitlesEnabled = pixelateSidebarChatTitlesEnabled
                 self.browserTabChatTitleEnabled = browserTabChatTitleEnabled
                 self.enterToNewlineEnabled = enterToNewlineEnabled
+                self.alwaysNotifyEnabled = alwaysNotifyEnabled
                 self.readAloudSpeed = readAloudSpeed
                 self.hasSeenOnboarding = hasSeenOnboarding
                 self.hasSeenWebSearchIntro = hasSeenWebSearchIntro
@@ -6729,6 +7190,7 @@ extension Components {
             internal enum CodingKeys: String, CodingKey {
                 case themeMode
                 case chatFont
+                case accent
                 case language
                 case nickname
                 case profession
@@ -6751,6 +7213,7 @@ extension Components {
                 case pixelateSidebarChatTitlesEnabled
                 case browserTabChatTitleEnabled
                 case enterToNewlineEnabled
+                case alwaysNotifyEnabled
                 case readAloudSpeed
                 case hasSeenOnboarding
                 case hasSeenWebSearchIntro
@@ -6947,6 +7410,69 @@ extension Components {
                 case updatedAt
             }
         }
+        /// A project as a list shows it.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ListedProject`.
+        internal struct ListedProject: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ListedProject/id`.
+            internal var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ListedProject/name`.
+            internal var name: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ListedProject/description`.
+            internal var description: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ListedProject/systemInstructions`.
+            internal var systemInstructions: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ListedProject/color`.
+            internal var color: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ListedProject/createdAt`.
+            internal var createdAt: Components.Schemas.Timestamp?
+            /// - Remark: Generated from `#/components/schemas/ListedProject/updatedAt`.
+            internal var updatedAt: Components.Schemas.Timestamp?
+            /// When the project or one of its chats was last active, by which the list is ordered, newest first.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ListedProject/activityAt`.
+            internal var activityAt: Components.Schemas.Timestamp
+            /// Creates a new `ListedProject`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - name:
+            ///   - description:
+            ///   - systemInstructions:
+            ///   - color:
+            ///   - createdAt:
+            ///   - updatedAt:
+            ///   - activityAt: When the project or one of its chats was last active, by which the list is ordered, newest first.
+            internal init(
+                id: Swift.String,
+                name: Swift.String,
+                description: Swift.String,
+                systemInstructions: Swift.String,
+                color: Swift.String? = nil,
+                createdAt: Components.Schemas.Timestamp? = nil,
+                updatedAt: Components.Schemas.Timestamp? = nil,
+                activityAt: Components.Schemas.Timestamp
+            ) {
+                self.id = id
+                self.name = name
+                self.description = description
+                self.systemInstructions = systemInstructions
+                self.color = color
+                self.createdAt = createdAt
+                self.updatedAt = updatedAt
+                self.activityAt = activityAt
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case name
+                case description
+                case systemInstructions
+                case color
+                case createdAt
+                case updatedAt
+                case activityAt
+            }
+        }
         /// A document's extracted text, which every chat of its project reads.
         ///
         /// - Remark: Generated from `#/components/schemas/ProjectDocument`.
@@ -6965,6 +7491,10 @@ extension Components {
             internal var content: Swift.String?
             /// - Remark: Generated from `#/components/schemas/ProjectDocument/thumbnailBase64`.
             internal var thumbnailBase64: Swift.String?
+            /// Whether the uploaded file is kept, which /v1/projects/documents/download returns. A document stored before files were kept, or restored from a backup, has only its text.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProjectDocument/hasFile`.
+            internal var hasFile: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ProjectDocument/createdAt`.
             internal var createdAt: Components.Schemas.Timestamp?
             /// - Remark: Generated from `#/components/schemas/ProjectDocument/updatedAt`.
@@ -6979,6 +7509,7 @@ extension Components {
             ///   - sizeBytes:
             ///   - content:
             ///   - thumbnailBase64:
+            ///   - hasFile: Whether the uploaded file is kept, which /v1/projects/documents/download returns. A document stored before files were kept, or restored from a backup, has only its text.
             ///   - createdAt:
             ///   - updatedAt:
             internal init(
@@ -6989,6 +7520,7 @@ extension Components {
                 sizeBytes: Swift.Int,
                 content: Swift.String? = nil,
                 thumbnailBase64: Swift.String? = nil,
+                hasFile: Swift.Bool? = nil,
                 createdAt: Components.Schemas.Timestamp? = nil,
                 updatedAt: Components.Schemas.Timestamp? = nil
             ) {
@@ -6999,6 +7531,7 @@ extension Components {
                 self.sizeBytes = sizeBytes
                 self.content = content
                 self.thumbnailBase64 = thumbnailBase64
+                self.hasFile = hasFile
                 self.createdAt = createdAt
                 self.updatedAt = updatedAt
             }
@@ -7010,8 +7543,149 @@ extension Components {
                 case sizeBytes
                 case content
                 case thumbnailBase64
+                case hasFile
                 case createdAt
                 case updatedAt
+            }
+        }
+        /// A version of an artifact, which a reply in a stored chat drew, without its source.
+        ///
+        /// - Remark: Generated from `#/components/schemas/Artifact`.
+        internal struct Artifact: Codable, Hashable, Sendable {
+            /// The artifact this is a version of, which every version of it names.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Artifact/artifactId`.
+            internal var artifactId: Swift.String
+            /// The chat the version is in.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Artifact/threadId`.
+            internal var threadId: Swift.String
+            /// The chat's title; empty while the chat waits for its generated title or when its title cannot be read.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Artifact/threadTitle`.
+            internal var threadTitle: Swift.String
+            /// The project the chat is in.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Artifact/projectId`.
+            internal var projectId: Swift.String?
+            /// The reply that drew it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Artifact/messageId`.
+            internal var messageId: Swift.String
+            /// The call that drew it, as the reply's timeline names it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Artifact/toolCallId`.
+            internal var toolCallId: Swift.String
+            /// Empty when the call gave none.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Artifact/title`.
+            internal var title: Swift.String
+            /// The kind of source the artifact shows. A client shows one of a kind it does not know as a generic artifact.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Artifact/sourceType`.
+            internal struct SourceTypePayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/Artifact/sourceType/value1`.
+                internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case url = "url"
+                    case html = "html"
+                    case markdown = "markdown"
+                }
+                /// - Remark: Generated from `#/components/schemas/Artifact/sourceType/value1`.
+                internal var value1: Components.Schemas.Artifact.SourceTypePayload.Value1Payload?
+                /// - Remark: Generated from `#/components/schemas/Artifact/sourceType/value2`.
+                internal var value2: Swift.String?
+                /// Creates a new `SourceTypePayload`.
+                ///
+                /// - Parameters:
+                ///   - value1:
+                ///   - value2:
+                internal init(
+                    value1: Components.Schemas.Artifact.SourceTypePayload.Value1Payload? = nil,
+                    value2: Swift.String? = nil
+                ) {
+                    self.value1 = value1
+                    self.value2 = value2
+                }
+                internal init(from decoder: any Swift.Decoder) throws {
+                    var errors: [any Swift.Error] = []
+                    do {
+                        self.value1 = try decoder.decodeFromSingleValueContainer()
+                    } catch {
+                        errors.append(error)
+                    }
+                    do {
+                        self.value2 = try decoder.decodeFromSingleValueContainer()
+                    } catch {
+                        errors.append(error)
+                    }
+                    try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                        [
+                            self.value1,
+                            self.value2
+                        ],
+                        type: Self.self,
+                        codingPath: decoder.codingPath,
+                        errors: errors
+                    )
+                }
+                internal func encode(to encoder: any Swift.Encoder) throws {
+                    try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                        self.value1,
+                        self.value2
+                    ])
+                }
+            }
+            /// The kind of source the artifact shows. A client shows one of a kind it does not know as a generic artifact.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Artifact/sourceType`.
+            internal var sourceType: Components.Schemas.Artifact.SourceTypePayload
+            /// When the reply was written, as the message records it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Artifact/createdAt`.
+            internal var createdAt: Swift.String
+            /// Creates a new `Artifact`.
+            ///
+            /// - Parameters:
+            ///   - artifactId: The artifact this is a version of, which every version of it names.
+            ///   - threadId: The chat the version is in.
+            ///   - threadTitle: The chat's title; empty while the chat waits for its generated title or when its title cannot be read.
+            ///   - projectId: The project the chat is in.
+            ///   - messageId: The reply that drew it.
+            ///   - toolCallId: The call that drew it, as the reply's timeline names it.
+            ///   - title: Empty when the call gave none.
+            ///   - sourceType: The kind of source the artifact shows. A client shows one of a kind it does not know as a generic artifact.
+            ///   - createdAt: When the reply was written, as the message records it.
+            internal init(
+                artifactId: Swift.String,
+                threadId: Swift.String,
+                threadTitle: Swift.String,
+                projectId: Swift.String? = nil,
+                messageId: Swift.String,
+                toolCallId: Swift.String,
+                title: Swift.String,
+                sourceType: Components.Schemas.Artifact.SourceTypePayload,
+                createdAt: Swift.String
+            ) {
+                self.artifactId = artifactId
+                self.threadId = threadId
+                self.threadTitle = threadTitle
+                self.projectId = projectId
+                self.messageId = messageId
+                self.toolCallId = toolCallId
+                self.title = title
+                self.sourceType = sourceType
+                self.createdAt = createdAt
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case artifactId
+                case threadId
+                case threadTitle
+                case projectId
+                case messageId
+                case toolCallId
+                case title
+                case sourceType
+                case createdAt
             }
         }
         /// How the account's key was set up. A client treats an origin it does not know as unknown.
@@ -7244,65 +7918,8 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/schemas/ResealReport`.
         internal struct ResealReport: Codable, Hashable, Sendable {
-            /// A client treats a status it does not know as running.
-            ///
             /// - Remark: Generated from `#/components/schemas/ResealReport/status`.
-            internal struct StatusPayload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/ResealReport/status/value1`.
-                internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case running = "running"
-                    case complete = "complete"
-                    case failed = "failed"
-                }
-                /// - Remark: Generated from `#/components/schemas/ResealReport/status/value1`.
-                internal var value1: Components.Schemas.ResealReport.StatusPayload.Value1Payload?
-                /// - Remark: Generated from `#/components/schemas/ResealReport/status/value2`.
-                internal var value2: Swift.String?
-                /// Creates a new `StatusPayload`.
-                ///
-                /// - Parameters:
-                ///   - value1:
-                ///   - value2:
-                internal init(
-                    value1: Components.Schemas.ResealReport.StatusPayload.Value1Payload? = nil,
-                    value2: Swift.String? = nil
-                ) {
-                    self.value1 = value1
-                    self.value2 = value2
-                }
-                internal init(from decoder: any Swift.Decoder) throws {
-                    var errors: [any Swift.Error] = []
-                    do {
-                        self.value1 = try decoder.decodeFromSingleValueContainer()
-                    } catch {
-                        errors.append(error)
-                    }
-                    do {
-                        self.value2 = try decoder.decodeFromSingleValueContainer()
-                    } catch {
-                        errors.append(error)
-                    }
-                    try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
-                        [
-                            self.value1,
-                            self.value2
-                        ],
-                        type: Self.self,
-                        codingPath: decoder.codingPath,
-                        errors: errors
-                    )
-                }
-                internal func encode(to encoder: any Swift.Encoder) throws {
-                    try encoder.encodeFirstNonNilValueToSingleValueContainer([
-                        self.value1,
-                        self.value2
-                    ])
-                }
-            }
-            /// A client treats a status it does not know as running.
-            ///
-            /// - Remark: Generated from `#/components/schemas/ResealReport/status`.
-            internal var status: Components.Schemas.ResealReport.StatusPayload
+            internal var status: Components.Schemas.ResealStatus
             /// - Remark: Generated from `#/components/schemas/ResealReport/migrated`.
             internal var migrated: Swift.Int
             /// - Remark: Generated from `#/components/schemas/ResealReport/remaining`.
@@ -7316,13 +7933,13 @@ extension Components {
             /// Creates a new `ResealReport`.
             ///
             /// - Parameters:
-            ///   - status: A client treats a status it does not know as running.
+            ///   - status:
             ///   - migrated:
             ///   - remaining:
             ///   - blocked:
             ///   - partial: The reseal's time or the account's credential ran out before every row was tried; a later call continues it.
             internal init(
-                status: Components.Schemas.ResealReport.StatusPayload,
+                status: Components.Schemas.ResealStatus,
                 migrated: Swift.Int,
                 remaining: Swift.Int,
                 blocked: Swift.Int,
@@ -7340,6 +7957,61 @@ extension Components {
                 case remaining
                 case blocked
                 case partial
+            }
+        }
+        /// Where a reseal stands. A client treats a status it does not know as running.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ResealStatus`.
+        internal struct ResealStatus: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ResealStatus/value1`.
+            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                case running = "running"
+                case complete = "complete"
+                case failed = "failed"
+            }
+            /// - Remark: Generated from `#/components/schemas/ResealStatus/value1`.
+            internal var value1: Components.Schemas.ResealStatus.Value1Payload?
+            /// - Remark: Generated from `#/components/schemas/ResealStatus/value2`.
+            internal var value2: Swift.String?
+            /// Creates a new `ResealStatus`.
+            ///
+            /// - Parameters:
+            ///   - value1:
+            ///   - value2:
+            internal init(
+                value1: Components.Schemas.ResealStatus.Value1Payload? = nil,
+                value2: Swift.String? = nil
+            ) {
+                self.value1 = value1
+                self.value2 = value2
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self.value1 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self.value2 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                    [
+                        self.value1,
+                        self.value2
+                    ],
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                    self.value1,
+                    self.value2
+                ])
             }
         }
         /// One line of a device import.

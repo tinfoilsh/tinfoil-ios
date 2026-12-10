@@ -8,7 +8,9 @@ extension ChatViewModel {
     /// has confirmed who is signed in. A sign-in of the same account that
     /// is still running loads it.
     func handleSignIn() {
-        guard let userId = currentUserId else { return }
+        // An account signing out signs nothing in: the sign-in would undo
+        // the teardown's fences.
+        guard let userId = currentUserId, !isAccountTeardownInProgress else { return }
         guard isAppPresentationReady, authManager?.isLoading == false else {
             needsSignInWhenPresentationReady = true
             return
@@ -17,9 +19,11 @@ extension ChatViewModel {
         // this one applied, loads the account again.
         passkeyManager.onRecoveryComplete = { [weak self] in self?.handleSignInUnlessTearingDown() }
         passkeyManager.onKeyRefreshedFromBackup = { [weak self] in Task { @MainActor in self?.handleSignInUnlessTearingDown() } }
-        if let activeSignInToken, signInTask != nil, accountOperationFence.isCurrent(activeSignInToken, currentUserId: userId) { return }
+        let workspace = selectedWorkspaceId
+        if let activeSignInToken, signInTask != nil,
+           accountOperationFence.isCurrent(activeSignInToken, currentUserId: userId, currentWorkspace: workspace) { return }
         signInTask?.cancel()
-        let token = accountOperationFence.begin(userId: userId)
+        let token = accountOperationFence.begin(userId: userId, workspace: workspace)
         activeSignInToken = token
         signInTask = Task { [weak self] in
             await self?.performSignIn(token: token, userId: userId)
@@ -34,7 +38,7 @@ extension ChatViewModel {
     }
 
     private func isCurrentAccountOperation(_ token: AccountOperationFence.Token, userId: String) -> Bool {
-        token.userId == userId && accountOperationFence.isCurrent(token, currentUserId: currentUserId)
+        token.userId == userId && accountOperationFence.isCurrent(token, currentUserId: currentUserId, currentWorkspace: selectedWorkspaceId)
     }
 
     private func isCurrentSignIn(_ token: AccountOperationFence.Token, userId: String) -> Bool {
@@ -42,12 +46,15 @@ extension ChatViewModel {
     }
 
     /// The token of the sign-in in progress, or a new one for an operation
-    /// after it.
-    private func currentAccountOperationToken(userId: String) -> AccountOperationFence.Token {
-        if let activeSignInToken, accountOperationFence.isCurrent(activeSignInToken, currentUserId: userId) {
+    /// after it; none while the workspace changes or the account signs out,
+    /// as an operation the workspace left began must not go on in another.
+    private func currentAccountOperationToken(userId: String) -> AccountOperationFence.Token? {
+        guard !isSwitchingWorkspace, !isAccountTeardownInProgress else { return nil }
+        let workspace = selectedWorkspaceId
+        if let activeSignInToken, accountOperationFence.isCurrent(activeSignInToken, currentUserId: userId, currentWorkspace: workspace) {
             return activeSignInToken
         }
-        let token = accountOperationFence.begin(userId: userId)
+        let token = accountOperationFence.begin(userId: userId, workspace: workspace)
         activeSignInToken = token
         return token
     }
@@ -63,15 +70,27 @@ extension ChatViewModel {
     /// passkey or the user, and loads its chats.
     private func performSignIn(token: AccountOperationFence.Token, userId: String) async {
         guard isCurrentSignIn(token, userId: userId) else { return }
-        EncryptionService.shared.bind(userId: userId)
+        bindWorkspaceStorage(userId: userId, workspace: ChatWorkspaceStore.selected(userId: userId))
         isAccountTeardownInProgress = false
         passkeyManager.resumeAccountOperations()
         await openSession()
         guard isCurrentSignIn(token, userId: userId) else { return }
+        // The workspaces are listed before a passkey may be set up, as the
+        // user's passkey may already wrap their keys.
+        await refreshWorkspaces()
+        guard isCurrentSignIn(token, userId: userId) else { return }
+        // The user chooses a workspace before any of their keys is set up,
+        // and the sign-in goes on in the one chosen.
+        if asksForWorkspace(userId: userId) {
+            showWorkspaceChoice = true
+            if activeSignInToken == token { activeSignInToken = nil }
+            signInTask = nil
+            return
+        }
         // Local chats with messages turn the Local tab on, unless the user
         // chose otherwise.
         if session?.list.deviceListed.contains(where: { $0.messageCount > 0 }) == true,
-           UserDefaults.standard.object(forKey: Constants.StorageKeys.Settings.localOnlyModeEnabled) == nil {
+           UserDefaults.standard.object(forKey: SettingsManager.shared.workspaceKey(Constants.StorageKeys.Settings.localOnlyModeEnabled)) == nil {
             SettingsManager.shared.isLocalOnlyModeEnabled = true
         }
         // If no cloud key exists, try passkey recovery before falling back
@@ -127,13 +146,19 @@ extension ChatViewModel {
         registerHeldKey(token: token, userId: userId)
         await keyChanged()
         guard isCurrentSignIn(token, userId: userId) else { return }
-        if SettingsManager.shared.isCloudSyncEnabled, let saved = UserDefaults.standard.string(forKey: Constants.StorageKeys.Settings.cloudSyncActiveTab).flatMap(ChatStorageTab.init(rawValue:)) {
+        restoreStorageTab()
+        if currentChat == nil || currentChat?.id.isEmpty == true { createNewChat(focusInput: false) }
+        finishSignIn(token, userId: userId)
+    }
+
+    /// Shows the chats of the tab the bound workspace last showed, or its
+    /// device chats when it does not sync.
+    func restoreStorageTab() {
+        if SettingsManager.shared.isCloudSyncEnabled, let saved = UserDefaults.standard.string(forKey: SettingsManager.shared.workspaceKey(Constants.StorageKeys.Settings.cloudSyncActiveTab)).flatMap(ChatStorageTab.init(rawValue:)) {
             activeStorageTab = saved
         } else if !SettingsManager.shared.isCloudSyncEnabled {
             activeStorageTab = .local
         }
-        if currentChat == nil || currentChat?.id.isEmpty == true { createNewChat(focusInput: false) }
-        finishSignIn(token, userId: userId)
     }
 
     /// The content key was set, recovered or rotated: the account's chats and
@@ -151,14 +176,21 @@ extension ChatViewModel {
         }
     }
 
-    func handleSignOut() async {
+    /// Ends what the user was doing in the open workspace, as it is left
+    /// for another workspace or account.
+    func endWorkspaceActivity() {
         speechPlayer.stop()
         cancelMessageEdit()
         cancelAudioRecording()
-        dictation.reset()
         clearPendingAttachments()
-        isAccountTeardownInProgress = true
+        returnedDraft = nil
         clearProjectState()
+    }
+
+    func handleSignOut() async {
+        endWorkspaceActivity()
+        dictation.reset()
+        isAccountTeardownInProgress = true
         signInTask?.cancel()
         signInTask = nil
         activeSignInToken = nil
@@ -168,6 +200,12 @@ extension ChatViewModel {
         session?.account.dispose()
         session = nil
         EncryptionService.shared.bind(userId: nil)
+        SettingsManager.shared.bindWorkspace(nil)
+        passkeyManager.bindWorkspace(nil)
+        passkeyManager.listedWorkspaces = nil
+        workspace = nil
+        workspaces = []
+        showWorkspaceChoice = false
         passkeySetupFailure = nil
         await passkeyManager.reset()
         activeStorageTab = .cloud
@@ -192,8 +230,16 @@ extension ChatViewModel {
 
     /// Removes what this device kept for the account: its chats, cloud
     /// settings, run receipt, prompt cache secret and dictation, and what
-    /// older clients kept for it.
+    /// older clients kept for it, and all of it for each organization's
+    /// workspace opened here, or found to keep data here, as a reinstall or
+    /// a removal that failed leaves. A workspace whose data could not all be
+    /// removed stays recorded, so the next sign-out removes it.
     static func wipeDeviceChats(userId: String) {
+        let workspaces = workspacesOnDevice(userId: userId)
+        var unwiped = Set(workspaces.filter { !wipeWorkspace($0, userId: userId) })
+        unwiped.formUnion(workspacesKeepingData(userId: userId))
+        ChatWorkspaceStore.forget(userId: userId, keeping: unwiped.sorted())
+        KnownPasskeys.forget(owner: userId)
         if let directory = try? DeviceThreadStore.directory(userId: userId) {
             try? FileManager.default.removeItem(at: directory)
         }
@@ -203,6 +249,84 @@ extension ChatViewModel {
         PromptCacheSecret.forget(userId: userId)
         RunReceiptStore(userId: userId).clear()
         LegacyStoragePurge.purge(userId: userId)
+    }
+
+    /// Removes what this device kept for an organization's workspace: its
+    /// chats, settings, run receipts, prompt cache secret, dictation,
+    /// content key and passkey records. Returns whether its chats,
+    /// dictation and content key are gone.
+    private static func wipeWorkspace(_ workspace: String, userId: String) -> Bool {
+        let owner = ChatWorkspaceStore.scoped(userId, workspace: workspace)
+        var wiped = true
+        // Chats or dictation that cannot be found may still be kept, so the
+        // workspace counts as wiped only once they are found gone.
+        do {
+            try FileManager.default.removeItem(at: DeviceThreadStore.directory(userId: owner))
+        } catch {
+            Self.logger.error("Failed to remove a workspace's chats: \(error, privacy: .public)")
+            wiped = false
+        }
+        DictationStore.wipe(userId: owner)
+        let dictation = try? DictationStore.directory(userId: owner, create: false)
+        if dictation.map({ FileManager.default.fileExists(atPath: $0.path) }) ?? true {
+            wiped = false
+        }
+        let settings = DeviceProfileStorage(workspace: workspace)
+        settings.clearCloudProfileCache(userId: owner)
+        settings.clearLocalProfile()
+        PromptCacheSecret.forget(userId: owner)
+        KeychainWorkspaceTokenStore(owner: owner).save(nil)
+        RunReceiptStore(userId: owner).clear()
+        if !EncryptionService.shared.clearKey(workspace: workspace) { wiped = false }
+        PasskeyManager.forgetWorkspace(workspace)
+        KnownPasskeys.forget(owner: owner)
+        let workspaceSettings = [
+            Constants.StorageKeys.Settings.cloudSyncEnabled,
+            Constants.StorageKeys.Settings.localOnlyModeEnabled,
+            Constants.StorageKeys.Settings.cloudSyncActiveTab,
+        ]
+        for key in workspaceSettings {
+            UserDefaults.standard.removeObject(forKey: ChatWorkspaceStore.scoped(key, workspace: workspace))
+        }
+        return wiped
+    }
+
+    /// The organizations whose workspace this device opened for the user,
+    /// or keeps data of, which signing out removes.
+    static func workspacesOnDevice(userId: String) -> Set<String> {
+        Set(ChatWorkspaceStore.opened(userId: userId)).union(workspacesKeepingData(userId: userId))
+    }
+
+    /// The organizations whose workspace keeps data of the user's on this
+    /// device, found where each kind of it is kept, whether or not this
+    /// device recorded opening the workspace.
+    private static func workspacesKeepingData(userId: String) -> Set<String> {
+        var owners: [String] = []
+        let folders = [
+            try? DeviceThreadStore.directory(userId: userId).deletingLastPathComponent(),
+            try? DictationStore.directory(userId: userId, create: false).deletingLastPathComponent(),
+        ]
+        for folder in folders.compactMap({ $0 }) {
+            owners += (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        }
+        let keychainPrefixes = [Constants.Harness.promptCacheSecretKeyPrefix, Constants.Harness.ChatAccess.workspaceTokenKeyPrefix]
+        owners += ((try? KeychainHelper.shared.keys(service: nil)) ?? []).compactMap { owner(of: $0, after: keychainPrefixes) }
+        let profileKeys = (try? KeychainHelper.shared.keys(service: Constants.Harness.Profile.keychainService)) ?? []
+        owners += profileKeys.compactMap { owner(of: $0, after: [Constants.Harness.Profile.cloudProfileCacheKeyPrefix]) }
+        let defaultsPrefixes = [Constants.Harness.runReceiptKeyPrefix, Constants.StorageKeys.Secret.knownPasskeyCredentialIdsPrefix]
+        owners += UserDefaults.standard.dictionaryRepresentation().keys.compactMap { owner(of: $0, after: defaultsPrefixes) }
+        let userPrefix = userId + Constants.Workspaces.storageSeparator
+        var organizations = owners.compactMap { owner in
+            owner.hasPrefix(userPrefix) ? String(owner.dropFirst(userPrefix.count)) : nil
+        }
+        // A workspace's local profile is kept under the workspace alone.
+        let localProfilePrefix = Constants.Harness.Profile.localProfileKey + Constants.Workspaces.storageSeparator
+        organizations += profileKeys.compactMap { owner(of: $0, after: [localProfilePrefix]) }
+        return Set(organizations.filter(ChatWorkspace.isOrganizationId))
+    }
+
+    private static func owner(of key: String, after prefixes: [String]) -> String? {
+        prefixes.first { key.hasPrefix($0) }.map { String(key.dropFirst($0.count)) }
     }
 
     /// The account's subscription changed: its chat access is minted again,
@@ -269,12 +393,15 @@ extension ChatViewModel {
         await operationTask.value
     }
 
-    /// Sets the content key, recovering the account's data with it or
-    /// starting the account afresh.
-    func setEncryptionKey(_ key: String, mode: CloudKeyActivationMode = .recoverExisting) async throws {
-        guard let operationUserId = currentUserId else { throw CancellationError() }
+    /// Sets the content key of the workspace it was entered for, recovering
+    /// the workspace's data with it or starting it afresh. A key entered for
+    /// a workspace no longer open is set for none.
+    func setEncryptionKey(_ key: String, mode: CloudKeyActivationMode = .recoverExisting, workspace operationWorkspace: String?) async throws {
+        guard let operationUserId = currentUserId, isCurrentOperation(operationUserId, workspace: operationWorkspace) else {
+            throw CancellationError()
+        }
         let operationTask = Task {
-            try await self.performSetEncryptionKey(key, mode: mode, operationUserId: operationUserId)
+            try await self.performSetEncryptionKey(key, mode: mode, operationUserId: operationUserId, operationWorkspace: operationWorkspace)
         }
         guard let operationToken = accountOperationTracker.begin(task: operationTask) else {
             operationTask.cancel()
@@ -282,20 +409,20 @@ extension ChatViewModel {
         }
         defer { accountOperationTracker.end(operationToken) }
         try await operationTask.value
-        try ensureCurrentAccount(operationUserId)
+        try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)
         // A v1 user activating their key on a fresh device has legacy cloud
         // data but no registered key. Re-kick migration now that a key is
         // active so adoption happens in-session.
-        registerHeldKey(token: currentAccountOperationToken(userId: operationUserId), userId: operationUserId)
+        if let token = currentAccountOperationToken(userId: operationUserId) { registerHeldKey(token: token, userId: operationUserId) }
     }
 
-    private func performSetEncryptionKey(_ key: String, mode: CloudKeyActivationMode, operationUserId: String) async throws {
+    private func performSetEncryptionKey(_ key: String, mode: CloudKeyActivationMode, operationUserId: String, operationWorkspace: String?) async throws {
         try Task.checkCancellation()
         do {
             switch mode {
             case .recoverExisting:
                 try await CloudKeyAuthorizationStore.shared.applyPrimaryKeyWithValidation(key)
-                try ensureCurrentAccount(operationUserId)
+                try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)
             case .explicitStartFresh:
                 // Stage the key in memory so the enclave handshake runs
                 // against it without writing it to the Keychain first. Only
@@ -305,7 +432,7 @@ extension ChatViewModel {
                 var remoteRegistrationCommitted = false
                 do {
                     try await EncryptionService.shared.setKey(key, persist: false)
-                    try ensureCurrentAccount(operationUserId)
+                    try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)
                     try await CloudKeyAuthorizationStore.shared.registerStartFreshKeyIfNeeded()
                     remoteRegistrationCommitted = true
                     try EncryptionService.shared.persistCurrentKeyState(discardingHistory: true)
@@ -314,18 +441,19 @@ extension ChatViewModel {
                     throw error
                 }
             }
-            try ensureCurrentAccount(operationUserId)
+            try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)
             await keyChanged()
-            try ensureCurrentAccount(operationUserId)
+            try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)
         } catch {
-            guard currentUserId == operationUserId else { throw CancellationError() }
+            guard isCurrentOperation(operationUserId, workspace: operationWorkspace) else { throw CancellationError() }
             throw error
         }
     }
 
     func retryPasskeyRecovery() async -> Bool {
-        guard let operationUserId = currentUserId else {
-            PasskeyDiagnostics.failure("retryRecovery: no current user id (sign-in still settling?)")
+        let operationWorkspace = workspace?.orgId
+        guard let operationUserId = currentUserId, isCurrentOperation(operationUserId, workspace: operationWorkspace) else {
+            PasskeyDiagnostics.failure("retryRecovery: no current user id (sign-in still settling?) or the workspace is changing")
             return false
         }
         let operationTask = Task { [passkeyManager] in
@@ -339,8 +467,8 @@ extension ChatViewModel {
         }
         defer { accountOperationTracker.end(operationToken) }
         let succeeded = await operationTask.value
-        guard currentUserId == operationUserId else {
-            PasskeyDiagnostics.failure("retryRecovery: user changed mid-operation")
+        guard isCurrentOperation(operationUserId, workspace: operationWorkspace) else {
+            PasskeyDiagnostics.failure("retryRecovery: user or workspace changed mid-operation")
             return false
         }
         if succeeded { await keyChanged() }
@@ -354,7 +482,8 @@ extension ChatViewModel {
     /// account again.
     @discardableResult
     func reattemptPasskeyRecovery() async -> PasskeyRecoveryResult? {
-        guard let operationUserId = currentUserId else { return nil }
+        let operationWorkspace = workspace?.orgId
+        guard let operationUserId = currentUserId, isCurrentOperation(operationUserId, workspace: operationWorkspace) else { return nil }
         let operationTask = Task { [passkeyManager] in
             guard !Task.isCancelled else { return PasskeyRecoveryResult.recoveryFailed }
             return await passkeyManager.reenableRecoveryPrompt()
@@ -365,7 +494,7 @@ extension ChatViewModel {
         }
         defer { accountOperationTracker.end(operationToken) }
         let result = await operationTask.value
-        guard currentUserId == operationUserId else { return nil }
+        guard isCurrentOperation(operationUserId, workspace: operationWorkspace) else { return nil }
         switch result {
         case .manualSetupRequired:
             cloudSyncOnboardingMode = .setup
@@ -382,7 +511,10 @@ extension ChatViewModel {
     }
 
     func startFreshWithNewKey() async -> PasskeyBackupResult {
-        guard let operationUserId = currentUserId else { return .failure(.registerFailed) }
+        let operationWorkspace = workspace?.orgId
+        guard let operationUserId = currentUserId, isCurrentOperation(operationUserId, workspace: operationWorkspace) else {
+            return .failure(.registerFailed)
+        }
         let operationTask = Task { [passkeyManager] in
             guard !Task.isCancelled else { return PasskeyBackupResult.failure(.userCancelled) }
             return await passkeyManager.startFreshWithNewKey()
@@ -393,13 +525,14 @@ extension ChatViewModel {
         }
         defer { accountOperationTracker.end(operationToken) }
         let result = await operationTask.value
-        guard currentUserId == operationUserId else { return .failure(.userCancelled) }
+        guard isCurrentOperation(operationUserId, workspace: operationWorkspace) else { return .failure(.userCancelled) }
         if case .success = result { await keyChanged() }
         return result
     }
 
     func retryPasskeySetup() async -> PasskeyRecoveryResult {
-        guard let operationUserId = currentUserId else { return .recoveryFailed }
+        let operationWorkspace = workspace?.orgId
+        guard let operationUserId = currentUserId, isCurrentOperation(operationUserId, workspace: operationWorkspace) else { return .recoveryFailed }
         let operationTask = Task { [passkeyManager] in
             guard !Task.isCancelled else { return PasskeyRecoveryResult.recoveryFailed }
             return await passkeyManager.retryPasskeySetup()
@@ -410,10 +543,10 @@ extension ChatViewModel {
         }
         defer { accountOperationTracker.end(operationToken) }
         let result = await operationTask.value
-        guard currentUserId == operationUserId else { return .recoveryFailed }
+        guard isCurrentOperation(operationUserId, workspace: operationWorkspace) else { return .recoveryFailed }
         switch result {
         case .success, .newUserSetupDone:
-            registerHeldKey(token: currentAccountOperationToken(userId: operationUserId), userId: operationUserId)
+            if let token = currentAccountOperationToken(userId: operationUserId) { registerHeldKey(token: token, userId: operationUserId) }
             await keyChanged()
         default:
             break
@@ -423,7 +556,10 @@ extension ChatViewModel {
 
     @discardableResult
     func createPasskeyBackup() async -> PasskeyBackupResult {
-        guard let operationUserId = currentUserId else { return .failure(.registerFailed) }
+        let operationWorkspace = workspace?.orgId
+        guard let operationUserId = currentUserId, isCurrentOperation(operationUserId, workspace: operationWorkspace) else {
+            return .failure(.registerFailed)
+        }
         let operationTask = Task { [passkeyManager] in
             guard !Task.isCancelled else { return PasskeyBackupResult.failure(.userCancelled) }
             return await passkeyManager.createPasskeyBackup()
@@ -434,9 +570,9 @@ extension ChatViewModel {
         }
         defer { accountOperationTracker.end(operationToken) }
         let result = await operationTask.value
-        guard currentUserId == operationUserId else { return .failure(.userCancelled) }
+        guard isCurrentOperation(operationUserId, workspace: operationWorkspace) else { return .failure(.userCancelled) }
         guard case .success = result else { return result }
-        registerHeldKey(token: currentAccountOperationToken(userId: operationUserId), userId: operationUserId)
+        if let token = currentAccountOperationToken(userId: operationUserId) { registerHeldKey(token: token, userId: operationUserId) }
         return .success
     }
 
@@ -447,8 +583,14 @@ extension ChatViewModel {
         if currentChat == nil { createNewChat(focusInput: false) }
     }
 
-    private func ensureCurrentAccount(_ userId: String) throws {
+    private func ensureCurrentAccount(_ userId: String, workspace: String?) throws {
         try Task.checkCancellation()
-        guard currentUserId == userId else { throw CancellationError() }
+        guard isCurrentOperation(userId, workspace: workspace) else { throw CancellationError() }
+    }
+
+    /// An operation on the account's key goes on only in the workspace it
+    /// began in, and none goes on while the workspace changes.
+    private func isCurrentOperation(_ userId: String, workspace operationWorkspace: String?) -> Bool {
+        currentUserId == userId && workspace?.orgId == operationWorkspace && !isSwitchingWorkspace
     }
 }

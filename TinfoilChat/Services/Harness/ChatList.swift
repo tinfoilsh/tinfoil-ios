@@ -16,6 +16,27 @@ private struct CloudPage: Decodable {
     }
 }
 
+/// The order a chat list shows its chats in, newest first: by their latest
+/// activity, or by when they were created.
+enum ChatListOrder: String, CaseIterable, Codable, Sendable {
+    case activity
+    case created
+
+    var label: String {
+        switch self {
+        case .activity: return "Most recent"
+        case .created: return "Date created"
+        }
+    }
+
+    /// Chats newest first in this order. Chats as new list by id, the later
+    /// first, as the harness and this device's store list them.
+    func newestFirst(_ chats: [Chat]) -> [Chat] {
+        let date: KeyPath<Chat, Date> = self == .created ? \.createdAt : \.lastActivity
+        return chats.sorted { $0[keyPath: date] > $1[keyPath: date] || ($0[keyPath: date] == $1[keyPath: date] && $0.id > $1.id) }
+    }
+}
+
 /// The listed chats of one scope, kept on this device so the list shows at
 /// once on the next launch.
 struct ChatListSnapshot: Codable, Equatable {
@@ -36,16 +57,19 @@ final class ChatListCache: Sendable {
         self.encryptor = encryptor
     }
 
-    private func file(_ projectId: String?) -> URL? {
-        directory?.appendingPathComponent("list-\((projectId ?? "all").replacingOccurrences(of: "/", with: "_")).cache")
+    /// Each order's listing has its own file. The listing by latest
+    /// activity keeps the name earlier versions gave it.
+    private func file(_ projectId: String?, order: ChatListOrder) -> URL? {
+        let scope = (projectId ?? "all").replacingOccurrences(of: "/", with: "_")
+        return directory?.appendingPathComponent(order == .activity ? "list-\(scope).cache" : "list-\(scope).\(order.rawValue).cache")
     }
 
-    func read(projectId: String?) async -> ChatListSnapshot? {
-        await read(ChatListSnapshot.self, from: file(projectId))
+    func read(projectId: String?, order: ChatListOrder) async -> ChatListSnapshot? {
+        await read(ChatListSnapshot.self, from: file(projectId, order: order))
     }
 
-    func write(_ snapshot: ChatListSnapshot, projectId: String?) async {
-        await write(snapshot, to: file(projectId))
+    func write(_ snapshot: ChatListSnapshot, projectId: String?, order: ChatListOrder) async {
+        await write(snapshot, to: file(projectId, order: order))
     }
 
     /// The account's projects as they were last listed.
@@ -82,10 +106,17 @@ final class ChatListCache: Sendable {
 @MainActor
 final class ChatList: ObservableObject {
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TinfoilChat", category: "Harness")
+    /// The session feature under which the harness lists the stored chats
+    /// in the order a list asks for.
+    private static let sortFeature = "threadSort"
     /// Chats listed per request; more load with the cursor the last page
     /// ends at.
     static let pageSize = 100
 
+    /// The order the chats are listed and shown in: the order chosen, or by
+    /// latest activity for the stored chats of a harness that lists them in
+    /// no other.
+    @Published private(set) var order: ChatListOrder
     @Published private(set) var cloudListed: [ThreadSummary] = []
     @Published private(set) var pinnedListed: [ThreadSummary] = []
     @Published private(set) var deviceListed: [ThreadSummary] = []
@@ -99,6 +130,8 @@ final class ChatList: ObservableObject {
     private let device: LocalThreadStore
     let cache: ChatListCache
     private var projectId: String?
+    /// The order chosen on this device for every chat list.
+    private var chosenOrder: ChatListOrder
     private var restored = false
     private var loaded = false
     private var retryCursor: String?
@@ -124,11 +157,13 @@ final class ChatList: ObservableObject {
     let cloud: CloudEdits
     let deviceEdits: DeviceEdits
 
-    init(account: HarnessAccount, device: LocalThreadStore, cache: ChatListCache, projectId: String? = nil) {
+    init(account: HarnessAccount, device: LocalThreadStore, cache: ChatListCache, projectId: String? = nil, order: ChatListOrder = .activity) {
         self.account = account
         self.device = device
         self.cache = cache
         self.projectId = projectId
+        self.order = order
+        chosenOrder = order
         cloud = CloudEdits()
         deviceEdits = DeviceEdits()
         cloud.list = self
@@ -137,6 +172,11 @@ final class ChatList: ObservableObject {
     }
 
     var isCloud: Bool { account.cloud }
+
+    /// The harness lists the stored chats in the order a list asks for.
+    var sortsStoredChats: Bool {
+        account.session?.features.additionalProperties[Self.sortFeature] == true
+    }
 
     func isOnDevice(_ threadId: String) -> Bool {
         deviceListed.contains { $0.id == threadId }
@@ -150,7 +190,7 @@ final class ChatList: ObservableObject {
             project = nil
             return
         }
-        let listed = ChatList(account: account, device: device, cache: cache, projectId: projectId)
+        let listed = ChatList(account: account, device: device, cache: cache, projectId: projectId, order: chosenOrder)
         project = listed
         projectWatch = listed.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         listed.reload()
@@ -168,10 +208,13 @@ final class ChatList: ObservableObject {
         restored = true
         loaded = false
         error = nil
-        let cached = await cache.read(projectId: projectId)
+        let cached = await cache.read(projectId: projectId, order: chosenOrder)
         guard version == listing else { return }
+        order = chosenOrder
         cloudListed = cached?.threads ?? []
-        pinnedListed = cached?.pinned ?? []
+        // The favorites are the same in every order, so they stay while an
+        // order this device has not listed yet loads.
+        pinnedListed = cached?.pinned ?? pinnedListed
         nextCursor = nil
     }
 
@@ -194,12 +237,15 @@ final class ChatList: ObservableObject {
             if refreshing == 0 { loading = false }
         }
         do {
+            // A cursor continues only the order it was listed in.
+            let listedOrder = cursor == nil ? try await requestedOrder() : order
             let wanted = cursor == nil ? max(Self.pageSize, cloudListed.count) : Self.pageSize
             var threads: [ThreadSummary] = []
             var pinned: [ThreadSummary]?
             var next = cursor
             repeat {
-                let page: CloudPage = try await account.post(.list, ListRequest(cursor: next, limit: Self.pageSize, projectId: projectId))
+                let request = ListRequest(cursor: next, limit: Self.pageSize, projectId: projectId, sort: listedOrder == .activity ? nil : listedOrder)
+                let page: CloudPage = try await account.post(.list, request)
                 if let listed = page.pinned { pinned = listed }
                 threads.append(contentsOf: page.threads.filter { thread in !threads.contains { $0.id == thread.id } })
                 if page.next == next { break }
@@ -209,6 +255,7 @@ final class ChatList: ObservableObject {
             if cursor != nil {
                 cloudListed.append(contentsOf: threads.filter { thread in !cloudListed.contains { $0.id == thread.id } })
             } else {
+                order = listedOrder
                 cloudListed = threads
                 pinnedListed = pinned ?? []
             }
@@ -226,6 +273,14 @@ final class ChatList: ObservableObject {
             account.syncStatus.reportFailed()
             throw error
         }
+    }
+
+    /// The order to list the stored chats in from their first page: the
+    /// order chosen, when the harness lists them in it.
+    private func requestedOrder() async throws -> ChatListOrder {
+        guard chosenOrder != .activity else { return .activity }
+        _ = try await account.loadedSession()
+        return sortsStoredChats ? chosenOrder : .activity
     }
 
     @discardableResult
@@ -259,9 +314,10 @@ final class ChatList: ObservableObject {
     func reloadDevice() {
         deviceListing += 1
         let request = deviceListing
+        let order = self.order
         Task {
             do {
-                let listed = try await device.list()
+                let listed = try await device.list(order: order)
                 if request == deviceListing { deviceListed = listed }
             } catch {
                 Self.logger.error("Failed to list local chats: \(error, privacy: .public)")
@@ -269,23 +325,48 @@ final class ChatList: ObservableObject {
         }
     }
 
-    /// The stored chats are not listed, as once cloud sync is off.
-    func clearCloud(confirmedEmpty: Bool = false) {
+    /// Lists the chats in the order chosen: this device's again, and the
+    /// stored chats from their first page, showing the order's last listing
+    /// while they load. A listing in flight is dropped, and the project's
+    /// list follows.
+    func setOrder(_ chosen: ChatListOrder) {
+        guard chosen != chosenOrder else { return }
+        reorder(chosen)
+        reloadDevice()
+        project?.reorder(chosen)
+    }
+
+    private func reorder(_ chosen: ChatListOrder) {
+        chosenOrder = chosen
+        order = chosen
+        guard account.cloud else { return }
+        listing += 1
+        restored = false
+        // The other order's cursors continue only that order.
+        nextCursor = nil
+        retryCursor = nil
+        reload()
+    }
+
+    /// The stored chats are not listed, as once cloud sync is off. Favorites
+    /// that are kept stay listed until the stored chats are read again.
+    func clearCloud(confirmedEmpty: Bool = false, keepingFavorites: Bool = false) {
         listing += 1
         restored = false
         loaded = confirmedEmpty
         loading = false
         error = nil
         cache.clear()
+        order = chosenOrder
         cloudListed = []
-        pinnedListed = []
+        if !keepingFavorites { pinnedListed = [] }
         nextCursor = nil
-        project?.clearCloud(confirmedEmpty: confirmedEmpty)
+        project?.clearCloud(confirmedEmpty: confirmedEmpty, keepingFavorites: keepingFavorites)
     }
 
     private func persist() async {
         guard account.cloud, !account.disposed, restored else { return }
-        await cache.write(ChatListSnapshot(threads: cloudListed, pinned: pinnedListed), projectId: projectId)
+        await cache.write(ChatListSnapshot(threads: cloudListed, pinned: pinnedListed), projectId: projectId, order: order)
     }
 
     private func inScope(_ summary: ThreadSummary) -> Bool {

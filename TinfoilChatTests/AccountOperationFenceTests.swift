@@ -4,47 +4,59 @@ import Testing
 struct AccountOperationFenceTests {
     @Test func newlyBegunTokenIsCurrent() {
         var fence = AccountOperationFence()
-        let token = fence.begin(userId: "user-a")
+        let token = fence.begin(userId: "user-a", workspace: nil)
 
-        #expect(fence.isCurrent(token, currentUserId: "user-a"))
+        #expect(fence.isCurrent(token, currentUserId: "user-a", currentWorkspace: nil))
     }
 
     @Test func newerBeginInvalidatesOlderToken() {
         var fence = AccountOperationFence()
-        let olderToken = fence.begin(userId: "user-a")
-        let newerToken = fence.begin(userId: "user-a")
+        let olderToken = fence.begin(userId: "user-a", workspace: nil)
+        let newerToken = fence.begin(userId: "user-a", workspace: nil)
 
-        #expect(!fence.isCurrent(olderToken, currentUserId: "user-a"))
-        #expect(fence.isCurrent(newerToken, currentUserId: "user-a"))
+        #expect(!fence.isCurrent(olderToken, currentUserId: "user-a", currentWorkspace: nil))
+        #expect(fence.isCurrent(newerToken, currentUserId: "user-a", currentWorkspace: nil))
     }
 
     @Test func invalidateInvalidatesCurrentToken() {
         var fence = AccountOperationFence()
-        let token = fence.begin(userId: "user-a")
+        let token = fence.begin(userId: "user-a", workspace: nil)
 
         fence.invalidate()
 
-        #expect(!fence.isCurrent(token, currentUserId: "user-a"))
+        #expect(!fence.isCurrent(token, currentUserId: "user-a", currentWorkspace: nil))
     }
 
     @Test func matchingGenerationForWrongUserIsRejected() {
         var fence = AccountOperationFence()
-        let token = fence.begin(userId: "user-a")
+        let token = fence.begin(userId: "user-a", workspace: nil)
         let wrongUserToken = AccountOperationFence.Token(
             userId: "user-b",
+            workspace: nil,
             generation: token.generation
         )
 
-        #expect(!fence.isCurrent(wrongUserToken, currentUserId: "user-a"))
-        #expect(!fence.isCurrent(token, currentUserId: "user-b"))
+        #expect(!fence.isCurrent(wrongUserToken, currentUserId: "user-a", currentWorkspace: nil))
+        #expect(!fence.isCurrent(token, currentUserId: "user-b", currentWorkspace: nil))
+    }
+
+    /// An operation one workspace began does not go on in another of the
+    /// same user's.
+    @Test func matchingGenerationForAnotherWorkspaceIsRejected() {
+        var fence = AccountOperationFence()
+        let token = fence.begin(userId: "user-a", workspace: "org_b")
+
+        #expect(fence.isCurrent(token, currentUserId: "user-a", currentWorkspace: "org_b"))
+        #expect(!fence.isCurrent(token, currentUserId: "user-a", currentWorkspace: nil))
+        #expect(!fence.isCurrent(token, currentUserId: "user-a", currentWorkspace: "org_c"))
     }
 
     @Test func generationsIncreaseMonotonically() {
         var fence = AccountOperationFence()
-        let first = fence.begin(userId: "user-a")
-        let second = fence.begin(userId: "user-a")
+        let first = fence.begin(userId: "user-a", workspace: nil)
+        let second = fence.begin(userId: "user-a", workspace: nil)
         fence.invalidate()
-        let third = fence.begin(userId: "user-a")
+        let third = fence.begin(userId: "user-a", workspace: nil)
 
         #expect(first.generation < second.generation)
         #expect(second.generation < third.generation)

@@ -25,6 +25,7 @@ struct GatedPaywallView: View {
 
     @EnvironmentObject private var authManager: AuthManager
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accent) private var accent
     @State private var gateState: GateState = .preparing
     @State private var showAuthentication = false
     @State private var authenticationCompleted = false
@@ -56,8 +57,8 @@ struct GatedPaywallView: View {
                         .multilineTextAlignment(.center)
                     Button("Retry") { gateState = .preparing }
                         .buttonStyle(.borderedProminent)
-                        .tint(Color.accentPrimary)
-                        .foregroundStyle(.black)
+                        .tint(accent.primary)
+                        .foregroundStyle(accent.primaryForeground)
                     Button("Close") { dismiss() }
                         .buttonStyle(.plain)
                         .foregroundColor(.secondary)

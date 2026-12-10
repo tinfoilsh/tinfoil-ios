@@ -12,6 +12,7 @@ import TinfoilIcons
 
 struct OnboardingView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var flow = OnboardingFlow()
     var onComplete: () -> Void
@@ -50,10 +51,10 @@ struct OnboardingView: View {
                     Button(action: handleContinue) {
                         Text(flow.continueTitle)
                             .font(.headline)
-                            .foregroundStyle(colorScheme == .dark ? Color.black : .white)
+                            .foregroundStyle(accent.primaryForeground)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, Constants.Onboarding.navigationPadding)
-                            .background(Color.adaptiveAccent, in: RoundedRectangle(cornerRadius: Constants.UI.actionButtonCornerRadius))
+                            .background(accent.primary, in: RoundedRectangle(cornerRadius: Constants.UI.actionButtonCornerRadius))
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint(flow.page == .safeguards ? "Finish onboarding" : "Continue onboarding")
@@ -136,6 +137,7 @@ private struct OnboardingLetterPage: View {
 private struct OnboardingPrivacyPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.accent) private var accent
     @Binding var privacyEnabled: Bool
 
     private var thumbOffset: CGFloat {
@@ -181,7 +183,7 @@ private struct OnboardingPrivacyPage: View {
                         }
                         .offset(x: thumbOffset)
                         .frame(width: Constants.Onboarding.toggleWidth, height: Constants.Onboarding.toggleHeight)
-                        .background(privacyEnabled ? Color.accentPrimary : .red, in: Capsule())
+                        .background(privacyEnabled ? accent.controlTrack : .red, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Toggle privacy")
@@ -191,7 +193,7 @@ private struct OnboardingPrivacyPage: View {
 
                 Text(privacyEnabled ? "Private" : "Enable Privacy")
                     .fontWeight(.semibold)
-                    .foregroundStyle(privacyEnabled ? Color.adaptiveAccent : .red)
+                    .foregroundStyle(privacyEnabled ? accent.highlight : .red)
             }
         }
     }
@@ -200,13 +202,13 @@ private struct OnboardingPrivacyPage: View {
 // MARK: - Screen 3: Safeguards
 
 private struct OnboardingSafeguardsPage: View {
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accent) private var accent
 
     var body: some View {
         VStack(spacing: Constants.Onboarding.contentSpacing) {
             Image(tinfoil: .shieldCheck)
                 .font(.system(size: Constants.Onboarding.iconSize))
-                .foregroundStyle(colorScheme == .dark ? Color.white : .tinfoilAccentBlue)
+                .foregroundStyle(accent.highlight)
                 .frame(height: Constants.Onboarding.iconAreaHeight)
                 .accessibilityHidden(true)
 
@@ -236,7 +238,7 @@ private struct OnboardingSafeguardsPage: View {
                         .font(.subheadline)
                         .underline()
                 }
-                .tint(Color.adaptiveAccent)
+                .tint(accent.highlight)
             }
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)

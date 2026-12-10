@@ -43,9 +43,16 @@ func isSidebarChatSearchEnabled(
 
 struct ChatSidebar: View, Equatable {
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.accent) private var accent
     @Environment(Clerk.self) private var clerk
+    /// A vertical bar beside the sidebar holds its settings and search
+    /// buttons, which the sidebar then leaves out.
+    @Environment(\.verticalBarEdge) private var verticalBarEdge
     @Binding var isOpen: Bool
     @Binding var navigationRequest: ChatNavigationRequest?
+    /// Whether the vertical bar's search button shows the search field,
+    /// which a sidebar without the bar always shows.
+    @Binding var isSearchShown: Bool
     /// Whether the sidebar slides over the chat rather than sitting beside it.
     let overlaysChat: Bool
     /// Read as the sidebar draws, which it does as the chat changes while
@@ -65,7 +72,13 @@ struct ChatSidebar: View, Equatable {
     @State private var isFavoritesExpanded: Bool = false
     @State private var isProjectsExpanded: Bool = false
     @State private var isChatsExpanded: Bool = true
+    @State private var showArtifacts: Bool = false
+    @State private var showWorkspaceSwitcher: Bool = false
     @State private var chatSearchTerm: String = ""
+    @FocusState private var isSearchFieldFocused: Bool
+    /// The search field the vertical bar's search button shows takes focus
+    /// once it is on screen.
+    @State private var focusesSearchFieldOnAppear = false
     @StateObject private var chatSearch = ChatSearchController()
     @ObservedObject private var settings = SettingsManager.shared
 
@@ -74,8 +87,13 @@ struct ChatSidebar: View, Equatable {
     static func == (lhs: ChatSidebar, rhs: ChatSidebar) -> Bool {
         lhs.viewModel === rhs.viewModel && lhs.changes === rhs.changes && lhs.authManager === rhs.authManager
             && lhs.navigationRequest == rhs.navigationRequest
+            && lhs.isSearchShown == rhs.isSearchShown
             && lhs.overlaysChat == rhs.overlaysChat
     }
+
+    /// Where the list scrolls to show the search field, which sits under
+    /// the chats' header.
+    private static let chatsSectionId = "chats"
 
     private var activeTab: ChatStorageTab {
         viewModel.activeStorageTab
@@ -115,6 +133,16 @@ struct ChatSidebar: View, Equatable {
             && !chatSearchTerm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// Beside a vertical bar, the search field shows once the bar's search
+    /// button shows it, and while it holds a search.
+    private var showsChatSearchField: Bool {
+        isChatSearchEnabled && (!usesVerticalBar || isSearchShown || !chatSearchTerm.isEmpty)
+    }
+
+    private var usesVerticalBar: Bool {
+        verticalBarEdge != nil
+    }
+
     private var searchResultChats: [ChatListSummary] {
         guard isChatSearchActive else { return [] }
         // Enclave unavailable (older deploy, no eligible key): degrade
@@ -142,7 +170,7 @@ struct ChatSidebar: View, Equatable {
     }
 
     private var searchUserId: String? {
-        authManager.localUserId
+        viewModel.workspaceOwnerId
     }
 
     // Timer to update relative time strings
@@ -207,12 +235,22 @@ struct ChatSidebar: View, Equatable {
         }
         .onChange(of: authManager.isAuthenticated) { _, isAuthenticated in
         }
+        // Kept off the search field, which leaves as the bar's search
+        // button clears the term.
+        .onChange(of: chatSearchTerm) { _, term in
+            chatSearch.updateTerm(term, account: viewModel.account)
+        }
         // Covers sign-out (id -> nil) and account switches: search
         // results hold decrypted titles, so they must never survive
         // into another account's session.
         .onChange(of: searchUserId) { _, _ in
             chatSearchTerm = ""
+            isSearchShown = false
             chatSearch.reset()
+            showArtifacts = false
+        }
+        .onChange(of: viewModel.listsArtifacts) { _, available in
+            if !available { showArtifacts = false }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("CheckAuthState"))) { _ in
             Task {
@@ -242,6 +280,18 @@ struct ChatSidebar: View, Equatable {
             if !hasPremiumAccess {
                 isProjectsExpanded = false
             }
+        }
+        .sheet(isPresented: $showArtifacts) {
+            NavigationStack {
+                ArtifactsListView(viewModel: viewModel, projectId: nil)
+                    .id(viewModel.account.map(ObjectIdentifier.init))
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { showArtifacts = false }
+                        }
+                    }
+            }
+            .environmentObject(viewModel)
         }
     }
 
@@ -279,7 +329,7 @@ struct ChatSidebar: View, Equatable {
                 HStack(spacing: 10) {
                     Image(tinfoil: .keySlash)
                         .font(.subheadline)
-                        .foregroundColor(.orange)
+                        .foregroundColor(accent.highlight)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Cloud sync is paused")
                             .font(.subheadline)
@@ -297,7 +347,7 @@ struct ChatSidebar: View, Equatable {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.orange.opacity(0.12))
+                .background(accent.highlight.opacity(0.12))
             }
             .buttonStyle(.plain)
         }
@@ -325,10 +375,15 @@ struct ChatSidebar: View, Equatable {
                         if viewModel.hasPremiumAccess {
                             projectsSection
                         }
+
+                        if viewModel.listsArtifacts {
+                            artifactsRow
+                        }
                     }
 
                     chatsSectionHeader
                         .sidebarRow(top: 8)
+                        .id(Self.chatsSectionId)
 
                     if isTabSwitching {
                         ProgressView()
@@ -345,7 +400,7 @@ struct ChatSidebar: View, Equatable {
                         chatsDescription
                             .sidebarRow(top: 8)
 
-                        if isChatSearchEnabled {
+                        if showsChatSearchField {
                             chatSearchField
                                 .sidebarRow(top: 8)
                         }
@@ -384,18 +439,94 @@ struct ChatSidebar: View, Equatable {
                 .onChange(of: navigationRequest) { _, request in
                     applyNavigationRequest(request, scrollProxy: scrollProxy)
                 }
+                .onChange(of: isSearchShown) { _, shown in
+                    applySearchShown(shown, scrollProxy: scrollProxy)
+                }
             }
 
-            Divider()
-                .background(Color.gray.opacity(0.3))
+            if viewModel.showsWorkspaceSwitcher || !usesVerticalBar {
+                Divider()
+                    .background(Color.gray.opacity(0.3))
 
-            settingsButton
+                VStack(spacing: 8) {
+                    if viewModel.showsWorkspaceSwitcher {
+                        workspaceButton
+                    }
+
+                    if !usesVerticalBar {
+                        settingsButton
+                    }
+                }
                 .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 8)
+                .padding(.vertical, 8)
                 .safeAreaPadding(.bottom)
+            }
         }
         .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    /// Shows the search field under the chats' header, where it takes
+    /// focus as it appears, or hides it and ends the search.
+    private func applySearchShown(_ shown: Bool, scrollProxy: ScrollViewProxy) {
+        guard shown else {
+            focusesSearchFieldOnAppear = false
+            isSearchFieldFocused = false
+            chatSearchTerm = ""
+            return
+        }
+        focusesSearchFieldOnAppear = true
+        withAnimation(.easeInOut(duration: 0.2)) {
+            isChatsExpanded = true
+            scrollProxy.scrollTo(Self.chatsSectionId, anchor: .top)
+        }
+    }
+
+    /// The workspace open, which opens the list of the user's workspaces.
+    private var workspaceButton: some View {
+        let name = viewModel.workspace?.name ?? Constants.Workspaces.personalName
+        return Button {
+            showWorkspaceSwitcher = true
+        } label: {
+            HStack(spacing: Constants.Workspaces.switcherSpacing) {
+                Image(tinfoil: viewModel.workspace == nil ? .person : .building)
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                Text(name)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+                Spacer()
+                Image(tinfoil: .chevronUpDown)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Workspace: \(name)")
+        .accessibilityHint("Opens your workspaces")
+        .accessibilityAddTraits(.isButton)
+        .sheet(isPresented: $showWorkspaceSwitcher) {
+            NavigationStack {
+                WorkspaceSwitcherView(viewModel: viewModel) {
+                    showWorkspaceSwitcher = false
+                    withAnimation { isOpen = false }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button {
+                            showWorkspaceSwitcher = false
+                        } label: {
+                            Image(tinfoil: .xmark)
+                        }
+                        .accessibilityLabel("Close")
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
     }
 
     private var chatSearchField: some View {
@@ -409,6 +540,12 @@ struct ChatSidebar: View, Equatable {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .accessibilityLabel("Search chats")
+                .focused($isSearchFieldFocused)
+                .onAppear {
+                    guard focusesSearchFieldOnAppear else { return }
+                    focusesSearchFieldOnAppear = false
+                    isSearchFieldFocused = true
+                }
             if !chatSearchTerm.isEmpty {
                 Button {
                     chatSearchTerm = ""
@@ -431,9 +568,6 @@ struct ChatSidebar: View, Equatable {
             RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(Color.gray.opacity(0.1), lineWidth: 1)
         )
-        .onChange(of: chatSearchTerm) { _, term in
-            chatSearch.updateTerm(term, account: viewModel.account)
-        }
     }
 
     /// Why the stored chats could not be listed, shown above the cloud
@@ -458,7 +592,7 @@ struct ChatSidebar: View, Equatable {
             Button("Try again") {
                 viewModel.retryChatList()
             }
-            .buttonStyle(StatusActionButtonStyle(color: .orange))
+            .buttonStyle(StatusActionButtonStyle())
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -513,7 +647,7 @@ struct ChatSidebar: View, Equatable {
     /// Whether a row may be renamed or deleted, matching the inline
     /// edit/trash controls and the accessibility actions on the row.
     private func canManageChat(_ chat: ChatListSummary) -> Bool {
-        authManager.isAuthenticated && !chat.isBlankChat
+        ChatManagementPolicy.canManage(isAuthenticated: authManager.isAuthenticated, isBlankChat: chat.isBlankChat)
     }
 
     /// Swipe right to pin, swipe left to delete or rename, mirroring the
@@ -848,7 +982,7 @@ struct ChatSidebar: View, Equatable {
             .overlay(alignment: .topTrailing) {
                 if authManager.isAuthenticated && settings.isCloudSyncEnabled && viewModel.account?.keyLocked == true {
                     Circle()
-                        .fill(Color.orange)
+                        .fill(accent.highlight)
                         .frame(
                             width: Constants.CloudSync.attentionBadgeSize,
                             height: Constants.CloudSync.attentionBadgeSize
@@ -865,10 +999,11 @@ struct ChatSidebar: View, Equatable {
     }
 
     /// Mirrors the webapp's sidebar upsell: hidden while auth is still
-    /// resolving or once the user has Premium; signed-out users are asked
+    /// resolving, once the user has Premium, or in an organization's
+    /// workspace; signed-out users are asked
     /// to create an account, signed-in free users to subscribe.
     private var upsellVariant: UpsellVariant? {
-        if authManager.isLoading || authManager.hasActiveSubscription { return nil }
+        if authManager.isLoading || authManager.hasActiveSubscription || !viewModel.offersUpgrade { return nil }
         return authManager.isAuthenticated ? .premium : .account
     }
 
@@ -941,10 +1076,10 @@ struct ChatSidebar: View, Equatable {
             Text(title)
                 .font(.subheadline)
                 .fontWeight(.medium)
-                .foregroundColor(.white)
+                .foregroundColor(accent.primaryForeground)
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity)
-                .background(Color.tinfoilAccentDark)
+                .background(accent.primary)
                 .cornerRadius(8)
         }
         .buttonStyle(.plain)
@@ -1046,7 +1181,7 @@ struct ChatSidebar: View, Equatable {
             .buttonStyle(.plain)
             .sidebarRow(top: 10)
 
-            ForEach(viewModel.projects) { project in
+            ForEach(viewModel.projectsByActivity) { project in
                 Button {
                     Task {
                         await viewModel.enterProject(projectId: project.id)
@@ -1074,6 +1209,31 @@ struct ChatSidebar: View, Equatable {
                 .sidebarRow(top: 10)
             }
         }
+    }
+
+    /// Opens the artifacts of every stored chat. A row like the section
+    /// headers around it, which opens a list instead of expanding one.
+    private var artifactsRow: some View {
+        Button {
+            showArtifacts = true
+        } label: {
+            HStack {
+                Label("Artifacts", tinfoil: .applicationWindow)
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                Spacer()
+                Image(tinfoil: .chevronRight)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Artifacts")
+        .accessibilityHint("Opens the artifacts of your chats")
+        .sidebarRow(top: 8)
     }
 
     @ViewBuilder
@@ -1118,6 +1278,18 @@ struct ChatSidebar: View, Equatable {
         .accessibilityAddTraits(.isHeader)
         .accessibilityValue(isChatsExpanded ? "Expanded" : "Collapsed")
         .accessibilityHint(isChatsExpanded ? "Collapses the chat list" : "Expands the chat list")
+        // The sort button sits before the header's chevron, whose hidden
+        // copy keeps its place.
+        .overlay(alignment: .trailing) {
+            if viewModel.canChooseChatListOrder {
+                HStack {
+                    ChatListOrderMenu(order: Binding(get: { viewModel.chatListOrder }, set: viewModel.setChatListOrder))
+                    Image(tinfoil: .chevronDown)
+                        .font(.caption)
+                        .hidden()
+                }
+            }
+        }
     }
     
     private var cloudLocalTabSwitcher: some View {
@@ -1236,6 +1408,7 @@ private extension View {
 
 struct ChatListItem: View {
     let chat: ChatListSummary
+    @Environment(\.accent) private var accent
     @ObservedObject var safeguards: SafeguardsStore
     let isSelected: Bool
     let isEditing: Bool
@@ -1318,9 +1491,9 @@ struct ChatListItem: View {
                             }
                             
                             if chat.isBlankChat {
-                                // Blue dot indicator for new chats
+                                // Accent dot indicator for new chats
                                 Circle()
-                                    .fill(Color.blue)
+                                    .fill(accent.highlight)
                                     .frame(width: 8, height: 8)
                                     .accessibilityHidden(true)
                             }

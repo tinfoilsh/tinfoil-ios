@@ -91,11 +91,15 @@ actor ScriptedCredentials: HarnessCredentials {
     var identities: [String?]
     var anonymousKeys: [String]
     var access: [Result<String, HarnessError>]
+    /// The chat access last minted for the workspace, which a request
+    /// carries while new access is refused.
+    var gate: String?
 
-    init(identities: [String?] = [], anonymousKeys: [String] = [], access: [Result<String, HarnessError>] = []) {
+    init(identities: [String?] = [], anonymousKeys: [String] = [], access: [Result<String, HarnessError>] = [], gate: String? = nil) {
         self.identities = identities
         self.anonymousKeys = anonymousKeys
         self.access = access
+        self.gate = gate
     }
 
     func identity(refresh: Bool) async throws -> String? {
@@ -120,6 +124,14 @@ actor ScriptedCredentials: HarnessCredentials {
         }
         return try access.removeFirst().get()
     }
+
+    func workspaceGate() async -> String? {
+        gate
+    }
+
+    func forgetWorkspaceGate() async {
+        gate = nil
+    }
 }
 
 
@@ -130,7 +142,7 @@ final class MemoryProfileStorage: ProfileStorage, @unchecked Sendable {
     var localProfileUpgraded = false
     var pendingProfileMerge: String?
     var cloudCache: [String: ProfileFields] = [:]
-    var keptModels: [Components.Schemas.SessionModel] = []
+    var keptModels: [TinfoilChat.Components.Schemas.SessionModel] = []
 
     func loadLocalProfile() -> ProfileFields { local }
 

@@ -329,20 +329,30 @@ struct GenUIToolCall: Equatable, Identifiable {
 }
 
 /// A user message submitted while the assistant was busy, held until the
-/// current response finishes. Mirrors the webapp's `QueuedMessage`.
+/// current response finishes, or one held until its files finish
+/// uploading. Mirrors the webapp's `QueuedMessage`.
 struct QueuedMessage: Identifiable, Equatable {
     let id: String
     let text: String
+    /// The text of a reply the message is sent with as its quote.
+    let quote: String?
     let attachments: [Attachment]
+    /// The message waits on this device for its attachments to finish
+    /// uploading before it is sent.
+    let waitsForUploads: Bool
 
     init(
         id: String = UUID().uuidString.lowercased(),
         text: String,
-        attachments: [Attachment] = []
+        quote: String? = nil,
+        attachments: [Attachment] = [],
+        waitsForUploads: Bool = false
     ) {
         self.id = id
         self.text = text
+        self.quote = quote
         self.attachments = attachments
+        self.waitsForUploads = waitsForUploads
     }
 }
 
@@ -384,6 +394,8 @@ struct Message: Identifiable, Equatable {
     var webSearchSummary = ""
     /// The answers to questions widgets a question sent the model.
     var answers: [WidgetAnswers] = []
+    /// The text of a reply a question was sent with as its quote.
+    var quote: String? = nil
     /// Why the reply ended before it finished, if it did.
     var replyStop: ReplyStop? = nil
     /// The compaction marker that sits before the message, shown above it.
@@ -477,26 +489,94 @@ enum ReplyStop: Equatable {
 // MARK: - Haptic Feedback
 
 /// Utility for handling haptic feedback in chat interactions
+@MainActor
 enum HapticFeedback {
     /// Available haptic feedback types for chat interactions
     enum FeedbackType {
         case error
         case success
+        case warning
+        /// A tick as a choice changes, as a picker's does.
+        case selection
+        /// A tap of a style, at an intensity from 0 to 1, or the style's own
+        /// when none is given.
+        case impact(UIImpactFeedbackGenerator.FeedbackStyle, intensity: CGFloat? = nil)
     }
+
+    private static let notificationGenerator = UINotificationFeedbackGenerator()
+    private static let selectionGenerator = UISelectionFeedbackGenerator()
+    /// A generator for each style of tap, kept so one readied plays at once.
+    private static var impactGenerators: [UIImpactFeedbackGenerator.FeedbackStyle: UIImpactFeedbackGenerator] = [:]
 
     /// Triggers haptic feedback of specified type if enabled in settings
     static func trigger(_ type: FeedbackType) {
-        let hapticEnabled = UserDefaults.standard.object(forKey: Constants.StorageKeys.Settings.hapticFeedbackEnabled) as? Bool ?? true
-        guard hapticEnabled else { return }
+        guard isEnabled else { return }
 
-        let generator = UINotificationFeedbackGenerator()
         switch type {
         case .error:
-            generator.notificationOccurred(.error)
+            notificationGenerator.notificationOccurred(.error)
         case .success:
-            generator.notificationOccurred(.success)
+            notificationGenerator.notificationOccurred(.success)
+        case .warning:
+            notificationGenerator.notificationOccurred(.warning)
+        case .selection:
+            selectionGenerator.selectionChanged()
+        case .impact(let style, let intensity):
+            if let intensity {
+                impactGenerator(style).impactOccurred(intensity: intensity)
+            } else {
+                impactGenerator(style).impactOccurred()
+            }
         }
     }
+
+    /// Readies feedback that may play shortly, as when a drag begins that
+    /// can end in it, so it plays without delay.
+    static func prepare(_ type: FeedbackType) {
+        guard isEnabled else { return }
+
+        switch type {
+        case .error, .success, .warning:
+            notificationGenerator.prepare()
+        case .selection:
+            selectionGenerator.prepare()
+        case .impact(let style, _):
+            impactGenerator(style).prepare()
+        }
+    }
+
+    /// Whether the user has Haptic Feedback on in Settings, as it is until
+    /// they turn it off.
+    private static var isEnabled: Bool {
+        UserDefaults.standard.object(forKey: Constants.StorageKeys.Settings.hapticFeedbackEnabled) as? Bool ?? true
+    }
+
+    private static func impactGenerator(_ style: UIImpactFeedbackGenerator.FeedbackStyle) -> UIImpactFeedbackGenerator {
+        if let generator = impactGenerators[style] {
+            return generator
+        }
+        let generator = UIImpactFeedbackGenerator(style: style)
+        impactGenerators[style] = generator
+        return generator
+    }
+}
+
+/// The feedback each action the user takes plays, so the same action feels
+/// the same wherever it is taken.
+extension HapticFeedback.FeedbackType {
+    /// The chat took a message the user sent.
+    static let messageSent = Self.impact(.medium)
+    /// The sidebar a drag let go of settled open or closed.
+    static let sidebarSettled = Self.impact(.soft)
+    /// A temporary chat started, ended or was kept.
+    static let temporaryChatToggled = Self.impact(.rigid)
+    /// A message, or code in one, was copied.
+    static let copied = Self.impact(.light)
+    /// Holding the voice button started a recording. The microphone
+    /// silences haptics while it records, so letting go plays none.
+    static let recordingStarted = Self.impact(.medium)
+    /// A different model was picked.
+    static let modelPicked = Self.selection
 }
 
 
@@ -529,7 +609,7 @@ struct RateLimitInfo: Equatable {
         switch limit.kind?.value1 {
         case .freeDaily: kind = .freeDaily
         case .hourly: kind = .hourly
-        case ._empty_, nil: return nil
+        case nil: return nil
         }
         maxRequests = limit.maxRequests ?? 0
         remaining = limit.remaining

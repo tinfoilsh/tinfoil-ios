@@ -253,6 +253,17 @@ struct ChatViewMappingTests {
         #expect(shown.attachments.first?.processingState == .completed)
     }
 
+    @Test func anAttachmentSaysWhetherItsFileIsKeptAsUploaded() throws {
+        let wire = try Self.message([
+            "id": "m", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "Read these",
+            "attachments": [
+                ["id": "a", "kind": "document", "fileName": "notes.pdf", "mimeType": "application/pdf", "hasOriginal": true],
+                ["id": "b", "kind": "document", "fileName": "older.pdf", "mimeType": "application/pdf"],
+            ],
+        ])
+        #expect(ChatViewMapping.message(wire).attachments.map(\.hasOriginalFile) == [true, false])
+    }
+
     @Test func aUserMessageKeepsTheAnswersItSent() throws {
         let wire = try Self.message([
             "id": "u", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "",
@@ -266,6 +277,14 @@ struct ChatViewMappingTests {
         #expect(shown.answers.map(\.toolCallId) == ["q"])
         #expect(shown.answers.first?.questions.map(\.answered) == [true, false])
         #expect(shown.answers.first?.questions.first?.selected.map(\.label) == ["Paris"])
+    }
+
+    @Test func aUserMessageKeepsTheTextItQuotes() throws {
+        let question: [String: Any] = ["id": "u", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "Why this one?"]
+        #expect(try ChatViewMapping.message(Self.message(question)).quote == nil)
+        let quoting = try ChatViewMapping.message(Self.message(question.merging(["quote": "Paris is the capital."]) { $1 }))
+        #expect(quoting.quote == "Paris is the capital.")
+        #expect(quoting.content == "Why this one?")
     }
 
     @Test func aQuestionThatAskedForDeepResearchSaysSo() throws {
@@ -308,6 +327,21 @@ struct ChatViewMappingTests {
         let chat = ChatViewMapping.chat(summary, local: false)
         #expect(chat.title == "New Chat")
         #expect(chat.titleState == .manual)
+    }
+
+    @Test func aChatThatSaysNothingOfItsCreationIsAsOldAsItsLatestActivity() throws {
+        let undated = try ThreadSummary(jsonObject: [
+            "id": "t", "title": "Old", "titleState": "generated", "activityAt": "2026-01-01T00:00:00Z",
+            "model": "auto", "webSearchEnabled": true, "pinned": false, "messageCount": 2,
+        ])
+        var newer = undated
+        newer.id = "u"
+        newer.createdAt = "2026-01-02T00:00:00Z"
+        newer.activityAt = "2026-01-02T00:00:00Z"
+        let chat = ChatViewMapping.chat(undated, local: false)
+        #expect(chat.createdAt == ChatAccessCache.date(of: "2026-01-01T00:00:00Z"))
+        // It lists after a chat created since, not first as a new chat would.
+        #expect(ChatListOrder.created.newestFirst([chat, ChatViewMapping.chat(newer, local: false)]).map(\.id) == ["u", "t"])
     }
 
     @Test func aChatWaitingForItsTitleShowsTheDefaultOne() throws {

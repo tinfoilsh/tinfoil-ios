@@ -21,7 +21,7 @@ struct ProjectView: Decodable, Equatable, Sendable {
 }
 
 private struct ProjectListPage: Decodable {
-    var projects: [Components.Schemas.Project]
+    var projects: [ListedProject]
     var nextCursor: String
 }
 
@@ -41,7 +41,8 @@ private struct ProjectUpdateRequest: Encodable {
     var color: Nullable<String>?
 }
 
-private struct ProjectDocumentDeleteRequest: Encodable {
+/// A document of a project, to download or delete.
+private struct ProjectDocumentRequest: Encodable {
     var projectId: String
     var documentId: String
 }
@@ -53,8 +54,8 @@ private struct Deleted: Decodable {
 /// The projects the harness keeps for an account, and their documents.
 @MainActor
 enum HarnessProjects {
-    static func list(_ account: HarnessAccount) async throws -> [Components.Schemas.Project] {
-        var projects: [Components.Schemas.Project] = []
+    static func list(_ account: HarnessAccount) async throws -> [ListedProject] {
+        var projects: [ListedProject] = []
         var cursor: String?
         repeat {
             let page: ProjectListPage = try await account.post(.projectsList, ListRequest(cursor: cursor))
@@ -86,13 +87,106 @@ enum HarnessProjects {
         return deleted.deleted
     }
 
-    static func uploadDocument(_ account: HarnessAccount, projectId: String, file: Data, fileName: String, mimeType: String) async throws -> Components.Schemas.ProjectDocument {
-        let prepared = try await HarnessUploads.prepare(file, fileName: fileName, mimeType: mimeType, groups: try await account.loadedSession().composer.projectDocuments)
-        return try await account.upload(.projectDocumentUpload, file: prepared.data, fileName: prepared.fileName, mimeType: prepared.mimeType, fields: ["projectId": projectId])
+    /// Stores a file as a document of a project, or, when it replaces one,
+    /// as a new version of that document under the same id.
+    static func uploadDocument(_ account: HarnessAccount, projectId: String, replacing documentId: String? = nil, file: Data, fileName: String, mimeType: String) async throws -> Components.Schemas.ProjectDocument {
+        let session = try await account.loadedSession()
+        let groups = session.composer.projectDocuments
+        let prepared = try await HarnessUploads.prepare(file, fileName: fileName, mimeType: mimeType, groups: groups)
+        let original = try HarnessUploads.originalPhoto(file, named: fileName, prepared: prepared, groups: groups, enabled: session.features.additionalProperties["imageOriginals"] == true)
+        var fields = ["projectId": projectId]
+        if let documentId { fields["documentId"] = documentId }
+        return try await account.upload(.projectDocumentUpload, file: prepared.data, fileName: prepared.fileName, mimeType: prepared.mimeType, fields: fields, original: original)
+    }
+
+    /// The file a document was read from, as it was uploaded. The harness
+    /// refuses a document it keeps no file of.
+    static func downloadDocument(_ account: HarnessAccount, projectId: String, documentId: String) async throws -> Data {
+        try await account.download(.projectDocumentDownload, ProjectDocumentRequest(projectId: projectId, documentId: documentId))
     }
 
     static func deleteDocument(_ account: HarnessAccount, projectId: String, documentId: String) async throws {
-        let _: RawJSON = try await account.post(.projectDocumentDelete, ProjectDocumentDeleteRequest(projectId: projectId, documentId: documentId))
+        let _: RawJSON = try await account.post(.projectDocumentDelete, ProjectDocumentRequest(projectId: projectId, documentId: documentId))
+    }
+}
+
+// MARK: - Artifacts
+
+/// A page of artifacts, the cursor of the page after it, empty on the last,
+/// and whether chats stored before their artifacts were kept apart remain
+/// to be read, so the first page lists more when read again.
+struct ArtifactPage: Decodable, Equatable, Sendable {
+    var artifacts: [ListedArtifact]
+    var nextCursor: String
+    var indexing: Bool
+}
+
+/// A version of an artifact with the arguments its reply drew it with, as
+/// JSON, which its widget reads as it reads the call's in the chat.
+struct OpenedArtifact: Decodable, Equatable, Sendable {
+    var artifact: ListedArtifact
+    var arguments: String
+}
+
+private struct ArtifactListRequest: Encodable {
+    var projectId: String?
+    var cursor: String?
+}
+
+private struct ArtifactRequest: Encodable {
+    var artifactId: String
+}
+
+/// What names an artifact card in a chat: the reply that drew it, and its
+/// call.
+struct ArtifactCall: Hashable, Sendable {
+    let messageId: String
+    let toolCallId: String
+}
+
+/// A version a stored chat's reply drew: the artifact it is a version of,
+/// and that artifact's latest version when another version is, in this chat
+/// or another.
+struct ThreadArtifact: Decodable, Equatable, Sendable {
+    var messageId: String
+    var toolCallId: String
+    var artifactId: String
+    var latest: ListedArtifact?
+
+    var call: ArtifactCall { ArtifactCall(messageId: messageId, toolCallId: toolCallId) }
+}
+
+private struct ThreadArtifacts: Decodable {
+    var artifacts: [ThreadArtifact]
+}
+
+/// The account's artifacts, which live apart from the chats that drew them:
+/// each artifact card a stored chat's reply draws is a version of one. The
+/// harness lists none of a chat on this device.
+@MainActor
+enum HarnessArtifacts {
+    /// The widget that draws an artifact's card.
+    nonisolated static let widgetName = "render_artifact_preview"
+    /// The session feature under which artifacts live apart from the chats
+    /// that drew them, so a chat's cards can show their latest versions.
+    static let versionsFeature = "artifactVersions"
+
+    /// A page of the account's artifacts, or of those drawn in a project's
+    /// chats, each as its latest version, the last changed first.
+    static func list(_ account: HarnessAccount, projectId: String? = nil, cursor: String? = nil) async throws -> ArtifactPage {
+        try await account.post(.artifactsList, ArtifactListRequest(projectId: projectId, cursor: cursor))
+    }
+
+    /// An artifact's latest version.
+    static func get(_ account: HarnessAccount, artifactId: String) async throws -> OpenedArtifact {
+        try await account.post(.artifactGet, ArtifactRequest(artifactId: artifactId))
+    }
+
+    /// The versions a stored chat's replies drew. A card the list does not
+    /// name shows as it was drawn.
+    static func thread(_ account: HarnessAccount, threadId: String) async throws -> [ThreadArtifact] {
+        let drawn: ThreadArtifacts = try await account.post(.artifactsThread, ShareThreadRequest(threadId: threadId))
+        return drawn.artifacts
     }
 }
 
@@ -343,7 +437,7 @@ enum HarnessUploads {
             let named = [type.preferredFilenameExtension].compactMap { $0 } + (type.tags[.filenameExtension] ?? [])
             guard let decoded = named.map({ "." + $0.lowercased() }).first(where: images.accept.contains) else {
                 let converted = renamed(fileName, extension: jpegExtension)
-                guard let jpeg = await jpeg(data, maxSide: images.imageMaxSide) else {
+                guard let jpeg = await jpeg(data, fitting: images) else {
                     throw HarnessError(code: "ATTACHMENT_UNSUPPORTED", message: "\(fileName) could not be read as an image.", action: .revise, status: 415)
                 }
                 _ = try check(jpeg, fileName: converted, groups: groups)
@@ -353,23 +447,42 @@ enum HarnessUploads {
             mimeType = type.preferredMIMEType ?? mimeType
         }
         let group = try check(data, fileName: fileName, groups: groups)
-        guard let maxSide = group.imageMaxSide else { return Prepared(data: data, fileName: fileName, mimeType: mimeType) }
-        guard let resized = await jpeg(data, maxSide: maxSide, onlyWhenLarger: true), resized.count <= group.maxBytes else {
+        guard group.imageMaxSide != nil else { return Prepared(data: data, fileName: fileName, mimeType: mimeType) }
+        guard let resized = await jpeg(data, fitting: group, onlyWhenLarger: true), resized.count <= group.maxBytes else {
             return Prepared(data: data, fileName: fileName, mimeType: mimeType)
         }
         return Prepared(data: resized, fileName: fileName, mimeType: jpegMimeType)
     }
 
-    /// An image as a JPEG no longer on either side than `maxSide`, drawn
+    /// The size in pixels an image of `width` by `height` uploads at in its
+    /// group: scaled down by min(1, imageMaxSide / its longer side), or, when
+    /// the group has imageMaxLongSide, by min(1, imageMaxSide / its shorter
+    /// side, imageMaxLongSide / its longer side), each side rounded down and
+    /// at least 1. The scale is kept as a fraction, so a side it scales to a
+    /// bound is that bound exactly.
+    private static func uploadSize(width: Int, height: Int, in group: Components.Schemas.FileGroup) -> (width: Int, height: Int) {
+        guard let maxSide = group.imageMaxSide else { return (width, height) }
+        let longer = max(width, height)
+        let shorter = min(width, height)
+        let bounds = group.imageMaxLongSide.map { [(maxSide, shorter), ($0, longer)] } ?? [(maxSide, longer)]
+        var scale = (numerator: 1, denominator: 1)
+        for (bound, side) in bounds where bound * scale.denominator < scale.numerator * side {
+            scale = (bound, side)
+        }
+        return (max(1, width * scale.numerator / scale.denominator), max(1, height * scale.numerator / scale.denominator))
+    }
+
+    /// An image as a JPEG of the size it uploads at in `group`, drawn
     /// upright over white. With `onlyWhenLarger`, nil for an image that
     /// already fits.
-    private static func jpeg(_ data: Data, maxSide: Int?, onlyWhenLarger: Bool = false) async -> Data? {
+    private static func jpeg(_ data: Data, fitting group: Components.Schemas.FileGroup, onlyWhenLarger: Bool = false) async -> Data? {
         await Task.detached(priority: .userInitiated) {
             guard let image = UIImage(data: data) else { return nil }
-            let longest = max(image.size.width * image.scale, image.size.height * image.scale)
-            let scale = maxSide.map { min(1, CGFloat($0) / longest) } ?? 1
-            if onlyWhenLarger, scale == 1 { return nil }
-            let size = CGSize(width: max(1, floor(image.size.width * image.scale * scale)), height: max(1, floor(image.size.height * image.scale * scale)))
+            let width = Int((image.size.width * image.scale).rounded())
+            let height = Int((image.size.height * image.scale).rounded())
+            let fitted = uploadSize(width: width, height: height, in: group)
+            if onlyWhenLarger, fitted == (width, height) { return nil }
+            let size = CGSize(width: fitted.width, height: fitted.height)
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
             let drawn = UIGraphicsImageRenderer(size: size, format: format).image { context in
@@ -385,11 +498,32 @@ enum HarnessUploads {
         let attachment: Components.Schemas.Attachment
     }
 
-    /// Converts a file into an attachment the next turn sends.
+    /// Whether a file uploads as an image: its bytes hold one, or its name
+    /// is one the harness reads an image from.
+    static func isImage(_ data: Data, fileName: String, groups: [Components.Schemas.FileGroup]) -> Bool {
+        let ext = fileExtension(of: fileName)
+        return groups.contains { $0.imageMaxSide != nil && ($0.accept.contains(ext) || imageType(of: data) != nil) }
+    }
+
+    /// The source photo travels separately only when the model copy differs.
+    static func originalPhoto(_ data: Data, named name: String, prepared: Prepared, groups: [Components.Schemas.FileGroup], enabled: Bool) throws -> MultipartForm.Original? {
+        guard enabled, prepared.fileName != name || prepared.data != data else { return nil }
+        guard let group = groups.first(where: { $0.imageMaxSide != nil }), data.count <= group.maxBytes else {
+            throw HarnessError(code: "ATTACHMENT_TOO_LARGE", message: "The original photo exceeds the upload limit.", action: .revise, status: 413)
+        }
+        let mimeType = imageType(of: data)?.preferredMIMEType ?? "application/octet-stream"
+        return MultipartForm.Original(data: data, fileName: name, mimeType: mimeType)
+    }
+
     @MainActor
-    static func upload(_ account: HarnessAccount, data: Data, fileName: String, mimeType: String) async throws -> Components.Schemas.Attachment {
-        let prepared = try await prepare(data, fileName: fileName, mimeType: mimeType, groups: try await account.loadedSession().composer.attachments)
-        let uploaded: Uploaded = try await account.upload(.attachmentUpload, file: prepared.data, fileName: prepared.fileName, mimeType: prepared.mimeType, keyless: true)
+    static func upload(_ account: HarnessAccount, data: Data, fileName: String, mimeType: String, forStoredChat: Bool = false) async throws -> Components.Schemas.Attachment {
+        let session = try await account.loadedSession()
+        let groups = session.composer.attachments
+        let prepared = try await prepare(data, fileName: fileName, mimeType: mimeType, groups: groups)
+        let keepsPhotos = forStoredChat && session.features.additionalProperties["imageOriginals"] == true
+        let keepsFile = forStoredChat && (keepsPhotos || !isImage(prepared.data, fileName: prepared.fileName, groups: groups))
+        let original = try originalPhoto(data, named: fileName, prepared: prepared, groups: groups, enabled: keepsPhotos)
+        let uploaded: Uploaded = try await account.upload(.attachmentUpload, file: prepared.data, fileName: prepared.fileName, mimeType: prepared.mimeType, keyless: !keepsFile, original: original)
         return uploaded.attachment
     }
 }

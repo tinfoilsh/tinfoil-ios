@@ -18,6 +18,12 @@ private let citationFaviconData: @Sendable (URL) async -> Data? = { url in
     try? await LinkMetadataService.shared.favicon(for: url.absoluteString)
 }
 
+/// Fades in the text a streaming reply adds at each redraw.
+private let streamingTextReveal = TextReveal(
+    duration: Constants.Streaming.textFadeDuration,
+    spread: Constants.Streaming.uiUpdateInterval
+)
+
 /// Renders markdown through `StructuredText` with the shared Tinfoil citation treatment, used by
 /// both the parsed-segment and fallback render paths.
 private func citationStructuredText(
@@ -31,6 +37,7 @@ private func citationStructuredText(
         .textual.citations(isStreaming ? [] : (citationUrls ?? []))
         .textual.citationFaviconProvider(citationFaviconData)
         .textual.imageAttachmentLoader(HarnessImageAttachmentLoader())
+        .textual.textReveal(isStreaming ? streamingTextReveal : nil)
         .if(textSelectionEnabled) { view in
             view.textual.textSelection(.enabled)
         }
@@ -41,6 +48,7 @@ enum SegmentKind: Sendable {
     case markdown(String)
     case latex(String, isDisplay: Bool)
     case table(ParsedTable)
+    case svgCodeBlock(SVGCodeBlock)
 }
 
 
@@ -48,6 +56,8 @@ enum SegmentKind: Sendable {
 struct ContentSegment: Sendable {
     let id: String
     let kind: SegmentKind
+    /// Set on each piece of a code block that was split across segments.
+    var codeBlockPiece: CodeBlockPiece? = nil
 }
 
 private struct SegmentView: View {
@@ -74,6 +84,7 @@ private struct SegmentView: View {
                 citationUrls: citationUrls,
                 textSelectionEnabled: textSelectionEnabled
             )
+            .codeBlockPiece(segment.codeBlockPiece)
         case .latex(let latex, let isDisplay):
             LaTeXView(
                 latex: latex,
@@ -86,7 +97,43 @@ private struct SegmentView: View {
                 isDarkMode: isDarkMode,
                 textSelectionEnabled: textSelectionEnabled
             )
+        case .svgCodeBlock(let block):
+            SVGCodeBlockView(
+                block: block,
+                isDarkMode: isDarkMode,
+                textSelectionEnabled: textSelectionEnabled,
+                citationUrls: citationUrls
+            )
         }
+    }
+}
+
+/// A code block of SVG code, which shows its picture until asked for its
+/// code. The picture takes the place of the code of the block's first
+/// piece, whose header copies all of it.
+private struct SVGCodeBlockView: View {
+    let block: SVGCodeBlock
+    let isDarkMode: Bool
+    let textSelectionEnabled: Bool
+    let citationUrls: Set<String>?
+
+    @State private var showsCode = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(showsCode ? block.pieces : Array(block.pieces.prefix(1)), id: \.id) { piece in
+                SegmentView(
+                    segment: piece,
+                    isDarkMode: isDarkMode,
+                    isStreaming: false,
+                    textSelectionEnabled: textSelectionEnabled,
+                    citationUrls: citationUrls
+                )
+            }
+        }
+        .environment(\.codeBlockPreview, CodeBlockPreview(block: block, showsPreview: !showsCode) {
+            showsCode.toggle()
+        })
     }
 }
 
@@ -148,6 +195,7 @@ struct LaTeXMarkdownView: View, Equatable {
     // Any standard markdown link whose href matches one of these URLs is rewritten
     // to [domain](url) so it matches the visual style of legacy #cite- citations.
     let citationUrls: Set<String>?
+    @Environment(\.chatFont) private var chatFont
 
     // Pre-compiled regex patterns (compiled once, reused across all renders)
     private nonisolated static let codeBlockRegex = try? NSRegularExpression(pattern: "```[\\s\\S]*?```", options: [])
@@ -193,6 +241,11 @@ struct LaTeXMarkdownView: View, Equatable {
         }
         .padding(.horizontal, horizontalPadding)
         .frame(maxWidth: horizontalPadding > 0 ? .infinity : nil, alignment: maxWidthAlignment)
+        // The system font is left as Textual's own default, which it sizes
+        // text from without resolving a font.
+        .if(chatFont.faceName != nil) { view in
+            view.font(chatFont.font(.body))
+        }
         .transaction { transaction in
             transaction.animation = nil
         }
@@ -313,7 +366,7 @@ struct LaTeXMarkdownView: View, Equatable {
     /// Uses a linear-time scanner instead of regex to avoid catastrophic backtracking
     /// on incomplete citations during streaming.
     /// Matches: ` ?[N](#cite-N~...)`  where parens in URLs are balanced one level deep.
-    static func stripCitations(from text: String) -> String {
+    nonisolated static func stripCitations(from text: String) -> String {
         let chars = Array(text.unicodeScalars)
         let count = chars.count
         var result = String.UnicodeScalarView()
@@ -438,10 +491,8 @@ struct LaTeXMarkdownView: View, Equatable {
 
         var excludedRanges: [NSRange] = []
 
-        if let codeBlockRegex = Self.codeBlockRegex {
-            let matches = codeBlockRegex.matches(in: content, options: [], range: fullRange)
-            excludedRanges.append(contentsOf: matches.map(\.range))
-        }
+        let codeBlockMatches = Self.codeBlockRegex?.matches(in: content, options: [], range: fullRange) ?? []
+        excludedRanges.append(contentsOf: codeBlockMatches.map(\.range))
 
         if let inlineCodeRegex = Self.inlineCodeRegex {
             let matches = inlineCodeRegex.matches(in: content, options: [], range: fullRange)
@@ -458,6 +509,19 @@ struct LaTeXMarkdownView: View, Equatable {
         func isExcluded(_ range: NSRange) -> Bool {
             excludedRanges.contains { NSIntersectionRange($0, range).length > 0 }
         }
+
+        let svgCodeBlocks = codeBlockMatches.compactMap { match -> SpecialSegment? in
+            guard !tableSegments.contains(where: { NSIntersectionRange($0.range, match.range).length > 0 }),
+                  let range = Range(match.range, in: content),
+                  let segment = Self.svgCodeBlockSegment(
+                      String(content[range]),
+                      indentation: fenceIndentation(before: range.lowerBound, in: content),
+                      baseId: "svg_\(match.range.location)"
+                  ) else { return nil }
+            return SpecialSegment(range: match.range, kind: .svgCodeBlock(segment))
+        }
+
+        guard !Task.isCancelled else { return [] }
 
         var latexRanges: [(range: NSRange, isDisplay: Bool)] = []
 
@@ -491,6 +555,7 @@ struct LaTeXMarkdownView: View, Equatable {
         specialSegments.append(contentsOf: tableSegments.map { table in
             SpecialSegment(range: table.range, kind: .table(table.table))
         })
+        specialSegments.append(contentsOf: svgCodeBlocks)
         specialSegments.sort { $0.range.location < $1.range.location }
 
         var segments: [ContentSegment] = []
@@ -541,6 +606,8 @@ struct LaTeXMarkdownView: View, Equatable {
                     id: "table_\(special.range.location)",
                     kind: .table(table)
                 ))
+            case let .svgCodeBlock(segment):
+                segments.append(segment)
             }
 
             lastIndex = swiftRange.upperBound
@@ -616,10 +683,14 @@ struct LaTeXMarkdownView: View, Equatable {
             if lastIndex < swiftRange.lowerBound {
                 appendMarkdown(String(content[lastIndex..<swiftRange.lowerBound]), at: match.range.location)
             }
-            segments.append(contentsOf: splitOversizedCodeBlock(
-                String(content[swiftRange]),
-                baseId: "\(baseId)_code_\(match.range.location)"
-            ))
+            let block = String(content[swiftRange])
+            let indentation = fenceIndentation(before: swiftRange.lowerBound, in: content)
+            let blockId = "\(baseId)_code_\(match.range.location)"
+            if let svgCodeBlock = svgCodeBlockSegment(block, indentation: indentation, baseId: blockId) {
+                segments.append(svgCodeBlock)
+            } else {
+                segments.append(contentsOf: splitOversizedCodeBlock(block, indentation: indentation, baseId: blockId))
+            }
             lastIndex = swiftRange.upperBound
         }
         if lastIndex < content.endIndex {
@@ -635,10 +706,10 @@ struct LaTeXMarkdownView: View, Equatable {
     /// chunk stays valid Markdown while no single segment forces an
     /// unbounded CoreText measurement pass.
     private nonisolated static func splitOversizedCodeBlock(
-        _ block: String, baseId: String
+        _ block: String, indentation: Int, baseId: String
     ) -> [ContentSegment] {
         let cap = Constants.Rendering.maxMarkdownSegmentCharacters
-        guard block.count > cap,
+        guard block.count > cap || indentation > 0,
               block.hasSuffix("```"),
               let headerEnd = block.firstIndex(of: "\n") else {
             return [ContentSegment(id: baseId, kind: .markdown(block))]
@@ -646,12 +717,19 @@ struct LaTeXMarkdownView: View, Equatable {
         let openingFence = String(block[..<headerEnd])
         let bodyStart = block.index(after: headerEnd)
         let bodyEnd = block.index(block.endIndex, offsetBy: -3)
-        guard bodyStart < bodyEnd else {
+        // The lines of a fence nested in a list are indented as far as the
+        // fence. That indentation is no part of the code, but in a segment
+        // of its own, out of the list, the block would show and copy it.
+        let wholeBody = dedented(block[bodyStart..<bodyEnd], by: indentation)
+        guard !wholeBody.isEmpty else {
             return [ContentSegment(id: baseId, kind: .markdown(block))]
+        }
+        guard block.count > cap else {
+            return [ContentSegment(id: baseId, kind: .markdown("\(openingFence)\n\(wholeBody)```"))]
         }
 
         var pieces: [Substring] = []
-        var remainder = block[bodyStart..<bodyEnd]
+        var remainder = wholeBody[...]
         while let capIndex = remainder.index(
             remainder.startIndex, offsetBy: cap, limitedBy: remainder.endIndex
         ), capIndex != remainder.endIndex {
@@ -667,13 +745,61 @@ struct LaTeXMarkdownView: View, Equatable {
             pieces.append(remainder)
         }
 
+        // The first piece's header copies the whole block: its code without
+        // the line break that ends the last line.
+        let code = String(wholeBody.last?.isNewline == true ? wholeBody.dropLast() : wholeBody[...])
+
         return pieces.enumerated().map { index, piece in
             let body = piece.hasSuffix("\n") ? String(piece) : String(piece) + "\n"
             return ContentSegment(
                 id: "\(baseId)_part_\(index)",
-                kind: .markdown("\(openingFence)\n\(body)```")
+                kind: .markdown("\(openingFence)\n\(body)```"),
+                codeBlockPiece: index == 0 ? .first(code: code) : .continuation
             )
         }
+    }
+
+    /// A fenced code block whose fence names SVG and whose code draws a
+    /// picture, as a segment of its own that shows the picture in place of
+    /// the code. Other code blocks give nil.
+    private nonisolated static func svgCodeBlockSegment(
+        _ block: String, indentation: Int, baseId: String
+    ) -> ContentSegment? {
+        guard block.hasSuffix("```"), let headerEnd = block.firstIndex(of: "\n") else { return nil }
+        let infoString = String(block[block.index(block.startIndex, offsetBy: 3)..<headerEnd])
+        guard CopyableCodeBlockStyle.languageName(from: infoString)?.lowercased() == Constants.UI.SVGPreview.language else {
+            return nil
+        }
+        let code = dedented(block[block.index(after: headerEnd)..<block.index(block.endIndex, offsetBy: -3)], by: indentation)
+        guard let svg = SVGCodeBlock.picture(of: code) else { return nil }
+        // Pictures are kept by this id, which tells apart the code of
+        // replies that place a block at the same offset.
+        let id = "\(baseId)_\(code.hashValue)"
+        let pieces = splitOversizedCodeBlock(block, indentation: indentation, baseId: id)
+        return ContentSegment(id: id, kind: .svgCodeBlock(SVGCodeBlock(id: id, svg: svg, pieces: pieces)))
+    }
+
+    /// How far the fence that starts at `index` is indented: the spaces
+    /// before it on its line, or none when other text comes before it there.
+    private nonisolated static func fenceIndentation(before index: String.Index, in content: String) -> Int {
+        let lineStart = content[..<index].lastIndex(where: \.isNewline).map { content.index(after: $0) } ?? content.startIndex
+        let leading = content[lineStart..<index]
+        return leading.allSatisfy { $0 == " " } ? leading.count : 0
+    }
+
+    /// The text with up to `width` spaces taken from the start of each line.
+    private nonisolated static func dedented(_ text: Substring, by width: Int) -> String {
+        var result = ""
+        var spacesToTake = width
+        for character in text {
+            if character == " ", spacesToTake > 0 {
+                spacesToTake -= 1
+                continue
+            }
+            result.append(character)
+            spacesToTake = character.isNewline ? width : 0
+        }
+        return result
     }
 
     private nonisolated static func splitMarkdownSegment(_ text: String, baseId: String) -> [ContentSegment] {
@@ -835,6 +961,7 @@ struct LaTeXMarkdownView: View, Equatable {
         enum Kind {
             case latex(isDisplay: Bool)
             case table(ParsedTable)
+            case svgCodeBlock(ContentSegment)
         }
     }
 
@@ -1354,11 +1481,16 @@ private struct UnsupportedLaTeXView: View {
     }
 }
 
-/// A pulsating rounded square shown at the bottom of streaming text to
-/// indicate that more content is on the way.
+/// A pulsating rounded square that shows a reply is on its way: in place of
+/// the reply while it is awaited, at the bottom of its streaming text, and
+/// at the head of a running step.
 struct StreamingIndicator: View {
     let isDarkMode: Bool
+    /// What VoiceOver says of the indicator. Without it the indicator is
+    /// hidden from VoiceOver.
+    var spokenText: String? = nil
     @State private var isPulsing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         RoundedRectangle(cornerRadius: Constants.UI.streamingIndicatorCornerRadius, style: .continuous)
@@ -1367,17 +1499,19 @@ struct StreamingIndicator: View {
                 width: Constants.UI.streamingIndicatorSize,
                 height: Constants.UI.streamingIndicatorSize
             )
-            .scaleEffect(isPulsing ? 1.0 : 0.6)
-            .opacity(isPulsing ? 1.0 : 0.4)
+            .scaleEffect(isPulsing || reduceMotion ? 1.0 : 0.6)
+            .opacity(isPulsing || reduceMotion ? 1.0 : 0.4)
             .animation(
-                .easeInOut(duration: 0.8).repeatForever(autoreverses: true),
+                reduceMotion ? nil : .easeInOut(duration: 0.8).repeatForever(autoreverses: true),
                 value: isPulsing
             )
             .frame(
                 width: Constants.UI.streamingIndicatorIconColumnWidth,
                 alignment: .center
             )
-            .accessibilityHidden(true)
+            .accessibilityElement()
+            .accessibilityLabel(spokenText ?? "")
+            .accessibilityHidden(spokenText == nil)
             .onAppear {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                     isPulsing = true
