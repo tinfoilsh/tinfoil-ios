@@ -223,7 +223,7 @@ paths:
       operationId: turn
       summary: Run a turn
       tags: [runs]
-      description: Starts a run that carries out one user action on a chat, and streams it. While the enclave is low on memory, a new turn is refused with SERVICE_BUSY and a retryAfter, so the replies already running can finish; a request sent again for a turn already started still follows its run.
+      description: Starts a run that carries out one user action on a chat, and streams it. A run lasts at most thirty minutes; one whose time runs out ends with RUN_TIMEOUT, keeping what it replied. While the enclave is low on memory, a new turn is refused with SERVICE_BUSY and a retryAfter, so the replies already running can finish; a request sent again for a turn already started still follows its run.
       requestBody:
         required: true
         content:
@@ -2085,6 +2085,7 @@ components:
             - RUN_IN_FLIGHT
             - RUN_LOG_FULL
             - RUN_NOT_FOUND
+            - RUN_TIMEOUT
             - SEARCH_INDEX_FAILED
             - SEAT_REQUIRED
             - SERVICE_BUSY
@@ -2291,7 +2292,8 @@ components:
         executor identity and secret for each turn. The token is sent only in
         sealed bodies, never in prompts, events or persistent chat records.
         Browser actions run sequentially, as many as the turn's task takes
-        within the run's time. Only the first browser action of each model
+        within the run's time. A client carries on a task that outlasts it
+        with a new turn. Only the first browser action of each model
         response runs: the harness drops the others, and sends no event for
         them. Each waits at
         most five minutes for its executor; a timeout ends the run with
@@ -2308,7 +2310,7 @@ components:
       type: object
       required: [action]
       properties:
-        action: {type: string, enum: [tabs, read, screenshot, click, hover, fill, select, press, scroll, navigate, back, forward, open, switch, close, wait]}
+        action: {type: string, enum: [tabs, read, text, screenshot, click, hover, fill, select, press, scroll, navigate, back, forward, open, switch, close, wait]}
         tabId: {type: integer}
         ref: {type: string}
         text: {type: string}
@@ -2318,6 +2320,13 @@ components:
         screenshotId: {type: string, description: "The fresh screenshot whose pixels a coordinate action uses."}
         x: {type: number, minimum: 0}
         y: {type: number, minimum: 0}
+        interactive: {type: boolean}
+        diff: {type: boolean}
+        selector: {type: string, pattern: "^e[0-9]+$"}
+        maxTokens: {type: integer, minimum: 1}
+        depth: {type: integer, minimum: 1}
+        full: {type: boolean}
+        maxChars: {type: integer, minimum: 1}
 
     BrowserResult:
       type: object

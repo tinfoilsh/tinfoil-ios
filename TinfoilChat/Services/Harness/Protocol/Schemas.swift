@@ -369,6 +369,7 @@ extension Components {
                 case runInFlight = "RUN_IN_FLIGHT"
                 case runLogFull = "RUN_LOG_FULL"
                 case runNotFound = "RUN_NOT_FOUND"
+                case runTimeout = "RUN_TIMEOUT"
                 case searchIndexFailed = "SEARCH_INDEX_FAILED"
                 case seatRequired = "SEAT_REQUIRED"
                 case serviceBusy = "SERVICE_BUSY"
@@ -1297,7 +1298,8 @@ extension Components {
         /// executor identity and secret for each turn. The token is sent only in
         /// sealed bodies, never in prompts, events or persistent chat records.
         /// Browser actions run sequentially, as many as the turn's task takes
-        /// within the run's time. Only the first browser action of each model
+        /// within the run's time. A client carries on a task that outlasts it
+        /// with a new turn. Only the first browser action of each model
         /// response runs: the harness drops the others, and sends no event for
         /// them. Each waits at
         /// most five minutes for its executor; a timeout ends the run with
@@ -1336,6 +1338,7 @@ extension Components {
             internal enum ActionPayload: String, Codable, Hashable, Sendable, CaseIterable {
                 case tabs = "tabs"
                 case read = "read"
+                case text = "text"
                 case screenshot = "screenshot"
                 case click = "click"
                 case hover = "hover"
@@ -1389,6 +1392,20 @@ extension Components {
             internal var x: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/BrowserAction/y`.
             internal var y: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/BrowserAction/interactive`.
+            internal var interactive: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/BrowserAction/diff`.
+            internal var diff: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/BrowserAction/selector`.
+            internal var selector: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/BrowserAction/maxTokens`.
+            internal var maxTokens: Swift.Int?
+            /// - Remark: Generated from `#/components/schemas/BrowserAction/depth`.
+            internal var depth: Swift.Int?
+            /// - Remark: Generated from `#/components/schemas/BrowserAction/full`.
+            internal var full: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/BrowserAction/maxChars`.
+            internal var maxChars: Swift.Int?
             /// Creates a new `BrowserAction`.
             ///
             /// - Parameters:
@@ -1402,6 +1419,13 @@ extension Components {
             ///   - screenshotId: The fresh screenshot whose pixels a coordinate action uses.
             ///   - x:
             ///   - y:
+            ///   - interactive:
+            ///   - diff:
+            ///   - selector:
+            ///   - maxTokens:
+            ///   - depth:
+            ///   - full:
+            ///   - maxChars:
             internal init(
                 action: Components.Schemas.BrowserAction.ActionPayload,
                 tabId: Swift.Int? = nil,
@@ -1412,7 +1436,14 @@ extension Components {
                 direction: Components.Schemas.BrowserAction.DirectionPayload? = nil,
                 screenshotId: Swift.String? = nil,
                 x: Swift.Double? = nil,
-                y: Swift.Double? = nil
+                y: Swift.Double? = nil,
+                interactive: Swift.Bool? = nil,
+                diff: Swift.Bool? = nil,
+                selector: Swift.String? = nil,
+                maxTokens: Swift.Int? = nil,
+                depth: Swift.Int? = nil,
+                full: Swift.Bool? = nil,
+                maxChars: Swift.Int? = nil
             ) {
                 self.action = action
                 self.tabId = tabId
@@ -1424,6 +1455,13 @@ extension Components {
                 self.screenshotId = screenshotId
                 self.x = x
                 self.y = y
+                self.interactive = interactive
+                self.diff = diff
+                self.selector = selector
+                self.maxTokens = maxTokens
+                self.depth = depth
+                self.full = full
+                self.maxChars = maxChars
             }
             internal enum CodingKeys: String, CodingKey {
                 case action
@@ -1436,6 +1474,13 @@ extension Components {
                 case screenshotId
                 case x
                 case y
+                case interactive
+                case diff
+                case selector
+                case maxTokens
+                case depth
+                case full
+                case maxChars
             }
         }
         /// - Remark: Generated from `#/components/schemas/BrowserResult`.
