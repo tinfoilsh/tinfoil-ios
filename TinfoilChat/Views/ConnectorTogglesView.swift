@@ -28,6 +28,7 @@ struct ConnectorsRowValue: View {
 /// The account's connectors in the composer's sheet, where each one that is
 /// signed in is turned on or off for chats.
 struct ConnectorTogglesView: View {
+    @Environment(\.accent) private var accent
     @ObservedObject var store: ConnectorStore
     /// Whether the open chat's replies can call connectors.
     let available: Bool
@@ -101,7 +102,7 @@ struct ConnectorTogglesView: View {
                         .lineLimit(1)
                 }
             }
-            .tint(.green)
+            .tint(accent.controlTrack)
             .disabled(!available || updating.contains(connector.id))
         } else {
             HStack(spacing: ConnectorTogglesLayout.rowSpacing) {
