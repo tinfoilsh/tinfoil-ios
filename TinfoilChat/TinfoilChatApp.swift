@@ -226,7 +226,9 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 extension AppDelegate: @preconcurrency UNUserNotificationCenterDelegate {
     // A reply's notification is not shown while the app is open.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([])
+        let push = notification.request.content.userInfo
+        let isReply = push[Constants.ReplyNotifications.typeKey] as? String == Constants.ReplyNotifications.replyReadyType
+        completionHandler(isReply ? [] : [.banner, .list, .sound])
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
