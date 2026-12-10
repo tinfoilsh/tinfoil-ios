@@ -27,8 +27,8 @@ final class ConnectorStore: ObservableObject {
     /// is read again once the change is answered.
     private var listsAgain = false
 
-    init(presenter: ConnectorSignInPresenting = ConnectorSignInSheet()) {
-        self.presenter = presenter
+    init(presenter: ConnectorSignInPresenting? = nil) {
+        self.presenter = presenter ?? ConnectorSignInSheet()
     }
 
     /// Whether the chat service offers connectors to the account: it is
