@@ -309,7 +309,7 @@ final class RunController: ObservableObject {
             var outcome = initial
             guard let self else { return outcome }
             do {
-                let frames = try await account.events(route, body.sent(cursors: outcome.state.cursors, cacheSecret: PromptCacheSecret.secret(userId: account.userId)), threadId: outcome.threadId, lastEventId: body.lastEventId(cursors: outcome.state.cursors))
+                let frames = try await account.events(route, body.sent(cursors: outcome.state.cursors, cacheSecret: account.promptCacheSecret), threadId: outcome.threadId, lastEventId: body.lastEventId(cursors: outcome.state.cursors))
                 for try await frame in frames {
                     let shown = attached()
                     if !shown, device == nil { break }
@@ -633,9 +633,10 @@ enum RunBody {
         }
     }
 
-    /// The body as sent. A turn is scoped to this device's prompt cache, so
-    /// every turn of the account shares it. Following a run resumes after the
-    /// last frame of it this client applied, when it applied one.
+    /// The body as sent. A turn is scoped to the prompt cache its secret
+    /// names: the one the account's devices share, or this device's own.
+    /// Following a run resumes after the last frame of it this client
+    /// applied, when it applied one.
     func sent(cursors: [String: Int], cacheSecret: String?) -> some Encodable {
         switch self {
         case .turn(var turn):

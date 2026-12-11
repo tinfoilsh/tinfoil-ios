@@ -15,6 +15,9 @@ typealias ProfileFields = [String: Any]
 @MainActor
 final class HarnessAccount: ObservableObject {
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TinfoilChat", category: "Harness")
+    /// The session feature under which the profile keeps the prompt cache
+    /// secret; a harness without it refuses a change to it.
+    private static let promptCacheSecretFeature = "promptCacheSecret"
 
     /// Who this device keeps the account's data for: the signed-in user, or
     /// in an organization's workspace, the user in that workspace.
@@ -60,6 +63,9 @@ final class HarnessAccount: ObservableObject {
     private var keyGeneration = 0
     private var profileVersion = 0
     private var profileWrites: Task<Void, Never>?
+    /// The save of this device's prompt cache secret to the stored profile
+    /// under way, or the last one.
+    private(set) var promptCacheSecretSave: Task<Void, Never>?
     private var profileSource: ProfileSource?
     /// A digest of the content key the account was opened with, or its
     /// settings last loaded or were asked for with, empty for no key; nil
@@ -420,6 +426,7 @@ final class HarnessAccount: ObservableObject {
             error = nil
             showProfile(fields)
             settings.saveCloudProfileCache(fields, userId: userId)
+            sharePromptCacheSecret()
             return true
         } catch {
             guard !disposed, version == profileVersion else { return false }
@@ -586,6 +593,58 @@ final class HarnessAccount: ObservableObject {
             throw HarnessError.invalidResponse
         }
         return object
+    }
+
+    // MARK: - Prompt cache
+
+    /// The secret a turn scopes its prompt cache with, read as the turn is
+    /// sent: the one the account's devices share, or this device's own while
+    /// the stored profile holds none or is not the profile read.
+    var promptCacheSecret: String? {
+        sharedPromptCacheSecret ?? PromptCacheSecret.secret(userId: userId)
+    }
+
+    /// The profile is the one the harness stores for the account, as read
+    /// from it with a key it has not refused since; not the settings this
+    /// device holds, nor those it kept of an earlier read.
+    private var readsStoredProfile: Bool {
+        cloud && keyReady && profileReady && profileSource == .cloud
+    }
+
+    /// The secret the account's devices share, which only the stored profile
+    /// names. A value that has not the form of a secret names none.
+    private var sharedPromptCacheSecret: String? {
+        guard readsStoredProfile, let secret = profile[PromptCacheSecret.profileField] as? String, PromptCacheSecret.isSecret(secret) else { return nil }
+        return secret
+    }
+
+    /// The stored profile holds no secret for the account's devices to
+    /// share, and the harness that answered it keeps one.
+    private var lacksSharedPromptCacheSecret: Bool {
+        !disposed && readsStoredProfile && sharedPromptCacheSecret == nil
+            && session?.features.additionalProperties[Self.promptCacheSecretFeature] == true
+    }
+
+    /// Saves this device's own secret to a stored profile read without one,
+    /// so the account's other devices send it too. Turns sent meanwhile
+    /// carry the same secret. A save that fails shows the user nothing, and
+    /// is made again when the profile is next read without a secret.
+    private func sharePromptCacheSecret() {
+        guard lacksSharedPromptCacheSecret else { return }
+        promptCacheSecretSave = Task { [weak self] in
+            // The account may have left the stored profile since it was
+            // read, and the settings this device holds never take the secret.
+            guard let self, lacksSharedPromptCacheSecret, let secret = PromptCacheSecret.secret(userId: userId) else { return }
+            do {
+                try await updateProfile([PromptCacheSecret.profileField: secret])
+            } catch {
+                guard !disposed, !(error is CancellationError) else { return }
+                // Only the refusal's code is logged, as an error may quote
+                // the value it refused.
+                let code = (error as? HarnessError)?.code ?? String(describing: type(of: error))
+                Self.logger.error("Failed to share the prompt cache secret: \(code, privacy: .public)")
+            }
+        }
     }
 
     // MARK: - Changes
