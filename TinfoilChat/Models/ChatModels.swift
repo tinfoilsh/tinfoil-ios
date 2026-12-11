@@ -593,11 +593,12 @@ struct RateLimitInfo: Equatable {
     /// The requests left, when the quota counts requests. An hourly plan
     /// budgets tokens and reports no count until its limit is reached.
     var remaining: Int?
-    var resetsAt: String
-    var maxTokens: Int? = nil
-    var tokensUsed: Int? = nil
-    var tokensRemaining: Int? = nil
+    let resetsAt: Date?
+    let inputTokens: Components.Schemas.TokenBudget?
+    let outputTokens: Components.Schemas.TokenBudget?
     var kind: Kind = .freeDaily
+
+    var hasTokenBudget: Bool { inputTokens != nil || outputTokens != nil }
 
     /// The quota the chat service reports, when it reports one of a kind
     /// this client knows.
@@ -609,12 +610,9 @@ struct RateLimitInfo: Equatable {
         }
         maxRequests = limit.maxRequests ?? 0
         remaining = limit.remaining
-        resetsAt = limit.resetsAt ?? ""
-        if let input = limit.inputTokens {
-            maxTokens = input.max
-            tokensUsed = input.used
-            tokensRemaining = input.remaining
-        }
+        resetsAt = limit.resetsAt.flatMap(ChatAccessCache.date(of:))
+        inputTokens = limit.inputTokens
+        outputTokens = limit.outputTokens
     }
 
     /// Whether the quota is used up: it counts requests and none are left.
