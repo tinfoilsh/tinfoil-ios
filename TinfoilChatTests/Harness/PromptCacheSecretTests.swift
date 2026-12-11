@@ -279,6 +279,49 @@ struct PromptCacheSecretTests {
         }
     }
 
+    /// A key refused as the profile is read again while the app runs leaves
+    /// the settings last read showing. They name the secret a turn carries
+    /// no more than the settings kept while a key is refused as the account
+    /// opens.
+    @Test(arguments: zip([409, 401], [HarnessErrorCode.keyMismatch, HarnessErrorCode.keyRequired]))
+    func aKeyRefusedAsTheProfileIsReadAgainSendsThisDevicesOwnUntilTheKeyIsAccepted(status: Int, code: String) async throws {
+        let stored: [String: Any] = ["language": "French", "promptCacheSecret": accountSecret]
+        let read = NSDictionary(dictionary: ["key": contentKey.base64EncodedString()])
+        let fixture = Fixture(answers: [session(features: keepsSecret), Answers.json(stored)])
+        defer { fixture.end() }
+        let own = try #require(fixture.ownSecret)
+        #expect(own != accountSecret)
+        try await fixture.account.refresh()
+        #expect(try await fixture.turnSecret() == accountSecret)
+
+        // The profile changed on another device, and the harness refuses the
+        // key it is read again with.
+        await fixture.script(Answers.json(["chats": "c1", "profile": "p1", "projects": "j1"]), Answers.refusal(status, code: code, action: "unlock"))
+        await fixture.account.checkChanges()
+
+        #expect(fixture.account.keyLocked)
+        #expect(fixture.account.profileReady)
+        #expect(NSDictionary(dictionary: fixture.account.profile) == NSDictionary(dictionary: stored))
+        #expect(try await fixture.turnSecret() == own)
+        // The profile is saved nothing while its key is refused.
+        #expect(fixture.account.promptCacheSecretSave == nil)
+        var requests = await fixture.transport.requests
+        #expect(requests.map(\.route) == [.session, .profileGet, .turn, .changes, .profileGet, .turn])
+        #expect(NSDictionary(dictionary: requests[4].json) == read)
+
+        // The harness accepts the key again, as once the user unlocks it,
+        // and the profile is read with it.
+        await fixture.script(Answers.json(stored))
+        fixture.account.invalidateKey()
+        #expect(await fixture.account.refreshProfile())
+        await fixture.account.promptCacheSecretSave?.value
+
+        #expect(try await fixture.turnSecret() == accountSecret)
+        requests = await fixture.transport.requests
+        #expect(requests.map(\.route) == [.session, .profileGet, .turn, .changes, .profileGet, .turn, .profileGet, .turn])
+        #expect(NSDictionary(dictionary: requests[6].json) == read)
+    }
+
     /// The harness takes a turn's secret only as 64 lowercase hex characters,
     /// and refuses a turn that carries any other.
     @Test(arguments: [

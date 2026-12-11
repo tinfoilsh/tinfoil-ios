@@ -605,10 +605,10 @@ final class HarnessAccount: ObservableObject {
     }
 
     /// The profile is the one the harness stores for the account, as read
-    /// from it; not the settings this device holds, nor those it kept of an
-    /// earlier read.
+    /// from it with a key it has not refused since; not the settings this
+    /// device holds, nor those it kept of an earlier read.
     private var readsStoredProfile: Bool {
-        cloud && profileReady && profileSource == .cloud
+        cloud && keyReady && profileReady && profileSource == .cloud
     }
 
     /// The secret the account's devices share, which only the stored profile
