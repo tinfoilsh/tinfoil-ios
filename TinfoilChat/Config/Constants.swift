@@ -1186,6 +1186,31 @@ enum Constants {
         static let contentRuleListIdentifier = "tinfoil-artifact-sandbox"
         static let imageScheme = "tinfoil-image"
         static let imageRequestLimit = 64
+
+        /// Mermaid, which draws diagram artifacts, as
+        /// `scripts/update-mermaid.sh` bundles it.
+        static let mermaidScriptName = "mermaid.min"
+        static let mermaidScriptExtension = "js"
+        /// The script world the pictures of SVG and Mermaid artifacts are
+        /// drawn in, apart from any script a page holds.
+        static let pictureWorldName = "tinfoil-artifact-picture"
+        /// The picture a card shows fits in this size, in points, and is
+        /// drawn at the largest screen scale so it stays sharp on any.
+        static let pictureMaxWidth: CGFloat = 480
+        static let pictureMaxHeight: CGFloat = 320
+        static let pictureScale: CGFloat = 3
+        /// The space a card keeps for its picture while it is drawn.
+        static let picturePlaceholderHeight: CGFloat = 120
+        static let pictureCornerRadius: CGFloat = 8
+        static let pictureCacheCostLimitBytes = 32 * 1024 * 1024
+        static let pictureBytesPerPixel = 4
+        /// The full view of a picture leaves this much space around it,
+        /// in CSS pixels.
+        static let picturePagePadding = 16
+        /// SVG pictures are drawn on white, as most are drawn to be seen.
+        /// Mermaid draws in the app's theme, on its card's surface.
+        static let pictureLightBackground = "#FFFFFF"
+        static let pictureDarkBackground = "#1C1C1E"
     }
 }
 
