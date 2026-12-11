@@ -2,27 +2,39 @@ import SwiftUI
 
 struct RateLimitUsageView: View {
     let limit: RateLimitInfo
+    let refreshUsage: () async -> Void
     @Environment(\.accent) private var accent
 
     var body: some View {
+        if let reset = limit.resetsAt {
+            TimelineView(.periodic(from: reset, by: Constants.RateLimit.countdownMinute)) { context in
+                if reset > context.date {
+                    let remaining = Duration.seconds(reset.timeIntervalSince(context.date))
+                    usageSummary(countdown: remaining.formatted(.units(
+                        allowed: [.hours, .minutes], width: .narrow, fractionalPart: .hide(rounded: .up)
+                    )))
+                } else {
+                    Text("Current usage unavailable")
+                        .foregroundStyle(.secondary)
+                        .task(id: reset) { await refreshUsage() }
+                }
+            }
+        } else {
+            usageSummary(countdown: nil)
+        }
+    }
+
+    private func usageSummary(countdown: String?) -> some View {
         VStack(alignment: .leading) {
             HStack {
                 Text(limit.kind == .hourly ? "\(Constants.RateLimit.usageWindow) usage" : "Daily usage")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
-                if let reset = limit.resetsAt {
-                    TimelineView(.periodic(from: reset, by: Constants.RateLimit.countdownMinute)) { context in
-                        if reset > context.date {
-                            let remaining = Duration.seconds(reset.timeIntervalSince(context.date))
-                            let countdown = remaining.formatted(.units(
-                                allowed: [.hours, .minutes], width: .narrow, fractionalPart: .hide(rounded: .up)
-                            ))
-                            Text("Resets in \(countdown)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
-                    }
+                if let countdown {
+                    Text("Resets in \(countdown)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
                 }
             }
             if let input = limit.inputTokens {

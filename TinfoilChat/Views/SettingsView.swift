@@ -863,7 +863,9 @@ struct SettingsView: View {
                 .listRowBackground(accent.primary)
             }
             if chatViewModel.hasPremiumAccess, let limit = chatViewModel.rateLimit, limit.hasTokenBudget {
-                RateLimitUsageView(limit: limit)
+                RateLimitUsageView(limit: limit) {
+                    await chatViewModel.account?.credentials.renewChatAccess(creditsRanOut: false)
+                }
             }
         } header: {
             Text("Subscription")
