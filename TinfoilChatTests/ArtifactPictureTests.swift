@@ -47,7 +47,6 @@ struct ArtifactKindTests {
 struct ArtifactPictureTests {
     private let renderer = ArtifactPictureRenderer.shared
 
-    /// The color at the middle of an image.
     private func middleColor(of image: UIImage) throws -> [UInt8] {
         let cgImage = try #require(image.cgImage)
         var pixel = [UInt8](repeating: 0, count: 4)
@@ -88,10 +87,14 @@ struct ArtifactPictureTests {
         #expect(picture.image != nil)
     }
 
-    @Test("Refuses a source that draws no picture", .timeLimit(.minutes(3)))
+    @Test("Refuses a source that draws no picture, and keeps the refusal", .timeLimit(.minutes(3)))
     func refusesNonPicture() async {
         await #expect(throws: (any Error).self) {
             try await renderer.picture(kind: .svg, source: "Not a picture", isDarkMode: false)
+        }
+        guard case .failure? = renderer.cached(kind: .svg, source: "Not a picture", isDarkMode: false) else {
+            Issue.record("The refusal was not kept, so its card waits for it again")
+            return
         }
         await #expect(throws: (any Error).self) {
             try await renderer.picture(kind: .mermaid, source: "not a diagram ->", isDarkMode: false)

@@ -36,9 +36,11 @@ enum ArtifactPictureError: Error {
 final class ArtifactPictureRenderer: NSObject, WKNavigationDelegate {
     static let shared = ArtifactPictureRenderer()
 
+    /// A picture drawn, or a source that draws none, which is kept too so
+    /// its card does not wait for it each time it shows.
     private final class Drawing {
-        let picture: ArtifactPicture
-        init(_ picture: ArtifactPicture) { self.picture = picture }
+        let result: Result<ArtifactPicture, ArtifactPictureError>
+        init(_ result: Result<ArtifactPicture, ArtifactPictureError>) { self.result = result }
     }
 
     private let world = WKContentWorld.world(name: Constants.Artifacts.pictureWorldName)
@@ -74,16 +76,17 @@ final class ArtifactPictureRenderer: NSObject, WKNavigationDelegate {
         "\(kind.rawValue)|\(kind == .mermaid && isDarkMode)|\(source)"
     }
 
-    /// The picture as last drawn, if it was drawn recently.
-    func cached(kind: ArtifactPreviewWidget.SourceKind, source: String, isDarkMode: Bool) -> ArtifactPicture? {
-        drawings.object(forKey: Self.key(kind: kind, source: source, isDarkMode: isDarkMode) as NSString)?.picture
+    /// The picture as last drawn, or that the source draws none, if it was
+    /// drawn recently.
+    func cached(kind: ArtifactPreviewWidget.SourceKind, source: String, isDarkMode: Bool) -> Result<ArtifactPicture, ArtifactPictureError>? {
+        drawings.object(forKey: Self.key(kind: kind, source: source, isDarkMode: isDarkMode) as NSString)?.result
     }
 
     func picture(kind: ArtifactPreviewWidget.SourceKind, source: String, isDarkMode: Bool) async throws -> ArtifactPicture {
         guard kind.isPicture else { throw ArtifactPictureError.notDrawable }
         let key = Self.key(kind: kind, source: source, isDarkMode: isDarkMode)
         if let drawn = drawings.object(forKey: key as NSString) {
-            return drawn.picture
+            return try drawn.result.get()
         }
         if let drawing = drawingNow[key] {
             return try await drawing.value
@@ -96,10 +99,16 @@ final class ArtifactPictureRenderer: NSObject, WKNavigationDelegate {
         drawingNow[key] = drawing
         lastDrawing = Task { _ = try? await drawing.value }
         defer { drawingNow[key] = nil }
-        let picture = try await drawing.value
+        let picture: ArtifactPicture
+        do {
+            picture = try await drawing.value
+        } catch ArtifactPictureError.notDrawable {
+            drawings.setObject(Drawing(.failure(.notDrawable)), forKey: key as NSString, cost: source.utf8.count)
+            throw ArtifactPictureError.notDrawable
+        }
         let pixels = picture.image.map { $0.size.width * $0.size.height * $0.scale * $0.scale } ?? 0
         drawings.setObject(
-            Drawing(picture),
+            Drawing(.success(picture)),
             forKey: key as NSString,
             cost: Int(pixels) * Constants.Artifacts.pictureBytesPerPixel + picture.svg.utf8.count
         )
@@ -109,20 +118,26 @@ final class ArtifactPictureRenderer: NSObject, WKNavigationDelegate {
     private func draw(kind: ArtifactPreviewWidget.SourceKind, source: String, isDarkMode: Bool) async throws -> ArtifactPicture {
         let page = try await loadedPage()
         drawingCount += 1
-        let drawn = try await page.callAsyncJavaScript(
-            "return await tinfoilDrawPicture(kind, source, isDarkMode, maxWidth, maxHeight, scale, id)",
-            arguments: [
-                "kind": kind.rawValue,
-                "source": source,
-                "isDarkMode": isDarkMode,
-                "maxWidth": Double(Constants.Artifacts.pictureMaxWidth),
-                "maxHeight": Double(Constants.Artifacts.pictureMaxHeight),
-                "scale": Double(Constants.Artifacts.pictureScale),
-                "id": drawingCount,
-            ],
-            in: nil,
-            contentWorld: world
-        )
+        let drawn: Any?
+        do {
+            drawn = try await page.callAsyncJavaScript(
+                "return await tinfoilDrawPicture(kind, source, isDarkMode, maxWidth, maxHeight, scale, id)",
+                arguments: [
+                    "kind": kind.rawValue,
+                    "source": source,
+                    "isDarkMode": isDarkMode,
+                    "maxWidth": Double(Constants.Artifacts.pictureMaxWidth),
+                    "maxHeight": Double(Constants.Artifacts.pictureMaxHeight),
+                    "scale": Double(Constants.Artifacts.pictureScale),
+                    "id": drawingCount,
+                ],
+                in: nil,
+                contentWorld: world
+            )
+        } catch let error as WKError where error.code == .javaScriptExceptionOccurred {
+            // Mermaid could not read the diagram, or the source is no SVG.
+            throw ArtifactPictureError.notDrawable
+        }
         guard let drawn = drawn as? [String: Any], let svg = drawn["svg"] as? String else {
             throw ArtifactPictureError.notDrawable
         }
@@ -285,6 +300,12 @@ final class ArtifactPictureRenderer: NSObject, WKNavigationDelegate {
     }
 }
 
+/// What a view draws a picture of again when it changes.
+private struct PictureTaskKey: Equatable {
+    let source: String
+    let isDarkMode: Bool
+}
+
 /// The picture a card shows of an SVG or Mermaid artifact. It keeps a
 /// little space while it is drawn, and shows nothing when it cannot be.
 struct ArtifactPictureThumbnail: View {
@@ -306,13 +327,11 @@ struct ArtifactPictureThumbnail: View {
         self.isDarkMode = isDarkMode
         // A picture drawn recently shows at once, so the reply does not move
         // as a card scrolls back into view.
-        let cached = ArtifactPictureRenderer.shared.cached(kind: kind, source: source, isDarkMode: isDarkMode)
-        _drawn = State(initialValue: cached.map { $0.image.map(Drawn.drawn) ?? .failed } ?? .drawing)
-    }
-
-    private struct Key: Equatable {
-        let source: String
-        let isDarkMode: Bool
+        switch ArtifactPictureRenderer.shared.cached(kind: kind, source: source, isDarkMode: isDarkMode) {
+        case .success(let picture): _drawn = State(initialValue: picture.image.map(Drawn.drawn) ?? .failed)
+        case .failure: _drawn = State(initialValue: .failed)
+        case nil: _drawn = State(initialValue: .drawing)
+        }
     }
 
     var body: some View {
@@ -333,7 +352,7 @@ struct ArtifactPictureThumbnail: View {
                 EmptyView()
             }
         }
-        .task(id: Key(source: source, isDarkMode: isDarkMode)) {
+        .task(id: PictureTaskKey(source: source, isDarkMode: isDarkMode)) {
             do {
                 let picture = try await ArtifactPictureRenderer.shared.picture(kind: kind, source: source, isDarkMode: isDarkMode)
                 drawn = picture.image.map(Drawn.drawn) ?? .failed
@@ -363,7 +382,7 @@ struct ArtifactPicturePreview: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task {
+        .task(id: PictureTaskKey(source: source, isDarkMode: isDarkMode)) {
             do {
                 picture = try await ArtifactPictureRenderer.shared.picture(kind: kind, source: source, isDarkMode: isDarkMode)
             } catch is CancellationError {
