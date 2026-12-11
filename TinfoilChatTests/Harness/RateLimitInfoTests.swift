@@ -7,6 +7,7 @@ struct RateLimitInfoTests {
         let minted = HarnessRateLimit(kind: .named(.hourly), inputTokens: .init(max: 1000, used: 10, remaining: 990))
         let info = RateLimitInfo(minted)
         #expect(info?.kind == .hourly)
+        #expect(info?.hasTokenBudget == true)
         #expect(info?.exhausted == false)
     }
 
@@ -14,6 +15,21 @@ struct RateLimitInfoTests {
         #expect(RateLimitInfo(HarnessRateLimit(kind: .named(.hourly), maxRequests: 0, remaining: 0))?.exhausted == true)
         #expect(RateLimitInfo(HarnessRateLimit(kind: .named(.freeDaily), maxRequests: 20, remaining: 0))?.exhausted == true)
         #expect(RateLimitInfo(HarnessRateLimit(kind: .named(.freeDaily), maxRequests: 20, remaining: 3))?.exhausted == false)
+    }
+
+    @Test func usageKeepsEachReportedBudgetAndItsReset() throws {
+        let input = Components.Schemas.TokenBudget(max: 1000, used: 100, remaining: 900)
+        let output = Components.Schemas.TokenBudget(max: 200, used: 180, remaining: 20)
+        var limit = HarnessRateLimit(kind: .named(.hourly), resetsAt: "2026-01-01T00:00:00Z", inputTokens: input, outputTokens: output)
+        let info = try #require(RateLimitInfo(limit))
+        #expect(info.inputTokens == input)
+        #expect(info.outputTokens == output)
+        #expect(info.resetsAt == Date(timeIntervalSince1970: 1_767_225_600))
+
+        limit.inputTokens = nil
+        #expect(RateLimitInfo(limit)?.hasTokenBudget == true)
+        limit.outputTokens = nil
+        #expect(RateLimitInfo(limit)?.hasTokenBudget == false)
     }
 
     @Test func aQuotaOfAKindThisClientDoesNotKnowIsNotShown() throws {
