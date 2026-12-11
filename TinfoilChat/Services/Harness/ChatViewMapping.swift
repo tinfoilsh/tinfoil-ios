@@ -81,7 +81,7 @@ enum ChatViewMapping {
                         segments.append(.urlFetch(fetchId: id))
                     }
                 } else {
-                    toolCalls.append(GenUIToolCall(id: toolCallId, name: block.name ?? "", arguments: block.arguments ?? "", answers: block.answers?.additionalProperties ?? [:]))
+                    toolCalls.append(GenUIToolCall(id: toolCallId, name: block.name ?? "", arguments: block.arguments ?? "", answers: QuestionAnswers(block)))
                     segments.append(.toolCall(toolCallId: toolCallId))
                 }
             }

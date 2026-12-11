@@ -34,18 +34,45 @@ struct GenUILaterArtifact {
 /// What a widget the user answers in place shows of its answers, as the
 /// chat holds them, and what the user can do with them now.
 struct GenUIAnswersState: Equatable {
-    /// The options picked, saved or not yet saved.
-    var answers: QuestionAnswers = [:]
+    /// The options picked and what the user wrote, saved or not yet saved.
+    var answers = QuestionAnswers()
+    /// The answers a message last sent of the widget, which the model read.
+    var sent = QuestionAnswers()
     var canAnswer = false
+    /// The questions that ask for one take an answer the user writes.
+    var canWrite = false
     var saveStatus: AnswerSaveStatus?
-    /// The widget has answers the model has not read, and the chat can send
-    /// them now.
-    var canSubmit = false
+    /// The chat can send a message of the widget's answers now.
+    var canSend = false
+
+    /// Whether the widget, showing the answers given, has answers the model
+    /// has not read, and the chat can send them now.
+    func canSubmit(_ shown: QuestionAnswers) -> Bool {
+        canSend && QuestionAnswering.differ(shown, from: sent)
+    }
+}
+
+/// The fields a widget takes the answers the user writes in. The chat holds
+/// what is typed in them, so it outlasts the view.
+struct GenUIWriting {
+    /// What the user is typing in the chats' widgets, which the widget
+    /// watches.
+    let typed: TypedAnswers
+    /// The widget, among those the user types in.
+    let widget: TypedAnswers.Widget
+    /// What the widget shows of its answers now. The chat takes what was
+    /// typed as an answer before the chat is drawn again, so a widget drawn
+    /// again for what is typed reads its answers anew.
+    let state: () -> GenUIAnswersState
+    /// Saves what the user typed in answer to a question.
+    let save: (_ questionId: String) -> Void
 }
 
 /// A widget's answers and the actions on them, which the chat carries out.
 struct GenUIAnswering {
     let state: GenUIAnswersState
+    /// The widget's fields, while its questions take written answers.
+    var writing: GenUIWriting? = nil
     /// Picks a question's options, or leaves it unanswered with nil.
     let answer: (_ questionId: String, _ optionIds: [String]?) -> Void
     /// Saves again the answers that could not be saved.

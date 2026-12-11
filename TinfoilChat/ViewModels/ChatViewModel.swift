@@ -2225,17 +2225,30 @@ class ChatViewModel: ObservableObject {
     /// What a questions widget of the open chat shows: the answers the chat
     /// saved, under those not saved yet, and what the user can do now. A
     /// widget takes no answers while its reply streams, the chat runs, or
-    /// the chat cannot take a turn.
+    /// the chat cannot take a turn, and written ones only where the chat
+    /// service takes them.
     func answersState(of toolCall: GenUIToolCall, isRenderingStream: Bool) -> GenUIAnswersState {
         guard let session else { return GenUIAnswersState(answers: toolCall.answers) }
-        let answers = session.answers(toolCallId: toolCall.id, saved: toolCall.answers)
         let canAnswer = !isRenderingStream && canGenerateInCurrentChat && session.acceptsAnswers
         return GenUIAnswersState(
-            answers: answers,
+            answers: session.answers(toolCallId: toolCall.id) ?? toolCall.answers,
+            sent: session.sentAnswers(toolCallId: toolCall.id),
             canAnswer: canAnswer,
+            canWrite: canAnswer && session.takesWrittenAnswers,
             saveStatus: session.answerSaveStatus(toolCallId: toolCall.id),
-            canSubmit: canAnswer && canSendInCurrentContext && session.acceptsTurn
-                && session.hasUnsentAnswers(toolCallId: toolCall.id, answers: answers)
+            canSend: canAnswer && canSendInCurrentContext && session.acceptsTurn
+        )
+    }
+
+    /// The fields a questions widget of the open chat takes written answers
+    /// in.
+    func answerWriting(of toolCall: GenUIToolCall, isRenderingStream: Bool) -> GenUIWriting? {
+        guard let session, let threadId = session.open.id else { return nil }
+        return GenUIWriting(
+            typed: session.typedAnswers,
+            widget: TypedAnswers.Widget(threadId: threadId, toolCallId: toolCall.id),
+            state: { [weak self] in self?.answersState(of: toolCall, isRenderingStream: isRenderingStream) ?? GenUIAnswersState(answers: toolCall.answers) },
+            save: { [weak self] questionId in self?.writeTypedAnswer(toolCallId: toolCall.id, questionId: questionId) }
         )
     }
 
@@ -2244,6 +2257,13 @@ class ChatViewModel: ObservableObject {
     func answerQuestion(toolCallId: String, questionId: String, optionIds: [String]?) {
         guard let session, canGenerateInCurrentChat else { return }
         session.answer(toolCallId: toolCallId, questionId: questionId, optionIds: optionIds)
+    }
+
+    /// Saves what the user typed in answer to a question in a questions
+    /// widget of the open chat.
+    func writeTypedAnswer(toolCallId: String, questionId: String) {
+        guard let session, canGenerateInCurrentChat else { return }
+        session.writeTyped(toolCallId: toolCallId, questionId: questionId)
     }
 
     /// Saves again the open chat's answers that could not be saved.

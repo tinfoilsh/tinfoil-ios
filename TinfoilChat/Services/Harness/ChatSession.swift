@@ -67,7 +67,7 @@ struct AnswerDrafts: Equatable {
     /// A widget's changes not saved yet, and the reply holding it.
     struct Widget: Equatable {
         var messageId: String
-        var changes: AnswerChanges = [:]
+        var changes = AnswerChanges()
     }
 
     /// By widget call.
@@ -93,6 +93,9 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// The session feature under which the profile keeps whether to always
     /// be notified of replies; a harness without it refuses a change to it.
     private static let alwaysNotifyFeature = "alwaysNotify"
+    /// The session feature under which the harness takes an answer the user
+    /// writes to a question, which a harness without it is not sent.
+    private static let writtenAnswersFeature = "writtenAnswers"
 
     let account: HarnessAccount
     let controller: RunController
@@ -121,6 +124,10 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// Why a chat refused a widget's answers, which shows the chat as stored
     /// once its other answers are saved.
     private var answerRefusals: [String: HarnessError] = [:]
+    /// What the user is typing in answer to the questions of the chats'
+    /// questions widgets, which a chat takes as their answers once the user
+    /// leaves the field, and before any turn of it.
+    let typedAnswers = TypedAnswers()
     /// The artifacts the open stored chat's cards drew, by card, with the
     /// latest version of those another version followed.
     @Published private(set) var artifactVersions: [ArtifactCall: ThreadArtifact] = [:]
@@ -695,6 +702,9 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         let shown = controller.track()
         let before = state.messages
         let markers = state.markers
+        // What the user typed in the chat's questions widgets is among the
+        // answers the turn waits for and sends.
+        writeTypedAnswers()
         let sent = sentMessage(fields.applied(to: defaults))
         if let sent {
             controller.updateView {
@@ -1282,9 +1292,24 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         block._type.value1 == .toolCall && (block.toolCallId ?? block.id) == toolCallId
     }
 
+    /// The call of a widget of the open chat, and the reply holding it.
+    private func widgetCall(_ toolCallId: String) -> (call: TimelineBlock, messageId: String)? {
+        for message in state.messages {
+            if let call = message.timeline?.first(where: { Self.isCall($0, toolCallId) }) { return (call, message.id) }
+        }
+        return nil
+    }
+
     /// The answers a questions widget of the open chat shows: those its chat
-    /// saved, under the changes not saved yet.
-    func answers(toolCallId: String, saved: QuestionAnswers) -> QuestionAnswers {
+    /// saved, under the changes not saved yet. The chat shows none of a
+    /// widget it does not hold.
+    func answers(toolCallId: String) -> QuestionAnswers? {
+        guard let call = widgetCall(toolCallId)?.call else { return nil }
+        return answers(toolCallId, savedIn: call)
+    }
+
+    private func answers(_ toolCallId: String, savedIn call: TimelineBlock) -> QuestionAnswers {
+        let saved = QuestionAnswers(call)
         guard let threadId = open.id, let changes = answerDrafts[threadId]?.widgets[toolCallId]?.changes else { return saved }
         return QuestionAnswering.applying(changes, to: saved)
     }
@@ -1296,22 +1321,77 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         return drafts.failed ? .failed : .saving
     }
 
-    /// Whether a questions widget of the open chat shows answers that differ
-    /// from those a message last sent of it, which the next message sends.
-    func hasUnsentAnswers(toolCallId: String, answers: QuestionAnswers) -> Bool {
-        QuestionAnswering.isUnsent(toolCallId, answers: answers, in: state.messages)
+    /// The answers a message last sent of a questions widget of the open
+    /// chat. A widget shows answers the next message sends while they differ
+    /// from these.
+    func sentAnswers(toolCallId: String) -> QuestionAnswers {
+        QuestionAnswering.sentAnswers(in: state.messages)[toolCallId] ?? QuestionAnswers()
+    }
+
+    /// Whether a question that asks for one takes an answer the user writes.
+    var takesWrittenAnswers: Bool {
+        account.session?.features.additionalProperties[Self.writtenAnswersFeature] == true
+    }
+
+    /// A question of a questions widget of the open chat, with the answers
+    /// the widget shows and the reply holding it.
+    private func askedQuestion(_ questionId: String, of toolCallId: String) -> (question: QuestionSet.Question, shown: QuestionAnswers, messageId: String)? {
+        guard let widget = widgetCall(toolCallId),
+              let question = QuestionSet(arguments: widget.call.arguments ?? "")?.questions.first(where: { $0.id == questionId }) else { return nil }
+        return (question, answers(toolCallId, savedIn: widget.call), widget.messageId)
     }
 
     /// Picks the options of a question in a questions widget of the open
     /// chat, or leaves it unanswered with nil. The answer shows at once; the
     /// chat saves it once the write under way, if any, has returned, with
-    /// the latest options picked of each question changed meanwhile.
+    /// the latest options picked of each question changed meanwhile. An
+    /// option picked of a single-choice question replaces what the user
+    /// wrote or is typing in answer to it.
     func answer(toolCallId: String, questionId: String, optionIds: [String]?) {
+        guard acceptsAnswers, let threadId = open.id, let asked = askedQuestion(questionId, of: toolCallId) else { return }
+        var changes = AnswerChanges.picking(optionIds, of: asked.question, shown: asked.shown)
+        // A harness that takes no written answers is not sent any to forget.
+        if !takesWrittenAnswers { changes.written = [:] }
+        if optionIds != nil, asked.question.selection == .single {
+            _ = typedAnswers.take(TypedAnswers.Widget(threadId: threadId, toolCallId: toolCallId), questionId: questionId)
+        }
+        change(toolCallId, of: asked.messageId, in: threadId, changes)
+    }
+
+    /// Takes what the user wrote as the answer to a question in a questions
+    /// widget of the open chat, or takes it back when it says nothing. It
+    /// shows and is saved as the options picked are. What the question is
+    /// already answered with in writing is not saved again.
+    func write(toolCallId: String, questionId: String, text: String) {
+        guard takesWrittenAnswers, acceptsAnswers, let threadId = open.id,
+              let asked = askedQuestion(questionId, of: toolCallId), asked.question.freeText else { return }
+        let written = QuestionSet.writtenAnswer(text)
+        guard written != asked.shown.written[questionId] else { return }
+        change(toolCallId, of: asked.messageId, in: threadId, .writing(written, of: asked.question, shown: asked.shown))
+    }
+
+    /// Takes what the user typed in answer to a question of the open chat as
+    /// its written answer. It stays typed while the chat takes no answers.
+    func writeTyped(toolCallId: String, questionId: String) {
         guard acceptsAnswers, let threadId = open.id,
-              let message = state.messages.first(where: { candidate in candidate.timeline?.contains { Self.isCall($0, toolCallId) } == true }) else { return }
+              let text = typedAnswers.take(TypedAnswers.Widget(threadId: threadId, toolCallId: toolCallId), questionId: questionId) else { return }
+        write(toolCallId: toolCallId, questionId: questionId, text: text)
+    }
+
+    /// Takes what the user typed in every field of the open chat as answers.
+    private func writeTypedAnswers() {
+        for (widget, typed) in typedAnswers.texts where widget.threadId == open.id {
+            for questionId in typed.keys { writeTyped(toolCallId: widget.toolCallId, questionId: questionId) }
+        }
+    }
+
+    /// Shows a change to the answers of a questions widget at once. The chat
+    /// saves it once the write under way, if any, has returned, with the
+    /// latest change to each question changed meanwhile.
+    private func change(_ toolCallId: String, of messageId: String, in threadId: String, _ changes: AnswerChanges) {
         var drafts = answerDrafts[threadId] ?? AnswerDrafts()
-        var widget = drafts.widgets[toolCallId] ?? AnswerDrafts.Widget(messageId: message.id)
-        widget.changes[questionId] = Nullable(optionIds)
+        var widget = drafts.widgets[toolCallId] ?? AnswerDrafts.Widget(messageId: messageId)
+        widget.changes.merge(changes)
         drafts.widgets[toolCallId] = widget
         drafts.failed = false
         answerDrafts[threadId] = drafts
@@ -1372,6 +1452,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             // Only the widget the chat refused loses its picks; the chat's
             // other widgets go on saving theirs.
             answerDrafts[threadId]?.widgets[toolCallId] = nil
+            typedAnswers.forget(TypedAnswers.Widget(threadId: threadId, toolCallId: toolCallId))
             if answerDrafts[threadId]?.widgets.isEmpty == true { answerDrafts[threadId] = nil }
             answerRefusals[threadId] = error
             return true
@@ -1390,9 +1471,9 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         controller.updateView { state in
             state.messages = state.messages.map { message -> HarnessMessage in
                 guard var timeline = message.timeline, let index = timeline.firstIndex(where: { Self.isCall($0, toolCallId) }) else { return message }
-                let saved = stored.map { $0.answers?.additionalProperties ?? [:] }
-                    ?? QuestionAnswering.applying(changes, to: timeline[index].answers?.additionalProperties ?? [:])
-                timeline[index].answers = saved.isEmpty ? nil : TimelineBlock.AnswersPayload(additionalProperties: saved)
+                let saved = stored.map { QuestionAnswers($0) } ?? QuestionAnswering.applying(changes, to: QuestionAnswers(timeline[index]))
+                timeline[index].answers = saved.picked.isEmpty ? nil : TimelineBlock.AnswersPayload(additionalProperties: saved.picked)
+                timeline[index].written = saved.written.isEmpty ? nil : TimelineBlock.WrittenPayload(additionalProperties: saved.written)
                 var shown = message
                 shown.timeline = timeline
                 return shown
@@ -1405,7 +1486,8 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     private func dropSaved(_ threadId: String, _ toolCallId: String, _ saved: AnswerChanges) {
         guard var drafts = answerDrafts[threadId] else { return }
         if var widget = drafts.widgets[toolCallId] {
-            widget.changes = widget.changes.filter { saved[$0.key] != $0.value }
+            widget.changes.picked = widget.changes.picked.filter { saved.picked[$0.key] != $0.value }
+            widget.changes.written = widget.changes.written.filter { saved.written[$0.key] != $0.value }
             drafts.widgets[toolCallId] = widget.changes.isEmpty ? nil : widget
         }
         answerDrafts[threadId] = drafts.widgets.isEmpty ? nil : drafts
