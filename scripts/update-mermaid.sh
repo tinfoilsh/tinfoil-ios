@@ -21,7 +21,7 @@ if [[ "$integrity" != sha512-* ]]; then
 fi
 
 curl --fail --silent --show-error --output "$work/mermaid.tgz" "$tarball"
-actual="sha512-$(openssl dgst -sha512 -binary "$work/mermaid.tgz" | base64)"
+actual="sha512-$(openssl dgst -sha512 -binary "$work/mermaid.tgz" | openssl base64 -A)"
 if [[ "$actual" != "$integrity" ]]; then
   echo "mermaid $version does not match the integrity the registry records" >&2
   exit 1
