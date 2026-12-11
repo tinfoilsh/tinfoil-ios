@@ -51,6 +51,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case keysRemoveBundle = "/v1/keys/remove-bundle"
     case keysMigrateAll = "/v1/keys/migrate-all"
     case turn = "/v1/threads/turn"
+    case approve = "/v1/threads/approve"
     case browserResult = "/v1/threads/browser/result"
     case follow = "/v1/threads/follow"
     case cancel = "/v1/threads/cancel"
@@ -89,6 +90,13 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case artifactsList = "/v1/artifacts/list"
     case artifactGet = "/v1/artifacts/get"
     case artifactsThread = "/v1/artifacts/thread"
+    case connectorsList = "/v1/connectors/list"
+    case connectorsAdd = "/v1/connectors/add"
+    case connectorsUpdate = "/v1/connectors/update"
+    case connectorsDelete = "/v1/connectors/delete"
+    case connectorsAuthorize = "/v1/connectors/authorize"
+    case connectorsComplete = "/v1/connectors/complete"
+    case connectorsRefresh = "/v1/connectors/refresh"
     case favicon = "/v1/metadata/favicon"
     case remoteImage = "/v1/metadata/image"
     case linkMetadata = "/v1/metadata/link"
@@ -104,7 +112,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     /// The routes about a chat's run, which go to the instance holding it.
     var aboutRun: Bool {
         switch self {
-        case .browserResult, .follow, .cancel, .notify, .queueSend, .queueRemove: return true
+        case .approve, .browserResult, .follow, .cancel, .notify, .queueSend, .queueRemove: return true
         default: return false
         }
     }
@@ -116,7 +124,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
         switch self {
         case .session, .changes, .profileGet, .keysCurrent, .list, .search, .get, .shareStatus, .shareOpen,
              .transcript, .attachmentGet, .attachmentGetPublic, .projectsList, .projectsGet,
-             .projectDocumentDownload, .artifactsList, .artifactGet, .artifactsThread, .favicon, .linkMetadata, .remoteImage,
+             .projectDocumentDownload, .artifactsList, .artifactGet, .artifactsThread, .connectorsList, .favicon, .linkMetadata, .remoteImage,
              .importStatus:
             return true
         default:

@@ -27,7 +27,7 @@ struct ArtifactsListView: View {
         let args: ArtifactPreviewWidget.Args
     }
 
-    private static let unknownKindTitle = "Artifact"
+    private static let unknownKindTitle = ArtifactPreviewWidget.unknownKindLabel
     private static let unreadableMessage = "This artifact could not be read."
 
     /// The artifacts of the chats the account can open: a project's chats
@@ -204,6 +204,9 @@ struct ArtifactsListView: View {
         case .url: return "Link"
         case .html: return "HTML"
         case .markdown: return "Markdown"
+        case .svg: return "Image"
+        case .mermaid: return "Diagram"
+        case .code: return "Code"
         case nil: return unknownKindTitle
         }
     }
@@ -212,6 +215,9 @@ struct ArtifactsListView: View {
         switch kind {
         case .url: return .globe
         case .html: return .code
+        case .svg: return .image
+        case .mermaid: return .chart
+        case .code: return .curlyBraces
         case .markdown, nil: return .document
         }
     }
