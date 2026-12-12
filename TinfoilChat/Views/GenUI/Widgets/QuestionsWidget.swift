@@ -205,7 +205,10 @@ private struct QuestionsView: View {
             .lineLimit(1...QuestionsLayout.writtenLineLimit)
             .submitLabel(.done)
             .focused($writingTo, equals: question.id)
-            .onSubmit { writing.save(question.id) }
+            .onSubmit {
+                writing.save(question.id)
+                writingTo = nil
+            }
             .tint(accent.highlight)
             .modifier(WrittenAnswerRow(isAnswer: answers.written[question.id] != nil, isDarkMode: isDarkMode) { writingTo = question.id })
             .accessibilityLabel(writtenAnswerLabel(for: question))

@@ -74,9 +74,6 @@ private func questionsReply(answers: [String: [String]]? = nil, written: [String
     return ["id": "a1", "role": "assistant", "createdAt": "2026-01-01T00:00:01Z", "content": "", "timeline": [block]]
 }
 
-/// The session of a harness that takes the answers a user writes.
-private let writingSession: [String: Any] = signedInSession.merging(["features": ["writtenAnswers": true]]) { $1 }
-
 /// The questions widget the replies ask their questions in, among those the
 /// user types in.
 private let questionsWidget = TypedAnswers.Widget(threadId: threadId, toolCallId: "q")
