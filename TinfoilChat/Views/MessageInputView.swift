@@ -1793,7 +1793,8 @@ struct AddToSheetView: View {
                     )
                 } label: {
                     HStack {
-                        Label("Prompt", tinfoil: promptDisplay.icon)
+                        Label(Constants.PromptLibrary.title, tinfoil: promptDisplay.icon)
+                            .layoutPriority(1)
                         Spacer()
                         Text(promptDisplay.name)
                             .foregroundColor(.secondary)
