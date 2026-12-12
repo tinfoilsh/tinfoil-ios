@@ -63,14 +63,20 @@ private func record(id: String = threadId, messages: [[String: Any]]) -> [String
 }
 
 /// A reply asking two questions, with the answers the chat saved of them.
-private func questionsReply(answers: [String: [String]]? = nil) -> [String: Any] {
+/// Both take an answer the user writes.
+private func questionsReply(answers: [String: [String]]? = nil, written: [String: String]? = nil) -> [String: Any] {
     var block: [String: Any] = [
         "id": "q", "type": "tool_call", "toolCallId": "q", "name": QuestionSet.widgetName, "complete": true,
-        "arguments": #"{"questions":[{"id":"q1","prompt":"Capital of France?","selection":"single","options":[{"id":"a","label":"Lyon"},{"id":"b","label":"Paris"}]},{"id":"q2","prompt":"Pick the primes","selection":"multiple","options":[{"id":"x","label":"2"},{"id":"y","label":"3"}]}]}"#,
+        "arguments": #"{"questions":[{"id":"q1","prompt":"Capital of France?","selection":"single","freeText":true,"options":[{"id":"a","label":"Lyon"},{"id":"b","label":"Paris"}]},{"id":"q2","prompt":"Pick the primes","selection":"multiple","freeText":true,"options":[{"id":"x","label":"2"},{"id":"y","label":"3"}]}]}"#,
     ]
     if let answers { block["answers"] = answers }
+    if let written { block["written"] = written }
     return ["id": "a1", "role": "assistant", "createdAt": "2026-01-01T00:00:01Z", "content": "", "timeline": [block]]
 }
+
+/// The questions widget the replies ask their questions in, among those the
+/// user types in.
+private let questionsWidget = TypedAnswers.Widget(threadId: threadId, toolCallId: "q")
 
 /// The session the harness opens for a caller who may research questions in
 /// depth.
@@ -1444,7 +1450,7 @@ struct ChatSessionTests {
         session.answer(toolCallId: "q", questionId: "q2", optionIds: ["x"])
         session.answer(toolCallId: "q", questionId: "q2", optionIds: ["x", "y"])
         session.answer(toolCallId: "q", questionId: "q1", optionIds: nil)
-        #expect(session.answers(toolCallId: "q", saved: [:]) == ["q2": ["x", "y"]])
+        #expect(session.answers(toolCallId: "q") == QuestionAnswers(picked: ["q2": ["x", "y"]]))
         #expect(session.answerSaveStatus(toolCallId: "q") == .saving)
         await fixture.transport.release()
         try await session.answersSaved(threadId)
@@ -1464,7 +1470,7 @@ struct ChatSessionTests {
 
         // The chat shows, and this device stores, the answers as saved.
         #expect(session.answerSaveStatus(toolCallId: "q") == nil)
-        #expect(session.answers(toolCallId: "q", saved: [:]).isEmpty)
+        #expect(session.answers(toolCallId: "q") == QuestionAnswers(picked: ["q2": ["x", "y"]]))
         #expect(session.state.messages.last?.timeline?.first?.answers?.additionalProperties == ["q2": ["x", "y"]])
         let saved = try #require(try await session.device.get(threadId))
         let block = saved.messages.last?.objectValue?["timeline"]?.arrayValue?.first?.objectValue
@@ -1489,7 +1495,7 @@ struct ChatSessionTests {
         let session = fixture.session
         #expect(try await session.openChat(threadId, local: false) == .opened)
         session.answer(toolCallId: "q", questionId: "q1", optionIds: ["a"])
-        #expect(session.answers(toolCallId: "q", saved: [:]) == ["q1": ["a"]])
+        #expect(session.answers(toolCallId: "q") == QuestionAnswers(picked: ["q1": ["a"]]))
         try await session.answersSaved(threadId)
 
         let answer = try #require(await fixture.transport.requests.dropFirst().first)
@@ -1497,7 +1503,7 @@ struct ChatSessionTests {
         #expect(answer.json["key"] as? String != nil)
         #expect(answer.json["local"] == nil)
         #expect(answer.json["answers"] as? [String: [String]] == ["q1": ["a"]])
-        #expect(session.answers(toolCallId: "q", saved: [:]).isEmpty)
+        #expect(session.answers(toolCallId: "q") == QuestionAnswers())
         #expect(session.answerSaveStatus(toolCallId: "q") == nil)
         #expect(session.open.failure == nil)
         var routes = rereads.makeAsyncIterator()
@@ -1513,7 +1519,7 @@ struct ChatSessionTests {
         let fixture = Fixture(userId: "user-1", answers: [Answers.json(window)])
         let session = fixture.session
         #expect(try await session.openChat(threadId, local: false) == .opened)
-        #expect(session.hasUnsentAnswers(toolCallId: "q", answers: ["q1": ["b"]]))
+        #expect(QuestionAnswering.differ(QuestionAnswers(picked: ["q1": ["b"]]), from: session.sentAnswers(toolCallId: "q")))
 
         await fixture.transport.push(Answers.events([
             ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_3", "instance": "i"],
@@ -1534,6 +1540,358 @@ struct ChatSessionTests {
         #expect(turn.json["content"] == nil)
         await fixture.transport.release()
         #expect(await submitted.value)
+    }
+
+    /// A chat whose reply asks the two questions, with the answers given
+    /// saved, as its store answers with it: a stored chat's window, or the
+    /// thread of a chat on this device.
+    private static func questionsChat(local: Bool, answers: [String: [String]]? = nil, written: [String: String]? = nil) -> [String: Any] {
+        let question: [String: Any] = ["id": "u1", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "Quiz me"]
+        let messages = [question, questionsReply(answers: answers, written: written)]
+        guard !local else { return ["thread": record(messages: messages)] }
+        return summary(messageCount: 2).merging(["revision": "rev-1", "presetId": NSNull(), "flagged": false, "messages": messages, "hasOlder": false]) { $1 }
+    }
+
+    /// A session that shows a chat whose reply asks the two questions, with
+    /// the answers given saved: an account's stored chat, or a signed-out
+    /// caller's chat on this device. The harness takes written answers
+    /// unless its features say otherwise.
+    private static func showingQuestions(
+        local: Bool = false,
+        answers: [String: [String]]? = nil,
+        written: [String: String]? = nil,
+        features: [String: Bool] = ["writtenAnswers": true]
+    ) async throws -> Fixture {
+        let chat = questionsChat(local: local, answers: answers, written: written)
+        var opened = signedInSession.merging(["features": features]) { $1 }
+        if local { opened["user"] = ["id": "", "anonymous": true] }
+        let fixture = Fixture(userId: local ? nil : "user-1", answers: local ? [Answers.json(opened)] : [Answers.json(opened), Answers.json(chat)])
+        _ = try await fixture.account.loadedSession()
+        if local {
+            let thread = try #require(chat["thread"] as? [String: Any])
+            let stored = try #require(StoredThread(json: thread))
+            _ = try await fixture.session.device.add(stored, originals: [:])
+        }
+        #expect(try await fixture.session.openChat(threadId, local: local) == .opened)
+        return fixture
+    }
+
+    /// Changes the widget's answers, which the chat's store saves as the
+    /// chat given. Gives the answers the widget shows before they are
+    /// saved, and the last request sent once they are: the one that saves
+    /// them, when the change sends one.
+    private static func change(_ fixture: Fixture, savedAs saved: [String: Any], _ make: () -> Void) async throws -> (shown: QuestionAnswers, request: HarnessRequest) {
+        await fixture.transport.push(Answers.json(saved))
+        make()
+        let shown = try #require(fixture.session.answers(toolCallId: "q"))
+        try await fixture.session.answersSaved(threadId)
+        return (shown, try #require(await fixture.transport.requests.last))
+    }
+
+    @Test(arguments: [true, false])
+    func anAnswerTheUserWritesIsSavedAsWrittenAlone(local: Bool) async throws {
+        let fixture = try await Self.showingQuestions(local: local)
+        let session = fixture.session
+        #expect(session.takesWrittenAnswers)
+
+        let saving = try await Self.change(fixture, savedAs: Self.questionsChat(local: local, written: ["q2": "and 5"])) {
+            session.write(toolCallId: "q", questionId: "q2", text: " and 5\n")
+        }
+        // What the user wrote shows at once, without the white space around
+        // it, and names its question in written alone.
+        #expect(saving.shown == QuestionAnswers(written: ["q2": "and 5"]))
+        #expect(saving.request.route == .messageAnswer)
+        #expect(saving.request.json["messageId"] as? String == "a1")
+        #expect(saving.request.json["toolCallId"] as? String == "q")
+        #expect(saving.request.json["written"] as? NSDictionary == ["q2": "and 5"])
+        #expect(saving.request.json["answers"] == nil)
+        if local {
+            #expect(saving.request.json["local"] as? Bool == true)
+            #expect(saving.request.json["thread"] != nil)
+            #expect(saving.request.json["key"] == nil)
+        } else {
+            #expect(saving.request.json["key"] as? String == Data(repeating: 7, count: 32).base64EncodedString())
+            #expect(saving.request.json["local"] == nil)
+            #expect(saving.request.json["thread"] == nil)
+        }
+
+        // The chat shows, and this device stores, the answer as saved.
+        #expect(session.answerSaveStatus(toolCallId: "q") == nil)
+        let call = try #require(session.state.messages.last?.timeline?.first)
+        #expect(call.written?.additionalProperties == ["q2": "and 5"])
+        #expect(call.answers == nil)
+        #expect(session.answers(toolCallId: "q") == QuestionAnswers(written: ["q2": "and 5"]))
+        if local {
+            let stored = try #require(try await session.device.get(threadId))
+            let block = stored.messages.last?.objectValue?["timeline"]?.arrayValue?.first?.objectValue
+            #expect(block?["written"] == .object(["q2": .string("and 5")]))
+        }
+    }
+
+    @Test func aSingleChoiceQuestionTakesAnOptionOrAWrittenAnswerAndAnyOtherTakesBoth() async throws {
+        let fixture = try await Self.showingQuestions(answers: ["q1": ["b"], "q2": ["x"]])
+        let session = fixture.session
+
+        // Writing an answer to a single-choice question forgets its option.
+        let wrote = try await Self.change(fixture, savedAs: Self.questionsChat(local: false, answers: ["q2": ["x"]], written: ["q1": "Marseille"])) {
+            session.write(toolCallId: "q", questionId: "q1", text: "Marseille")
+        }
+        #expect(wrote.shown == QuestionAnswers(picked: ["q2": ["x"]], written: ["q1": "Marseille"]))
+        #expect(wrote.request.json["written"] as? NSDictionary == ["q1": "Marseille"])
+        #expect(wrote.request.json["answers"] as? NSDictionary == ["q1": NSNull()])
+
+        // Picking an option of it takes back what was written.
+        let picked = try await Self.change(fixture, savedAs: Self.questionsChat(local: false, answers: ["q1": ["a"], "q2": ["x"]])) {
+            session.answer(toolCallId: "q", questionId: "q1", optionIds: ["a"])
+        }
+        #expect(picked.shown == QuestionAnswers(picked: ["q1": ["a"], "q2": ["x"]]))
+        #expect(picked.request.json["answers"] as? NSDictionary == ["q1": ["a"]])
+        #expect(picked.request.json["written"] as? NSDictionary == ["q1": NSNull()])
+
+        // A checklist keeps what the user wrote beside its options, and each
+        // is saved without the other.
+        let added = try await Self.change(fixture, savedAs: Self.questionsChat(local: false, answers: ["q1": ["a"], "q2": ["x"]], written: ["q2": "and 5"])) {
+            session.write(toolCallId: "q", questionId: "q2", text: "and 5")
+        }
+        #expect(added.shown == QuestionAnswers(picked: ["q1": ["a"], "q2": ["x"]], written: ["q2": "and 5"]))
+        #expect(added.request.json["written"] as? NSDictionary == ["q2": "and 5"])
+        #expect(added.request.json["answers"] == nil)
+        let ticked = try await Self.change(fixture, savedAs: Self.questionsChat(local: false, answers: ["q1": ["a"], "q2": ["x", "y"]], written: ["q2": "and 5"])) {
+            session.answer(toolCallId: "q", questionId: "q2", optionIds: ["x", "y"])
+        }
+        #expect(ticked.shown == QuestionAnswers(picked: ["q1": ["a"], "q2": ["x", "y"]], written: ["q2": "and 5"]))
+        #expect(ticked.request.json["answers"] as? NSDictionary == ["q2": ["x", "y"]])
+        #expect(ticked.request.json["written"] == nil)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func optionsAndWrittenAnswersGivenWhileOneIsSavingAreSavedTogether(writesLast: Bool) async throws {
+        let fixture = try await Self.showingQuestions()
+        let session = fixture.session
+        let given = writesLast
+            ? QuestionAnswers(picked: ["q2": ["x", "y"]], written: ["q1": "Marseille", "q2": "and 5"])
+            : QuestionAnswers(picked: ["q1": ["a"], "q2": ["x", "y"]], written: ["q2": "and 5"])
+        await fixture.transport.push(Answers.json(Self.questionsChat(local: false, answers: ["q2": ["x"]])))
+        await fixture.transport.push(Answers.json(Self.questionsChat(local: false, answers: given.picked, written: given.written)))
+        await fixture.transport.hold()
+        session.answer(toolCallId: "q", questionId: "q2", optionIds: ["x"])
+        await fixture.transport.arrived()
+        session.answer(toolCallId: "q", questionId: "q2", optionIds: ["x", "y"])
+        session.write(toolCallId: "q", questionId: "q2", text: "and 5")
+        // The single-choice question keeps the later of its option and what
+        // the user wrote.
+        if writesLast {
+            session.answer(toolCallId: "q", questionId: "q1", optionIds: ["a"])
+            session.write(toolCallId: "q", questionId: "q1", text: "Marseille")
+        } else {
+            session.write(toolCallId: "q", questionId: "q1", text: "Marseille")
+            session.answer(toolCallId: "q", questionId: "q1", optionIds: ["a"])
+        }
+        #expect(session.answers(toolCallId: "q") == given)
+        await fixture.transport.release()
+        try await session.answersSaved(threadId)
+
+        let requests = await fixture.transport.requests.filter { $0.route == .messageAnswer }
+        try #require(requests.count == 2)
+        #expect(requests[0].json["answers"] as? NSDictionary == ["q2": ["x"]])
+        #expect(requests[0].json["written"] == nil)
+        // One request saves what was given meanwhile, and names no option
+        // beside a written answer for the single-choice question.
+        let options: NSDictionary = writesLast ? ["q1": NSNull(), "q2": ["x", "y"]] : ["q1": ["a"], "q2": ["x", "y"]]
+        let written: NSDictionary = writesLast ? ["q1": "Marseille", "q2": "and 5"] : ["q1": NSNull(), "q2": "and 5"]
+        #expect(requests[1].json["answers"] as? NSDictionary == options)
+        #expect(requests[1].json["written"] as? NSDictionary == written)
+        #expect(session.answerSaveStatus(toolCallId: "q") == nil)
+        #expect(session.answers(toolCallId: "q") == given)
+    }
+
+    @Test func aWrittenAnswerTakenBackIsSavedAsNullAndOneUnchangedOrBlankIsNotSaved() async throws {
+        let fixture = try await Self.showingQuestions(written: ["q2": "and 5"])
+        let session = fixture.session
+
+        session.write(toolCallId: "q", questionId: "q2", text: "and 5")
+        session.write(toolCallId: "q", questionId: "q2", text: "  and 5\n")
+        session.write(toolCallId: "q", questionId: "q1", text: " \n")
+        #expect(session.answerSaveStatus(toolCallId: "q") == nil)
+        try await session.answersSaved(threadId)
+        #expect(await fixture.transport.requests.map(\.route) == [.session, .get])
+
+        let takenBack = try await Self.change(fixture, savedAs: Self.questionsChat(local: false)) {
+            session.write(toolCallId: "q", questionId: "q2", text: "  ")
+        }
+        #expect(takenBack.shown == QuestionAnswers())
+        #expect(takenBack.request.json["written"] as? NSDictionary == ["q2": NSNull()])
+        #expect(takenBack.request.json["answers"] == nil)
+        #expect(session.state.messages.last?.timeline?.first?.written == nil)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aWrittenAnswerIsSentWithTheNextMessageAndNotAgainUntilItChanges() async throws {
+        let fixture = try await Self.showingQuestions(answers: ["q2": ["y"]], written: ["q1": "Marseille"])
+        let session = fixture.session
+        #expect(QuestionAnswering.differ(try #require(session.answers(toolCallId: "q")), from: session.sentAnswers(toolCallId: "q")))
+
+        await fixture.transport.push(Answers.events([
+            ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_3", "instance": "i"],
+            ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_3", "metadata": [:]],
+        ]))
+        await fixture.transport.hold()
+        let submitted = Task { await session.submitAnswers(in: threadId) }
+        await fixture.transport.arrived()
+        // The message shows the question answered in writing as answered,
+        // with what the user wrote.
+        let questions = try #require(session.state.messages.last?.answers?.first?.questions)
+        #expect(questions.map(\.answered) == [true, true])
+        #expect(questions.map(\.written) == ["Marseille", nil])
+        #expect(questions.map { $0.selected.map(\.label) } == [[], ["3"]])
+        await fixture.transport.release()
+        #expect(await submitted.value)
+
+        #expect(!QuestionAnswering.differ(try #require(session.answers(toolCallId: "q")), from: session.sentAnswers(toolCallId: "q")))
+        _ = try await Self.change(fixture, savedAs: Self.questionsChat(local: false, answers: ["q2": ["y"]], written: ["q1": "Toulouse"])) {
+            session.write(toolCallId: "q", questionId: "q1", text: "Toulouse")
+        }
+        #expect(QuestionAnswering.differ(try #require(session.answers(toolCallId: "q")), from: session.sentAnswers(toolCallId: "q")))
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func whatTheUserTypedIsSavedBeforeTheTurnThatSendsIt(submitsAnswers: Bool) async throws {
+        let fixture = try await Self.showingQuestions()
+        let session = fixture.session
+        session.typedAnswers.type(" Marseille", in: questionsWidget, questionId: "q1")
+        // Typing saves nothing.
+        #expect(session.answerSaveStatus(toolCallId: "q") == nil)
+        #expect(session.answers(toolCallId: "q") == QuestionAnswers())
+
+        await fixture.transport.push(Answers.json(Self.questionsChat(local: false, written: ["q1": "Marseille"])))
+        await fixture.transport.push(Answers.events([
+            ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_3", "instance": "i"],
+            ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_3", "metadata": [:]],
+        ]))
+        await fixture.transport.hold()
+        let sending = Task {
+            if submitsAnswers { return await session.submitAnswers(in: threadId) }
+            return await session.send(TurnFields(kind: .send, content: "And this"))
+        }
+        await fixture.transport.arrived()
+        // The turn waits for what was typed to be saved, and its message
+        // shows it among the answers it sends.
+        #expect(await fixture.transport.requests.map(\.route) == [.session, .get, .messageAnswer])
+        #expect(session.typedAnswers.texts.isEmpty)
+        let questions = try #require(session.state.messages.last?.answers?.first?.questions)
+        #expect(questions.map(\.answered) == [true, false])
+        #expect(questions.map(\.written) == ["Marseille", nil])
+        await fixture.transport.release()
+        #expect(await sending.value)
+
+        let requests = await fixture.transport.requests
+        try #require(requests.map(\.route) == [.session, .get, .messageAnswer, .turn])
+        #expect(requests[2].json["written"] as? NSDictionary == ["q1": "Marseille"])
+        #expect(requests[2].json["answers"] == nil)
+        #expect(requests[3].json["kind"] as? String == "send")
+        #expect(requests[3].json["content"] as? String == (submitsAnswers ? nil : "And this"))
+    }
+
+    @Test func whatTheUserTypedIsSavedWhenTheyLeaveItsFieldAndForgottenForAnOptionOfASingleChoiceQuestion() async throws {
+        let fixture = try await Self.showingQuestions()
+        let session = fixture.session
+        session.typedAnswers.type("and 5", in: questionsWidget, questionId: "q2")
+        let left = try await Self.change(fixture, savedAs: Self.questionsChat(local: false, written: ["q2": "and 5"])) {
+            session.writeTyped(toolCallId: "q", questionId: "q2")
+        }
+        #expect(left.request.json["written"] as? NSDictionary == ["q2": "and 5"])
+        #expect(left.request.json["answers"] == nil)
+        #expect(session.typedAnswers.texts.isEmpty)
+        // A field left as it was saved saves nothing.
+        session.typedAnswers.type("and 5 ", in: questionsWidget, questionId: "q2")
+        session.writeTyped(toolCallId: "q", questionId: "q2")
+        #expect(session.answerSaveStatus(toolCallId: "q") == nil)
+        #expect(session.typedAnswers.texts.isEmpty)
+
+        // An option of a single-choice question replaces what the user was
+        // typing in answer to it, and leaves what is typed in another field.
+        session.typedAnswers.type("Marseille", in: questionsWidget, questionId: "q1")
+        session.typedAnswers.type("and 7", in: questionsWidget, questionId: "q2")
+        let picked = try await Self.change(fixture, savedAs: Self.questionsChat(local: false, answers: ["q1": ["a"]], written: ["q2": "and 5"])) {
+            session.answer(toolCallId: "q", questionId: "q1", optionIds: ["a"])
+        }
+        #expect(picked.request.json["answers"] as? NSDictionary == ["q1": ["a"]])
+        #expect(picked.request.json["written"] == nil)
+        #expect(session.typedAnswers.texts == [questionsWidget: ["q2": "and 7"]])
+        session.writeTyped(toolCallId: "q", questionId: "q1")
+        #expect(session.answerSaveStatus(toolCallId: "q") == nil)
+    }
+
+    @Test func aHarnessThatTakesNoWrittenAnswersIsSentNone() async throws {
+        let fixture = try await Self.showingQuestions(written: ["q1": "Marseille"], features: [:])
+        let session = fixture.session
+        #expect(!session.takesWrittenAnswers)
+
+        session.write(toolCallId: "q", questionId: "q2", text: "and 5")
+        session.typedAnswers.type("Toulouse", in: questionsWidget, questionId: "q1")
+        session.writeTyped(toolCallId: "q", questionId: "q1")
+        #expect(session.answerSaveStatus(toolCallId: "q") == nil)
+        #expect(session.answers(toolCallId: "q") == QuestionAnswers(written: ["q1": "Marseille"]))
+
+        // An option picked of a single-choice question the chat holds a
+        // written answer to is saved without naming it in written.
+        let picked = try await Self.change(fixture, savedAs: Self.questionsChat(local: false, answers: ["q1": ["a"]])) {
+            session.answer(toolCallId: "q", questionId: "q1", optionIds: ["a"])
+        }
+        #expect(picked.request.json["answers"] as? NSDictionary == ["q1": ["a"]])
+        #expect(picked.request.json["written"] == nil)
+        #expect(await fixture.transport.requests.map(\.route) == [.session, .get, .messageAnswer])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aWrittenAnswerToAQuestionTheChatNoLongerAsksIsDroppedWithWhatIsTypedInItsWidget() async throws {
+        let fixture = try await Self.showingQuestions()
+        let session = fixture.session
+        let (rereads, reread) = AsyncStream<HarnessRoute>.makeStream()
+        let stored = Answers.json(Self.questionsChat(local: false))
+        await fixture.transport.push(Answers.refusal(409, code: HarnessErrorCode.revisionConflict, action: "reload"))
+        await fixture.transport.push { request in
+            reread.yield(request.route)
+            return try stored(request)
+        }
+        session.write(toolCallId: "q", questionId: "q1", text: "Marseille")
+        // What the user types in the widget before the chat refuses it goes
+        // with its answers.
+        session.typedAnswers.type("and 5", in: questionsWidget, questionId: "q2")
+        #expect(session.answers(toolCallId: "q") == QuestionAnswers(written: ["q1": "Marseille"]))
+        try await session.answersSaved(threadId)
+
+        let refused = try #require(await fixture.transport.requests.first { $0.route == .messageAnswer })
+        #expect(refused.json["written"] as? NSDictionary == ["q1": "Marseille"])
+        #expect(session.answers(toolCallId: "q") == QuestionAnswers())
+        #expect(session.answerSaveStatus(toolCallId: "q") == nil)
+        #expect(session.typedAnswers.texts.isEmpty)
+        #expect(session.open.failure == nil)
+        var routes = rereads.makeAsyncIterator()
+        #expect(await routes.next() == .get)
+    }
+
+    @Test func aWrittenAnswerThatCouldNotBeSavedIsKeptToTryAgain() async throws {
+        let fixture = try await Self.showingQuestions(answers: ["q1": ["b"]])
+        let session = fixture.session
+        await fixture.transport.push(Answers.refusal(500, code: "INTERNAL", action: "retry"))
+        session.write(toolCallId: "q", questionId: "q1", text: "Marseille")
+        await #expect(throws: HarnessError.self) { try await session.answersSaved(threadId) }
+        #expect(session.answerSaveStatus(toolCallId: "q") == .failed)
+        #expect(session.answers(toolCallId: "q") == QuestionAnswers(written: ["q1": "Marseille"]))
+
+        await fixture.transport.push(Answers.json(Self.questionsChat(local: false, written: ["q1": "Marseille"])))
+        session.retryAnswers()
+        try await session.answersSaved(threadId)
+
+        let requests = await fixture.transport.requests.filter { $0.route == .messageAnswer }
+        try #require(requests.count == 2)
+        for request in requests {
+            #expect(request.json["written"] as? NSDictionary == ["q1": "Marseille"])
+            #expect(request.json["answers"] as? NSDictionary == ["q1": NSNull()])
+        }
+        #expect(session.answerSaveStatus(toolCallId: "q") == nil)
+        #expect(session.answers(toolCallId: "q") == QuestionAnswers(written: ["q1": "Marseille"]))
     }
 
     @Test func aForkOpensOnceItsOpeningReturnsUnlessTheViewMoved() async throws {

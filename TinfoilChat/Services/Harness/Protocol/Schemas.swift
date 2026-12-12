@@ -574,7 +574,7 @@ extension Components {
             internal var composer: Components.Schemas.Composer
             /// - Remark: Generated from `#/components/schemas/Session/presets`.
             internal var presets: [Components.Schemas.Preset]
-            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. connectors is true while this caller may connect servers, whose tools a stored chat's replies call.
+            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call.
             ///
             /// - Remark: Generated from `#/components/schemas/Session/features`.
             internal struct FeaturesPayload: Codable, Hashable, Sendable {
@@ -594,7 +594,7 @@ extension Components {
                     try encoder.encodeAdditionalProperties(additionalProperties)
                 }
             }
-            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. connectors is true while this caller may connect servers, whose tools a stored chat's replies call.
+            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call.
             ///
             /// - Remark: Generated from `#/components/schemas/Session/features`.
             internal var features: Components.Schemas.Session.FeaturesPayload
@@ -611,7 +611,7 @@ extension Components {
             ///   - profileDefaults:
             ///   - composer:
             ///   - presets:
-            ///   - features: Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. connectors is true while this caller may connect servers, whose tools a stored chat's replies call.
+            ///   - features: Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call.
             internal init(
                 _protocol: Components.Schemas.Session._ProtocolPayload,
                 user: Components.Schemas.Session.UserPayload,
@@ -4281,6 +4281,10 @@ extension Components {
             internal var answered: Swift.Bool
             /// - Remark: Generated from `#/components/schemas/AnsweredQuestion/selected`.
             internal var selected: [Components.Schemas.QuestionOption]
+            /// What the user wrote in answer, where they wrote something.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AnsweredQuestion/written`.
+            internal var written: Swift.String?
             /// Creates a new `AnsweredQuestion`.
             ///
             /// - Parameters:
@@ -4288,22 +4292,26 @@ extension Components {
             ///   - prompt:
             ///   - answered: False for a question left unanswered. An answered question may have nothing selected, as a checklist with nothing ticked.
             ///   - selected:
+            ///   - written: What the user wrote in answer, where they wrote something.
             internal init(
                 id: Swift.String,
                 prompt: Swift.String,
                 answered: Swift.Bool,
-                selected: [Components.Schemas.QuestionOption]
+                selected: [Components.Schemas.QuestionOption],
+                written: Swift.String? = nil
             ) {
                 self.id = id
                 self.prompt = prompt
                 self.answered = answered
                 self.selected = selected
+                self.written = written
             }
             internal enum CodingKeys: String, CodingKey {
                 case id
                 case prompt
                 case answered
                 case selected
+                case written
             }
         }
         /// - Remark: Generated from `#/components/schemas/QuestionOption`.
@@ -4504,7 +4512,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Block/duration`.
             internal var duration: Swift.Double?
-            /// Of a questions widget's call, the ids of the options the user picked, by question id. A question absent from it is unanswered.
+            /// Of a questions widget's call, the ids of the options the user picked, by question id. A question absent from it and from written is unanswered.
             ///
             /// - Remark: Generated from `#/components/schemas/Block/answers`.
             internal struct AnswersPayload: Codable, Hashable, Sendable {
@@ -4524,10 +4532,34 @@ extension Components {
                     try encoder.encodeAdditionalProperties(additionalProperties)
                 }
             }
-            /// Of a questions widget's call, the ids of the options the user picked, by question id. A question absent from it is unanswered.
+            /// Of a questions widget's call, the ids of the options the user picked, by question id. A question absent from it and from written is unanswered.
             ///
             /// - Remark: Generated from `#/components/schemas/Block/answers`.
             internal var answers: Components.Schemas.Block.AnswersPayload?
+            /// Of a questions widget's call, what the user wrote in answer to the questions whose freeText argument is true, by question id.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Block/written`.
+            internal struct WrittenPayload: Codable, Hashable, Sendable {
+                /// A container of undocumented properties.
+                internal var additionalProperties: [String: Swift.String]
+                /// Creates a new `WrittenPayload`.
+                ///
+                /// - Parameters:
+                ///   - additionalProperties: A container of undocumented properties.
+                internal init(additionalProperties: [String: Swift.String] = .init()) {
+                    self.additionalProperties = additionalProperties
+                }
+                internal init(from decoder: any Swift.Decoder) throws {
+                    additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                }
+                internal func encode(to encoder: any Swift.Encoder) throws {
+                    try encoder.encodeAdditionalProperties(additionalProperties)
+                }
+            }
+            /// Of a questions widget's call, what the user wrote in answer to the questions whose freeText argument is true, by question id.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Block/written`.
+            internal var written: Components.Schemas.Block.WrittenPayload?
             /// The widget's current declaration refuses the call's arguments, so the client offers to regenerate them.
             ///
             /// - Remark: Generated from `#/components/schemas/Block/invalidArguments`.
@@ -4550,7 +4582,8 @@ extension Components {
             ///   - startedAt: Epoch milliseconds.
             ///   - endedAt: Epoch milliseconds.
             ///   - duration: How long a reasoning step thought, in seconds.
-            ///   - answers: Of a questions widget's call, the ids of the options the user picked, by question id. A question absent from it is unanswered.
+            ///   - answers: Of a questions widget's call, the ids of the options the user picked, by question id. A question absent from it and from written is unanswered.
+            ///   - written: Of a questions widget's call, what the user wrote in answer to the questions whose freeText argument is true, by question id.
             ///   - invalidArguments: The widget's current declaration refuses the call's arguments, so the client offers to regenerate them.
             internal init(
                 id: Swift.String,
@@ -4569,6 +4602,7 @@ extension Components {
                 endedAt: Swift.Double? = nil,
                 duration: Swift.Double? = nil,
                 answers: Components.Schemas.Block.AnswersPayload? = nil,
+                written: Components.Schemas.Block.WrittenPayload? = nil,
                 invalidArguments: Swift.Bool? = nil
             ) {
                 self.id = id
@@ -4587,6 +4621,7 @@ extension Components {
                 self.endedAt = endedAt
                 self.duration = duration
                 self.answers = answers
+                self.written = written
                 self.invalidArguments = invalidArguments
             }
             internal enum CodingKeys: String, CodingKey {
@@ -4606,6 +4641,7 @@ extension Components {
                 case endedAt
                 case duration
                 case answers
+                case written
                 case invalidArguments
             }
         }

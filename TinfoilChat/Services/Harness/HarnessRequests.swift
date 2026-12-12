@@ -296,19 +296,22 @@ struct MessageRequest: Encodable, Equatable, Sendable {
 
 /// The options picked in a questions widget of a reply, by question id:
 /// each question named takes its options, or is left unanswered when null,
-/// and the others keep their answers.
+/// and the others keep their answers. What the user wrote goes the same
+/// way, in written: a question named there takes it, or loses it when null.
+/// The harness is sent whichever of the two names a question.
 struct AnswerRequest: Encodable, Equatable, Sendable {
     var key: String?
     var threadId: String
     var messageId: String
     var toolCallId: String
     var answers: [String: Nullable<[String]>]
+    var written: [String: Nullable<String>]
     var local: Bool?
     var thread: StoredThread?
     var profile: ProfileFieldsInput?
 
     private enum CodingKeys: String, CodingKey {
-        case key, threadId, messageId, toolCallId, answers, local, thread, profile
+        case key, threadId, messageId, toolCallId, answers, written, local, thread, profile
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -317,7 +320,8 @@ struct AnswerRequest: Encodable, Equatable, Sendable {
         try container.encode(threadId, forKey: .threadId)
         try container.encode(messageId, forKey: .messageId)
         try container.encode(toolCallId, forKey: .toolCallId)
-        try container.encode(answers, forKey: .answers)
+        if !answers.isEmpty { try container.encode(answers, forKey: .answers) }
+        if !written.isEmpty { try container.encode(written, forKey: .written) }
         try container.encodeIfPresent(local, forKey: .local)
         try container.encodeIfPresent(thread.map { JSONObject($0.fields) }, forKey: .thread)
         try container.encodeIfPresent(profile, forKey: .profile)

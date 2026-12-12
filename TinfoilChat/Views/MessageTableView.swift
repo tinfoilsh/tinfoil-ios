@@ -83,7 +83,10 @@ struct MessageTableView: UIViewRepresentable {
             context.coordinator.lastKeyboardHeight = keyboardHeight
             context.coordinator.isKeyboardTransitioning = true
 
-            if wasAtBottom && keyboardHeight > 0 {
+            // A reader at the end of the chat stays there as the keyboard
+            // comes up for the composer. One typing in a field of a row
+            // stays at the field, which may be far above the end.
+            if wasAtBottom && keyboardHeight > 0 && tableView.typedField == nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                     context.coordinator.scrollToBottom(animated: true)
                     context.coordinator.isKeyboardTransitioning = false
@@ -1149,6 +1152,18 @@ struct MessageTableView: UIViewRepresentable {
     }
 }
 
+private extension UIView {
+    /// The field under this view that the keyboard types in, if it types in
+    /// one. Text that is only selected takes no typing.
+    var typedField: UIView? {
+        if isFirstResponder, self is UITextField || (self as? UITextView)?.isEditable == true { return self }
+        for subview in subviews {
+            if let field = subview.typedField { return field }
+        }
+        return nil
+    }
+}
+
 /// VoiceOver sends Magic Tap up the responder chain from the focused
 /// element, so the table answers for its rows, such as a Read Aloud button
 /// that was just pressed. Unlike a SwiftUI magic tap action, this can return
@@ -1170,6 +1185,23 @@ final class MessageListTableView: UITableView {
         }
         laidOutWidth = bounds.width
         super.layoutSubviews()
+    }
+
+    /// The system scrolls the line being typed into view, to the edge of
+    /// the table. A field of a row keeps its distance from that edge, so
+    /// the row around the line shows too.
+    override func scrollRectToVisible(_ rect: CGRect, animated: Bool) {
+        let margin = typedField == nil ? 0 : Constants.UI.typedLineScrollMargin
+        super.scrollRectToVisible(rect.insetBy(dx: 0, dy: -margin), animated: animated)
+    }
+
+    /// A row grows as the text typed in its field wraps, which can take the
+    /// field past the edge of the table: it scrolls back into view.
+    override var contentSize: CGSize {
+        didSet {
+            guard contentSize.height != oldValue.height, let field = typedField else { return }
+            scrollRectToVisible(convert(field.bounds, from: field), animated: false)
+        }
     }
 }
 

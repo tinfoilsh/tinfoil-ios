@@ -158,9 +158,9 @@ struct ChatViewMappingTests {
 
     @Test func aQuestionsWidgetCarriesTheAnswersTheChatSaved() throws {
         let wire = try Self.reply([
-            ["id": "q", "type": "tool_call", "toolCallId": "q", "name": QuestionSet.widgetName, "arguments": "{}", "complete": true, "answers": ["q1": ["b"], "q2": ["x", "y"]]],
+            ["id": "q", "type": "tool_call", "toolCallId": "q", "name": QuestionSet.widgetName, "arguments": "{}", "complete": true, "answers": ["q1": ["b"], "q2": ["x", "y"]], "written": ["q2": "and 5"]],
         ])
-        #expect(ChatViewMapping.message(wire).toolCalls.first?.answers == ["q1": ["b"], "q2": ["x", "y"]])
+        #expect(ChatViewMapping.message(wire).toolCalls.first?.answers == QuestionAnswers(picked: ["q1": ["b"], "q2": ["x", "y"]], written: ["q2": "and 5"]))
     }
 
     @Test func aUserMessageKeepsItsTextAndAttachments() throws {
@@ -194,13 +194,15 @@ struct ChatViewMappingTests {
             "answers": [["toolCallId": "q", "title": "Quiz", "questions": [
                 ["id": "q1", "prompt": "Capital of France?", "answered": true, "selected": [["id": "b", "label": "Paris"]]],
                 ["id": "q2", "prompt": "Pick the primes", "answered": false, "selected": []],
+                ["id": "q3", "prompt": "Anything else?", "answered": true, "selected": [], "written": "No"],
             ]]],
         ])
         let shown = ChatViewMapping.message(wire)
         #expect(shown.content.isEmpty)
         #expect(shown.answers.map(\.toolCallId) == ["q"])
-        #expect(shown.answers.first?.questions.map(\.answered) == [true, false])
+        #expect(shown.answers.first?.questions.map(\.answered) == [true, false, true])
         #expect(shown.answers.first?.questions.first?.selected.map(\.label) == ["Paris"])
+        #expect(shown.answers.first?.questions.map(\.written) == [nil, nil, "No"])
     }
 
     @Test func aUserMessageKeepsTheTextItQuotes() throws {

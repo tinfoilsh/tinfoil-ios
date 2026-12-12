@@ -48,6 +48,9 @@ enum Constants {
         static let scrollToBottomButtonSize: CGFloat = 27
         /// The row above a chat's messages that loads those before them.
         static let earlierMessagesHeaderHeight: CGFloat = 44
+        /// The space kept between the line typed in a field of a message and
+        /// the edge of the messages, as they scroll to show it.
+        static let typedLineScrollMargin: CGFloat = 20
         static let tableMaximumColumnWidthRatio: CGFloat = 0.5
         static let tableCellHorizontalPadding: CGFloat = 12
         static let tableDividerThickness: CGFloat = 1
@@ -1142,6 +1145,13 @@ enum Constants {
         static let showLessLabel = "Show less"
         /// The row a message's quote is, among those its row opens.
         static let expansionRowId = "quote"
+    }
+
+    /// The questions widget, whose questions the user answers in place.
+    enum Questions {
+        /// The Unicode code points an answer the user writes has at most,
+        /// as the chat service takes it.
+        static let writtenAnswerMaxScalars = 2000
     }
 
     enum Attachments {

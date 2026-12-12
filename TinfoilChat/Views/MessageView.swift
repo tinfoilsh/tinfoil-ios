@@ -579,6 +579,7 @@ struct MessageView: View, Equatable {
             answering: context.answers[toolCall.id].map { state in
                 GenUIAnswering(
                     state: state,
+                    writing: state.canWrite ? viewModel.answerWriting(of: toolCall, isRenderingStream: isRenderingStream) : nil,
                     answer: { questionId, optionIds in
                         viewModel.answerQuestion(toolCallId: toolCall.id, questionId: questionId, optionIds: optionIds)
                     },

@@ -323,7 +323,7 @@ struct GenUIToolCall: Equatable, Identifiable {
     let name: String
     let arguments: String
     /// The answers the chat saved of a widget the user answers in place.
-    var answers: QuestionAnswers = [:]
+    var answers = QuestionAnswers()
 }
 
 /// A user message submitted while the assistant was busy, held until the
