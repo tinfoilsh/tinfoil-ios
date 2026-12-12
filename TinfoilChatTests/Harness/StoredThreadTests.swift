@@ -201,6 +201,32 @@ struct StoredThreadTests {
         #expect(sent(about: "not in the chat") == Self.wholeChat)
     }
 
+    /// The next question sends the answers given to a questions widget
+    /// since a message last sent them, which the harness reads only where
+    /// it is sent the widget.
+    @Test func aTurnSendsTheChatWholeWhileItsMarkerCoversAnswersNoMessageHasSent() throws {
+        let questions = #"{"questions":[{"id":"q1","prompt":"How do you travel?","selection":"single","freeText":true,"options":[{"id":"a","label":"By car"}]}]}"#
+        // The chat with the reply its marker covers asking the questions,
+        // answered as given, and with what its last question sent of them.
+        func sent(written: String?, lastSent: String? = nil) throws -> [String] {
+            let compacted = try Self.compacted()
+            var record = compacted.json
+            var messages = try #require(record["messages"] as? [[String: Any]])
+            var call: [String: Any] = ["id": "ask", "type": "tool_call", "toolCallId": "ask", "name": QuestionSet.widgetName, "arguments": questions, "complete": true]
+            if let written { call["written"] = ["q1": written] }
+            messages[1]["timeline"] = [call]
+            if let lastSent {
+                messages[5]["answers"] = [["toolCallId": "ask", "questions": [["id": "q1", "prompt": "How do you travel?", "answered": true, "selected": [[String: Any]](), "written": lastSent]]]]
+            }
+            record["messages"] = messages
+            return Self.ids(try #require(StoredThread(json: record)).fromLatestCompaction(answering: true))
+        }
+        #expect(try sent(written: nil) == Self.fromMarker)
+        #expect(try sent(written: "By train") == Self.wholeChat)
+        #expect(try sent(written: "By train", lastSent: "By train") == Self.fromMarker)
+        #expect(try sent(written: "By boat", lastSent: "By train") == Self.wholeChat)
+    }
+
     @Test func aChatAnsweredFromItsMarkerOnFollowsTheMessagesThisDeviceHoldsBeforeIt() throws {
         let stored = try Self.compacted()
         let reply: JSONValue = .object(["id": .string("a4"), "role": .string("assistant"), "createdAt": .string("2026-01-01T00:00:00Z"), "content": .string("a4")])
