@@ -67,6 +67,21 @@ func requiresEnterpriseSSO(_ signIn: SignIn) -> Bool {
     && signIn.supportedFirstFactors?.contains { $0.strategy == .enterpriseSSO } == true
 }
 
+/// The work email a sign-in that requires enterprise SSO was matched to the
+/// user's organization with, or nil when it does not require SSO or carries
+/// no email to continue with.
+func enterpriseSSOEmail(for signIn: SignIn) -> String? {
+  guard requiresEnterpriseSSO(signIn) else {
+    return nil
+  }
+  let ssoIdentifiers = signIn.supportedFirstFactors?
+    .filter { $0.strategy == .enterpriseSSO }
+    .map(\.safeIdentifier) ?? []
+  return ([signIn.identifier] + ssoIdentifiers)
+    .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+    .first { !$0.isEmpty }
+}
+
 /// The message for a failed enterprise SSO attempt, or nil when the user
 /// backed out of it.
 func enterpriseSSOErrorMessage(for error: Error) -> String? {
