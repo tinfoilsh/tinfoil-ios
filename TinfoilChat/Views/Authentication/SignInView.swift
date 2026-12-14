@@ -386,6 +386,9 @@ struct SignInView: View {
            clerkError.code == Constants.Clerk.identifierNotFoundErrorCode {
           errorMessage = nil
           onRequestSignUp()
+        } else if let clerkError = error as? ClerkAPIError,
+                  clerkError.code == Constants.Clerk.invalidStrategyErrorCode {
+          errorMessage = Constants.Clerk.passwordUnavailableMessage
         } else {
           errorMessage = "Sign-in failed: \(error.localizedDescription)"
         }
