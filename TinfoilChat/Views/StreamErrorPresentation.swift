@@ -177,8 +177,9 @@ struct StreamErrorPresentation: Equatable {
         let resets = resetTime(error, occurredAt: occurredAt)
         switch error.kind {
         case hourlyQuota:
+            let window = Constants.RateLimit.usageWindow(error.rateLimit?.windowHours)
             return StreamErrorPresentation(
-                .rateLimit, "\(Constants.RateLimit.usageWindow) usage limit reached",
+                .rateLimit, window.map { "\($0) usage limit reached" } ?? rateLimit.title,
                 resets.map { "Your limit resets at \($0). \(notLost)" } ?? rateLimit.suggestion
             )
         case freeDailyQuota:

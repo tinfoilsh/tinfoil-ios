@@ -547,7 +547,7 @@ struct MessageInputView: View {
         } else if let rl = viewModel.rateLimit, rl.kind == .hourly, rl.exhausted {
             VStack(spacing: 2) {
                 HStack {
-                    Text("\(Constants.RateLimit.usageWindow) limit reached")
+                    Text("\(rl.usageWindow ?? "Usage") limit reached")
                     if viewModel.offersCredits {
                         Button(Constants.RateLimit.Credits.useLabel) { isConfirmingCredits = true }
                             .buttonStyle(.plain)

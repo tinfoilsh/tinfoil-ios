@@ -27,11 +27,11 @@ struct RateLimitUsageView: View {
     private func usageSummary(countdown: String?) -> some View {
         VStack(alignment: .leading) {
             HStack {
-                Text(limit.kind == .hourly ? "\(Constants.RateLimit.usageWindow) usage" : "Daily usage")
+                Text(limit.usageTitle)
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 if let countdown {
-                    Text("Resets in \(countdown)")
+                    Text(limit.kind == .hourly ? "Next refill in \(countdown)" : "Resets in \(countdown)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
