@@ -23,7 +23,7 @@ enum Constants {
         static let ssoUnavailableMessage = "Single sign-on is not set up for this email address."
         static let ssoRequiredMessage = "Your organization requires single sign-on. Choose Continue with SSO."
         static let workEmailRequiredMessage = "Enter your work email to continue with SSO."
-        static let passwordUnavailableMessage = "This account does not sign in with a password. Use one of the options below."
+        static let passwordUnavailableMessage = "This account does not sign in with a password. Continue with Google, Apple or SSO instead."
     }
 
     enum Security {
