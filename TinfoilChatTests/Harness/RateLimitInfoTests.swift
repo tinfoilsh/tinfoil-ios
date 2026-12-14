@@ -7,6 +7,7 @@ struct RateLimitInfoTests {
         let minted = HarnessRateLimit(kind: .named(.hourly), inputTokens: .init(max: 1000, used: 10, remaining: 990))
         let info = RateLimitInfo(minted)
         #expect(info?.kind == .hourly)
+        #expect(info?.usageTitle == "Usage")
         #expect(info?.hasTokenBudget == true)
         #expect(info?.exhausted == false)
     }

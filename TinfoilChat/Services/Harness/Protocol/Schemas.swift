@@ -987,6 +987,10 @@ extension Components {
             internal var maxRequests: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/RateLimit/remaining`.
             internal var remaining: Swift.Int?
+            /// The number of clock hours in the rolling token budget, independent of how soon usage leaves it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/RateLimit/windowHours`.
+            internal var windowHours: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/RateLimit/resetsAt`.
             internal var resetsAt: Components.Schemas.Timestamp?
             /// - Remark: Generated from `#/components/schemas/RateLimit/inputTokens`.
@@ -999,6 +1003,7 @@ extension Components {
             ///   - kind: Null for a quota of no kind the harness names.
             ///   - maxRequests:
             ///   - remaining:
+            ///   - windowHours: The number of clock hours in the rolling token budget, independent of how soon usage leaves it.
             ///   - resetsAt:
             ///   - inputTokens:
             ///   - outputTokens:
@@ -1006,6 +1011,7 @@ extension Components {
                 kind: Components.Schemas.RateLimitKind? = nil,
                 maxRequests: Swift.Int? = nil,
                 remaining: Swift.Int? = nil,
+                windowHours: Swift.Int? = nil,
                 resetsAt: Components.Schemas.Timestamp? = nil,
                 inputTokens: Components.Schemas.TokenBudget? = nil,
                 outputTokens: Components.Schemas.TokenBudget? = nil
@@ -1013,6 +1019,7 @@ extension Components {
                 self.kind = kind
                 self.maxRequests = maxRequests
                 self.remaining = remaining
+                self.windowHours = windowHours
                 self.resetsAt = resetsAt
                 self.inputTokens = inputTokens
                 self.outputTokens = outputTokens
@@ -1021,6 +1028,7 @@ extension Components {
                 case kind
                 case maxRequests
                 case remaining
+                case windowHours
                 case resetsAt
                 case inputTokens
                 case outputTokens
@@ -1305,6 +1313,11 @@ extension Components {
         /// most five minutes for its executor; a timeout ends the run with
         /// BROWSER_TIMEOUT and leaves later actions unexecuted. Clients cancel a run when they
         /// relinquish browser control, and stop local dispatch immediately.
+        /// A response that shows the user questions with the questions widget,
+        /// when the turn's widgets name it, ends the run once they are shown, and
+        /// the harness drops a browser action the response calls after them, as
+        /// it drops those after the first: the answers reach the model with the
+        /// next send.
         ///
         ///
         /// - Remark: Generated from `#/components/schemas/BrowserAccess`.
@@ -1360,6 +1373,8 @@ extension Components {
             internal var tabId: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/BrowserAction/ref`.
             internal var ref: Swift.String?
+            /// Required for fill. An empty string explicitly clears the field.
+            ///
             /// - Remark: Generated from `#/components/schemas/BrowserAction/text`.
             internal var text: Swift.String?
             /// - Remark: Generated from `#/components/schemas/BrowserAction/url`.
@@ -1412,7 +1427,7 @@ extension Components {
             ///   - action:
             ///   - tabId:
             ///   - ref:
-            ///   - text:
+            ///   - text: Required for fill. An empty string explicitly clears the field.
             ///   - url:
             ///   - key:
             ///   - direction:
@@ -4774,77 +4789,19 @@ extension Components {
         internal struct ToolApproval: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/ToolApproval/id`.
             internal var id: Swift.String?
-            /// A client shows a status it does not know as declined.
-            ///
             /// - Remark: Generated from `#/components/schemas/ToolApproval/status`.
-            internal struct StatusPayload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/ToolApproval/status/value1`.
-                internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case pending = "pending"
-                    case approved = "approved"
-                    case declined = "declined"
-                    case expired = "expired"
-                }
-                /// - Remark: Generated from `#/components/schemas/ToolApproval/status/value1`.
-                internal var value1: Components.Schemas.ToolApproval.StatusPayload.Value1Payload?
-                /// - Remark: Generated from `#/components/schemas/ToolApproval/status/value2`.
-                internal var value2: Swift.String?
-                /// Creates a new `StatusPayload`.
-                ///
-                /// - Parameters:
-                ///   - value1:
-                ///   - value2:
-                internal init(
-                    value1: Components.Schemas.ToolApproval.StatusPayload.Value1Payload? = nil,
-                    value2: Swift.String? = nil
-                ) {
-                    self.value1 = value1
-                    self.value2 = value2
-                }
-                internal init(from decoder: any Swift.Decoder) throws {
-                    var errors: [any Swift.Error] = []
-                    do {
-                        self.value1 = try decoder.decodeFromSingleValueContainer()
-                    } catch {
-                        errors.append(error)
-                    }
-                    do {
-                        self.value2 = try decoder.decodeFromSingleValueContainer()
-                    } catch {
-                        errors.append(error)
-                    }
-                    try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
-                        [
-                            self.value1,
-                            self.value2
-                        ],
-                        type: Self.self,
-                        codingPath: decoder.codingPath,
-                        errors: errors
-                    )
-                }
-                internal func encode(to encoder: any Swift.Encoder) throws {
-                    try encoder.encodeFirstNonNilValueToSingleValueContainer([
-                        self.value1,
-                        self.value2
-                    ])
-                }
-            }
-            /// A client shows a status it does not know as declined.
-            ///
-            /// - Remark: Generated from `#/components/schemas/ToolApproval/status`.
-            internal var status: Components.Schemas.ToolApproval.StatusPayload
+            internal var status: Components.Schemas.ToolApprovalStatus
             /// - Remark: Generated from `#/components/schemas/ToolApproval/expiresAt`.
             internal var expiresAt: Components.Schemas.Timestamp?
             /// Creates a new `ToolApproval`.
             ///
             /// - Parameters:
             ///   - id:
-            ///   - status: A client shows a status it does not know as declined.
+            ///   - status:
             ///   - expiresAt:
             internal init(
                 id: Swift.String? = nil,
-                status: Components.Schemas.ToolApproval.StatusPayload,
+                status: Components.Schemas.ToolApprovalStatus,
                 expiresAt: Components.Schemas.Timestamp? = nil
             ) {
                 self.id = id
@@ -4855,6 +4812,62 @@ extension Components {
                 case id
                 case status
                 case expiresAt
+            }
+        }
+        /// Where the user's answer to a call stands. A client shows a status it does not know as declined.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ToolApprovalStatus`.
+        internal struct ToolApprovalStatus: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ToolApprovalStatus/value1`.
+            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                case pending = "pending"
+                case approved = "approved"
+                case declined = "declined"
+                case expired = "expired"
+            }
+            /// - Remark: Generated from `#/components/schemas/ToolApprovalStatus/value1`.
+            internal var value1: Components.Schemas.ToolApprovalStatus.Value1Payload?
+            /// - Remark: Generated from `#/components/schemas/ToolApprovalStatus/value2`.
+            internal var value2: Swift.String?
+            /// Creates a new `ToolApprovalStatus`.
+            ///
+            /// - Parameters:
+            ///   - value1:
+            ///   - value2:
+            internal init(
+                value1: Components.Schemas.ToolApprovalStatus.Value1Payload? = nil,
+                value2: Swift.String? = nil
+            ) {
+                self.value1 = value1
+                self.value2 = value2
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self.value1 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self.value2 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                    [
+                        self.value1,
+                        self.value2
+                    ],
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                    self.value1,
+                    self.value2
+                ])
             }
         }
         /// What a connector's tool may do in a chat. A reply reads it as each call is made. When a server offers a reply a tool its connector does not list, the reply lists the tool as ask. A tool allowed while its server said it only reads becomes ask once the server no longer says so. A client shows a permission it does not know as ask.
@@ -4912,6 +4925,60 @@ extension Components {
                 ])
             }
         }
+        /// Whether a connector's tools can be called, or the user must sign in first. A client shows a status it does not know as signedOut.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ConnectorStatus`.
+        internal struct ConnectorStatus: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ConnectorStatus/value1`.
+            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                case connected = "connected"
+                case signedOut = "signedOut"
+            }
+            /// - Remark: Generated from `#/components/schemas/ConnectorStatus/value1`.
+            internal var value1: Components.Schemas.ConnectorStatus.Value1Payload?
+            /// - Remark: Generated from `#/components/schemas/ConnectorStatus/value2`.
+            internal var value2: Swift.String?
+            /// Creates a new `ConnectorStatus`.
+            ///
+            /// - Parameters:
+            ///   - value1:
+            ///   - value2:
+            internal init(
+                value1: Components.Schemas.ConnectorStatus.Value1Payload? = nil,
+                value2: Swift.String? = nil
+            ) {
+                self.value1 = value1
+                self.value2 = value2
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self.value1 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self.value2 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                    [
+                        self.value1,
+                        self.value2
+                    ],
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                    self.value1,
+                    self.value2
+                ])
+            }
+        }
         /// A server the account connected, without anything it signs in with, which never leaves the enclave.
         ///
         /// - Remark: Generated from `#/components/schemas/Connector`.
@@ -4926,64 +4993,8 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Connector/enabled`.
             internal var enabled: Swift.Bool
-            /// Whether its tools can be called, or the user must sign in first. A client shows a status it does not know as signedOut.
-            ///
             /// - Remark: Generated from `#/components/schemas/Connector/status`.
-            internal struct StatusPayload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/Connector/status/value1`.
-                internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case connected = "connected"
-                    case signedOut = "signedOut"
-                }
-                /// - Remark: Generated from `#/components/schemas/Connector/status/value1`.
-                internal var value1: Components.Schemas.Connector.StatusPayload.Value1Payload?
-                /// - Remark: Generated from `#/components/schemas/Connector/status/value2`.
-                internal var value2: Swift.String?
-                /// Creates a new `StatusPayload`.
-                ///
-                /// - Parameters:
-                ///   - value1:
-                ///   - value2:
-                internal init(
-                    value1: Components.Schemas.Connector.StatusPayload.Value1Payload? = nil,
-                    value2: Swift.String? = nil
-                ) {
-                    self.value1 = value1
-                    self.value2 = value2
-                }
-                internal init(from decoder: any Swift.Decoder) throws {
-                    var errors: [any Swift.Error] = []
-                    do {
-                        self.value1 = try decoder.decodeFromSingleValueContainer()
-                    } catch {
-                        errors.append(error)
-                    }
-                    do {
-                        self.value2 = try decoder.decodeFromSingleValueContainer()
-                    } catch {
-                        errors.append(error)
-                    }
-                    try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
-                        [
-                            self.value1,
-                            self.value2
-                        ],
-                        type: Self.self,
-                        codingPath: decoder.codingPath,
-                        errors: errors
-                    )
-                }
-                internal func encode(to encoder: any Swift.Encoder) throws {
-                    try encoder.encodeFirstNonNilValueToSingleValueContainer([
-                        self.value1,
-                        self.value2
-                    ])
-                }
-            }
-            /// Whether its tools can be called, or the user must sign in first. A client shows a status it does not know as signedOut.
-            ///
-            /// - Remark: Generated from `#/components/schemas/Connector/status`.
-            internal var status: Components.Schemas.Connector.StatusPayload
+            internal var status: Components.Schemas.ConnectorStatus
             /// Whether the server asks the user to sign in.
             ///
             /// - Remark: Generated from `#/components/schemas/Connector/signIn`.
@@ -5046,7 +5057,7 @@ extension Components {
             ///   - name:
             ///   - url:
             ///   - enabled: Whether chats call its tools.
-            ///   - status: Whether its tools can be called, or the user must sign in first. A client shows a status it does not know as signedOut.
+            ///   - status:
             ///   - signIn: Whether the server asks the user to sign in.
             ///   - createdAt:
             ///   - updatedAt:
@@ -5056,7 +5067,7 @@ extension Components {
                 name: Swift.String,
                 url: Swift.String,
                 enabled: Swift.Bool,
-                status: Components.Schemas.Connector.StatusPayload,
+                status: Components.Schemas.ConnectorStatus,
                 signIn: Swift.Bool,
                 createdAt: Swift.String,
                 updatedAt: Swift.String,

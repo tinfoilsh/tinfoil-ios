@@ -1088,7 +1088,11 @@ enum Constants {
     enum RateLimit {
         /// The window of a subscriber's rolling usage limit, as its copy
         /// names it: "3-hour limit reached".
-        static let usageWindow = "3-hour"
+        static func usageWindow(_ hours: Int?) -> String? {
+            guard let hours, hours > 0 else { return nil }
+            return "\(hours)-hour"
+        }
+
         static let usageWarningFraction = 0.8
         static let countdownMinute: TimeInterval = 60
         static let warningThreshold = 3

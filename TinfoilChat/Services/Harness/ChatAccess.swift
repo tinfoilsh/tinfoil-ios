@@ -80,6 +80,10 @@ enum ControlPlaneQuota {
         }
         limit.inputTokens = budget(raw["max_input_tokens"], raw["input_tokens_used"], raw["input_tokens_remaining"])
         limit.outputTokens = budget(raw["max_output_tokens"], raw["output_tokens_used"], raw["output_tokens_remaining"])
+        if let hours = raw["window_hours"] as? NSNumber, CFGetTypeID(hours) != CFBooleanGetTypeID(),
+           let count = hours as? Int, count > 0 {
+            limit.windowHours = count
+        }
         if let resetsAt = raw["resets_at"] as? String, !resetsAt.isEmpty { limit.resetsAt = resetsAt }
         return limit
     }
@@ -433,7 +437,7 @@ actor ChatAccessCache {
             onCredits(credits)
             error = HarnessError(HarnessErrorBody(
                 code: HarnessErrorCode.quotaExhausted,
-                message: (value["error"] as? String) ?? "You have reached your \(Constants.RateLimit.usageWindow) usage limit.",
+                message: (value["error"] as? String) ?? "You have reached your usage limit.",
                 action: .wait,
                 kind: "hourly",
                 retryAfter: retryAfter,

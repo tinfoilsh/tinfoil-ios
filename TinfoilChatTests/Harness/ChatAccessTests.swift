@@ -66,7 +66,7 @@ struct ChatAccessTests {
 
     @Test func aSubscribersTokenIsMintedOnceAndReportsItsQuota() async throws {
         let plane = ScriptedControlPlane([
-            answer(200, #"{"key":"tok_1","expires_at":"\#(inAnHour)","rate_limit":{"max_input_tokens":1000,"input_tokens_used":10,"input_tokens_remaining":990}}"#),
+            answer(200, #"{"key":"tok_1","expires_at":"\#(inAnHour)","rate_limit":{"window_hours":5,"resets_at":"2027-01-15T02:30:00Z","max_input_tokens":1000,"input_tokens_used":10,"input_tokens_remaining":990}}"#),
         ])
         let reported = Reported()
         let access = cache(plane, reported: reported)
@@ -75,6 +75,9 @@ struct ChatAccessTests {
         #expect(await plane.calls == [.init(path: Constants.API.SessionToken.chatPath, identity: "jwt")])
         #expect(reported.limits.first?.kind?.value1 == .hourly)
         #expect(reported.limits.first?.inputTokens?.remaining == 990)
+        let info = try #require(reported.limits.first.flatMap(RateLimitInfo.init))
+        #expect(info.usageTitle == "5-hour usage")
+        #expect(info.resetsAt?.timeIntervalSince(now) == 9_000)
     }
 
     @Test func anAccountWithoutASubscriptionFallsBackToItsFreeKey() async throws {
@@ -187,7 +190,7 @@ struct ChatAccessTests {
     @Test func anHourlyCapIsKeptUntilItResets() async throws {
         let resets = "2027-01-15T00:30:00Z"
         let plane = ScriptedControlPlane([
-            answer(429, #"{"code":"HOURLY_LIMIT_REACHED","error":"Hourly limit reached","resets_at":"\#(resets)"}"#),
+            answer(429, #"{"code":"HOURLY_LIMIT_REACHED","error":"Hourly limit reached","resets_at":"\#(resets)","rate_limit":{"window_hours":4}}"#),
             answer(200, #"{"key":"tok_2","expires_at":"\#(inAnHour)"}"#),
         ])
         let reported = Reported()
@@ -198,6 +201,8 @@ struct ChatAccessTests {
         #expect(first?.action == .wait)
         #expect(first?.detail.kind == "hourly")
         #expect(first?.detail.resetsAt == resets)
+        let detail = try #require(first?.detail)
+        #expect(StreamErrorPresentation(detail, occurredAt: now).title == "4-hour usage limit reached")
         #expect(reported.limits.first?.remaining == 0)
         // The refusal answers again without asking the control plane.
         let second = await failure { try await access.get(identity: "jwt") }

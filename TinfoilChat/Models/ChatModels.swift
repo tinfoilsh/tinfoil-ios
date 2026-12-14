@@ -593,12 +593,18 @@ struct RateLimitInfo: Equatable {
     /// The requests left, when the quota counts requests. An hourly plan
     /// budgets tokens and reports no count until its limit is reached.
     var remaining: Int?
+    let usageWindow: String?
     let resetsAt: Date?
     let inputTokens: Components.Schemas.TokenBudget?
     let outputTokens: Components.Schemas.TokenBudget?
     var kind: Kind = .freeDaily
 
     var hasTokenBudget: Bool { inputTokens != nil || outputTokens != nil }
+
+    var usageTitle: String {
+        if kind == .freeDaily { return "Daily usage" }
+        return usageWindow.map { "\($0) usage" } ?? "Usage"
+    }
 
     /// The quota the chat service reports, when it reports one of a kind
     /// this client knows.
@@ -610,6 +616,7 @@ struct RateLimitInfo: Equatable {
         }
         maxRequests = limit.maxRequests ?? 0
         remaining = limit.remaining
+        usageWindow = Constants.RateLimit.usageWindow(limit.windowHours)
         resetsAt = limit.resetsAt.flatMap(ChatAccessCache.date(of:))
         inputTokens = limit.inputTokens
         outputTokens = limit.outputTokens
