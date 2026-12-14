@@ -27,6 +27,7 @@ struct ModularAuthenticationView: View {
   @State private var hasCompletedAuthentication = false
   @State private var notificationObservers: [NSObjectProtocol] = []
   @State private var email = ""
+  @State private var isRequestingWorkEmail = false
   @StateObject private var legalConsent = SignUpLegalConsent()
   
   var body: some View {
@@ -101,6 +102,19 @@ struct ModularAuthenticationView: View {
         setupNotifications()
       }
       .onDisappear(perform: cleanupNotifications)
+      .alert("Continue with SSO", isPresented: $isRequestingWorkEmail) {
+        TextField("Work email", text: $email)
+          .keyboardType(.emailAddress)
+          .textContentType(.emailAddress)
+          .textInputAutocapitalization(.never)
+          .autocorrectionDisabled()
+        Button("Continue") {
+          Task { await signInWithEnterpriseSSO() }
+        }
+        Button("Cancel", role: .cancel) {}
+      } message: {
+        Text("Enter your work email to sign in through your organization.")
+      }
     }
   }
   
@@ -283,6 +297,18 @@ struct ModularAuthenticationView: View {
       action: { Task { await signInWithApple() } }
     )
     .padding(.horizontal)
+    .padding(.bottom, 8)
+    .transition(.opacity)
+
+    authButton(
+      tinfoilIcon: .building,
+      text: "Continue with SSO",
+      action: {
+        errorMessage = nil
+        isRequestingWorkEmail = true
+      }
+    )
+    .padding(.horizontal)
     .padding(.bottom)
     .transition(.opacity)
   }
@@ -290,7 +316,7 @@ struct ModularAuthenticationView: View {
   // MARK: - Authentication Components
   
   @ViewBuilder
-  private func authButton(icon: String? = nil, systemIcon: String? = nil, text: String, action: @escaping () -> Void) -> some View {
+  private func authButton(icon: String? = nil, systemIcon: String? = nil, tinfoilIcon: TinfoilIcon? = nil, text: String, action: @escaping () -> Void) -> some View {
     Button(action: action) {
       HStack(spacing: 14) {
         if let icon = icon {
@@ -298,8 +324,8 @@ struct ModularAuthenticationView: View {
             .resizable()
             .scaledToFit()
             .frame(width: 26, height: 26)
-        } else if let systemIcon = systemIcon {
-          Image(systemName: systemIcon)
+        } else if let symbol = systemIcon.map(Image.init(systemName:)) ?? tinfoilIcon.map(Image.init(tinfoil:)) {
+          symbol
             .resizable()
             .scaledToFit()
             .frame(width: 22, height: 22)
@@ -358,6 +384,27 @@ struct ModularAuthenticationView: View {
     isLoading = false
   }
   
+  @MainActor
+  private func signInWithEnterpriseSSO() async {
+    guard !isLoading else { return }
+    let workEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !workEmail.isEmpty else {
+      errorMessage = Constants.Clerk.workEmailRequiredMessage
+      return
+    }
+    errorMessage = nil
+    isLoading = true
+    
+    do {
+      let result = try await clerk.auth.signInWithEnterpriseSSO(emailAddress: workEmail)
+      await handleAuthResult(result)
+    } catch {
+      errorMessage = enterpriseSSOErrorMessage(for: error)
+    }
+    
+    isLoading = false
+  }
+  
   /// Completes an OAuth or Apple sign-in, keeping the modal open when the
   /// account still needs a second factor so SignInView can prompt for it.
   @MainActor
@@ -367,6 +414,10 @@ struct ModularAuthenticationView: View {
     }
     if case .signIn(let signIn) = result, signIn.status == .needsSecondFactor {
       isSignUp = false
+      return
+    }
+    if case .signIn(let signIn) = result, requiresEnterpriseSSO(signIn) {
+      errorMessage = Constants.Clerk.ssoRequiredMessage
       return
     }
     

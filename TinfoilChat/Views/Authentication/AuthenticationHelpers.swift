@@ -60,6 +60,27 @@ func isUserCancellation(_ error: Error) -> Bool {
   return false
 }
 
+/// Whether the sign-in can only be finished through the identity provider of
+/// the user's organization.
+func requiresEnterpriseSSO(_ signIn: SignIn) -> Bool {
+  signIn.status == .needsFirstFactor
+    && signIn.supportedFirstFactors?.contains { $0.strategy == .enterpriseSSO } == true
+}
+
+/// The message for a failed enterprise SSO attempt, or nil when the user
+/// backed out of it.
+func enterpriseSSOErrorMessage(for error: Error) -> String? {
+  if isUserCancellation(error) {
+    return nil
+  }
+  if let clerkError = error as? ClerkAPIError,
+     clerkError.code == Constants.Clerk.identifierNotFoundErrorCode
+      || clerkError.code == Constants.Clerk.invalidStrategyErrorCode {
+    return Constants.Clerk.ssoUnavailableMessage
+  }
+  return handleAuthError(error)
+}
+
 /// Handle authentication errors and provide user-friendly messages
 func handleAuthError(_ error: Error) -> String {
   let nsError = error as NSError
