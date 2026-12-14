@@ -528,13 +528,46 @@ struct SettingsView: View {
                 )) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Automatic PII Blocking")
-                        Text("Block web search queries containing personal information.")
+                        Text("Remove personal information from outgoing web search queries.")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
                     .padding(.leading)
                 }
                 .tint(accent.controlTrack)
+                if chatViewModel.offersPromptInjectionFailClosed {
+                    Toggle(isOn: Binding(
+                        get: { profileManager.promptInjectionFailClosed },
+                        set: { profileManager.setPromptInjectionFailClosed($0) }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Require prompt injection checks")
+                            Text("Fail web search if the prompt-injection filter cannot be checked.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.leading)
+                    }
+                    .tint(accent.controlTrack)
+                }
+                if chatViewModel.offersWebFetchMaxChars {
+                    Picker(selection: Binding(
+                        get: { profileManager.webFetchMaxChars },
+                        set: { profileManager.setWebFetchMaxChars($0) }
+                    )) {
+                        ForEach(Constants.WebSearch.fetchMaxCharOptions(including: profileManager.webFetchMaxChars), id: \.self) { limit in
+                            Text(Constants.WebSearch.fetchMaxCharsLabel(for: limit)).tag(limit)
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Page truncation limit")
+                            Text("Maximum text read from each fetched web page.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.leading)
+                    }
+                }
             }
         } header: {
             Text("Preferences")

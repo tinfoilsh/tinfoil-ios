@@ -1836,6 +1836,14 @@ class ChatViewModel: ObservableObject {
     var canKeepFavoritesOnDeleteAll: Bool { session?.canKeepFavorites == true }
     var offersAlwaysNotify: Bool { session?.offersAlwaysNotify == true }
 
+    var offersPromptInjectionFailClosed: Bool {
+        account?.session?.features.additionalProperties[Constants.WebSearch.promptInjectionFailClosedFeature] == true
+    }
+
+    var offersWebFetchMaxChars: Bool {
+        account?.session?.features.additionalProperties[Constants.WebSearch.webFetchMaxCharsFeature] == true
+    }
+
     func deleteAllChats(keepingFavorites: Bool) async throws {
         guard let session else { return }
         try await session.removeAll(keepingFavorites: keepingFavorites)
@@ -1973,6 +1981,8 @@ class ChatViewModel: ObservableObject {
             thinking: thinkingEnabled,
             webSearch: webSearchAvailable && isWebSearchEnabled,
             piiCheck: account?.effectiveProfile.piiCheckEnabled ?? true,
+            promptInjectionFailClosed: offersPromptInjectionFailClosed ? (account?.effectiveProfile.promptInjectionFailClosed ?? ProfileDefaults.promptInjectionFailClosed) : nil,
+            webFetchMaxChars: offersWebFetchMaxChars ? (account?.effectiveProfile.webFetchMaxChars ?? ProfileDefaults.webFetchMaxChars) : nil,
             genUI: account?.effectiveProfile.genUIEnabled ?? true
         )
     }

@@ -1651,6 +1651,10 @@ extension Components {
             internal var webSearch: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/TurnOptions/piiCheck`.
             internal var piiCheck: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/TurnOptions/promptInjectionFailClosed`.
+            internal var promptInjectionFailClosed: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/TurnOptions/webFetchMaxChars`.
+            internal var webFetchMaxChars: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/TurnOptions/genUI`.
             internal var genUI: Swift.Bool?
             /// The turn researches its question on the web at length, for up to
@@ -1711,6 +1715,8 @@ extension Components {
             ///   - thinking:
             ///   - webSearch:
             ///   - piiCheck:
+            ///   - promptInjectionFailClosed:
+            ///   - webFetchMaxChars:
             ///   - genUI:
             ///   - research: The turn researches its question on the web at length, for up to
             ///   - connectors: The turn offers the model the tools of the account's enabled,
@@ -1724,6 +1730,8 @@ extension Components {
                 thinking: Swift.Bool? = nil,
                 webSearch: Swift.Bool? = nil,
                 piiCheck: Swift.Bool? = nil,
+                promptInjectionFailClosed: Swift.Bool? = nil,
+                webFetchMaxChars: Swift.Int? = nil,
                 genUI: Swift.Bool? = nil,
                 research: Swift.Bool? = nil,
                 connectors: Swift.Bool? = nil,
@@ -1737,6 +1745,8 @@ extension Components {
                 self.thinking = thinking
                 self.webSearch = webSearch
                 self.piiCheck = piiCheck
+                self.promptInjectionFailClosed = promptInjectionFailClosed
+                self.webFetchMaxChars = webFetchMaxChars
                 self.genUI = genUI
                 self.research = research
                 self.connectors = connectors
@@ -1751,6 +1761,8 @@ extension Components {
                 case thinking
                 case webSearch
                 case piiCheck
+                case promptInjectionFailClosed
+                case webFetchMaxChars
                 case genUI
                 case research
                 case connectors
@@ -4660,6 +4672,126 @@ extension Components {
                 case invalidArguments
             }
         }
+        /// Outcome of prompt-injection screening for a search or fetched page. A client ignores a value it does not know.
+        ///
+        /// - Remark: Generated from `#/components/schemas/PromptInjectionStatus`.
+        internal struct PromptInjectionStatus: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PromptInjectionStatus/value1`.
+            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                case passed = "passed"
+                case partial = "partial"
+                case unchecked = "unchecked"
+                case blocked = "blocked"
+                case unavailable = "unavailable"
+                case disabled = "disabled"
+            }
+            /// - Remark: Generated from `#/components/schemas/PromptInjectionStatus/value1`.
+            internal var value1: Components.Schemas.PromptInjectionStatus.Value1Payload?
+            /// - Remark: Generated from `#/components/schemas/PromptInjectionStatus/value2`.
+            internal var value2: Swift.String?
+            /// Creates a new `PromptInjectionStatus`.
+            ///
+            /// - Parameters:
+            ///   - value1:
+            ///   - value2:
+            internal init(
+                value1: Components.Schemas.PromptInjectionStatus.Value1Payload? = nil,
+                value2: Swift.String? = nil
+            ) {
+                self.value1 = value1
+                self.value2 = value2
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self.value1 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self.value2 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                    [
+                        self.value1,
+                        self.value2
+                    ],
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                    self.value1,
+                    self.value2
+                ])
+            }
+        }
+        /// Summary of prompt-injection screening for a web search or page fetch.
+        ///
+        /// - Remark: Generated from `#/components/schemas/PromptInjectionDisplay`.
+        internal struct PromptInjectionDisplay: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PromptInjectionDisplay/status`.
+            internal var status: Components.Schemas.PromptInjectionStatus
+            /// - Remark: Generated from `#/components/schemas/PromptInjectionDisplay/passed`.
+            internal var passed: Swift.Int?
+            /// - Remark: Generated from `#/components/schemas/PromptInjectionDisplay/blocked`.
+            internal var blocked: Swift.Int?
+            /// - Remark: Generated from `#/components/schemas/PromptInjectionDisplay/unchecked`.
+            internal var unchecked: Swift.Int?
+            /// Creates a new `PromptInjectionDisplay`.
+            ///
+            /// - Parameters:
+            ///   - status:
+            ///   - passed:
+            ///   - blocked:
+            ///   - unchecked:
+            internal init(
+                status: Components.Schemas.PromptInjectionStatus,
+                passed: Swift.Int? = nil,
+                blocked: Swift.Int? = nil,
+                unchecked: Swift.Int? = nil
+            ) {
+                self.status = status
+                self.passed = passed
+                self.blocked = blocked
+                self.unchecked = unchecked
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case status
+                case passed
+                case blocked
+                case unchecked
+            }
+        }
+        /// A fetched URL that did not succeed, with its prompt-injection screening status when screening rejected or could not check it.
+        ///
+        /// - Remark: Generated from `#/components/schemas/FailedDisplayURL`.
+        internal struct FailedDisplayURL: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/FailedDisplayURL/url`.
+            internal var url: Swift.String
+            /// - Remark: Generated from `#/components/schemas/FailedDisplayURL/injectionCheck`.
+            internal var injectionCheck: Components.Schemas.PromptInjectionStatus?
+            /// Creates a new `FailedDisplayURL`.
+            ///
+            /// - Parameters:
+            ///   - url:
+            ///   - injectionCheck:
+            internal init(
+                url: Swift.String,
+                injectionCheck: Components.Schemas.PromptInjectionStatus? = nil
+            ) {
+                self.url = url
+                self.injectionCheck = injectionCheck
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case url
+                case injectionCheck
+            }
+        }
         /// What a web search, page fetch or call to a connector's tool shows, kept current while it runs. An ACTIVITY_DELTA's display replaces the call's.
         ///
         /// - Remark: Generated from `#/components/schemas/ToolDisplay`.
@@ -4678,31 +4810,41 @@ extension Components {
                 internal var title: Swift.String
                 /// - Remark: Generated from `#/components/schemas/ToolDisplay/SourcesPayload/snippet`.
                 internal var snippet: Swift.String?
+                /// - Remark: Generated from `#/components/schemas/ToolDisplay/SourcesPayload/injectionCheck`.
+                internal var injectionCheck: Components.Schemas.PromptInjectionStatus?
                 /// Creates a new `SourcesPayloadPayload`.
                 ///
                 /// - Parameters:
                 ///   - url:
                 ///   - title:
                 ///   - snippet:
+                ///   - injectionCheck:
                 internal init(
                     url: Swift.String,
                     title: Swift.String,
-                    snippet: Swift.String? = nil
+                    snippet: Swift.String? = nil,
+                    injectionCheck: Components.Schemas.PromptInjectionStatus? = nil
                 ) {
                     self.url = url
                     self.title = title
                     self.snippet = snippet
+                    self.injectionCheck = injectionCheck
                 }
                 internal enum CodingKeys: String, CodingKey {
                     case url
                     case title
                     case snippet
+                    case injectionCheck
                 }
             }
             /// - Remark: Generated from `#/components/schemas/ToolDisplay/sources`.
             internal typealias SourcesPayload = [Components.Schemas.ToolDisplay.SourcesPayloadPayload]
             /// - Remark: Generated from `#/components/schemas/ToolDisplay/sources`.
             internal var sources: Components.Schemas.ToolDisplay.SourcesPayload
+            /// - Remark: Generated from `#/components/schemas/ToolDisplay/failed`.
+            internal var failed: [Components.Schemas.FailedDisplayURL]?
+            /// - Remark: Generated from `#/components/schemas/ToolDisplay/promptInjection`.
+            internal var promptInjection: Components.Schemas.PromptInjectionDisplay?
             /// - Remark: Generated from `#/components/schemas/ToolDisplay/connector`.
             internal var connector: Components.Schemas.ConnectorCall?
             /// Creates a new `ToolDisplay`.
@@ -4712,18 +4854,24 @@ extension Components {
             ///   - url:
             ///   - status:
             ///   - sources:
+            ///   - failed:
+            ///   - promptInjection:
             ///   - connector:
             internal init(
                 query: Swift.String? = nil,
                 url: Swift.String? = nil,
                 status: Components.Schemas.ToolStatus,
                 sources: Components.Schemas.ToolDisplay.SourcesPayload,
+                failed: [Components.Schemas.FailedDisplayURL]? = nil,
+                promptInjection: Components.Schemas.PromptInjectionDisplay? = nil,
                 connector: Components.Schemas.ConnectorCall? = nil
             ) {
                 self.query = query
                 self.url = url
                 self.status = status
                 self.sources = sources
+                self.failed = failed
+                self.promptInjection = promptInjection
                 self.connector = connector
             }
             internal enum CodingKeys: String, CodingKey {
@@ -4731,6 +4879,8 @@ extension Components {
                 case url
                 case status
                 case sources
+                case failed
+                case promptInjection
                 case connector
             }
         }
@@ -6748,6 +6898,14 @@ extension Components {
             internal var webSearchAvailable: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/Profile/piiCheckEnabled`.
             internal var piiCheckEnabled: Swift.Bool?
+            /// Whether a web search or page fetch fails when the prompt-injection filter cannot be reached. A client offers the setting only while the session's features.promptInjectionFailClosed is true.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Profile/promptInjectionFailClosed`.
+            internal var promptInjectionFailClosed: Swift.Bool?
+            /// Maximum Unicode code points returned per fetched web page, or -1 for no truncation limit. A client offers the setting only while the session's features.webFetchMaxChars is true.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Profile/webFetchMaxChars`.
+            internal var webFetchMaxChars: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/Profile/genUIEnabled`.
             internal var genUIEnabled: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/Profile/pixelateSidebarChatTitlesEnabled`.
@@ -6816,6 +6974,8 @@ extension Components {
             ///   - webSearchEnabled:
             ///   - webSearchAvailable:
             ///   - piiCheckEnabled:
+            ///   - promptInjectionFailClosed: Whether a web search or page fetch fails when the prompt-injection filter cannot be reached. A client offers the setting only while the session's features.promptInjectionFailClosed is true.
+            ///   - webFetchMaxChars: Maximum Unicode code points returned per fetched web page, or -1 for no truncation limit. A client offers the setting only while the session's features.webFetchMaxChars is true.
             ///   - genUIEnabled:
             ///   - pixelateSidebarChatTitlesEnabled:
             ///   - browserTabChatTitleEnabled:
@@ -6848,6 +7008,8 @@ extension Components {
                 webSearchEnabled: Swift.Bool? = nil,
                 webSearchAvailable: Swift.Bool? = nil,
                 piiCheckEnabled: Swift.Bool? = nil,
+                promptInjectionFailClosed: Swift.Bool? = nil,
+                webFetchMaxChars: Swift.Int? = nil,
                 genUIEnabled: Swift.Bool? = nil,
                 pixelateSidebarChatTitlesEnabled: Swift.Bool? = nil,
                 browserTabChatTitleEnabled: Swift.Bool? = nil,
@@ -6880,6 +7042,8 @@ extension Components {
                 self.webSearchEnabled = webSearchEnabled
                 self.webSearchAvailable = webSearchAvailable
                 self.piiCheckEnabled = piiCheckEnabled
+                self.promptInjectionFailClosed = promptInjectionFailClosed
+                self.webFetchMaxChars = webFetchMaxChars
                 self.genUIEnabled = genUIEnabled
                 self.pixelateSidebarChatTitlesEnabled = pixelateSidebarChatTitlesEnabled
                 self.browserTabChatTitleEnabled = browserTabChatTitleEnabled
@@ -6913,6 +7077,8 @@ extension Components {
                 case webSearchEnabled
                 case webSearchAvailable
                 case piiCheckEnabled
+                case promptInjectionFailClosed
+                case webFetchMaxChars
                 case genUIEnabled
                 case pixelateSidebarChatTitlesEnabled
                 case browserTabChatTitleEnabled
@@ -7146,6 +7312,14 @@ extension Components {
             internal var webSearchAvailable: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ProfileView/piiCheckEnabled`.
             internal var piiCheckEnabled: Swift.Bool?
+            /// Whether a web search or page fetch fails when the prompt-injection filter cannot be reached. A client offers the setting only while the session's features.promptInjectionFailClosed is true.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProfileView/promptInjectionFailClosed`.
+            internal var promptInjectionFailClosed: Swift.Bool?
+            /// Maximum Unicode code points returned per fetched web page, or -1 for no truncation limit. A client offers the setting only while the session's features.webFetchMaxChars is true.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProfileView/webFetchMaxChars`.
+            internal var webFetchMaxChars: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/ProfileView/genUIEnabled`.
             internal var genUIEnabled: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ProfileView/pixelateSidebarChatTitlesEnabled`.
@@ -7216,6 +7390,8 @@ extension Components {
             ///   - webSearchEnabled:
             ///   - webSearchAvailable:
             ///   - piiCheckEnabled:
+            ///   - promptInjectionFailClosed: Whether a web search or page fetch fails when the prompt-injection filter cannot be reached. A client offers the setting only while the session's features.promptInjectionFailClosed is true.
+            ///   - webFetchMaxChars: Maximum Unicode code points returned per fetched web page, or -1 for no truncation limit. A client offers the setting only while the session's features.webFetchMaxChars is true.
             ///   - genUIEnabled:
             ///   - pixelateSidebarChatTitlesEnabled:
             ///   - browserTabChatTitleEnabled:
@@ -7249,6 +7425,8 @@ extension Components {
                 webSearchEnabled: Swift.Bool? = nil,
                 webSearchAvailable: Swift.Bool? = nil,
                 piiCheckEnabled: Swift.Bool? = nil,
+                promptInjectionFailClosed: Swift.Bool? = nil,
+                webFetchMaxChars: Swift.Int? = nil,
                 genUIEnabled: Swift.Bool? = nil,
                 pixelateSidebarChatTitlesEnabled: Swift.Bool? = nil,
                 browserTabChatTitleEnabled: Swift.Bool? = nil,
@@ -7282,6 +7460,8 @@ extension Components {
                 self.webSearchEnabled = webSearchEnabled
                 self.webSearchAvailable = webSearchAvailable
                 self.piiCheckEnabled = piiCheckEnabled
+                self.promptInjectionFailClosed = promptInjectionFailClosed
+                self.webFetchMaxChars = webFetchMaxChars
                 self.genUIEnabled = genUIEnabled
                 self.pixelateSidebarChatTitlesEnabled = pixelateSidebarChatTitlesEnabled
                 self.browserTabChatTitleEnabled = browserTabChatTitleEnabled
@@ -7316,6 +7496,8 @@ extension Components {
                 case webSearchEnabled
                 case webSearchAvailable
                 case piiCheckEnabled
+                case promptInjectionFailClosed
+                case webFetchMaxChars
                 case genUIEnabled
                 case pixelateSidebarChatTitlesEnabled
                 case browserTabChatTitleEnabled

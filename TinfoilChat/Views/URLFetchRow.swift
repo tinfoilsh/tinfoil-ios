@@ -31,9 +31,16 @@ struct URLFetchRow: View {
                         .foregroundColor(isDarkMode ? .white : .black.opacity(0.85))
                         .lineLimit(1)
 
-                    Text(statusLabel)
-                        .font(.system(size: 12))
-                        .foregroundColor(statusColor)
+                    HStack(spacing: 4) {
+                        if let icon = statusIcon {
+                            Image(tinfoil: icon)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(statusColor)
+                        }
+                        Text(statusLabel)
+                            .font(.system(size: 12))
+                            .foregroundColor(statusColor)
+                    }
                 }
 
                 Spacer()
@@ -51,20 +58,50 @@ struct URLFetchRow: View {
         .disabled(fetch.status != .completed)
     }
 
+    private var statusIcon: TinfoilIcon? {
+        switch fetch.status {
+        case .fetching:
+            return nil
+        case .completed:
+            switch fetch.injectionCheck {
+            case .passed: return .checkmark
+            case .unchecked, .partial: return .warning
+            default: return nil
+            }
+        case .blocked:
+            return .xmarkCircle
+        case .failed:
+            return fetch.injectionCheck == .unavailable ? .warning : nil
+        }
+    }
+
     private var statusLabel: String {
         switch fetch.status {
         case .fetching: return "Reading..."
-        case .completed: return "Read"
-        case .failed: return "Failed"
-        case .blocked: return "Blocked"
+        case .completed:
+            switch fetch.injectionCheck {
+            case .passed: return "No prompt injection detected"
+            case .unchecked, .partial: return "Read · Content not checked"
+            default: return "Read"
+            }
+        case .failed:
+            return fetch.injectionCheck == .unavailable ? "Check unavailable · Results discarded" : "Failed"
+        case .blocked:
+            return "Prompt injection detected"
         }
     }
 
     private var statusColor: Color {
         switch fetch.status {
-        case .fetching: return isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5)
-        case .completed: return isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5)
-        case .failed, .blocked: return .red.opacity(0.7)
+        case .fetching:
+            return isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5)
+        case .completed:
+            if fetch.injectionCheck == .unchecked || fetch.injectionCheck == .partial {
+                return .orange
+            }
+            return isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5)
+        case .failed, .blocked:
+            return .red.opacity(0.75)
         }
     }
 
