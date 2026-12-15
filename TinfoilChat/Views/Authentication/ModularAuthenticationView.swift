@@ -356,7 +356,7 @@ struct ModularAuthenticationView: View {
     
     do {
       let result = try await clerk.auth.signInWithOAuth(provider: provider)
-      await handleAuthResult(result)
+      await handleSocialSignInResult(result)
     } catch {
       if !isUserCancellation(error) {
         errorMessage = handleAuthError(error)
@@ -374,7 +374,7 @@ struct ModularAuthenticationView: View {
     
     do {
       let result = try await clerk.auth.signInWithApple()
-      await handleAuthResult(result)
+      await handleSocialSignInResult(result)
     } catch {
       if !isUserCancellation(error) {
         errorMessage = handleAuthError(error)
@@ -403,6 +403,26 @@ struct ModularAuthenticationView: View {
     }
     
     isLoading = false
+  }
+  
+  /// Continues a Google or Apple sign-in that the user's organization requires
+  /// to finish through its identity provider on that same attempt, keeping the
+  /// work email for "Continue with SSO" if the person backs out.
+  @MainActor
+  private func handleSocialSignInResult(_ result: TransferFlowResult) async {
+    guard case .signIn(let signIn) = result,
+          let workEmail = enterpriseSSOEmail(for: signIn) else {
+      await handleAuthResult(result)
+      return
+    }
+    email = workEmail
+    
+    do {
+      let ssoResult = try await signIn.authenticateWithEnterpriseSSO()
+      await handleAuthResult(ssoResult)
+    } catch {
+      errorMessage = enterpriseSSOErrorMessage(for: error)
+    }
   }
   
   /// Completes an OAuth or Apple sign-in, keeping the modal open when the
