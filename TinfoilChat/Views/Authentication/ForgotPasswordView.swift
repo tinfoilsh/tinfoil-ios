@@ -19,8 +19,16 @@ struct ForgotPasswordView: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var successMessage: String?
-    @State private var forceResetView = false
+    // The step is this view's own: a sign-in left waiting for a first factor
+    // by another flow, such as a cancelled SSO sheet, is not a sent code.
+    @State private var step: Step = .email
     @Binding var isPresented: Bool
+
+    private enum Step {
+        case email
+        case code
+        case newPassword
+    }
     
     var body: some View {
         ZStack {
@@ -58,19 +66,13 @@ struct ForgotPasswordView: View {
                 
                 // Content based on sign in status
                 Group {
-                    if forceResetView {
+                    switch step {
+                    case .email:
                         emailInputView
-                    } else {
-                        switch clerk.client?.signIn?.status {
-                        case .needsFirstFactor:
-                            verificationCodeView
-                            
-                        case .needsNewPassword:
-                            newPasswordView
-                            
-                        default:
-                            emailInputView
-                        }
+                    case .code:
+                        verificationCodeView
+                    case .newPassword:
+                        newPasswordView
                     }
                 }
                 .padding(.horizontal)
@@ -87,12 +89,12 @@ struct ForgotPasswordView: View {
     }
     
     private var subtitleText: String {
-        switch clerk.client?.signIn?.status {
-        case .needsFirstFactor:
+        switch step {
+        case .code:
             return "Enter the verification code sent to your email"
-        case .needsNewPassword:
+        case .newPassword:
             return "Enter your new password"
-        default:
+        case .email:
             return "Enter your email to receive a password reset code"
         }
     }
@@ -171,8 +173,6 @@ struct ForgotPasswordView: View {
             
             Button(action: { 
                 resetSignInState()
-                // Force view to show email input again
-                forceResetView = true
             }) {
                 HStack {
                     Image(tinfoil: .refresh)
@@ -240,11 +240,18 @@ struct ForgotPasswordView: View {
     private func sendResetCode() async {
         errorMessage = nil
         isLoading = true
-        forceResetView = false
         
         do {
             let signIn = try await clerk.auth.signIn(email)
+            // An account whose organization requires SSO has no password.
+            if requiresEnterpriseSSO(signIn) {
+                errorMessage = Constants.Clerk.ssoPasswordResetMessage
+                isLoading = false
+                return
+            }
             try await signIn.sendResetPasswordEmailCode()
+            code = ""
+            step = .code
         } catch {
             errorMessage = "Failed to send reset code. Please check your email and try again."
         }
@@ -263,7 +270,12 @@ struct ForgotPasswordView: View {
                 return
             }
             
-            try await inProgressSignIn.verifyCode(code)
+            let verified = try await inProgressSignIn.verifyCode(code)
+            if verified.status == .needsNewPassword {
+                step = .newPassword
+            } else {
+                errorMessage = "Invalid verification code. Please try again."
+            }
         } catch {
             errorMessage = "Invalid verification code. Please try again."
         }
@@ -304,6 +316,6 @@ struct ForgotPasswordView: View {
         newPassword = ""
         errorMessage = nil
         successMessage = nil
-        forceResetView = false
+        step = .email
     }
 }
