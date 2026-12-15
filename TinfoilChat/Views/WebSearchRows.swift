@@ -119,7 +119,7 @@ struct SourceRowView: View {
                             HStack(spacing: 3) {
                                 Image(tinfoil: check == .passed ? .checkmark : .warning)
                                     .font(.system(size: 10, weight: .medium))
-                                Text(check == .passed ? "No prompt injection detected" : "Not checked")
+                                Text(check == .passed ? "No prompt injection detected" : "Content not checked")
                                     .font(.system(size: 11))
                             }
                             .foregroundColor(check == .passed
