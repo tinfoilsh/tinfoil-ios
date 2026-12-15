@@ -153,6 +153,9 @@ enum Constants {
             /// The space above and below each search and each link read.
             static let searchRowPadding: CGFloat = 6
             static let linkRowPadding: CGFloat = 4
+            static let screeningNoticeSpacing: CGFloat = 5
+            static let screeningIconLineHeight: CGFloat = 15
+            static let screeningFooterVerticalPadding: CGFloat = 8
         }
 
         /// The marker above a message, before which the chat's earlier

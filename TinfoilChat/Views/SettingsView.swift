@@ -551,21 +551,20 @@ struct SettingsView: View {
                     .tint(accent.controlTrack)
                 }
                 if chatViewModel.offersWebFetchMaxChars {
-                    Picker(selection: Binding(
-                        get: { profileManager.webFetchMaxChars },
-                        set: { profileManager.setWebFetchMaxChars($0) }
-                    )) {
-                        ForEach(Constants.WebSearch.fetchMaxCharOptions(including: profileManager.webFetchMaxChars), id: \.self) { limit in
-                            Text(Constants.WebSearch.fetchMaxCharsLabel(for: limit)).tag(limit)
-                        }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Page truncation limit")
-                            Text("Maximum text read from each fetched web page.")
-                                .font(.caption)
+                    NavigationLink(destination: PageTruncationLimitPickerView()) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Page truncation limit")
+                                Text("Maximum text read from each fetched web page.")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            .padding(.leading)
+                            Spacer()
+                            Text(Constants.WebSearch.fetchMaxCharsLabel(for: profileManager.webFetchMaxChars))
                                 .foregroundColor(.secondary)
+                                .lineLimit(1)
                         }
-                        .padding(.leading)
                     }
                 }
             }
@@ -1059,6 +1058,40 @@ struct SettingsView: View {
         }
         
         isUpdatingProfile = false
+    }
+}
+
+// Page Truncation Limit Picker View
+struct PageTruncationLimitPickerView: View {
+    @ObservedObject private var profileManager = ProfileManager.shared
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accent) private var accent
+
+    var body: some View {
+        let options = Constants.WebSearch.fetchMaxCharOptions(including: profileManager.webFetchMaxChars)
+        List(options, id: \.self) { limit in
+            Button(action: {
+                profileManager.setWebFetchMaxChars(limit)
+                dismiss()
+            }) {
+                HStack {
+                    Text(Constants.WebSearch.fetchMaxCharsLabel(for: limit))
+                    Spacer()
+                    if profileManager.webFetchMaxChars == limit {
+                        Image(tinfoil: .checkmark)
+                            .foregroundColor(accent.highlight)
+                    }
+                }
+            }
+            .foregroundColor(.primary)
+            .accessibilityAddTraits(profileManager.webFetchMaxChars == limit ? .isSelected : [])
+            .listRowBackground(Color.cardSurface(for: colorScheme))
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.settingsBackground(for: colorScheme))
+        .navigationTitle("Page truncation limit")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
