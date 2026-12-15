@@ -189,6 +189,7 @@ struct ForgotPasswordView: View {
                 )
             }
             .padding(.top, 12)
+            .disabled(isLoading)
         }
     }
     
