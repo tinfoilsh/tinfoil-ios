@@ -85,18 +85,44 @@ enum MessageRole: String {
 
 // MARK: - Web Search Types
 
+/// Outcome of prompt-injection screening for a search or fetched page.
+enum PromptInjectionCheckStatus: String, Equatable {
+    case passed
+    case partial
+    case unchecked
+    case blocked
+    case unavailable
+    case disabled
+}
+
+/// Summary of prompt-injection screening for a web search step.
+struct PromptInjectionSummary: Equatable {
+    var status: PromptInjectionCheckStatus
+    var passed: Int = 0
+    var blocked: Int = 0
+    var unchecked: Int = 0
+}
+
 /// Represents a source from web search results
 struct WebSearchSource: Equatable, Identifiable {
     let id: String
     let title: String
     let url: String
     let snippet: String?
+    var injectionCheck: PromptInjectionCheckStatus?
 
-    init(id: String = UUID().uuidString.lowercased(), title: String, url: String, snippet: String? = nil) {
+    init(
+        id: String = UUID().uuidString.lowercased(),
+        title: String,
+        url: String,
+        snippet: String? = nil,
+        injectionCheck: PromptInjectionCheckStatus? = nil
+    ) {
         self.id = id
         self.title = title
         self.url = url
         self.snippet = snippet
+        self.injectionCheck = injectionCheck
     }
 }
 
@@ -144,6 +170,7 @@ struct URLFetchState: Equatable, Identifiable {
     let url: String
     var status: URLFetchStatus
     var sources: [WebSearchSource]?
+    var injectionCheck: PromptInjectionCheckStatus?
     /// When the read started, in epoch ms, from which its header counts
     /// while it runs.
     var startedAt: Double?
@@ -155,6 +182,7 @@ struct URLFetchState: Equatable, Identifiable {
         url: String,
         status: URLFetchStatus = .fetching,
         sources: [WebSearchSource]? = nil,
+        injectionCheck: PromptInjectionCheckStatus? = nil,
         startedAt: Double? = nil,
         endedAt: Double? = nil
     ) {
@@ -162,6 +190,7 @@ struct URLFetchState: Equatable, Identifiable {
         self.url = url
         self.status = status
         self.sources = sources
+        self.injectionCheck = injectionCheck
         self.startedAt = startedAt
         self.endedAt = endedAt
     }
@@ -174,6 +203,7 @@ struct WebSearchInstance: Equatable, Identifiable {
     var status: WebSearchStatus
     var sources: [WebSearchSource]?
     var reason: String?
+    var promptInjection: PromptInjectionSummary?
     /// When the search started, in epoch ms, from which its header counts
     /// while it runs.
     var startedAt: Double? = nil

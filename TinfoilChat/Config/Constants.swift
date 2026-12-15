@@ -932,6 +932,27 @@ enum Constants {
         static let actionIconSize: CGFloat = 16
     }
 
+    enum WebSearch {
+        static let defaultFetchMaxChars = 50_000
+        static let noFetchCharLimit = -1
+        static let fetchMaxCharOptions: [Int] = [5_000, 10_000, 20_000, 50_000, 100_000, noFetchCharLimit]
+        static let promptInjectionFailClosedFeature = "promptInjectionFailClosed"
+        static let webFetchMaxCharsFeature = "webFetchMaxChars"
+
+        static func fetchMaxCharOptions(including current: Int) -> [Int] {
+            if fetchMaxCharOptions.contains(current) { return fetchMaxCharOptions }
+            return ([current] + fetchMaxCharOptions.filter { $0 != noFetchCharLimit }).sorted() + [noFetchCharLimit]
+        }
+
+        static func fetchMaxCharsLabel(for limit: Int) -> String {
+            if limit == noFetchCharLimit { return "No limit" }
+            if limit >= 1_000 && limit % 1_000 == 0 {
+                return "\(limit / 1_000)k characters"
+            }
+            return "\(limit.formatted()) characters"
+        }
+    }
+
     /// The offer above the composer to notify the user once a reply that
     /// streams for a while is ready, and the push notifications it sets up.
     /// Mirrors the web app's StreamNotifyBanner.

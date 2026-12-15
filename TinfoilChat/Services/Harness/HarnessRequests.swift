@@ -33,6 +33,8 @@ struct TurnOptions: Encodable, Equatable, Sendable {
     var thinking: Bool?
     var webSearch: Bool?
     var piiCheck: Bool?
+    var promptInjectionFailClosed: Bool?
+    var webFetchMaxChars: Int?
     var genUI: Bool?
     var research: Bool?
     var cacheSecret: String?

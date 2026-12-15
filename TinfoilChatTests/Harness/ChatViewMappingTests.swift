@@ -110,6 +110,39 @@ struct ChatViewMappingTests {
         #expect(shown.segments == [.webSearch(searchId: "s"), .urlFetch(fetchId: "f"), .urlFetch(fetchId: "f-1"), .text("Found it.")])
     }
 
+    @Test func searchesAndPageReadsMapPromptInjectionStatus() throws {
+        let wire = try Self.reply([
+            ["id": "s", "type": "tool_call", "toolCallId": "s", "name": "web_search", "arguments": #"{"query":"cats"}"#, "complete": true,
+             "display": [
+                "query": "cats", "status": "completed",
+                "promptInjection": ["status": "passed", "passed": 1],
+                "sources": [["url": "https://cats.test", "title": "Cats", "injectionCheck": "passed"]],
+             ]],
+            ["id": "f", "type": "tool_call", "toolCallId": "f", "name": "web_fetch", "arguments": #"{"urls":["https://a.test","https://u.test","https://b.test"]}"#, "complete": true,
+             "display": [
+                "status": "completed",
+                "promptInjection": ["status": "partial", "passed": 1, "blocked": 1, "unchecked": 1],
+                "sources": [
+                    ["url": "https://a.test", "title": "A", "injectionCheck": "passed"],
+                    ["url": "https://u.test", "title": "U", "injectionCheck": "unchecked"],
+                ],
+                "failed": [["url": "https://b.test", "injectionCheck": "blocked"]],
+             ]],
+            ["id": "f2", "type": "tool_call", "toolCallId": "f2", "name": "web_fetch", "arguments": #"{"urls":["https://c.test"]}"#, "complete": true,
+             "display": [
+                "status": "failed",
+                "promptInjection": ["status": "unavailable"],
+                "sources": [],
+             ]],
+        ])
+        let shown = ChatViewMapping.message(wire)
+        let search = try #require(shown.webSearches?.first)
+        #expect(search.promptInjection == PromptInjectionSummary(status: .passed, passed: 1))
+        #expect(search.sources?.first?.injectionCheck == .passed)
+        #expect(shown.urlFetches.map(\.status) == [.completed, .completed, .blocked, .failed])
+        #expect(shown.urlFetches.map(\.injectionCheck) == [.passed, .unchecked, .blocked, .unavailable])
+    }
+
     @Test func aResearchListsEachSourceItFoundReadOrCitedOnceAndAReplyThoseOfItsLastSearch() throws {
         func search(_ id: String, _ urls: [String]) -> [String: Any] {
             ["id": id, "type": "tool_call", "toolCallId": id, "name": "web_search", "arguments": "{}", "complete": true, "startedAt": 1000, "endedAt": 2000,
