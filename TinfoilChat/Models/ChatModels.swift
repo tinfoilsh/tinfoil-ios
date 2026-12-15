@@ -88,8 +88,6 @@ enum MessageRole: String {
 /// Outcome of prompt-injection screening for a search or fetched page.
 enum PromptInjectionCheckStatus: String, Equatable {
     case passed
-    case partial
-    case unchecked
     case blocked
     case unavailable
     case disabled
@@ -100,7 +98,6 @@ struct PromptInjectionSummary: Equatable {
     var status: PromptInjectionCheckStatus
     var passed: Int = 0
     var blocked: Int = 0
-    var unchecked: Int = 0
 }
 
 /// Represents a source from web search results

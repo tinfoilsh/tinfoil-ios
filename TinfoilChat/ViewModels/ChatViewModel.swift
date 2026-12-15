@@ -1836,8 +1836,8 @@ class ChatViewModel: ObservableObject {
     var canKeepFavoritesOnDeleteAll: Bool { session?.canKeepFavorites == true }
     var offersAlwaysNotify: Bool { session?.offersAlwaysNotify == true }
 
-    var offersPromptInjectionFailClosed: Bool {
-        account?.session?.features.additionalProperties[Constants.WebSearch.promptInjectionFailClosedFeature] == true
+    var offersPromptInjectionCheck: Bool {
+        account?.session?.features.additionalProperties[Constants.WebSearch.promptInjectionCheckFeature] == true
     }
 
     var offersWebFetchMaxChars: Bool {
@@ -1981,7 +1981,7 @@ class ChatViewModel: ObservableObject {
             thinking: thinkingEnabled,
             webSearch: webSearchAvailable && isWebSearchEnabled,
             piiCheck: account?.effectiveProfile.piiCheckEnabled ?? true,
-            promptInjectionFailClosed: offersPromptInjectionFailClosed ? (account?.effectiveProfile.promptInjectionFailClosed ?? ProfileDefaults.promptInjectionFailClosed) : nil,
+            promptInjectionCheck: offersPromptInjectionCheck ? (account?.effectiveProfile.promptInjectionCheckEnabled ?? ProfileDefaults.promptInjectionCheckEnabled) : nil,
             webFetchMaxChars: offersWebFetchMaxChars ? (account?.effectiveProfile.webFetchMaxChars ?? ProfileDefaults.webFetchMaxChars) : nil,
             genUI: account?.effectiveProfile.genUIEnabled ?? true
         )

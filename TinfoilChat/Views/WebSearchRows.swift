@@ -90,7 +90,6 @@ struct FaviconView: View {
 struct SourceRowView: View {
     let source: WebSearchSource
     let isDarkMode: Bool
-    @Environment(\.accent) private var accent
 
     private var displayHost: String {
         guard let url = URL(string: source.url),
@@ -115,16 +114,14 @@ struct SourceRowView: View {
                             .font(.system(size: 11))
                             .foregroundColor(isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5))
                             .lineLimit(1)
-                        if let check = source.injectionCheck, check == .passed || check == .unchecked {
+                        if source.injectionCheck == .passed {
                             HStack(spacing: 3) {
-                                Image(tinfoil: check == .passed ? .checkmark : .warning)
+                                Image(tinfoil: .checkmark)
                                     .font(.system(size: 10, weight: .medium))
-                                Text(check == .passed ? "No prompt injection detected" : "Content not checked")
+                                Text("No prompt injection detected")
                                     .font(.system(size: 11))
                             }
-                            .foregroundColor(check == .passed
-                                ? (isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5))
-                                : accent.highlight)
+                            .foregroundColor(isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5))
                             .lineLimit(1)
                         }
                     }
@@ -153,7 +150,6 @@ struct SourceRowView: View {
 struct WebSearchQueryRow: View {
     let instance: WebSearchInstance
     let isDarkMode: Bool
-    @Environment(\.accent) private var accent
 
     private var sources: [WebSearchSource] {
         instance.sources ?? []
@@ -233,7 +229,7 @@ struct WebSearchQueryRow: View {
         guard let pi = instance.promptInjection else { return nil }
         switch (instance.status, pi.status) {
         case (.completed, .passed) where pi.passed > 0: return .checkmark
-        case (.completed, .partial), (.completed, .unchecked), (.failed, .unavailable): return .warning
+        case (.failed, .unavailable): return .warning
         case (.blocked, .blocked): return .xmarkCircle
         default: return nil
         }
@@ -245,15 +241,8 @@ struct WebSearchQueryRow: View {
         case .completed:
             let count = sources.count
             let countText = count > 0 ? "\(count) source\(count == 1 ? "" : "s")" : nil
-            if let pi = instance.promptInjection {
-                switch pi.status {
-                case .passed where pi.passed > 0:
-                    return countText.map { "\($0) · No prompt injection detected" } ?? "No prompt injection detected"
-                case .partial, .unchecked:
-                    return countText.map { "\($0) · Content not checked" } ?? "Content not checked"
-                default:
-                    break
-                }
+            if let pi = instance.promptInjection, pi.status == .passed, pi.passed > 0 {
+                return countText.map { "\($0) · No prompt injection detected" } ?? "No prompt injection detected"
             }
             return countText
         case .failed:
@@ -271,12 +260,7 @@ struct WebSearchQueryRow: View {
 
     private var statusColor: Color {
         switch instance.status {
-        case .searching:
-            return isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5)
-        case .completed:
-            if let status = instance.promptInjection?.status, status == .unchecked || status == .partial {
-                return accent.highlight
-            }
+        case .searching, .completed:
             return isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5)
         case .failed, .blocked: return .red.opacity(0.7)
         }

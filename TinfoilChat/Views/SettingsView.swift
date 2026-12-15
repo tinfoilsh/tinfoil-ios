@@ -535,14 +535,14 @@ struct SettingsView: View {
                     .padding(.leading)
                 }
                 .tint(accent.controlTrack)
-                if chatViewModel.offersPromptInjectionFailClosed {
+                if chatViewModel.offersPromptInjectionCheck {
                     Toggle(isOn: Binding(
-                        get: { profileManager.promptInjectionFailClosed },
-                        set: { profileManager.setPromptInjectionFailClosed($0) }
+                        get: { profileManager.promptInjectionCheckEnabled },
+                        set: { profileManager.setPromptInjectionCheckEnabled($0) }
                     )) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Require prompt injection checks")
-                            Text("Fail web search if the prompt-injection filter cannot be checked.")
+                            Text("Prompt Injection Protection")
+                            Text("Screen web results for instructions aimed at the assistant. Web search fails if screening can't run.")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }

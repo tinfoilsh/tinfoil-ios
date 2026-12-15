@@ -121,7 +121,7 @@ struct ChatViewMappingTests {
             ["id": "f", "type": "tool_call", "toolCallId": "f", "name": "web_fetch", "arguments": #"{"urls":["https://a.test","https://u.test","https://b.test"]}"#, "complete": true,
              "display": [
                 "status": "completed",
-                "promptInjection": ["status": "partial", "passed": 1, "blocked": 1, "unchecked": 1],
+                "promptInjection": ["status": "passed", "passed": 1, "blocked": 1],
                 "sources": [
                     ["url": "https://a.test", "title": "A", "injectionCheck": "passed"],
                     ["url": "https://u.test", "title": "U", "injectionCheck": "unchecked"],
@@ -140,7 +140,7 @@ struct ChatViewMappingTests {
         #expect(search.promptInjection == PromptInjectionSummary(status: .passed, passed: 1))
         #expect(search.sources?.first?.injectionCheck == .passed)
         #expect(shown.urlFetches.map(\.status) == [.completed, .completed, .blocked, .failed])
-        #expect(shown.urlFetches.map(\.injectionCheck) == [.passed, .unchecked, .blocked, .unavailable])
+        #expect(shown.urlFetches.map(\.injectionCheck) == [.passed, nil, .blocked, .unavailable])
     }
 
     @Test func aResearchListsEachSourceItFoundReadOrCitedOnceAndAReplyThoseOfItsLastSearch() throws {

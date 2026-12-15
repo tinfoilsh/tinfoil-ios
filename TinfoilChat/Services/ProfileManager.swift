@@ -25,7 +25,7 @@ enum ProfileDefaults {
     static let defaultPromptPresetId = ""
     static let webSearchAvailable = true
     static let piiCheckEnabled = true
-    static let promptInjectionFailClosed = false
+    static let promptInjectionCheckEnabled = true
     static let webFetchMaxChars = Constants.WebSearch.defaultFetchMaxChars
     static let genUIEnabled = true
     static let alwaysNotifyEnabled = false
@@ -119,7 +119,7 @@ class ProfileManager: ObservableObject {
     @Published private(set) var defaultPromptPresetId: String = ProfileDefaults.defaultPromptPresetId
     @Published private(set) var webSearchAvailable: Bool = ProfileDefaults.webSearchAvailable
     @Published private(set) var piiCheckEnabled: Bool = ProfileDefaults.piiCheckEnabled
-    @Published private(set) var promptInjectionFailClosed: Bool = ProfileDefaults.promptInjectionFailClosed
+    @Published private(set) var promptInjectionCheckEnabled: Bool = ProfileDefaults.promptInjectionCheckEnabled
     @Published private(set) var webFetchMaxChars: Int = ProfileDefaults.webFetchMaxChars
     @Published private(set) var genUIEnabled: Bool = ProfileDefaults.genUIEnabled
     /// Whether each reply that runs a while is notified without an offer, on
@@ -167,7 +167,7 @@ class ProfileManager: ObservableObject {
         defaultPromptPresetId = profile.defaultPromptPresetId ?? ProfileDefaults.defaultPromptPresetId
         webSearchAvailable = profile.webSearchAvailable ?? ProfileDefaults.webSearchAvailable
         piiCheckEnabled = profile.piiCheckEnabled ?? ProfileDefaults.piiCheckEnabled
-        promptInjectionFailClosed = profile.promptInjectionFailClosed ?? ProfileDefaults.promptInjectionFailClosed
+        promptInjectionCheckEnabled = profile.promptInjectionCheckEnabled ?? ProfileDefaults.promptInjectionCheckEnabled
         webFetchMaxChars = profile.webFetchMaxChars ?? ProfileDefaults.webFetchMaxChars
         genUIEnabled = profile.genUIEnabled ?? ProfileDefaults.genUIEnabled
         alwaysNotifyEnabled = profile.alwaysNotifyEnabled ?? ProfileDefaults.alwaysNotifyEnabled
@@ -230,10 +230,10 @@ class ProfileManager: ObservableObject {
         save(["piiCheckEnabled": enabled])
     }
 
-    func setPromptInjectionFailClosed(_ enabled: Bool) {
-        guard enabled != promptInjectionFailClosed else { return }
-        promptInjectionFailClosed = enabled
-        save(["promptInjectionFailClosed": enabled])
+    func setPromptInjectionCheckEnabled(_ enabled: Bool) {
+        guard enabled != promptInjectionCheckEnabled else { return }
+        promptInjectionCheckEnabled = enabled
+        save(["promptInjectionCheckEnabled": enabled])
     }
 
     func setWebFetchMaxChars(_ limit: Int) {

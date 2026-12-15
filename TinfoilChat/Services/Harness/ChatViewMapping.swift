@@ -203,8 +203,6 @@ enum ChatViewMapping {
         guard let value = status?.value1 else { return nil }
         switch value {
         case .passed: return .passed
-        case .partial: return .partial
-        case .unchecked: return .unchecked
         case .blocked: return .blocked
         case .unavailable: return .unavailable
         case .disabled: return .disabled
@@ -216,8 +214,7 @@ enum ChatViewMapping {
         return PromptInjectionSummary(
             status: status,
             passed: display.passed ?? 0,
-            blocked: display.blocked ?? 0,
-            unchecked: display.unchecked ?? 0
+            blocked: display.blocked ?? 0
         )
     }
 
