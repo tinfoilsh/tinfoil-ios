@@ -12,6 +12,7 @@ import TinfoilIcons
 struct URLFetchRow: View {
     let fetch: URLFetchState
     let isDarkMode: Bool
+    @Environment(\.accent) private var accent
 
     private var displayHost: String {
         guard let urlObj = URL(string: fetch.url),
@@ -97,11 +98,11 @@ struct URLFetchRow: View {
             return isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5)
         case .completed:
             if fetch.injectionCheck == .unchecked || fetch.injectionCheck == .partial {
-                return .orange
+                return accent.highlight
             }
             return isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5)
         case .failed, .blocked:
-            return .red.opacity(0.75)
+            return .red.opacity(0.7)
         }
     }
 

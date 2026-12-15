@@ -528,7 +528,7 @@ struct SettingsView: View {
                 )) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Automatic PII Blocking")
-                        Text("Remove personal information from outgoing web search queries.")
+                        Text("Block web search queries containing personal information.")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }

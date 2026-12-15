@@ -90,6 +90,7 @@ struct FaviconView: View {
 struct SourceRowView: View {
     let source: WebSearchSource
     let isDarkMode: Bool
+    @Environment(\.accent) private var accent
 
     private var displayHost: String {
         guard let url = URL(string: source.url),
@@ -123,7 +124,7 @@ struct SourceRowView: View {
                             }
                             .foregroundColor(check == .passed
                                 ? (isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5))
-                                : .orange)
+                                : accent.highlight)
                             .lineLimit(1)
                         }
                     }
@@ -152,6 +153,7 @@ struct SourceRowView: View {
 struct WebSearchQueryRow: View {
     let instance: WebSearchInstance
     let isDarkMode: Bool
+    @Environment(\.accent) private var accent
 
     private var sources: [WebSearchSource] {
         instance.sources ?? []
@@ -229,10 +231,10 @@ struct WebSearchQueryRow: View {
 
     private var statusSubtitleIcon: TinfoilIcon? {
         guard let pi = instance.promptInjection else { return nil }
-        switch pi.status {
-        case .passed where pi.passed > 0: return .checkmark
-        case .partial, .unchecked, .unavailable: return .warning
-        case .blocked: return .xmarkCircle
+        switch (instance.status, pi.status) {
+        case (.completed, .passed) where pi.passed > 0: return .checkmark
+        case (.completed, .partial), (.completed, .unchecked), (.failed, .unavailable): return .warning
+        case (.blocked, .blocked): return .xmarkCircle
         default: return nil
         }
     }
@@ -273,10 +275,10 @@ struct WebSearchQueryRow: View {
             return isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5)
         case .completed:
             if let status = instance.promptInjection?.status, status == .unchecked || status == .partial {
-                return .orange
+                return accent.highlight
             }
             return isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5)
-        case .failed, .blocked: return .red.opacity(0.75)
+        case .failed, .blocked: return .red.opacity(0.7)
         }
     }
 }

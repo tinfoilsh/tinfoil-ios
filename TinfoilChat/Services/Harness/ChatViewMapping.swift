@@ -86,7 +86,7 @@ enum ChatViewMapping {
                     for (position, url) in urls.enumerated() {
                         let id = position == 0 ? toolCallId : "\(toolCallId)-\(position)"
                         let failedCheck: PromptInjectionCheckStatus? = failedChecks[url] ?? nil
-                        let isFailed = status == .failed || failedChecks.keys.contains(url) || unread.contains(url)
+                        let isFailed = failedChecks.keys.contains(url) || unread.contains(url)
                         let fetchStatus: URLFetchStatus
                         let injectionCheck: PromptInjectionCheckStatus?
                         if status == .running {

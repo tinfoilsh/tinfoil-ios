@@ -85,7 +85,6 @@ enum MessageRole: String {
 
 // MARK: - Web Search Types
 
-/// Represents a source from web search results
 /// Outcome of prompt-injection screening for a search or fetched page.
 enum PromptInjectionCheckStatus: String, Equatable {
     case passed
@@ -104,6 +103,7 @@ struct PromptInjectionSummary: Equatable {
     var unchecked: Int = 0
 }
 
+/// Represents a source from web search results
 struct WebSearchSource: Equatable, Identifiable {
     let id: String
     let title: String
