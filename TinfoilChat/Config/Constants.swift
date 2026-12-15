@@ -936,7 +936,7 @@ enum Constants {
         static let defaultFetchMaxChars = 50_000
         static let noFetchCharLimit = -1
         static let fetchMaxCharOptions: [Int] = [5_000, 10_000, 20_000, 50_000, 100_000, noFetchCharLimit]
-        static let promptInjectionFailClosedFeature = "promptInjectionFailClosed"
+        static let promptInjectionCheckFeature = "promptInjectionCheck"
         static let webFetchMaxCharsFeature = "webFetchMaxChars"
 
         static func fetchMaxCharOptions(including current: Int) -> [Int] {

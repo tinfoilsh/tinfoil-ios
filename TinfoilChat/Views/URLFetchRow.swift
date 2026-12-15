@@ -12,7 +12,6 @@ import TinfoilIcons
 struct URLFetchRow: View {
     let fetch: URLFetchState
     let isDarkMode: Bool
-    @Environment(\.accent) private var accent
 
     private var displayHost: String {
         guard let urlObj = URL(string: fetch.url),
@@ -64,11 +63,7 @@ struct URLFetchRow: View {
         case .fetching:
             return nil
         case .completed:
-            switch fetch.injectionCheck {
-            case .passed: return .checkmark
-            case .unchecked, .partial: return .warning
-            default: return nil
-            }
+            return fetch.injectionCheck == .passed ? .checkmark : nil
         case .blocked:
             return .xmarkCircle
         case .failed:
@@ -80,11 +75,7 @@ struct URLFetchRow: View {
         switch fetch.status {
         case .fetching: return "Reading..."
         case .completed:
-            switch fetch.injectionCheck {
-            case .passed: return "No prompt injection detected"
-            case .unchecked, .partial: return "Read · Content not checked"
-            default: return "Read"
-            }
+            return fetch.injectionCheck == .passed ? "No prompt injection detected" : "Read"
         case .failed:
             return fetch.injectionCheck == .unavailable ? "Check unavailable · Results discarded" : "Failed"
         case .blocked:
@@ -94,15 +85,9 @@ struct URLFetchRow: View {
 
     private var statusColor: Color {
         switch fetch.status {
-        case .fetching:
-            return isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5)
-        case .completed:
-            if fetch.injectionCheck == .unchecked || fetch.injectionCheck == .partial {
-                return accent.highlight
-            }
-            return isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5)
-        case .failed, .blocked:
-            return .red.opacity(0.7)
+        case .fetching: return isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5)
+        case .completed: return isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5)
+        case .failed, .blocked: return .red.opacity(0.7)
         }
     }
 

@@ -1651,8 +1651,10 @@ extension Components {
             internal var webSearch: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/TurnOptions/piiCheck`.
             internal var piiCheck: Swift.Bool?
-            /// - Remark: Generated from `#/components/schemas/TurnOptions/promptInjectionFailClosed`.
-            internal var promptInjectionFailClosed: Swift.Bool?
+            /// Whether the turn's web searches and page reads are screened for prompt injection, over the profile's promptInjectionCheckEnabled. Screening that cannot run fails the search or read. Sent only while the session's features.promptInjectionCheck is true.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TurnOptions/promptInjectionCheck`.
+            internal var promptInjectionCheck: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/TurnOptions/webFetchMaxChars`.
             internal var webFetchMaxChars: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/TurnOptions/genUI`.
@@ -1715,7 +1717,7 @@ extension Components {
             ///   - thinking:
             ///   - webSearch:
             ///   - piiCheck:
-            ///   - promptInjectionFailClosed:
+            ///   - promptInjectionCheck: Whether the turn's web searches and page reads are screened for prompt injection, over the profile's promptInjectionCheckEnabled. Screening that cannot run fails the search or read. Sent only while the session's features.promptInjectionCheck is true.
             ///   - webFetchMaxChars:
             ///   - genUI:
             ///   - research: The turn researches its question on the web at length, for up to
@@ -1730,7 +1732,7 @@ extension Components {
                 thinking: Swift.Bool? = nil,
                 webSearch: Swift.Bool? = nil,
                 piiCheck: Swift.Bool? = nil,
-                promptInjectionFailClosed: Swift.Bool? = nil,
+                promptInjectionCheck: Swift.Bool? = nil,
                 webFetchMaxChars: Swift.Int? = nil,
                 genUI: Swift.Bool? = nil,
                 research: Swift.Bool? = nil,
@@ -1745,7 +1747,7 @@ extension Components {
                 self.thinking = thinking
                 self.webSearch = webSearch
                 self.piiCheck = piiCheck
-                self.promptInjectionFailClosed = promptInjectionFailClosed
+                self.promptInjectionCheck = promptInjectionCheck
                 self.webFetchMaxChars = webFetchMaxChars
                 self.genUI = genUI
                 self.research = research
@@ -1761,7 +1763,7 @@ extension Components {
                 case thinking
                 case webSearch
                 case piiCheck
-                case promptInjectionFailClosed
+                case promptInjectionCheck
                 case webFetchMaxChars
                 case genUI
                 case research
@@ -4679,8 +4681,6 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/PromptInjectionStatus/value1`.
             internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
                 case passed = "passed"
-                case partial = "partial"
-                case unchecked = "unchecked"
                 case blocked = "blocked"
                 case unavailable = "unavailable"
                 case disabled = "disabled"
@@ -4740,31 +4740,25 @@ extension Components {
             internal var passed: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/PromptInjectionDisplay/blocked`.
             internal var blocked: Swift.Int?
-            /// - Remark: Generated from `#/components/schemas/PromptInjectionDisplay/unchecked`.
-            internal var unchecked: Swift.Int?
             /// Creates a new `PromptInjectionDisplay`.
             ///
             /// - Parameters:
             ///   - status:
             ///   - passed:
             ///   - blocked:
-            ///   - unchecked:
             internal init(
                 status: Components.Schemas.PromptInjectionStatus,
                 passed: Swift.Int? = nil,
-                blocked: Swift.Int? = nil,
-                unchecked: Swift.Int? = nil
+                blocked: Swift.Int? = nil
             ) {
                 self.status = status
                 self.passed = passed
                 self.blocked = blocked
-                self.unchecked = unchecked
             }
             internal enum CodingKeys: String, CodingKey {
                 case status
                 case passed
                 case blocked
-                case unchecked
             }
         }
         /// A fetched URL that did not succeed, with its prompt-injection screening status when screening rejected or could not check it.
@@ -6898,10 +6892,10 @@ extension Components {
             internal var webSearchAvailable: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/Profile/piiCheckEnabled`.
             internal var piiCheckEnabled: Swift.Bool?
-            /// Whether a web search or page fetch fails when the prompt-injection filter cannot be reached. A client offers the setting only while the session's features.promptInjectionFailClosed is true.
+            /// Whether web searches and page reads are screened for prompt injection. Screening that cannot run fails the search or read. On when absent. A client offers the setting only while the session's features.promptInjectionCheck is true.
             ///
-            /// - Remark: Generated from `#/components/schemas/Profile/promptInjectionFailClosed`.
-            internal var promptInjectionFailClosed: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/Profile/promptInjectionCheckEnabled`.
+            internal var promptInjectionCheckEnabled: Swift.Bool?
             /// Maximum Unicode code points returned per fetched web page, or -1 for no truncation limit. A client offers the setting only while the session's features.webFetchMaxChars is true.
             ///
             /// - Remark: Generated from `#/components/schemas/Profile/webFetchMaxChars`.
@@ -6974,7 +6968,7 @@ extension Components {
             ///   - webSearchEnabled:
             ///   - webSearchAvailable:
             ///   - piiCheckEnabled:
-            ///   - promptInjectionFailClosed: Whether a web search or page fetch fails when the prompt-injection filter cannot be reached. A client offers the setting only while the session's features.promptInjectionFailClosed is true.
+            ///   - promptInjectionCheckEnabled: Whether web searches and page reads are screened for prompt injection. Screening that cannot run fails the search or read. On when absent. A client offers the setting only while the session's features.promptInjectionCheck is true.
             ///   - webFetchMaxChars: Maximum Unicode code points returned per fetched web page, or -1 for no truncation limit. A client offers the setting only while the session's features.webFetchMaxChars is true.
             ///   - genUIEnabled:
             ///   - pixelateSidebarChatTitlesEnabled:
@@ -7008,7 +7002,7 @@ extension Components {
                 webSearchEnabled: Swift.Bool? = nil,
                 webSearchAvailable: Swift.Bool? = nil,
                 piiCheckEnabled: Swift.Bool? = nil,
-                promptInjectionFailClosed: Swift.Bool? = nil,
+                promptInjectionCheckEnabled: Swift.Bool? = nil,
                 webFetchMaxChars: Swift.Int? = nil,
                 genUIEnabled: Swift.Bool? = nil,
                 pixelateSidebarChatTitlesEnabled: Swift.Bool? = nil,
@@ -7042,7 +7036,7 @@ extension Components {
                 self.webSearchEnabled = webSearchEnabled
                 self.webSearchAvailable = webSearchAvailable
                 self.piiCheckEnabled = piiCheckEnabled
-                self.promptInjectionFailClosed = promptInjectionFailClosed
+                self.promptInjectionCheckEnabled = promptInjectionCheckEnabled
                 self.webFetchMaxChars = webFetchMaxChars
                 self.genUIEnabled = genUIEnabled
                 self.pixelateSidebarChatTitlesEnabled = pixelateSidebarChatTitlesEnabled
@@ -7077,7 +7071,7 @@ extension Components {
                 case webSearchEnabled
                 case webSearchAvailable
                 case piiCheckEnabled
-                case promptInjectionFailClosed
+                case promptInjectionCheckEnabled
                 case webFetchMaxChars
                 case genUIEnabled
                 case pixelateSidebarChatTitlesEnabled
@@ -7312,10 +7306,10 @@ extension Components {
             internal var webSearchAvailable: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ProfileView/piiCheckEnabled`.
             internal var piiCheckEnabled: Swift.Bool?
-            /// Whether a web search or page fetch fails when the prompt-injection filter cannot be reached. A client offers the setting only while the session's features.promptInjectionFailClosed is true.
+            /// Whether web searches and page reads are screened for prompt injection. Screening that cannot run fails the search or read. On when absent. A client offers the setting only while the session's features.promptInjectionCheck is true.
             ///
-            /// - Remark: Generated from `#/components/schemas/ProfileView/promptInjectionFailClosed`.
-            internal var promptInjectionFailClosed: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/ProfileView/promptInjectionCheckEnabled`.
+            internal var promptInjectionCheckEnabled: Swift.Bool?
             /// Maximum Unicode code points returned per fetched web page, or -1 for no truncation limit. A client offers the setting only while the session's features.webFetchMaxChars is true.
             ///
             /// - Remark: Generated from `#/components/schemas/ProfileView/webFetchMaxChars`.
@@ -7390,7 +7384,7 @@ extension Components {
             ///   - webSearchEnabled:
             ///   - webSearchAvailable:
             ///   - piiCheckEnabled:
-            ///   - promptInjectionFailClosed: Whether a web search or page fetch fails when the prompt-injection filter cannot be reached. A client offers the setting only while the session's features.promptInjectionFailClosed is true.
+            ///   - promptInjectionCheckEnabled: Whether web searches and page reads are screened for prompt injection. Screening that cannot run fails the search or read. On when absent. A client offers the setting only while the session's features.promptInjectionCheck is true.
             ///   - webFetchMaxChars: Maximum Unicode code points returned per fetched web page, or -1 for no truncation limit. A client offers the setting only while the session's features.webFetchMaxChars is true.
             ///   - genUIEnabled:
             ///   - pixelateSidebarChatTitlesEnabled:
@@ -7425,7 +7419,7 @@ extension Components {
                 webSearchEnabled: Swift.Bool? = nil,
                 webSearchAvailable: Swift.Bool? = nil,
                 piiCheckEnabled: Swift.Bool? = nil,
-                promptInjectionFailClosed: Swift.Bool? = nil,
+                promptInjectionCheckEnabled: Swift.Bool? = nil,
                 webFetchMaxChars: Swift.Int? = nil,
                 genUIEnabled: Swift.Bool? = nil,
                 pixelateSidebarChatTitlesEnabled: Swift.Bool? = nil,
@@ -7460,7 +7454,7 @@ extension Components {
                 self.webSearchEnabled = webSearchEnabled
                 self.webSearchAvailable = webSearchAvailable
                 self.piiCheckEnabled = piiCheckEnabled
-                self.promptInjectionFailClosed = promptInjectionFailClosed
+                self.promptInjectionCheckEnabled = promptInjectionCheckEnabled
                 self.webFetchMaxChars = webFetchMaxChars
                 self.genUIEnabled = genUIEnabled
                 self.pixelateSidebarChatTitlesEnabled = pixelateSidebarChatTitlesEnabled
@@ -7496,7 +7490,7 @@ extension Components {
                 case webSearchEnabled
                 case webSearchAvailable
                 case piiCheckEnabled
-                case promptInjectionFailClosed
+                case promptInjectionCheckEnabled
                 case webFetchMaxChars
                 case genUIEnabled
                 case pixelateSidebarChatTitlesEnabled
