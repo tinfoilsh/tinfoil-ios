@@ -487,11 +487,26 @@ struct WorkStepBox: View {
                 onToggle: { expansion.toggleLoneStep(step, rowId: rowId) }
             )
             if isExpanded {
-                WorkStepDetails(step: step, isDarkMode: isDarkMode)
+                let showsPassedFooter = !isActive && step.allScreenedContentPassed
+                VStack(alignment: .leading, spacing: 0) {
+                    WorkStepDetails(
+                        step: step,
+                        isDarkMode: isDarkMode,
+                        hidePassedFooter: showsPassedFooter || isActive
+                    )
                     .padding(.horizontal, Constants.UI.WorkSteps.boxPadding)
                     .padding(.top, step.detailsInsets.top)
                     .padding(.bottom, step.detailsInsets.bottom)
-                    .workStepsBox(isDarkMode: isDarkMode)
+
+                    if showsPassedFooter {
+                        PromptInjectionFooter(
+                            status: .passed,
+                            isDarkMode: isDarkMode,
+                            horizontalPadding: Constants.UI.WorkSteps.boxPadding
+                        )
+                    }
+                }
+                .workStepsBox(isDarkMode: isDarkMode)
             }
         }
     }
@@ -524,6 +539,8 @@ struct WorkBox: View {
                 onToggle: { expansion.toggle(rowId) }
             )
             if isExpanded {
+                let footerStatus = summarizeWorkStepsInjection(run.steps, isActive: isActive)
+                let hidePassedFooter = footerStatus == .passed || isActive
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(run.steps.enumerated()), id: \.offset) { index, step in
                         if index > 0 {
@@ -531,7 +548,14 @@ struct WorkBox: View {
                                 .fill(workStepsBorderColor(isDarkMode: isDarkMode))
                                 .frame(height: Constants.UI.WorkSteps.boxBorderWidth)
                         }
-                        stepRow(step, at: index)
+                        stepRow(step, at: index, hidePassedFooter: hidePassedFooter)
+                    }
+                    if let footerStatus {
+                        PromptInjectionFooter(
+                            status: footerStatus,
+                            isDarkMode: isDarkMode,
+                            horizontalPadding: Constants.UI.WorkSteps.boxPadding
+                        )
                     }
                 }
                 .workStepsBox(isDarkMode: isDarkMode)
@@ -541,7 +565,7 @@ struct WorkBox: View {
 
     /// A step of the run: its own header, live while that step runs, which
     /// opens the step's details below it.
-    private func stepRow(_ step: WorkStep, at index: Int) -> some View {
+    private func stepRow(_ step: WorkStep, at index: Int, hidePassedFooter: Bool) -> some View {
         let stepRowId = WorkRun.stepRowId(step, at: index, in: rowId)
         let isStepActive = isStreaming && step.isInFlight
         let isStepExpanded = expansion.isExpanded(stepRowId)
@@ -560,8 +584,12 @@ struct WorkBox: View {
                 onToggle: { expansion.toggle(stepRowId) }
             )
             if isStepExpanded {
-                WorkStepDetails(step: step, isDarkMode: isDarkMode)
-                    .padding(.bottom, step.detailsInsets.bottom)
+                WorkStepDetails(
+                    step: step,
+                    isDarkMode: isDarkMode,
+                    hidePassedFooter: hidePassedFooter
+                )
+                .padding(.bottom, step.detailsInsets.bottom)
             }
         }
         .padding(.horizontal, Constants.UI.WorkSteps.boxPadding)
@@ -620,21 +648,46 @@ struct CompactionBox: View {
 private struct WorkStepDetails: View {
     let step: WorkStep
     let isDarkMode: Bool
+    var hidePassedFooter: Bool = false
 
     var body: some View {
         switch step {
         case .thinking(let content, _, _, _):
             ThoughtText(content: content, isDarkMode: isDarkMode)
         case .webSearches(let group):
+            let allPassed = areAllSearchesPassed(group)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(group) { instance in
-                    WebSearchQueryRow(instance: instance, isDarkMode: isDarkMode)
+                    WebSearchQueryRow(
+                        instance: instance,
+                        isDarkMode: isDarkMode,
+                        hidePassedStatus: allPassed
+                    )
+                }
+                if allPassed && !hidePassedFooter {
+                    PromptInjectionFooter(
+                        status: .passed,
+                        isDarkMode: isDarkMode,
+                        horizontalPadding: 0
+                    )
                 }
             }
         case .urlFetches(let group):
+            let allPassed = areAllFetchesPassed(group)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(group) { fetch in
-                    URLFetchRow(fetch: fetch, isDarkMode: isDarkMode)
+                    URLFetchRow(
+                        fetch: fetch,
+                        isDarkMode: isDarkMode,
+                        hidePassedStatus: allPassed
+                    )
+                }
+                if allPassed && !hidePassedFooter {
+                    PromptInjectionFooter(
+                        status: .passed,
+                        isDarkMode: isDarkMode,
+                        horizontalPadding: 0
+                    )
                 }
             }
         }
@@ -690,7 +743,7 @@ private extension WorkStep {
     }
 }
 
-private func workStepsBorderColor(isDarkMode: Bool) -> Color {
+func workStepsBorderColor(isDarkMode: Bool) -> Color {
     isDarkMode ? .white.opacity(0.1) : .black.opacity(0.1)
 }
 

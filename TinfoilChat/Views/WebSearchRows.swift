@@ -109,22 +109,10 @@ struct SourceRowView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
 
-                    HStack(spacing: 6) {
-                        Text(displayHost)
-                            .font(.system(size: 11))
-                            .foregroundColor(isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5))
-                            .lineLimit(1)
-                        if source.injectionCheck == .passed {
-                            HStack(spacing: 3) {
-                                Image(tinfoil: .checkmark)
-                                    .font(.system(size: 10, weight: .medium))
-                                Text("No prompt injection detected")
-                                    .font(.system(size: 11))
-                            }
-                            .foregroundColor(isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5))
-                            .lineLimit(1)
-                        }
-                    }
+                    Text(displayHost)
+                        .font(.system(size: 11))
+                        .foregroundColor(isDarkMode ? .white.opacity(0.5) : .black.opacity(0.5))
+                        .lineLimit(1)
                 }
 
                 Spacer()
@@ -150,6 +138,7 @@ struct SourceRowView: View {
 struct WebSearchQueryRow: View {
     let instance: WebSearchInstance
     let isDarkMode: Bool
+    var hidePassedStatus: Bool = false
 
     private var sources: [WebSearchSource] {
         instance.sources ?? []
@@ -160,6 +149,12 @@ struct WebSearchQueryRow: View {
             return query
         }
         return "Web search"
+    }
+
+    private var injectionStatus: PromptInjectionNoticeStatus? {
+        let status = searchInjectionStatus(for: instance)
+        if hidePassedStatus && status == .passed { return nil }
+        return status
     }
 
     var body: some View {
@@ -173,16 +168,14 @@ struct WebSearchQueryRow: View {
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                     if let subtitle = statusSubtitle {
-                        HStack(spacing: 4) {
-                            if let icon = statusSubtitleIcon {
-                                Image(tinfoil: icon)
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundColor(statusColor)
-                            }
-                            Text(subtitle)
-                                .font(.system(size: 12))
-                                .foregroundColor(statusColor)
-                        }
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundColor(statusColor)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let injectionStatus {
+                        PromptInjectionNoticeView(status: injectionStatus, isDarkMode: isDarkMode)
                     }
                 }
                 Spacer(minLength: 0)
@@ -225,36 +218,16 @@ struct WebSearchQueryRow: View {
         }
     }
 
-    private var statusSubtitleIcon: TinfoilIcon? {
-        guard let pi = instance.promptInjection else { return nil }
-        switch (instance.status, pi.status) {
-        case (.completed, .passed) where pi.passed > 0: return .checkmark
-        case (.failed, .unavailable): return .warning
-        case (.blocked, .blocked): return .xmarkCircle
-        default: return nil
-        }
-    }
-
     private var statusSubtitle: String? {
         switch instance.status {
         case .searching: return "Searching…"
         case .completed:
             let count = sources.count
-            let countText = count > 0 ? "\(count) source\(count == 1 ? "" : "s")" : nil
-            if let pi = instance.promptInjection, pi.status == .passed, pi.passed > 0 {
-                return countText.map { "\($0) · No prompt injection detected" } ?? "No prompt injection detected"
-            }
-            return countText
+            return count > 0 ? "\(count) source\(count == 1 ? "" : "s")" : nil
         case .failed:
-            if instance.promptInjection?.status == .unavailable {
-                return "Check unavailable · Results discarded"
-            }
-            return "Failed"
+            return instance.promptInjection?.status == .unavailable ? nil : "Failed"
         case .blocked:
-            if instance.promptInjection?.status == .blocked {
-                return "Prompt injection detected"
-            }
-            return instance.reason ?? "Blocked"
+            return instance.promptInjection?.status == .blocked ? nil : (instance.reason ?? "Blocked")
         }
     }
 
