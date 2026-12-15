@@ -20,8 +20,15 @@ enum Constants {
         static let publishableKey = "pk_live_Y2xlcmsudGluZm9pbC5zaCQ"
         static let identifierNotFoundErrorCode = "form_identifier_not_found"
         static let invalidStrategyErrorCode = "strategy_for_user_invalid"
+        static let enterpriseSSOSignUpConnectionMissingErrorCode = "enterprise_sso_sign_up_connection_missing"
+        static let ssoUnavailableErrorCodes: Set<String> = [
+            identifierNotFoundErrorCode,
+            invalidStrategyErrorCode,
+            enterpriseSSOSignUpConnectionMissingErrorCode,
+        ]
         static let ssoUnavailableMessage = "Single sign-on is not set up for this email address."
         static let ssoRequiredMessage = "Your organization requires single sign-on. Choose Continue with SSO."
+        static let ssoPasswordResetMessage = "Your organization requires single sign-on, so this account has no password to reset. Choose Continue with SSO."
         static let workEmailRequiredMessage = "Enter your work email to continue with SSO."
         static let passwordUnavailableMessage = "This account does not sign in with a password. Continue with Google, Apple or SSO instead."
     }

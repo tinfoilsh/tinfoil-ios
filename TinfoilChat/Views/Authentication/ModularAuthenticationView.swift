@@ -140,6 +140,7 @@ struct ModularAuthenticationView: View {
           errorMessage: $errorMessage,
           isLoading: $isLoading,
           legalAccepted: $legalConsent.isAccepted,
+          onRequireEnterpriseSSO: { await signInWithEnterpriseSSO() },
           onDismiss: { DispatchQueue.main.async { completeAuthentication() } }
         )
         .onPreferenceChange(VerificationModePreferenceKey.self) { inVerificationMode in
@@ -166,6 +167,7 @@ struct ModularAuthenticationView: View {
             legalConsent.reset()
             isSignUp = true
           },
+          onRequireEnterpriseSSO: { await signInWithEnterpriseSSO() },
           onDismiss: { DispatchQueue.main.async { completeAuthentication() } }
         )
         .onPreferenceChange(VerificationModePreferenceKey.self) { inVerificationMode in
@@ -396,7 +398,11 @@ struct ModularAuthenticationView: View {
     isLoading = true
     
     do {
-      let result = try await clerk.auth.signInWithEnterpriseSSO(emailAddress: workEmail)
+      let result = try await authenticateEnterpriseSSO(
+        emailAddress: workEmail,
+        signIn: { try await clerk.auth.signInWithEnterpriseSSO(emailAddress: $0) },
+        signUp: { try await clerk.auth.signUpWithEnterpriseSSO(emailAddress: $0) }
+      )
       await handleAuthResult(result)
     } catch {
       errorMessage = enterpriseSSOErrorMessage(for: error)
@@ -410,18 +416,35 @@ struct ModularAuthenticationView: View {
   /// work email for "Continue with SSO" if the person backs out.
   @MainActor
   private func handleSocialSignInResult(_ result: TransferFlowResult) async {
-    guard case .signIn(let signIn) = result,
-          let workEmail = enterpriseSSOEmail(for: signIn) else {
+    switch socialSignInAction(for: result) {
+    case .continueSignInWithEnterpriseSSO(let signIn, let workEmail):
+      if let workEmail {
+        email = workEmail
+      }
+      legalConsent.reset()
+      do {
+        let ssoResult = try await signIn.authenticateWithEnterpriseSSO()
+        await handleAuthResult(ssoResult)
+      } catch {
+        errorMessage = enterpriseSSOErrorMessage(for: error)
+      }
+
+    case .continueSignUpWithEnterpriseSSO(let workEmail):
+      email = workEmail
+      legalConsent.reset()
+      do {
+        let ssoResult = try await clerk.auth.signUpWithEnterpriseSSO(emailAddress: workEmail)
+        await handleAuthResult(ssoResult)
+      } catch {
+        errorMessage = enterpriseSSOErrorMessage(for: error)
+      }
+
+    case .requireEnterpriseSSO:
+      legalConsent.reset()
+      errorMessage = Constants.Clerk.ssoRequiredMessage
+
+    case .handleResult:
       await handleAuthResult(result)
-      return
-    }
-    email = workEmail
-    
-    do {
-      let ssoResult = try await signIn.authenticateWithEnterpriseSSO()
-      await handleAuthResult(ssoResult)
-    } catch {
-      errorMessage = enterpriseSSOErrorMessage(for: error)
     }
   }
   
@@ -432,11 +455,22 @@ struct ModularAuthenticationView: View {
     if case .signIn = result {
       legalConsent.reset()
     }
-    if case .signIn(let signIn) = result, signIn.status == .needsSecondFactor {
+    if case .signIn(let signIn) = result, needsSecondFactorStep(signIn) {
       isSignUp = false
       return
     }
     if case .signIn(let signIn) = result, requiresEnterpriseSSO(signIn) {
+      if let workEmail = enterpriseSSOEmail(for: signIn) {
+        email = workEmail
+      }
+      errorMessage = Constants.Clerk.ssoRequiredMessage
+      return
+    }
+    if case .signUp(let signUp) = result, requiresEnterpriseSSO(signUp) {
+      if let workEmail = enterpriseSSOEmail(for: signUp) {
+        email = workEmail
+      }
+      legalConsent.reset()
       errorMessage = Constants.Clerk.ssoRequiredMessage
       return
     }
@@ -445,6 +479,14 @@ struct ModularAuthenticationView: View {
       if case .signUp(let signUp) = result {
         let updatedSignUp = try await legalConsent.resolve(signUp)
         guard updatedSignUp.status == .complete else {
+          if requiresEnterpriseSSO(updatedSignUp) {
+            if let workEmail = enterpriseSSOEmail(for: updatedSignUp) {
+              email = workEmail
+            }
+            legalConsent.reset()
+            errorMessage = Constants.Clerk.ssoRequiredMessage
+            return
+          }
           if legalConsent.hasCollectableRequirements {
             return
           }

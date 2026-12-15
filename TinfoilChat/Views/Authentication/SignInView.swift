@@ -17,6 +17,8 @@ struct SignInView: View {
   @Binding var errorMessage: String?
   @Binding var isLoading: Bool
   var onRequestSignUp: () -> Void
+  /// Continues with the organization's identity provider for `email`.
+  var onRequireEnterpriseSSO: () async -> Void
   var onDismiss: () -> Void
   
   @State private var password = ""
@@ -310,7 +312,7 @@ struct SignInView: View {
   private func presentSecondFactorIfNeeded() {
     guard !needsMfa,
           let signIn = clerk.auth.currentSignIn,
-          signIn.status == .needsSecondFactor else {
+          needsSecondFactorStep(signIn) else {
       return
     }
     
@@ -357,10 +359,35 @@ struct SignInView: View {
     }
     
     do {
-      let signIn = try await clerk.auth.signInWithPassword(identifier: email, password: password)
+      // The email is looked up first so that an account whose organization
+      // requires SSO never has a password sent for it.
+      let lookup: SignIn
+      do {
+        lookup = try await clerk.auth.signIn(email)
+      } catch where isIdentifierNotFoundError(error) {
+        // An email without an account can still belong to an organization
+        // that requires SSO, which Clerk reports on a sign-up for it.
+        let signUp = try await clerk.auth.signUp(emailAddress: email)
+        await MainActor.run { isLoading = false }
+        if requiresEnterpriseSSO(signUp) {
+          await onRequireEnterpriseSSO()
+        } else {
+          await MainActor.run {
+            errorMessage = nil
+            onRequestSignUp()
+          }
+        }
+        return
+      }
+      if requiresEnterpriseSSO(lookup) {
+        await MainActor.run { isLoading = false }
+        await onRequireEnterpriseSSO()
+        return
+      }
+      let signIn = try await lookup.authenticateWithPassword(password)
       
       switch signIn.status {
-      case .needsSecondFactor:
+      case .needsSecondFactor, .needsClientTrust:
         await MainActor.run {
           presentSecondFactorIfNeeded()
         }

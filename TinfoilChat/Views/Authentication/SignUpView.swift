@@ -25,6 +25,8 @@ struct SignUpView: View {
     @Binding var errorMessage: String?
     @Binding var isLoading: Bool
     @Binding var legalAccepted: Bool
+    /// Continues with the organization's identity provider for `email`.
+    var onRequireEnterpriseSSO: () async -> Void
     var onDismiss: () -> Void
     
     @State private var fullName = ""
@@ -113,6 +115,16 @@ struct SignUpView: View {
                     .font(.subheadline)
                     .foregroundColor(.secondary)
                     .padding(.top, 8)
+                    .disabled(isVerifyingCode || isLoading)
+
+                    Button("Use a different email") {
+                        currentSignUp = nil
+                        verificationCode = ""
+                        errorMessage = nil
+                        isVerificationCodeSent = false
+                    }
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
                     .disabled(isVerifyingCode || isLoading)
                     
                     if let errorMessage = errorMessage {
@@ -221,14 +233,20 @@ struct SignUpView: View {
             let firstName = nameComponents.first ?? ""
             let lastName = nameComponents.count > 1 ? nameComponents.dropFirst().joined(separator: " ") : ""
             
-            // Create sign up with email, password, and name using standard strategy
-            let signUp = try await clerk.auth.signUp(
+            // The sign-up is created without the password first so that an
+            // email whose organization requires SSO never has one sent for it.
+            let created = try await clerk.auth.signUp(
                 emailAddress: email,
-                password: password,
                 firstName: firstName,
                 lastName: lastName,
                 legalAccepted: legalAccepted
             )
+            if requiresEnterpriseSSO(created) {
+                await MainActor.run { isLoading = false }
+                await onRequireEnterpriseSSO()
+                return
+            }
+            let signUp = try await created.update(password: password)
             
             // Store the SignUp instance
             self.currentSignUp = signUp
