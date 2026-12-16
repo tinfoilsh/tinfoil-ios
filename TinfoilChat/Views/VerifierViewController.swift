@@ -440,12 +440,18 @@ private struct EncryptionSectionCards: View {
         return verification.hpkePublicKey
     }
 
+    private var keyPreview: String {
+        let length = Constants.Harness.keyPreviewEndLength
+        guard encryptionKey.count > length + length else { return encryptionKey }
+        return "\(encryptionKey.prefix(length))…\(encryptionKey.suffix(length))"
+    }
+
     var body: some View {
         VStack(spacing: 16) {
             FingerprintCard(
                 icon: .key,
                 label: "Your unique encryption key",
-                value: encryptionKey,
+                value: keyPreview,
                 successBadgeText: "Attested",
                 status: status,
                 isDarkMode: isDarkMode

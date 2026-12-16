@@ -453,6 +453,7 @@ enum Constants {
     enum Harness {
         static let url = "https://chat-api.tinfoil.sh"
         static let configRepo = "tinfoilsh/confidential-tinfoil-harness"
+        static let keyPreviewEndLength = 32
 
         enum Keys {
             /// The registry answers an account without a key with this.
