@@ -46,7 +46,8 @@ final class HarnessAccount: ObservableObject {
     @Published private(set) var cloud: Bool
     @Published private(set) var error: String?
     /// The account's quota as the session and its runs last reported it.
-    @Published private(set) var rateLimit: HarnessRateLimit?
+    @Published private(set) var quota: ChatQuota?
+    var rateLimit: HarnessRateLimit? { quota?.limit }
     /// Paying for chat with API credits past the hourly limit, as the
     /// account's chat access last said of it; nil while it says nothing,
     /// as under the limit or where the control plane offers no credits.
@@ -257,6 +258,9 @@ final class HarnessAccount: ObservableObject {
 
     // MARK: - Quota
 
+    // Session and run reports only see this app's activity. Max includes
+    // coding agents, so only reportMintedRateLimit can replace its windows.
+
     /// Shows the quota a session, a run, a refusal or the account's chat
     /// access reported. The harness reports none for a subscriber, whose
     /// quota came with its chat access. A quota of a kind this client does
@@ -264,29 +268,31 @@ final class HarnessAccount: ObservableObject {
     /// reported, which the account's runs still spend.
     func reportRateLimit(_ limit: HarnessRateLimit?) {
         guard !disposed, let limit, limit.kind != nil, limit != rateLimit else { return }
+        if let quota, !quota.maxWindows.isEmpty { return }
         if !limit.isShown, rateLimit?.kind?.value1 == .hourly { return }
-        rateLimit = limit
+        quota = ChatQuota(limit)
     }
 
     /// A successful mint may clear the previous quota; a keyless harness
     /// report carries no such authority.
-    func reportMintedRateLimit(_ limit: HarnessRateLimit) {
+    func reportMintedRateLimit(_ minted: ChatQuota) {
         guard !disposed else { return }
-        rateLimit = limit
+        quota = minted
     }
 
     /// A run's spend comes off the hourly budget the account's chat access
     /// reported, until the access is minted again with the control plane's
     /// count.
     func reportUsage(_ usage: Components.Schemas.RunMetadata.UsagePayload?) {
-        guard !disposed, var limit = rateLimit, limit.kind?.value1 == .hourly, let usage else { return }
+        guard !disposed, let quota, quota.maxWindows.isEmpty, quota.limit.kind?.value1 == .hourly, let usage else { return }
+        var limit = quota.limit
         func spend(_ budget: Components.Schemas.TokenBudget?, _ tokens: Int) -> Components.Schemas.TokenBudget? {
             guard let budget, tokens > 0 else { return budget }
             return Components.Schemas.TokenBudget(max: budget.max, used: budget.used + tokens, remaining: max(0, budget.remaining - tokens))
         }
         limit.inputTokens = spend(limit.inputTokens, usage.promptTokens)
         limit.outputTokens = spend(limit.outputTokens, usage.completionTokens)
-        rateLimit = limit
+        self.quota = ChatQuota(limit)
     }
 
     // MARK: - API credits

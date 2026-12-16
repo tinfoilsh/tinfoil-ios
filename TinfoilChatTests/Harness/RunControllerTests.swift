@@ -290,7 +290,7 @@ struct RunControllerTests {
         ])])
         let account = Self.account(transport)
         // The hourly budget the account's chat access reported.
-        account.reportMintedRateLimit(HarnessRateLimit(kind: .named(.hourly), inputTokens: .init(max: 2_000_000, used: 500_000, remaining: 1_500_000)))
+        account.reportMintedRateLimit(ChatQuota(HarnessRateLimit(kind: .named(.hourly), inputTokens: .init(max: 2_000_000, used: 500_000, remaining: 1_500_000))))
         let controller = RunController(account: account, receipts: nil)
 
         #expect(await controller.run(.turn, .turn(Self.turn())))

@@ -27,7 +27,8 @@ private func answer(_ status: Int, _ json: String, headers: [String: String] = [
 }
 
 private final class Reported: @unchecked Sendable {
-    var limits: [HarnessRateLimit] = []
+    var quotas: [ChatQuota] = []
+    var limits: [HarnessRateLimit] { quotas.map(\.limit) }
     var credits: [ChatCredits?] = []
 }
 
@@ -60,7 +61,7 @@ struct ChatAccessTests {
         let clock = clock ?? Clock(now)
         return ChatAccessCache(
             controlPlane: controlPlane, workspace: workspace, gateStore: gateStore,
-            onRateLimit: { reported.limits.append($0) }, onCredits: { reported.credits.append($0) }, now: { clock.now }
+            onRateLimit: { reported.quotas.append($0) }, onCredits: { reported.credits.append($0) }, now: { clock.now }
         )
     }
 
@@ -78,6 +79,36 @@ struct ChatAccessTests {
         let info = try #require(reported.limits.first.flatMap(RateLimitInfo.init))
         #expect(info.usageTitle == "5-hour usage")
         #expect(info.resetsAt?.timeIntervalSince(now) == 9_000)
+    }
+
+    @Test func maxWindowsFollowTheCredentialIncludingRefusalsAndCredits() async throws {
+        let quota = """
+        {"plan":"max","resets_at":"\(inAnHour)","windows":[
+          {"id":"month","used_percent":15,"resets_at":"2027-02-01T00:00:00Z"},
+          {"id":"session","used_percent":100,"resets_at":"\(inAnHour)"},
+          {"id":"day","used_percent":70.5,"resets_at":"2027-01-15T02:00:00.123Z"}
+        ]}
+        """
+        let plane = ScriptedControlPlane([
+            answer(429, #"{"code":"HOURLY_LIMIT_REACHED","rate_limit":\#(quota),"credits":{"available":true}}"#),
+            answer(200, #"{"key":"paid","expires_at":"\#(inAnHour)","billing":"credits","rate_limit":\#(quota)}"#),
+            answer(200, #"{"key":"standard","expires_at":"\#(inAnHour)","rate_limit":{"window_hours":3}}"#),
+        ])
+        let reported = Reported()
+        let access = cache(plane, reported: reported)
+        let refused = await failure { _ = try await access.get(identity: "jwt") }
+        #expect(refused?.code == HarnessErrorCode.quotaExhausted)
+        let info = try #require(reported.quotas.first.flatMap(RateLimitInfo.init))
+        #expect(info.exhausted && info.usageTitle == "Tinfoil Max")
+        #expect(info.maxWindows.map(\.id) == [.session, .day, .month])
+        #expect(info.maxWindows.map(\.usedPercent) == [100, 70.5, 15])
+        #expect(info.maxWindows.first?.resetsAt == now.addingTimeInterval(3600))
+        try await access.allowCredits(identity: "jwt")
+        #expect(reported.credits.last??.mode == .using)
+        #expect(reported.quotas.last?.maxWindows == info.maxWindows)
+        try await access.renew(identity: "jwt")
+        #expect(reported.quotas.last.flatMap(RateLimitInfo.init)?.usageTitle == "3-hour usage")
+        #expect(reported.quotas.last?.maxWindows == [])
     }
 
     @Test func anAccountWithoutASubscriptionFallsBackToItsFreeKey() async throws {
