@@ -591,7 +591,7 @@ class ChatViewModel: ObservableObject {
             self?.cancelFileDownload()
         }.store(in: &sessionCancellables)
         session.controller.$view.dropFirst().sink { [weak self] _ in self?.unpublishedStateChanges += 1 }.store(in: &sessionCancellables)
-        account.$rateLimit.receive(on: RunLoop.main).sink { [weak self] limit in self?.rateLimit = limit.flatMap(RateLimitInfo.init) }.store(in: &sessionCancellables)
+        account.$quota.receive(on: RunLoop.main).sink { [weak self] quota in self?.rateLimit = quota.flatMap(RateLimitInfo.init) }.store(in: &sessionCancellables)
         account.$credits.receive(on: RunLoop.main).sink { [weak self] credits in self?.credits = credits }.store(in: &sessionCancellables)
         account.$profile.receive(on: RunLoop.main).sink { [weak self] _ in self?.applyProfileSettings() }.store(in: &sessionCancellables)
         account.$session.receive(on: RunLoop.main).sink { [weak self] loaded in

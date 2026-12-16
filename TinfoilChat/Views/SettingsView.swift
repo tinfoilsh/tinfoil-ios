@@ -894,7 +894,7 @@ struct SettingsView: View {
                 }
                 .listRowBackground(accent.primary)
             }
-            if chatViewModel.hasPremiumAccess, let limit = chatViewModel.rateLimit, limit.hasTokenBudget {
+            if chatViewModel.hasPremiumAccess, let limit = chatViewModel.rateLimit, limit.hasTokenBudget || !limit.maxWindows.isEmpty {
                 RateLimitUsageView(limit: limit) {
                     await chatViewModel.account?.credentials.renewChatAccess(creditsRanOut: false)
                 }
@@ -968,6 +968,10 @@ struct SettingsView: View {
                 accountSection
                 if authManager.isAuthenticated {
                     subscriptionSection
+                        .task(id: chatViewModel.account.map(ObjectIdentifier.init)) {
+                            guard chatViewModel.workspace == nil, authManager.hasActiveSubscription else { return }
+                            await chatViewModel.account?.credentials.renewChatAccess(creditsRanOut: false)
+                        }
                 }
                 chatSettingsSection
                 if authManager.isAuthenticated {

@@ -490,9 +490,22 @@ struct HarnessAccountTests {
         #expect(account.rateLimit.flatMap(RateLimitInfo.init) == nil)
 
         let hourly = HarnessRateLimit(kind: .named(.hourly), inputTokens: .init(max: 2_000_000, used: 500_000, remaining: 1_500_000))
-        account.reportMintedRateLimit(hourly)
+        account.reportMintedRateLimit(ChatQuota(hourly))
         account.reportRateLimit(monthly)
         #expect(account.rateLimit == hourly)
+    }
+
+    @Test func onlyTheControlPlaneCanReplaceSharedMaxUsage() throws {
+        let (account, _) = makeAccount(userId: "user-1", answers: [])
+        let hourly = HarnessRateLimit(kind: .named(.hourly))
+        let windows = MaxUsageWindow.ID.allCases.map { MaxUsageWindow(id: $0, usedPercent: 50, resetsAt: .distantFuture) }
+        account.reportMintedRateLimit(ChatQuota(hourly, maxWindows: windows))
+        account.reportRateLimit(HarnessRateLimit(kind: .named(.hourly), inputTokens: .init(max: 100, used: 30, remaining: 70)))
+        account.reportUsage(.init(promptTokens: 5, completionTokens: 3, totalTokens: 8))
+        #expect(account.quota?.maxWindows == windows)
+        #expect(account.rateLimit == hourly)
+        account.reportMintedRateLimit(ChatQuota(hourly))
+        #expect(account.quota?.maxWindows == [])
     }
 
     @Test func aThemeOrFontThisClientDoesNotKnowLeavesTheOtherSettingsShown() async throws {

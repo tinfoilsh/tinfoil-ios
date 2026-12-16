@@ -1122,6 +1122,10 @@ enum Constants {
     }
 
     enum RateLimit {
+        static let maxPlan = "max"
+        static let maxPlanName = "Tinfoil Max"
+        static let fullPercent = 100.0
+
         /// The window of a subscriber's rolling usage limit, as its copy
         /// names it: "3-hour limit reached".
         static func usageWindow(_ hours: Int?) -> String? {

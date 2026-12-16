@@ -624,13 +624,20 @@ struct RateLimitInfo: Equatable {
     let resetsAt: Date?
     let inputTokens: Components.Schemas.TokenBudget?
     let outputTokens: Components.Schemas.TokenBudget?
+    private(set) var maxWindows: [MaxUsageWindow] = []
     var kind: Kind = .freeDaily
 
     var hasTokenBudget: Bool { inputTokens != nil || outputTokens != nil }
 
     var usageTitle: String {
+        if !maxWindows.isEmpty { return Constants.RateLimit.maxPlanName }
         if kind == .freeDaily { return "Daily usage" }
         return usageWindow.map { "\($0) usage" } ?? "Usage"
+    }
+
+    init?(_ quota: ChatQuota) {
+        self.init(quota.limit)
+        maxWindows = quota.maxWindows
     }
 
     /// The quota the chat service reports, when it reports one of a kind

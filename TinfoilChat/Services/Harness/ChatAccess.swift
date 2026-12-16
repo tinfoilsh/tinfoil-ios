@@ -104,6 +104,49 @@ enum ControlPlaneQuota {
     }
 }
 
+/// Only the control plane knows the list-price usage shared with coding agents.
+struct MaxUsageWindow: Equatable, Identifiable, Sendable {
+    enum ID: String, CaseIterable, Sendable {
+        case session, day, month
+
+        var label: String {
+            switch self {
+            case .session: "5 hours"
+            case .day: "24 hours"
+            case .month: "Billing month"
+            }
+        }
+    }
+
+    let id: ID
+    let usedPercent: Double
+    let resetsAt: Date
+
+    static func windows(from value: Any?) -> [Self] {
+        guard let raw = value as? [String: Any], raw["plan"] as? String == Constants.RateLimit.maxPlan,
+              let entries = raw["windows"] as? [[String: Any]], entries.count == ID.allCases.count else { return [] }
+        var windows: [Self] = []
+        for id in ID.allCases {
+            guard let entry = entries.first(where: { $0["id"] as? String == id.rawValue }),
+                  let used = entry["used_percent"] as? NSNumber, CFGetTypeID(used) != CFBooleanGetTypeID(),
+                  (0...Constants.RateLimit.fullPercent).contains(used.doubleValue),
+                  let reset = entry["resets_at"] as? String, let date = ChatAccessCache.date(of: reset) else { return [] }
+            windows.append(Self(id: id, usedPercent: used.doubleValue, resetsAt: date))
+        }
+        return windows
+    }
+}
+
+struct ChatQuota: Sendable {
+    let limit: HarnessRateLimit
+    let maxWindows: [MaxUsageWindow]
+
+    init(_ limit: HarnessRateLimit, maxWindows: [MaxUsageWindow] = []) {
+        self.limit = limit
+        self.maxWindows = maxWindows
+    }
+}
+
 /// Paying for chat with the workspace owner's API credits past the hourly
 /// limit, as the control plane last said of it.
 struct ChatCredits: Equatable, Sendable {
@@ -207,7 +250,7 @@ actor ChatAccessCache {
     /// The organization whose workspace the access is for, or nil for the
     /// personal workspace.
     private let workspace: String?
-    private let onRateLimit: @Sendable (HarnessRateLimit) -> Void
+    private let onRateLimit: @Sendable (ChatQuota) -> Void
     private let onCredits: @Sendable (ChatCredits?) -> Void
     private let now: @Sendable () -> Date
     /// When the hourly limit API credits were last offered past resets.
@@ -235,7 +278,7 @@ actor ChatAccessCache {
         controlPlane: ControlPlaneTransport,
         workspace: String? = nil,
         gateStore: WorkspaceTokenStore? = nil,
-        onRateLimit: @escaping @Sendable (HarnessRateLimit) -> Void,
+        onRateLimit: @escaping @Sendable (ChatQuota) -> Void,
         onCredits: @escaping @Sendable (ChatCredits?) -> Void = { _ in },
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
@@ -383,10 +426,11 @@ actor ChatAccessCache {
             // than the time the user allowed API credits until.
             let until = consent.map { min(resets, $0) } ?? resets
             creditsUntil = until
-            onRateLimit(limit)
+            report(limit, from: value)
             onCredits(ChatCredits(mode: .using, until: until, balanceDollars: ChatCredits.balance(of: value["credits"])))
         } else {
-            onRateLimit(value["rate_limit"].map { ControlPlaneQuota.rateLimit(of: $0, kind: kind) } ?? HarnessRateLimit(kind: nil))
+            let limit = value["rate_limit"].map { ControlPlaneQuota.rateLimit(of: $0, kind: kind) } ?? HarnessRateLimit(kind: nil)
+            report(limit, from: value)
             onCredits(nil)
         }
         refused = nil
@@ -397,6 +441,11 @@ actor ChatAccessCache {
         // with API credits, which no request may carry once they stop paying.
         if creditsUntil == nil { setGate(key) }
         return credential
+    }
+
+    private func report(_ limit: HarnessRateLimit, from value: [String: Any]) {
+        let personal = workspace == nil && limit.kind?.value1 == .hourly
+        onRateLimit(ChatQuota(limit, maxWindows: personal ? MaxUsageWindow.windows(from: value["rate_limit"]) : []))
     }
 
     private func superseded(_ generation: Int) throws {
@@ -431,7 +480,7 @@ actor ChatAccessCache {
         if answer.status == access.tooManyRequestsStatus, value["code"] as? String == Constants.API.ErrorCode.hourlyLimitReached {
             let resetsAt = (value["resets_at"] as? String) ?? ((value["rate_limit"] as? [String: Any])?["resets_at"] as? String)
             let rateLimit = ControlPlaneQuota.hourlyLimitReached(of: value["rate_limit"], resetsAt: resetsAt)
-            onRateLimit(rateLimit)
+            report(rateLimit, from: value)
             let credits = ChatCredits(offer: value["credits"], until: resetsAt.flatMap(Self.date(of:)))
             creditsOffered = credits?.mode == .offered ? credits?.until : nil
             onCredits(credits)

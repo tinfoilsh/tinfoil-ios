@@ -6,7 +6,27 @@ struct RateLimitUsageView: View {
     @Environment(\.accent) private var accent
 
     var body: some View {
-        if let reset = limit.resetsAt {
+        if let reset = limit.maxWindows.map(\.resetsAt).min() {
+            TimelineView(.periodic(from: reset, by: Constants.RateLimit.countdownMinute)) { context in
+                VStack(alignment: .leading) {
+                    Text(limit.usageTitle)
+                        .font(.subheadline.weight(.semibold))
+                    ForEach(limit.maxWindows) { window in
+                        let percent = Int(window.usedPercent)
+                        usageBar(window.id.label, fraction: window.usedPercent / Constants.RateLimit.fullPercent,
+                                 exhausted: window.usedPercent >= Constants.RateLimit.fullPercent,
+                                 value: "\(percent)% used", accessibilityValue: "\(percent)% used")
+                        let date = window.resetsAt.formatted(date: .abbreviated, time: .shortened)
+                        Text(window.id == .month ? "Resets \(date)" : "Next refill \(date)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .task(id: context.date >= reset) {
+                    if context.date >= reset { await refreshUsage() }
+                }
+            }
+        } else if let reset = limit.resetsAt {
             TimelineView(.periodic(from: reset, by: Constants.RateLimit.countdownMinute)) { context in
                 if reset > context.date {
                     let remaining = Duration.seconds(reset.timeIntervalSince(context.date))
@@ -50,7 +70,14 @@ struct RateLimitUsageView: View {
         let used = max(0, budget.used)
         let maximum = max(0, budget.max)
         let fraction = maximum > 0 ? min(1, Double(used) / Double(maximum)) : 0
-        let exhausted = budget.remaining <= 0
+        let format = IntegerFormatStyle<Int>.number.notation(.compactName)
+            .precision(.fractionLength(0...1)).rounded(rule: .toNearestOrAwayFromZero)
+        return usageBar(label, fraction: fraction, exhausted: budget.remaining <= 0,
+                        value: "\(used.formatted(format)) / \(maximum.formatted(format))",
+                        accessibilityValue: "\(used) of \(maximum) used")
+    }
+
+    private func usageBar(_ label: String, fraction: Double, exhausted: Bool, value: String, accessibilityValue: String) -> some View {
         let fill: Color = if exhausted {
             .red
         } else if fraction >= Constants.RateLimit.usageWarningFraction {
@@ -58,14 +85,11 @@ struct RateLimitUsageView: View {
         } else {
             .secondary
         }
-        let format = IntegerFormatStyle<Int>.number.notation(.compactName)
-            .precision(.fractionLength(0...1)).rounded(rule: .toNearestOrAwayFromZero)
-
         return VStack(alignment: .leading) {
             HStack {
                 Text(label)
                 Spacer()
-                Text("\(used.formatted(format)) / \(maximum.formatted(format))")
+                Text(value)
                     .monospacedDigit()
                     .foregroundStyle(exhausted ? Color.red : .secondary)
             }
@@ -75,6 +99,6 @@ struct RateLimitUsageView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
-        .accessibilityValue("\(used) of \(maximum) used")
+        .accessibilityValue(accessibilityValue)
     }
 }
