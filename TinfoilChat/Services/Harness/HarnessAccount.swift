@@ -258,6 +258,9 @@ final class HarnessAccount: ObservableObject {
 
     // MARK: - Quota
 
+    // Session and run reports only see this app's activity. Max includes
+    // coding agents, so only reportMintedRateLimit can replace its windows.
+
     /// Shows the quota a session, a run, a refusal or the account's chat
     /// access reported. The harness reports none for a subscriber, whose
     /// quota came with its chat access. A quota of a kind this client does
