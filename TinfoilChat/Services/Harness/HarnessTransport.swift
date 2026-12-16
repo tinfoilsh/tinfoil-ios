@@ -42,7 +42,7 @@ struct HarnessResponse: Sendable {
 }
 
 /// The result of a verification of the enclave.
-typealias EnclaveVerificationResult = Result<Verification, TinfoilError>
+typealias EnclaveVerificationResult = Result<VerificationReport, TinfoilError>
 
 /// Carries requests to the harness through an attested, sealed channel.
 protocol HarnessTransport: Sendable {
@@ -93,6 +93,7 @@ actor SealedTransport: HarnessTransport {
     /// CancellationError once cancelled. An answer's body fails as the SDK
     /// reads it, so a stream that breaks shows as interrupted.
     func send(_ request: HarnessRequest) async throws -> HarnessResponse {
+        var awaitingResponse = false
         do {
             let client = try await client()
             var sent = URLRequest(url: origin.appending(path: request.route.rawValue))
@@ -100,12 +101,13 @@ actor SealedTransport: HarnessTransport {
             sent.allHTTPHeaderFields = request.headers
             sent.httpBody = request.body
             sent.timeoutInterval = Constants.Harness.streamIdleTimeoutSeconds
+            awaitingResponse = true
             let answer = try await client.recoverableBytes(for: sent)
             let response = answer.response
             let sealed = response.value(forHTTPHeaderField: EHBPProtocol.responseNonceHeader) != nil
             return HarnessResponse(status: response.statusCode, headers: Self.headers(of: response), sealed: sealed, body: answer.body)
         } catch {
-            let failure = Self.harnessError(for: error)
+            let failure = Self.harnessError(for: error, awaitingResponse: awaitingResponse)
             if !(failure is CancellationError) {
                 Self.logger.error("Failed to send a request to the chat service: \(error, privacy: .public)")
             }
@@ -115,7 +117,7 @@ actor SealedTransport: HarnessTransport {
 
     /// The error a request that could not be carried fails with, so the rest
     /// of the app meets only harness errors.
-    static func harnessError(for error: Error) -> Error {
+    static func harnessError(for error: Error, awaitingResponse: Bool) -> Error {
         switch error {
         case is CancellationError:
             return CancellationError()
@@ -124,7 +126,12 @@ actor SealedTransport: HarnessTransport {
         case let error as TinfoilError:
             switch error {
             case .networkError(let details): return HarnessError(HarnessErrorBody.unreachable, urlErrorCode: details.urlError?.code)
-            case .attestationError: return HarnessError(HarnessErrorBody.unverified)
+            case .attestationError(let details):
+                // EHBP authentication can fail after the harness received the request.
+                if awaitingResponse && details.verificationError == nil {
+                    return HarnessError(HarnessErrorBody.unsealedAnswer)
+                }
+                return HarnessError(HarnessErrorBody.unverified)
             case .configurationError: return misconfigured
             }
         case is EHBPError:
@@ -165,9 +172,11 @@ actor SealedTransport: HarnessTransport {
                 group.addTask {
                     try await EnclaveHTTPClient(
                         enclave: enclave,
-                        repo: repo,
-                        transportMode: .ehbp,
-                        onVerificationResult: { verified.yield($0) }
+                        trust: .repo(repo),
+                        options: EnclaveOptions(
+                            transport: .ehbp(),
+                            onVerificationAttempt: { _, result in verified.yield(result) }
+                        )
                     )
                 }
                 group.addTask {

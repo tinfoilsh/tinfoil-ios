@@ -7,7 +7,7 @@ import Testing
 @Suite("Sealed transport errors")
 struct SealedTransportTests {
     private static func mapped(_ error: any Error) -> HarnessError? {
-        SealedTransport.harnessError(for: error) as? HarnessError
+        SealedTransport.harnessError(for: error, awaitingResponse: true) as? HarnessError
     }
 
     @Test(arguments: [
@@ -24,10 +24,17 @@ struct SealedTransportTests {
     }
 
     @Test func anEnclaveThatFailedVerificationSaysNothingWasSent() {
-        let error = Self.mapped(TinfoilError.attestation("quote: bad signature", layer: .quote))
+        let error = Self.mapped(VerificationReport.rejection("quote: bad signature", layer: .quote))
         #expect(error?.code == HarnessErrorCode.attestation)
         #expect(error?.action == .retry)
         #expect(error?.detail.message == "The chat service could not be verified, so nothing was sent.")
+    }
+
+    @Test func anAttestationFailureWithoutAReportOnlyRulesOutDeliveryBeforeSending() {
+        let failure = TinfoilError.attestation("channel binding failed")
+        let initial = SealedTransport.harnessError(for: failure, awaitingResponse: false) as? HarnessError
+        #expect(initial?.detail == HarnessErrorBody.unverified)
+        #expect(Self.mapped(failure)?.detail == HarnessErrorBody.unsealedAnswer)
     }
 
     @Test func aRequestTheSDKRefusesToSendStops() {
@@ -48,6 +55,6 @@ struct SealedTransportTests {
 
     @Test(arguments: [URLError(.cancelled), CancellationError()] as [any Error])
     func aCancelledRequestFailsAsCancelled(_ failure: any Error) {
-        #expect(SealedTransport.harnessError(for: failure) is CancellationError)
+        #expect(SealedTransport.harnessError(for: failure, awaitingResponse: true) is CancellationError)
     }
 }

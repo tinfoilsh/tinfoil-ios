@@ -17,7 +17,7 @@ struct VerificationBadgeTests {
         badge.follow(try #require(await results.next()), sessionOpen: true)
         #expect(badge.isVerified && badge.error == nil)
 
-        transport.report(.failure(.attestation("quote: invalid signature", layer: .quote)))
+        transport.report(.failure(VerificationReport.rejection("quote: invalid signature", layer: .quote)))
         badge.follow(try #require(await results.next()), sessionOpen: true)
         #expect(!badge.isVerified && !badge.isVerifying)
         #expect(badge.error == "The enclave's hardware evidence could not be authenticated.")
@@ -30,7 +30,7 @@ struct VerificationBadgeTests {
     }
 
     @Test func aFailureNamesWhatFailed() {
-        #expect(Badge.failure(.attestation("policy: measurement mismatch", layer: .policy)) == "The enclave does not meet the required security checks.")
+        #expect(Badge.failure(VerificationReport.rejection("policy: measurement mismatch", layer: .policy)) == "The enclave does not meet the required security checks.")
         #expect(Badge.failure(.attestation("unreadable verification payload")) == "The enclave could not be verified.")
         #expect(Badge.failure(.network("offline", urlError: URLError(.notConnectedToInternet))).hasPrefix("The enclave could not be reached"))
     }

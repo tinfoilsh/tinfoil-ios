@@ -152,7 +152,7 @@ struct VerifierView: View {
 
     // MARK: - Status Banner
 
-    private func statusBanner(for verification: Verification) -> some View {
+    private func statusBanner(for verification: VerifiedFacts) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Your data is encrypted end-to-end to a server running inside a secure hardware enclave.")
                 .font(.system(size: 15))
@@ -206,7 +206,7 @@ struct VerifierView: View {
 
     // MARK: - Verification Drawers
 
-    private func drawerList(for verification: Verification) -> some View {
+    private func drawerList(for verification: VerifiedFacts) -> some View {
         VStack(spacing: 0) {
             ForEach(VerificationSection.allCases) { section in
                 let isExpanded = expandedSections.contains(section)
@@ -361,7 +361,7 @@ struct VerifierView: View {
     }
 
     @ViewBuilder
-    private func sectionContent(for verification: Verification, section: VerificationSection) -> some View {
+    private func sectionContent(for verification: VerifiedFacts, section: VerificationSection) -> some View {
         switch section {
         case .encryption:
             EncryptionSectionCards(
@@ -429,16 +429,29 @@ private struct RuntimeSectionHeader: View {
 // MARK: - Section Cards
 
 private struct EncryptionSectionCards: View {
-    let verification: Verification
+    let verification: VerifiedFacts
     let status: VerifierStatus
     let isDarkMode: Bool
+
+    private var encryptionKey: String {
+        if #available(iOS 26, *), !verification.hpkePQPublicKey.isEmpty {
+            return verification.hpkePQPublicKey
+        }
+        return verification.hpkePublicKey
+    }
+
+    private var keyPreview: String {
+        let length = Constants.Harness.keyPreviewEndLength
+        guard encryptionKey.count > length + length else { return encryptionKey }
+        return "\(encryptionKey.prefix(length))…\(encryptionKey.suffix(length))"
+    }
 
     var body: some View {
         VStack(spacing: 16) {
             FingerprintCard(
                 icon: .key,
                 label: "Your unique encryption key",
-                value: verification.hpkePublicKey ?? "",
+                value: keyPreview,
                 successBadgeText: "Attested",
                 status: status,
                 isDarkMode: isDarkMode
@@ -462,7 +475,7 @@ private struct EncryptionSectionCards: View {
                     Text("Full HPKE Public Key")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(Color.verificationAccent(isDarkMode: isDarkMode))
-                    Text(verification.hpkePublicKey ?? "Not available")
+                    Text(encryptionKey.isEmpty ? "Not available" : encryptionKey)
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundColor(.primary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -474,7 +487,7 @@ private struct EncryptionSectionCards: View {
 }
 
 private struct CodeSectionCards: View {
-    let verification: Verification
+    let verification: VerifiedFacts
     let status: VerifierStatus
     let isDarkMode: Bool
 
@@ -555,7 +568,7 @@ private struct CodeSectionCards: View {
 }
 
 private struct RuntimeSectionCards: View {
-    let verification: Verification
+    let verification: VerifiedFacts
     let status: VerifierStatus
     let isDarkMode: Bool
 
@@ -604,7 +617,7 @@ private struct RuntimeSectionCards: View {
     }
 }
 
-private extension Verification {
+private extension VerifiedFacts {
     var isSEV: Bool {
         enclaveMeasurement?.type.lowercased().contains("sev") ?? false
     }
@@ -726,7 +739,7 @@ private extension Color {
 
 private struct MeasurementList: View {
     let title: String
-    let measurement: Verification.Measurement
+    let measurement: VerifiedFacts.Measurement
     let isDarkMode: Bool
 
     var body: some View {
