@@ -206,8 +206,8 @@ class ChatViewModel: ObservableObject {
         /// failed.
         mutating func follow(_ result: EnclaveVerificationResult, sessionOpen: Bool) {
             switch result {
-            case .success:
-                if sessionOpen { self = VerificationInfo(isVerified: true) }
+            case .success(let report):
+                if sessionOpen { self = VerificationInfo(isVerified: report.verifiedFacts != nil) }
             case .failure(let error):
                 self = VerificationInfo(error: Self.failure(error))
             }
@@ -221,7 +221,7 @@ class ChatViewModel: ObservableObject {
             case .configurationError:
                 return "The app could not set up the enclave's verification."
             case .attestationError(let details):
-                switch details.layer {
+                switch details.verificationError?.layer {
                 case .envelope?: return "The enclave's attestation could not be read."
                 case .provenance?: return "The enclave's published code could not be authenticated."
                 case .quote?: return "The enclave's hardware evidence could not be authenticated."
@@ -232,7 +232,7 @@ class ChatViewModel: ObservableObject {
         }
     }
     @Published var verification = VerificationInfo()
-    @Published var enclaveVerification: Verification? = nil
+    @Published var enclaveVerification: VerifiedFacts? = nil
     /// The latest verification of the session's enclave, or nil before the
     /// first.
     private var latestVerification: EnclaveVerificationResult?
@@ -2349,7 +2349,7 @@ class ChatViewModel: ObservableObject {
     private func showVerification(_ result: EnclaveVerificationResult, of account: HarnessAccount) {
         guard self.account === account else { return }
         latestVerification = result
-        if case .success(let verified) = result { enclaveVerification = verified }
+        enclaveVerification = (try? result.get())?.verifiedFacts
         verification.follow(result, sessionOpen: account.session != nil)
     }
 

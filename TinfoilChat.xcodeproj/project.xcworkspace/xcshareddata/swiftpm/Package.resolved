@@ -33,8 +33,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/tinfoilsh/encrypted-http-body-protocol.git",
       "state" : {
-        "revision" : "4a42bea81a80fae21afb9d80fdf0614e82d40f4f",
-        "version" : "0.4.2"
+        "revision" : "7e2f4f1b9a6fcff691954fcf3bc8dc1613e5b743",
+        "version" : "0.8.0"
       }
     },
     {
@@ -285,8 +285,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/tinfoilsh/tinfoil-passkey-kit",
       "state" : {
-        "revision" : "862545160f496d18d825ba7726fb3a041d5bbf01",
-        "version" : "0.2.2"
+        "revision" : "db3a2080ecde57d27666caf6f0fed33713982fb8",
+        "version" : "0.3.0"
       }
     },
     {
@@ -294,8 +294,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/tinfoilsh/tinfoil-swift",
       "state" : {
-        "revision" : "e49a0a4b22e3b500759e4997381ca031c894aeae",
-        "version" : "0.9.0-rc.4"
+        "revision" : "6f6977df89b7a570dbb1e0f0272ebea949cd64f3",
+        "version" : "0.9.0"
       }
     }
   ],
