@@ -776,7 +776,7 @@ enum Constants {
 
     /// The note on the welcome screen that opens the privacy explainer.
     enum WelcomePrivacy {
-        static let label = "Your chats are private"
+        static let label = "Your chats are end-to-end encrypted"
         static let horizontalPadding: CGFloat = 12
         static let verticalPadding: CGFloat = 6
         static let cornerRadius: CGFloat = 8
