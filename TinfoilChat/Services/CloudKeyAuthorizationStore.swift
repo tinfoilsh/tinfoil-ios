@@ -158,6 +158,19 @@ final class CloudKeyAuthorizationStore {
         }
     }
 
+    /// Whether the registry holds `key` as the account's key with `bundle`'s
+    /// passkey among its bundles. A registry that cannot be read holds none.
+    func holds(bundle: KeyBundleInput, ofKey key: String) async -> Bool {
+        guard let cek = try? EncryptionService.shared.getAlternativeKeyBytes(key) else { return false }
+        return await Self.holds(bundle: bundle, of: cek, registry: KeyRegistry.shared.pinnedToBoundAccount())
+    }
+
+    static func holds(bundle: KeyBundleInput, of cek: Data, registry: KeyRegistryCalls) async -> Bool {
+        guard let current = try? await registry.current(),
+              let keyId = current.keyId, keyId == (try? ContentKeyBundle.deriveKeyIdHex(cek: cek)) else { return false }
+        return current.bundles.values.contains { $0.credentialId == bundle.credentialId }
+    }
+
     /// Whether the registry holds `cek` as the account's key, as it may
     /// after a registration that failed only on the way back, or one sent
     /// again after such a failure.

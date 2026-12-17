@@ -229,6 +229,17 @@ struct PasskeyLocalWrapTests {
         try await CloudKeyAuthorizationStore.registerStartFresh(cek: cek, confirmedEtag: "confirmed", initialBundle: nil, registry: registry)
     }
 
+    @Test func aBundleCountsAsHeldOnlyWhereTheRegistryHoldsItsPasskeyForTheKey() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let withBundle = FakeRegistry(state: try registered(held: ceremonies.bundle(of: cek, credentialId: "AQ", under: thisIPhone)))
+        let withoutBundle = FakeRegistry(state: try registered())
+        let sent = KeyBundleInput(credentialId: "AQ", kekIv: "00", encryptedKeys: "11")
+
+        #expect(await CloudKeyAuthorizationStore.holds(bundle: sent, of: cek, registry: withBundle))
+        #expect(!(await CloudKeyAuthorizationStore.holds(bundle: sent, of: cek, registry: withoutBundle)))
+        #expect(!(await CloudKeyAuthorizationStore.holds(bundle: sent, of: Data(repeating: 42, count: 32), registry: withBundle)))
+    }
+
     @Test func aNewKeyTheRegistryRefusesSaysTheAccountHasAKey() async throws {
         let registry = FakeRegistry(state: try registered())
         registry.refusal = HarnessError(code: HarnessErrorCode.keyMismatch, message: "Another key", action: .retry)

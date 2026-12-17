@@ -36,6 +36,10 @@ enum GeneratedKeySetup {
     ///     this device, or nil where none answers.
     ///   - activate: Puts the key in place with the registry, returning why
     ///     it could not.
+    ///   - registryHolds: Whether the registry holds the key with the
+    ///     bundle's passkey among its bundles, as read once the key is in
+    ///     place: a start fresh finding the key already registered, as after
+    ///     a lost answer, sends no bundle.
     @MainActor
     static func run(
         key: String,
@@ -43,7 +47,8 @@ enum GeneratedKeySetup {
         confirmedEtag: String?,
         passkeyActive: Bool,
         bundleUnderThisDevicesPasskey: (String) async -> KeyBundleInput?,
-        activate: (String, CloudKeyActivationMode) async -> String?
+        activate: (String, CloudKeyActivationMode) async -> String?,
+        registryHolds: (String, KeyBundleInput) async -> Bool
     ) async -> GeneratedKeyOutcome {
         guard startFresh else {
             if let failure = await activate(key, .newKey) { return .failed(failure) }
@@ -53,6 +58,7 @@ enum GeneratedKeySetup {
         if let failure = await activate(key, .explicitStartFresh(confirmedEtag: confirmedEtag, initialBundle: bundle)) {
             return .failed(failure)
         }
-        return bundle == nil ? .showKey(key) : .keptByPasskey
+        guard let bundle, await registryHolds(key, bundle) else { return .showKey(key) }
+        return .keptByPasskey
     }
 }

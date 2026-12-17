@@ -787,7 +787,8 @@ struct CloudSyncOnboardingView: View {
                 activate: { key, activationMode in
                     await MainActor.run { generatedKeyMode = activationMode }
                     return await onSetupComplete?(key, activationMode) ?? nil
-                }
+                },
+                registryHolds: { await CloudKeyAuthorizationStore.shared.holds(bundle: $1, ofKey: $0) }
             )
             await MainActor.run {
                 isProcessing = false

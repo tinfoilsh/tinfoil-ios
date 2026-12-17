@@ -40,6 +40,12 @@ struct GeneratedKeySetupTests {
         #expect(outcome == .keptByPasskey)
     }
 
+    @Test func aStartFreshWhoseBundleTheRegistryDoesNotHoldIsShown() async {
+        let outcome = await run(startFresh: true, passkeyActive: true, bundle: bundle, registryHolds: false) { _, _ in nil }
+
+        #expect(outcome == .showKey(key))
+    }
+
     @Test func aStartFreshNoPasskeyOnThisIPhoneAnswersForIsShownOnceRegistered() async {
         var activated: [CloudKeyActivationMode] = []
 
@@ -64,7 +70,8 @@ struct GeneratedKeySetupTests {
                 asked += 1
                 return bundle
             },
-            activate: { _, _ in nil }
+            activate: { _, _ in nil },
+            registryHolds: { _, _ in true }
         )
 
         #expect(asked == 0)
@@ -112,6 +119,7 @@ struct GeneratedKeySetupTests {
         startFresh: Bool,
         passkeyActive: Bool,
         bundle: KeyBundleInput? = nil,
+        registryHolds: Bool = true,
         activate: (String, CloudKeyActivationMode) async -> String?
     ) async -> GeneratedKeyOutcome {
         await GeneratedKeySetup.run(
@@ -120,7 +128,8 @@ struct GeneratedKeySetupTests {
             confirmedEtag: "confirmed",
             passkeyActive: passkeyActive,
             bundleUnderThisDevicesPasskey: { _ in bundle },
-            activate: activate
+            activate: activate,
+            registryHolds: { _, _ in registryHolds }
         )
     }
 }
