@@ -67,8 +67,6 @@ struct KeyKeptOnceRegisteredTests {
         await #expect(throws: EncryptionError.self) { try await keys.initialize() }
     }
 
-    /// The app binds the account's keys again at each launch, which removes
-    /// replaced keys held without a key beside them.
     @Test func aHeldKeyTheRegistryHoldsDespiteARefusalStaysInUse() async throws {
         let (keys, _, cleanup) = try makeKeys()
         defer { cleanup() }
@@ -86,6 +84,8 @@ struct KeyKeptOnceRegisteredTests {
         #expect(registry.migrations.count == 1)
     }
 
+    /// The app binds the account's keys again at each launch, which removes
+    /// replaced keys held without a key beside them.
     @Test func aHeldKeyTheRegistryRefusedIsNotOfferedAgainAtTheNextLaunch() async throws {
         let (keys, _, cleanup) = try makeKeys()
         defer { cleanup() }
@@ -205,9 +205,16 @@ struct KeyKeptOnceRegisteredTests {
         return registry
     }
 
-    /// Offers the key `keys` holds to a registry that refuses it.
+    /// Offers the key `keys` holds to a registry that refuses it, which
+    /// must leave the key refused.
     private func refuseHeldKey(_ keys: EncryptionService) async {
-        _ = try? await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: refusingRegistry())
+        do {
+            try await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: refusingRegistry())
+            Issue.record("The registry's refusal of the held key was not reported")
+        } catch CloudKeyAuthorizationError.heldKeyRefused {
+        } catch {
+            Issue.record("The held key was not refused but failed with \(error)")
+        }
     }
 
     /// The keys are kept under a keychain service of their own, removed when
