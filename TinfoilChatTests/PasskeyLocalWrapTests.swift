@@ -138,7 +138,7 @@ struct PasskeyLocalWrapTests {
         let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
         let registry = FakeRegistry(state: try registered(etag: "registered-since"))
 
-        _ = await PasskeyKeyFlow.registerNewKeyWithPasskey(
+        let result = await PasskeyKeyFlow.registerNewKeyWithPasskey(
             user: user,
             createdVia: .startFresh,
             source: .existing(["AQ"]),
@@ -149,6 +149,13 @@ struct PasskeyLocalWrapTests {
 
         #expect(registry.registrations.map(\.ifMatch) == ["confirmed"])
         #expect(registry.reads == 0)
+        guard case .success(let newKey, _, _, _) = result else {
+            Issue.record("A start fresh this iPhone's passkey answers for should register the new key")
+            return
+        }
+        let sent = try #require(registry.registrations.first?.initialBundle)
+        #expect(sent.credentialId == "AQ")
+        #expect(try ceremonies.unwrap(sent, with: thisIPhone) == newKey)
     }
 
     @Test func aPasskeyStartFreshTheRegistryRefusesSaysTheKeyChanged() async throws {
@@ -301,6 +308,7 @@ private final class FakeRegistry: KeyRegistryCalls {
     struct Registration {
         let ifMatch: String
         let createdVia: KeyOrigin
+        let initialBundle: KeyBundleInput?
     }
 
     let state: KeyState
@@ -320,7 +328,7 @@ private final class FakeRegistry: KeyRegistryCalls {
 
     func register(key: String, ifMatch: String, createdVia: KeyOrigin, initialBundle: KeyBundleInput?) async throws -> String {
         if let refusal { throw refusal }
-        registrations.append(Registration(ifMatch: ifMatch, createdVia: createdVia))
+        registrations.append(Registration(ifMatch: ifMatch, createdVia: createdVia, initialBundle: initialBundle))
         return "registered"
     }
 
