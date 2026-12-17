@@ -213,16 +213,9 @@ struct KeyKeptOnceRegisteredTests {
     /// A refusal the Keychain cannot keep holds for as long as the app runs:
     /// the key is not used, and the refusal is tried again at the next.
     @Test func aRefusalTheKeychainCannotKeepHoldsForTheSession() async throws {
-        let name = "KeyKeptOnceRegisteredTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: name))
         let refusals = FailingRefusedKeys()
-        let keys = EncryptionService(keychainService: name, defaults: defaults, refusedKeys: refusals)
-        keys.bind(userId: "user-a")
-        defer {
-            keys.clearKey()
-            SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: name] as CFDictionary)
-            defaults.removePersistentDomain(forName: name)
-        }
+        let (keys, _, cleanup) = try makeKeys(refusals: refusals)
+        defer { cleanup() }
         let held = keys.generateKey()
         try await keys.setKey(held)
         refusals.failsWrites = true
@@ -237,16 +230,9 @@ struct KeyKeptOnceRegisteredTests {
     /// refusal cleared first: where that fails, the key is not stored, and
     /// the key stored before stays.
     @Test func aRefusalThatCannotBeClearedLeavesItsKeyUnstored() async throws {
-        let name = "KeyKeptOnceRegisteredTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: name))
         let refusals = FailingRefusedKeys()
-        let keys = EncryptionService(keychainService: name, defaults: defaults, refusedKeys: refusals)
-        keys.bind(userId: "user-a")
-        defer {
-            keys.clearKey()
-            SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: name] as CFDictionary)
-            defaults.removePersistentDomain(forName: name)
-        }
+        let (keys, _, cleanup) = try makeKeys(refusals: refusals)
+        defer { cleanup() }
         let refused = keys.generateKey()
         let other = keys.generateKey()
         try await keys.setKey(refused)
@@ -257,6 +243,39 @@ struct KeyKeptOnceRegisteredTests {
         await #expect(throws: EncryptionError.self) { try await keys.setKey(refused) }
 
         #expect(try keys.getAllKeys().primary == other)
+    }
+
+    /// A refusal recorded only for this session, as where the Keychain
+    /// cannot keep it, holds though the Keychain keeps an older key's.
+    @Test func aRefusalForTheSessionHoldsBesideAnOlderOneTheKeychainKeeps() async throws {
+        let refusals = FailingRefusedKeys()
+        let (keys, _, cleanup) = try makeKeys(refusals: refusals)
+        defer { cleanup() }
+        let older = keys.generateKey()
+        let held = keys.generateKey()
+        try await keys.setKey(older)
+        #expect(keys.markRefused(older))
+        try await keys.setKey(held)
+        refusals.failsWrites = true
+
+        #expect(keys.markRefused(held))
+
+        #expect(keys.getKey() == nil)
+    }
+
+    /// A refusal that cannot be read may be the stored key's: the key is
+    /// not used, nor another stored in its place, until it can be read.
+    @Test func aRefusalThatCannotBeReadKeepsTheKeyFromUse() async throws {
+        let refusals = FailingRefusedKeys()
+        let (keys, _, cleanup) = try makeKeys(refusals: refusals)
+        defer { cleanup() }
+        let held = keys.generateKey()
+        try await keys.setKey(held)
+        refusals.failsReads = true
+
+        #expect(keys.getKey() == nil)
+        await #expect(throws: KeychainError.self) { try await keys.setKey(keys.generateKey()) }
+        #expect(try keys.getAllKeys().primary == held)
     }
 
     /// A registry for an account with older chats that refuses every key,
@@ -280,11 +299,11 @@ struct KeyKeptOnceRegisteredTests {
     }
 
     /// The keys are kept under a keychain service of their own, removed when
-    /// the test ends.
-    private func makeKeys() throws -> (EncryptionService, String, () -> Void) {
+    /// the test ends, and their refusal in `refusals` where one is given.
+    private func makeKeys(refusals: RefusedKeyStore? = nil) throws -> (EncryptionService, String, () -> Void) {
         let name = "KeyKeptOnceRegisteredTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
-        let keys = EncryptionService(keychainService: name, defaults: defaults)
+        let keys = EncryptionService(keychainService: name, defaults: defaults, refusedKeys: refusals)
         keys.bind(userId: "user-a")
         return (keys, name, {
             keys.clearKey()
@@ -306,13 +325,16 @@ struct KeyKeptOnceRegisteredTests {
     }
 }
 
-/// Refusals kept in memory, whose writes fail once `failsWrites` is set.
+/// Refusals kept in memory, whose reads or writes fail once `failsReads` or
+/// `failsWrites` is set.
 private final class FailingRefusedKeys: RefusedKeyStore {
     private var kept: [String: String] = [:]
+    var failsReads = false
     var failsWrites = false
 
-    func load(account: String) -> String? {
-        kept[account]
+    func load(account: String) throws -> String? {
+        if failsReads { throw KeychainError.failed(errSecIO) }
+        return kept[account]
     }
 
     func save(_ keyId: String?, account: String) throws {

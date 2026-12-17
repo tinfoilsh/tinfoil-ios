@@ -227,8 +227,8 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     /// Check if an encryption key exists in the keychain
     /// Returns true if key exists OR if we previously set up a key (to handle temporary keychain failures)
     func hasEncryptionKey() -> Bool {
-        if let stored = try? loadKeyFromKeychain() {
-            return !isRefused(stored)
+        if let stored = try? loadKeyFromKeychain(), let refused = try? refused(stored) {
+            return !refused
         }
         return defaults.bool(forKey: boundNames.setUp)
     }
@@ -339,10 +339,24 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         return true
     }
 
-    /// Whether the registry refused `key` as the stored key.
+    /// Whether the registry refused `key` as the stored key. A refusal that
+    /// cannot be read counts as one, so a refused key is never taken for the
+    /// current key.
     func isRefused(_ key: String) -> Bool {
-        guard let refused = loadRefusedKeyId() ?? sessionRefusedKeyId else { return false }
-        return keyId(of: key) == refused
+        do {
+            return try refused(key)
+        } catch {
+            Self.logger.error("Failed to read the refused encryption key: \(error, privacy: .public)")
+            return true
+        }
+    }
+
+    /// Whether the registry refused `key`, as this session or the Keychain
+    /// records; throws where the Keychain's record cannot be read.
+    private func refused(_ key: String) throws -> Bool {
+        guard let id = keyId(of: key) else { return false }
+        if id == sessionRefusedKeyId { return true }
+        return try loadRefusedKeyId() == id
     }
 
     private func keyId(of key: String) -> String? {
@@ -441,7 +455,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         // A refused key stored again is one the registry took since. Another
         // key leaves the refusal, which a refused key put back keeps. The
         // refusal goes first, so a failure leaves the key unstored.
-        if isRefused(key) {
+        if try refused(key) {
             try saveRefusedKeyId(nil)
             sessionRefusedKeyId = nil
         }
@@ -612,9 +626,9 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         return stored.key
     }
 
-    /// The id of the stored key the registry refused, if any and readable.
-    private func loadRefusedKeyId() -> String? {
-        refusedKeys.load(account: boundNames.refused)
+    /// The id of the stored key the registry refused, if any.
+    private func loadRefusedKeyId() throws -> String? {
+        try refusedKeys.load(account: boundNames.refused)
     }
 
     /// Records `keyId` as the refused key's, or none for nil.
@@ -665,8 +679,9 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
 /// Keeps the id of the stored key the registry refused, by the name of the
 /// slot it is kept under.
 protocol RefusedKeyStore {
-    /// The id kept under `account`, if any and readable.
-    func load(account: String) -> String?
+    /// The id kept under `account`, if any; throws where what is kept there
+    /// cannot be read.
+    func load(account: String) throws -> String?
     /// Keeps `keyId` under `account`, or removes what is kept for nil.
     func save(_ keyId: String?, account: String) throws
 }
@@ -684,13 +699,16 @@ struct KeychainRefusedKeyStore: RefusedKeyStore {
         ]
     }
 
-    func load(account: String) -> String? {
+    func load(account: String) throws -> String? {
         var query = query(account: account)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data else { throw KeychainError(status: status) }
+        guard let keyId = String(data: data, encoding: .utf8) else { throw KeychainError(status: errSecDecode) }
+        return keyId
     }
 
     func save(_ keyId: String?, account: String) throws {
