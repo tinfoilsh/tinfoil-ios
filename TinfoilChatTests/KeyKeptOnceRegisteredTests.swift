@@ -210,6 +210,29 @@ struct KeyKeptOnceRegisteredTests {
         #expect(keys.getKey() == entered)
     }
 
+    /// A refusal the Keychain cannot keep holds for as long as the app runs:
+    /// the key is not used, and the refusal is tried again at the next.
+    @Test func aRefusalTheKeychainCannotKeepHoldsForTheSession() async throws {
+        let name = "KeyKeptOnceRegisteredTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        let refusals = FailingRefusedKeys()
+        let keys = EncryptionService(keychainService: name, defaults: defaults, refusedKeys: refusals)
+        keys.bind(userId: "user-a")
+        defer {
+            keys.clearKey()
+            SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: name] as CFDictionary)
+            defaults.removePersistentDomain(forName: name)
+        }
+        let held = keys.generateKey()
+        try await keys.setKey(held)
+        refusals.failsWrites = true
+
+        #expect(keys.markRefused(held))
+        #expect(keys.getKey() == nil)
+        keys.bind(userId: "user-a")
+        #expect(keys.getKey() == held)
+    }
+
     /// A refused key stored again, as once the registry takes it, has its
     /// refusal cleared first: where that fails, the key is not stored, and
     /// the key stored before stays.
