@@ -55,11 +55,12 @@ final class CloudKeyAuthorizationStore {
             throw error
         }
 
+        // The registry holds the key now, so it stays in use even where the
+        // Keychain refuses it.
         do {
             try keys.persistCurrentKeyState()
         } catch {
-            keys.discardStagedKeyState()
-            throw CloudKeyAuthorizationError.authorizationUnavailable
+            logger.error("Failed to store the entered key: \(error, privacy: .public)")
         }
     }
 

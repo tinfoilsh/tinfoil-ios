@@ -197,6 +197,19 @@ struct KeyKeptOnceRegisteredTests {
         #expect(keys.getKey() == nil)
     }
 
+    @Test func anEnteredKeyTheRegistryHoldsStaysInUseWhereTheKeychainRefusesIt() async throws {
+        let name = "KeyKeptOnceRegisteredTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        // Bound to no account, the Keychain refuses to store a key.
+        let keys = EncryptionService(keychainService: name, defaults: defaults)
+        let entered = keys.generateKey()
+
+        try await CloudKeyAuthorizationStore.applyEnteredKey(entered, keys: keys, registry: FakeRegistry(state: olderChats))
+
+        #expect(keys.getKey() == entered)
+    }
+
     /// A registry for an account with older chats that refuses every key,
     /// as one that opens none of them.
     private func refusingRegistry() -> FakeRegistry {
