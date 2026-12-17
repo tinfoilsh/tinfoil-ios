@@ -650,7 +650,15 @@ enum PasskeyKeyFlow {
             // never sent again with other bytes: the one stored is done where
             // this device's passkey opens it to this key, and else broken.
             guard let asserted else { return .failure(.bundleBroken) }
-            guard let now = try? await registry.current(), now.keyId == keyIdHex,
+            let now: KeyState
+            do {
+                now = try await registry.current()
+            } catch let err as HarnessError {
+                return .failure(failureFromRegistryError(err), message: err.localizedDescription)
+            } catch {
+                return .failure(.enclaveUnavailable, message: error.localizedDescription)
+            }
+            guard now.keyId == keyIdHex,
                   let stored = now.bundles.values.first(where: { $0.credentialId == asserted.credentialId }),
                   opens(stored, keyIdHex: keyIdHex, with: asserted, ceremonies: ceremonies)
             else { return .failure(.bundleBroken) }

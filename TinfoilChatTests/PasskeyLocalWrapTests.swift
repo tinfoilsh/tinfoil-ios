@@ -256,8 +256,14 @@ struct PasskeyLocalWrapTests {
         let done = await addBundle(source: .existing(["AQ"]), registered: try registered(), ceremonies: ceremonies, registry: opening)
         let notDone = await addBundle(source: .existing(["AQ"]), registered: try registered(), ceremonies: ceremonies, registry: broken)
 
+        let unreachable = FakeRegistry(state: try registered())
+        unreachable.addRefusal = exists
+        unreachable.readFailure = URLError(.notConnectedToInternet)
+        let unknown = await addBundle(source: .existing(["AQ"]), registered: try registered(), ceremonies: ceremonies, registry: unreachable)
+
         #expect(done.succeeded)
         #expect(notDone.failure == .bundleBroken)
+        #expect(unknown.failure == .enclaveUnavailable)
         #expect(opening.log == ["add"])
         #expect(broken.log == ["add"])
     }
@@ -683,6 +689,7 @@ final class FakeRegistry: KeyRegistryCalls {
     /// The registry's bundle calls in the order they came.
     private(set) var log: [String] = []
     var addRefusal: Error?
+    var readFailure: Error?
     /// What the registry holds once an added bundle reaches it.
     var stateAfterAdding: KeyState?
 
@@ -692,6 +699,7 @@ final class FakeRegistry: KeyRegistryCalls {
 
     func current() async throws -> KeyState {
         reads += 1
+        if let readFailure { throw readFailure }
         return state
     }
 
