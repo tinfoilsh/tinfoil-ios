@@ -597,12 +597,11 @@ private final class FakeCeremonies: PasskeyCeremonies {
         switch creation {
         case .made(let attachment):
             let wrapped = try manager.wrapKeyWithPRFResult(keyMaterial: key, credentialId: Self.madeId, prfResult: Self.madeOutput)
-            let removalSecret = try deriveRemovalSecret(profile: TinfoilPasskeyProfile.current, prfOutput: Self.madeOutput.output, wrapped: wrapped)
             return CreatedWrappedKey(
                 credentialId: Self.madeId,
                 wrappedKey: wrapped,
                 authenticatorAttachment: attachment,
-                removalVerifierHex: try removalVerifierHex(removalSecret: removalSecret)
+                removalVerifierHex: try removal(of: wrapped, with: Self.madeOutput).verifierHex
             )
         case .alreadyRegistered:
             throw PasskeyError.alreadyRegistered
@@ -631,13 +630,12 @@ private final class FakeCeremonies: PasskeyCeremonies {
         )
         for wrapped in wrappedKeys where wrapped.credentialId == evaluated.credentialId {
             guard let key = try? unwrapKeyWithPRFResult(wrappedKey: wrapped, prfResult: evaluated.prfResult) else { continue }
-            let secret = try deriveRemovalSecret(profile: TinfoilPasskeyProfile.current, prfOutput: evaluated.prfResult.output, wrapped: wrapped)
             return RecoveredKey(
                 credentialId: evaluated.credentialId,
                 key: key,
                 wrappedKey: wrapped,
                 authenticatorAttachment: evaluated.authenticatorAttachment,
-                removalVerifierHex: try removalVerifierHex(removalSecret: secret)
+                removalVerifierHex: try removal(of: wrapped, with: evaluated.prfResult).verifierHex
             )
         }
         throw PasskeyError.userCancelled
@@ -666,22 +664,25 @@ private final class FakeCeremonies: PasskeyCeremonies {
 
     /// The removal secret `output` gives `bundle`, and its verifier.
     func removal(of bundle: KeyState.Bundle, with output: PRFResult) throws -> (secretHex: String, verifierHex: String) {
-        let wrapped = TinfoilWrappedKeyAdapter.wrappedKey(.init(
-            credentialId: bundle.credentialId,
-            kekIvHex: bundle.kekIv,
-            wrappedKeyHex: bundle.encryptedKeys
-        ))
+        try removal(of: wrappedKey(credentialId: bundle.credentialId, kekIv: bundle.kekIv, encryptedKeys: bundle.encryptedKeys), with: output)
+    }
+
+    func unwrap(_ bundle: KeyBundleInput, with output: PRFResult) throws -> Data {
+        try unwrapKeyWithPRFResult(
+            wrappedKey: wrappedKey(credentialId: bundle.credentialId, kekIv: bundle.kekIv, encryptedKeys: bundle.encryptedKeys),
+            prfResult: output
+        )
+    }
+
+    /// The removal secret `output` gives `wrapped`, and its verifier, as the kit derives them.
+    private func removal(of wrapped: WrappedKey, with output: PRFResult) throws -> (secretHex: String, verifierHex: String) {
         let secret = try deriveRemovalSecret(profile: TinfoilPasskeyProfile.current, prfOutput: output.output, wrapped: wrapped)
         return (try removalSecretHex(removalSecret: secret), try removalVerifierHex(removalSecret: secret))
     }
 
-    func unwrap(_ bundle: KeyBundleInput, with output: PRFResult) throws -> Data {
-        let wrapped = TinfoilWrappedKeyAdapter.wrappedKey(.init(
-            credentialId: bundle.credentialId,
-            kekIvHex: bundle.kekIv,
-            wrappedKeyHex: bundle.encryptedKeys
-        ))
-        return try unwrapKeyWithPRFResult(wrappedKey: wrapped, prfResult: output)
+    /// The wrapped key a registry bundle's fields describe.
+    private func wrappedKey(credentialId: String, kekIv: String, encryptedKeys: String) -> WrappedKey {
+        TinfoilWrappedKeyAdapter.wrappedKey(.init(credentialId: credentialId, kekIvHex: kekIv, wrappedKeyHex: encryptedKeys))
     }
 }
 
