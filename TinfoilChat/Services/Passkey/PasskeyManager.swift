@@ -962,11 +962,14 @@ final class PasskeyManager: ObservableObject {
     /// as one on this device answers for it, or nil where none answers. No
     /// passkey is made for it.
     func bundleUnderThisDevicesPasskey(forKey key: String) async -> KeyBundleInput? {
-        guard let user = userInfo(),
+        guard canMutateAccountKey,
+              let user = userInfo(),
               let cek = try? EncryptionService.shared.getAlternativeKeyBytes(key),
               case .existing(let credentialIds) = passkeySource(registry: nil)
         else { return nil }
-        return await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, credentialIds: credentialIds)
+        let bundle = await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, credentialIds: credentialIds)
+        // A bundle made for an account or workspace left meanwhile is not used.
+        return canMutateAccountKey ? bundle : nil
     }
 
     // MARK: - Private Helpers
