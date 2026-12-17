@@ -447,10 +447,6 @@ extension ChatViewModel {
         }
     }
 
-    /// Stages `key` in memory so the registry's handshake runs against it
-    /// without writing it to the Keychain first, and keeps it only once
-    /// `register` has made it the registry's key, so a new key is never
-    /// stranded locally while the registry keeps another.
     private func registerStagedKey(
         _ key: String,
         discardingHistory: Bool,
@@ -458,17 +454,13 @@ extension ChatViewModel {
         operationWorkspace: String?,
         register: () async throws -> Void
     ) async throws {
-        var remoteRegistrationCommitted = false
-        do {
-            try await EncryptionService.shared.setKey(key, persist: false)
-            try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)
-            try await register()
-            remoteRegistrationCommitted = true
-            try EncryptionService.shared.persistCurrentKeyState(discardingHistory: discardingHistory)
-        } catch {
-            if !remoteRegistrationCommitted { EncryptionService.shared.discardStagedKeyState() }
-            throw error
-        }
+        try await CloudKeyAuthorizationStore.registerStaged(
+            key,
+            discardingHistory: discardingHistory,
+            keys: EncryptionService.shared,
+            checkAccount: { try ensureCurrentAccount(operationUserId, workspace: operationWorkspace) },
+            register: register
+        )
     }
 
     func retryPasskeyRecovery() async -> Bool {

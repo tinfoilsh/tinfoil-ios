@@ -77,6 +77,37 @@ struct GeneratedKeySetupTests {
         #expect(outcome == .failed("refused"))
     }
 
+    @Test func aKeyTheRegistryHoldsStaysInUseWhereTheKeychainRefusesIt() async throws {
+        let (keys, cleanup) = try unboundKeys()
+        defer { cleanup() }
+        let generated = keys.generateKey()
+
+        try await CloudKeyAuthorizationStore.registerStaged(generated, discardingHistory: false, keys: keys, checkAccount: {}, register: {})
+
+        #expect(keys.getKey() == generated)
+    }
+
+    @Test func aKeyTheRegistryDidNotTakeIsDropped() async throws {
+        let (keys, cleanup) = try unboundKeys()
+        defer { cleanup() }
+
+        await #expect(throws: URLError.self) {
+            try await CloudKeyAuthorizationStore.registerStaged(
+                keys.generateKey(), discardingHistory: false, keys: keys, checkAccount: {}, register: { throw URLError(.networkConnectionLost) }
+            )
+        }
+
+        #expect(keys.getKey() == nil)
+    }
+
+    /// Keys bound to no account, which the Keychain therefore refuses to
+    /// store, kept under defaults of their own removed when the test ends.
+    private func unboundKeys() throws -> (EncryptionService, () -> Void) {
+        let name = "GeneratedKeySetupTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        return (EncryptionService(keychainService: name, defaults: defaults), { defaults.removePersistentDomain(forName: name) })
+    }
+
     private func run(
         startFresh: Bool,
         passkeyActive: Bool,

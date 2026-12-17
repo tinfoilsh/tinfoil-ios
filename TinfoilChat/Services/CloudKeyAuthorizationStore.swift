@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 typealias CloudKeySnapshot = (primary: String?, alternatives: [String])
 
@@ -25,6 +26,7 @@ enum CloudKeyAuthorizationError: LocalizedError {
 @MainActor
 final class CloudKeyAuthorizationStore {
     static let shared = CloudKeyAuthorizationStore()
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TinfoilChat", category: "Keys")
 
     private init() {}
 
@@ -162,6 +164,34 @@ final class CloudKeyAuthorizationStore {
     private static func holds(_ cek: Data, registry: KeyRegistryCalls) async -> Bool {
         guard let keyId = try? await registry.current().keyId else { return false }
         return keyId == (try? ContentKeyBundle.deriveKeyIdHex(cek: cek))
+    }
+
+    /// Stages `key` in memory so the registry's handshake runs against it
+    /// without writing it to the Keychain first, and keeps it only once
+    /// `register` has made it the registry's key, so a new key is never
+    /// stranded locally while the registry keeps another. Once the registry
+    /// holds it, the key stays in use even where the Keychain refuses it, as
+    /// it is then shown to be saved.
+    static func registerStaged(
+        _ key: String,
+        discardingHistory: Bool,
+        keys: EncryptionService,
+        checkAccount: () throws -> Void,
+        register: () async throws -> Void
+    ) async throws {
+        do {
+            try await keys.setKey(key, persist: false)
+            try checkAccount()
+            try await register()
+        } catch {
+            keys.discardStagedKeyState()
+            throw error
+        }
+        do {
+            try keys.persistCurrentKeyState(discardingHistory: discardingHistory)
+        } catch {
+            logger.error("Failed to store the registered key: \(error, privacy: .public)")
+        }
     }
 
     /// Makes the held key the account's where the registry has none, and
