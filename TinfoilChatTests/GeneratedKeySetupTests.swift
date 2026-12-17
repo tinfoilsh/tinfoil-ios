@@ -115,6 +115,8 @@ struct GeneratedKeySetupTests {
         return (EncryptionService(keychainService: name, defaults: defaults), { defaults.removePersistentDomain(forName: name) })
     }
 
+    /// Sets up `key`, checking that every step is given that key, and the
+    /// registry's check the bundle made for it.
     private func run(
         startFresh: Bool,
         passkeyActive: Bool,
@@ -127,9 +129,19 @@ struct GeneratedKeySetupTests {
             startFresh: startFresh,
             confirmedEtag: "confirmed",
             passkeyActive: passkeyActive,
-            bundleUnderThisDevicesPasskey: { _ in bundle },
-            activate: activate,
-            registryHolds: { _, _ in registryHolds }
+            bundleUnderThisDevicesPasskey: { wrapped in
+                #expect(wrapped == key)
+                return bundle
+            },
+            activate: { activated, mode in
+                #expect(activated == key)
+                return await activate(activated, mode)
+            },
+            registryHolds: { held, heldBundle in
+                #expect(held == key)
+                #expect(heldBundle == bundle)
+                return registryHolds
+            }
         )
     }
 }
