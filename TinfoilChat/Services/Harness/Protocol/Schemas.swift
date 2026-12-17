@@ -338,6 +338,8 @@ extension Components {
                 case attachmentsUnavailable = "ATTACHMENTS_UNAVAILABLE"
                 case badRequest = "BAD_REQUEST"
                 case browserTimeout = "BROWSER_TIMEOUT"
+                case bundleExists = "BUNDLE_EXISTS"
+                case bundleProofFailed = "BUNDLE_PROOF_FAILED"
                 case chatFlagged = "CHAT_FLAGGED"
                 case compactionFailed = "COMPACTION_FAILED"
                 case connectorLimit = "CONNECTOR_LIMIT"
@@ -8050,6 +8052,8 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/KeyBundleInput`.
         internal struct KeyBundleInput: Codable, Hashable, Sendable {
+            /// The passkey's credential id, canonical unpadded base64url of at most 1023 bytes.
+            ///
             /// - Remark: Generated from `#/components/schemas/KeyBundleInput/credential_id`.
             internal var credentialId: Swift.String
             /// The AES-GCM IV, hex.
@@ -8060,25 +8064,173 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/KeyBundleInput/encrypted_keys`.
             internal var encryptedKeys: Swift.String
+            /// - Remark: Generated from `#/components/schemas/KeyBundleInput/removal_verifier`.
+            internal var removalVerifier: Components.Schemas.RemovalVerifier?
+            /// - Remark: Generated from `#/components/schemas/KeyBundleInput/aaguid`.
+            internal var aaguid: Components.Schemas.Aaguid?
+            /// - Remark: Generated from `#/components/schemas/KeyBundleInput/authenticator_attachment`.
+            internal var authenticatorAttachment: Components.Schemas.AuthenticatorAttachment?
+            /// - Remark: Generated from `#/components/schemas/KeyBundleInput/transports`.
+            internal var transports: Components.Schemas.PasskeyTransports?
             /// Creates a new `KeyBundleInput`.
             ///
             /// - Parameters:
-            ///   - credentialId:
+            ///   - credentialId: The passkey's credential id, canonical unpadded base64url of at most 1023 bytes.
             ///   - kekIv: The AES-GCM IV, hex.
             ///   - encryptedKeys: The wrapped content key, hex.
+            ///   - removalVerifier:
+            ///   - aaguid:
+            ///   - authenticatorAttachment:
+            ///   - transports:
             internal init(
                 credentialId: Swift.String,
                 kekIv: Swift.String,
-                encryptedKeys: Swift.String
+                encryptedKeys: Swift.String,
+                removalVerifier: Components.Schemas.RemovalVerifier? = nil,
+                aaguid: Components.Schemas.Aaguid? = nil,
+                authenticatorAttachment: Components.Schemas.AuthenticatorAttachment? = nil,
+                transports: Components.Schemas.PasskeyTransports? = nil
             ) {
                 self.credentialId = credentialId
                 self.kekIv = kekIv
                 self.encryptedKeys = encryptedKeys
+                self.removalVerifier = removalVerifier
+                self.aaguid = aaguid
+                self.authenticatorAttachment = authenticatorAttachment
+                self.transports = transports
             }
             internal enum CodingKeys: String, CodingKey {
                 case credentialId = "credential_id"
                 case kekIv = "kek_iv"
                 case encryptedKeys = "encrypted_keys"
+                case removalVerifier = "removal_verifier"
+                case aaguid
+                case authenticatorAttachment = "authenticator_attachment"
+                case transports
+            }
+        }
+        /// The SHA-256 of the bundle's removal secret, 64 lowercase hex. Removing the bundle takes the secret it checks.
+        ///
+        /// - Remark: Generated from `#/components/schemas/RemovalVerifier`.
+        internal typealias RemovalVerifier = Swift.String
+        /// The AAGUID of the authenticator holding the passkey, a lowercase UUID, which names the password manager. Reported by the authenticator and unverified: for display only. One of zeros is kept as none.
+        ///
+        /// - Remark: Generated from `#/components/schemas/Aaguid`.
+        internal typealias Aaguid = Swift.String
+        /// How the passkey's authenticator was attached when it was created: platform, built into the device, or cross-platform, a security key or a phone used across devices. For display only. A client treats one it does not know as unknown.
+        ///
+        /// - Remark: Generated from `#/components/schemas/AuthenticatorAttachment`.
+        internal struct AuthenticatorAttachment: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AuthenticatorAttachment/value1`.
+            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                case platform = "platform"
+                case crossPlatform = "cross-platform"
+            }
+            /// - Remark: Generated from `#/components/schemas/AuthenticatorAttachment/value1`.
+            internal var value1: Components.Schemas.AuthenticatorAttachment.Value1Payload?
+            /// - Remark: Generated from `#/components/schemas/AuthenticatorAttachment/value2`.
+            internal var value2: Swift.String?
+            /// Creates a new `AuthenticatorAttachment`.
+            ///
+            /// - Parameters:
+            ///   - value1:
+            ///   - value2:
+            internal init(
+                value1: Components.Schemas.AuthenticatorAttachment.Value1Payload? = nil,
+                value2: Swift.String? = nil
+            ) {
+                self.value1 = value1
+                self.value2 = value2
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self.value1 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self.value2 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                    [
+                        self.value1,
+                        self.value2
+                    ],
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                    self.value1,
+                    self.value2
+                ])
+            }
+        }
+        /// The WebAuthn transports the passkey reported when it was created, distinct. Kept only with a new bundle, so a bundle sent again adds none. Clients tell a security key by transports that are not empty and include neither hybrid nor internal. A bundle sent with a name WebAuthn does not define is refused.
+        ///
+        /// - Remark: Generated from `#/components/schemas/PasskeyTransports`.
+        internal typealias PasskeyTransports = [Components.Schemas.AuthenticatorTransport]
+        /// A WebAuthn transport. A client treats one it does not know as unknown.
+        ///
+        /// - Remark: Generated from `#/components/schemas/AuthenticatorTransport`.
+        internal struct AuthenticatorTransport: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AuthenticatorTransport/value1`.
+            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                case usb = "usb"
+                case nfc = "nfc"
+                case ble = "ble"
+                case smartCard = "smart-card"
+                case hybrid = "hybrid"
+                case _internal = "internal"
+            }
+            /// - Remark: Generated from `#/components/schemas/AuthenticatorTransport/value1`.
+            internal var value1: Components.Schemas.AuthenticatorTransport.Value1Payload?
+            /// - Remark: Generated from `#/components/schemas/AuthenticatorTransport/value2`.
+            internal var value2: Swift.String?
+            /// Creates a new `AuthenticatorTransport`.
+            ///
+            /// - Parameters:
+            ///   - value1:
+            ///   - value2:
+            internal init(
+                value1: Components.Schemas.AuthenticatorTransport.Value1Payload? = nil,
+                value2: Swift.String? = nil
+            ) {
+                self.value1 = value1
+                self.value2 = value2
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self.value1 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self.value2 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                    [
+                        self.value1,
+                        self.value2
+                    ],
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                    self.value1,
+                    self.value2
+                ])
             }
         }
         /// - Remark: Generated from `#/components/schemas/KeyCurrent`.
@@ -8107,6 +8259,16 @@ extension Components {
                     internal var createdAt: Swift.String?
                     /// - Remark: Generated from `#/components/schemas/KeyCurrent/bundles/additionalProperties/updated_at`.
                     internal var updatedAt: Swift.String?
+                    /// The bundle has a removal verifier, so its passkey's holder can remove it. One without is removable only once a client that opens it sends its verifier.
+                    ///
+                    /// - Remark: Generated from `#/components/schemas/KeyCurrent/bundles/additionalProperties/has_removal_verifier`.
+                    internal var hasRemovalVerifier: Swift.Bool?
+                    /// - Remark: Generated from `#/components/schemas/KeyCurrent/bundles/additionalProperties/aaguid`.
+                    internal var aaguid: Components.Schemas.Aaguid?
+                    /// - Remark: Generated from `#/components/schemas/KeyCurrent/bundles/additionalProperties/authenticator_attachment`.
+                    internal var authenticatorAttachment: Components.Schemas.AuthenticatorAttachment?
+                    /// - Remark: Generated from `#/components/schemas/KeyCurrent/bundles/additionalProperties/transports`.
+                    internal var transports: Components.Schemas.PasskeyTransports?
                     /// Creates a new `AdditionalPropertiesPayload`.
                     ///
                     /// - Parameters:
@@ -8116,13 +8278,21 @@ extension Components {
                     ///   - bundleVersion:
                     ///   - createdAt:
                     ///   - updatedAt:
+                    ///   - hasRemovalVerifier: The bundle has a removal verifier, so its passkey's holder can remove it. One without is removable only once a client that opens it sends its verifier.
+                    ///   - aaguid:
+                    ///   - authenticatorAttachment:
+                    ///   - transports:
                     internal init(
                         credentialId: Swift.String,
                         kekIv: Swift.String,
                         encryptedKeys: Swift.String,
                         bundleVersion: Swift.Int? = nil,
                         createdAt: Swift.String? = nil,
-                        updatedAt: Swift.String? = nil
+                        updatedAt: Swift.String? = nil,
+                        hasRemovalVerifier: Swift.Bool? = nil,
+                        aaguid: Components.Schemas.Aaguid? = nil,
+                        authenticatorAttachment: Components.Schemas.AuthenticatorAttachment? = nil,
+                        transports: Components.Schemas.PasskeyTransports? = nil
                     ) {
                         self.credentialId = credentialId
                         self.kekIv = kekIv
@@ -8130,6 +8300,10 @@ extension Components {
                         self.bundleVersion = bundleVersion
                         self.createdAt = createdAt
                         self.updatedAt = updatedAt
+                        self.hasRemovalVerifier = hasRemovalVerifier
+                        self.aaguid = aaguid
+                        self.authenticatorAttachment = authenticatorAttachment
+                        self.transports = transports
                     }
                     internal enum CodingKeys: String, CodingKey {
                         case credentialId = "credential_id"
@@ -8138,6 +8312,10 @@ extension Components {
                         case bundleVersion = "bundle_version"
                         case createdAt = "created_at"
                         case updatedAt = "updated_at"
+                        case hasRemovalVerifier = "has_removal_verifier"
+                        case aaguid
+                        case authenticatorAttachment = "authenticator_attachment"
+                        case transports
                     }
                 }
                 /// A container of undocumented properties.
