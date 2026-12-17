@@ -546,6 +546,11 @@ final class PasskeyManager: ObservableObject {
             )
             return
         }
+        // A sheet already shown stays for the key it was shown for: a start
+        // fresh chosen there replaces only that key, and is refused if
+        // another device changed it since, rather than replacing a key the
+        // user never saw.
+        guard !showPasskeyRecoveryChoice else { return }
         PasskeyDiagnostics.step(
             "recoveryChoice: presenting sheet for keyId=\(PasskeyDiagnostics.keyIdPrefix(keyId))"
         )
