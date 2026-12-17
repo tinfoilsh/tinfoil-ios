@@ -339,6 +339,7 @@ extension Components {
                 case badRequest = "BAD_REQUEST"
                 case browserTimeout = "BROWSER_TIMEOUT"
                 case bundleExists = "BUNDLE_EXISTS"
+                case bundleNotFound = "BUNDLE_NOT_FOUND"
                 case bundleProofFailed = "BUNDLE_PROOF_FAILED"
                 case chatFlagged = "CHAT_FLAGGED"
                 case compactionFailed = "COMPACTION_FAILED"
