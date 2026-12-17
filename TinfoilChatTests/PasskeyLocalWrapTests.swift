@@ -1,0 +1,266 @@
+import Foundation
+import Testing
+import TinfoilPasskeyKit
+import UIKit
+@testable import TinfoilChat
+
+/// A key is wrapped only under a passkey on this iPhone, and a passkey whose
+/// bundle the registry holds never has one sent again.
+@MainActor
+@Suite("Wrapping a key only under this iPhone's passkey")
+struct PasskeyLocalWrapTests {
+    private let user = PasskeyUserInfo(userId: "user_1", userEmail: "ada@example.com", displayName: "Ada")
+    private let cek = Data((0..<32).map(UInt8.init))
+    private let thisIPhone = PRFResult(output: Data(repeating: 7, count: 32))
+    private let overQR = PRFResult(output: Data(repeating: 9, count: 32))
+
+    @Test func anExistingPasskeyIsAskedOfThisIPhoneAloneAndWrapsTheKey() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let registry = FakeRegistry(state: try registered())
+
+        let result = await addBundle(source: .existing(["AQ"]), ceremonies: ceremonies, registry: registry)
+
+        #expect(ceremonies.askedOnThisDeviceOnly == [true])
+        #expect(result.succeeded)
+        let added = try #require(registry.added.first)
+        #expect(added.credentialId == "AQ")
+        #expect(try ceremonies.unwrap(added, with: thisIPhone) == cek)
+    }
+
+    @Test func aPasskeyAnsweringFromAnotherDeviceWrapsNothing() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: overQR, attachment: .crossPlatform))
+        let registry = FakeRegistry(state: try registered())
+
+        let result = await addBundle(source: .existing(["AQ"]), ceremonies: ceremonies, registry: registry)
+
+        #expect(result.failure == .noPasskeyOnThisDevice)
+        #expect(registry.added.isEmpty)
+    }
+
+    @Test func noPasskeyOnThisIPhoneMakesNoneAndSendsNothing() async throws {
+        let ceremonies = try FakeCeremonies(answer: .nothingOnThisDevice)
+        let registry = FakeRegistry(state: try registered())
+
+        let result = await addBundle(source: .existing(["AQ"]), ceremonies: ceremonies, registry: registry)
+
+        #expect(result.failure == .noPasskeyOnThisDevice)
+        #expect(ceremonies.creations == 0)
+        #expect(registry.added.isEmpty)
+    }
+
+    @Test func aNewKeyWithNoPasskeyOnThisIPhoneIsNotRegistered() async throws {
+        let ceremonies = try FakeCeremonies(answer: .nothingOnThisDevice)
+        let registry = FakeRegistry(state: KeyState(keyId: nil, etag: nil, bundles: [:], createdVia: nil, createdAt: nil, hasData: false))
+
+        let result = await PasskeyKeyFlow.registerNewKeyWithPasskey(
+            user: user, source: .existing(["AQ"]), ceremonies: ceremonies, registry: registry
+        )
+
+        #expect(result.failure == .noPasskeyOnThisDeviceForNewKey)
+        #expect(registry.registrations.isEmpty)
+    }
+
+    @Test func aPasskeySavedOnAnotherDeviceIsNotUsed() async throws {
+        let ceremonies = try FakeCeremonies(answer: .creation(attachment: .crossPlatform))
+        let registry = FakeRegistry(state: KeyState(keyId: nil, etag: nil, bundles: [:], createdVia: nil, createdAt: nil, hasData: false))
+
+        let result = await PasskeyKeyFlow.registerNewKeyWithPasskey(user: user, source: .create, ceremonies: ceremonies, registry: registry)
+
+        #expect(result.failure == .passkeySavedElsewhere)
+        #expect(registry.registrations.isEmpty)
+    }
+
+    @Test func aPasskeyWhoseBundleTheRegistryHoldsIsNotSentAgain() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let registry = FakeRegistry(state: try registered(held: ceremonies.bundle(of: cek, credentialId: "AQ", under: thisIPhone)))
+
+        let result = await addBundle(source: .existing(["AQ"]), ceremonies: ceremonies, registry: registry)
+
+        #expect(result.succeeded)
+        #expect(registry.added.isEmpty)
+    }
+
+    @Test func aHeldBundleThisIPhonesPasskeyDoesNotOpenIsLeftAsItIs() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let registry = FakeRegistry(state: try registered(held: ceremonies.bundle(of: cek, credentialId: "AQ", under: overQR)))
+
+        let result = await addBundle(source: .existing(["AQ"]), ceremonies: ceremonies, registry: registry)
+
+        #expect(result.failure == .bundleBroken)
+        #expect(registry.added.isEmpty)
+    }
+
+    @Test func aHeldBundleOpeningToAnotherKeyIsLeftAsItIs() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let otherKey = Data(repeating: 42, count: 32)
+        let registry = FakeRegistry(state: try registered(held: ceremonies.bundle(of: otherKey, credentialId: "AQ", under: thisIPhone)))
+
+        let result = await addBundle(source: .existing(["AQ"]), ceremonies: ceremonies, registry: registry)
+
+        #expect(result.failure == .bundleBroken)
+        #expect(registry.added.isEmpty)
+    }
+
+    @Test func aPasskeyOnAnotherDeviceStillUnlocks() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: overQR, attachment: .crossPlatform))
+        let state = try registered(held: ceremonies.bundle(of: cek, credentialId: "AQ", under: overQR))
+
+        let result = await PasskeyKeyFlow.recoverFromRegistry(state: state, prefer: nil, immediatelyAvailable: false, ceremonies: ceremonies)
+
+        guard case .success(let recovered, _, _, _) = result else {
+            Issue.record("A passkey answering over the cross-device flow should unlock the key")
+            return
+        }
+        #expect(recovered == cek)
+    }
+
+    private func addBundle(
+        source: PasskeySource,
+        ceremonies: FakeCeremonies,
+        registry: FakeRegistry
+    ) async -> PasskeyFlowResult {
+        await PasskeyKeyFlow.addBundleForCurrentKey(
+            cek: cek,
+            keyIdHex: (try? ContentKeyBundle.deriveKeyIdHex(cek: cek)) ?? "",
+            user: user,
+            source: source,
+            registered: registry.state,
+            ceremonies: ceremonies,
+            registry: registry
+        )
+    }
+
+    /// The registry's state for `cek`, holding `held` if given.
+    private func registered(held: KeyState.Bundle? = nil, etag: String = "etag") throws -> KeyState {
+        KeyState(
+            keyId: try ContentKeyBundle.deriveKeyIdHex(cek: cek),
+            etag: etag,
+            bundles: held.map { [$0.credentialId: $0] } ?? [:],
+            createdVia: KeyOrigin.passkey.rawValue,
+            createdAt: nil,
+            hasData: true
+        )
+    }
+}
+
+private extension PasskeyFlowResult {
+    var succeeded: Bool {
+        if case .success = self { return true }
+        return false
+    }
+
+    var failure: PasskeyFlowFailure? {
+        if case .failure(let failure, _) = self { return failure }
+        return nil
+    }
+}
+
+/// Passkey ceremonies that answer as told, wrapping and unwrapping as the kit does.
+@MainActor
+private final class FakeCeremonies: PasskeyCeremonies {
+    enum Answer {
+        case assertion(credentialId: String, output: PRFResult, attachment: PasskeyAttachment)
+        case creation(attachment: PasskeyAttachment)
+        /// What Apple answers both when no passkey is on the device and when the user closes the prompt.
+        case nothingOnThisDevice
+    }
+
+    private let answer: Answer
+    private let manager: PasskeyKeyManager
+    private(set) var askedOnThisDeviceOnly: [Bool] = []
+    private(set) var creations = 0
+
+    init(answer: Answer) throws {
+        self.answer = answer
+        manager = try PasskeyKeyManager(
+            profile: TinfoilPasskeyProfile.current,
+            relyingPartyName: Constants.Passkey.rpName,
+            presentationAnchorProvider: AnchorProvider()
+        )
+    }
+
+    func createAndWrapKey(userId: String, userEmail: String, displayName: String, key: Data) async throws -> CreatedWrappedKey {
+        creations += 1
+        guard case .creation(let attachment) = answer else { throw PasskeyError.userCancelled }
+        let output = PRFResult(output: Data(repeating: 3, count: 32))
+        let wrapped = try manager.wrapKeyWithPRFResult(keyMaterial: key, credentialId: "Aw", prfResult: output)
+        return CreatedWrappedKey(credentialId: "Aw", wrappedKey: wrapped, authenticatorAttachment: attachment)
+    }
+
+    func evaluateCredential(
+        credentialIds: [String],
+        preferredCredentialId: String?,
+        immediatelyAvailable: Bool
+    ) async throws -> EvaluatedCredential {
+        askedOnThisDeviceOnly.append(immediatelyAvailable)
+        guard case .assertion(let credentialId, let output, let attachment) = answer else { throw PasskeyError.userCancelled }
+        return EvaluatedCredential(credentialId: credentialId, prfResult: output, authenticatorAttachment: attachment)
+    }
+
+    func wrapKeyWithPRFResult(key: Data, credentialId: String, prfResult: PRFResult) throws -> WrappedKey {
+        try manager.wrapKeyWithPRFResult(keyMaterial: key, credentialId: credentialId, prfResult: prfResult)
+    }
+
+    func unwrapKeyWithPRFResult(wrappedKey: WrappedKey, prfResult: PRFResult) throws -> Data {
+        try manager.unwrapKeyWithPRFResult(wrappedKey: wrappedKey, prfResult: prfResult)
+    }
+
+    /// The registry's bundle of `cek` for `credentialId`, wrapped with `output`.
+    func bundle(of cek: Data, credentialId: String, under output: PRFResult) throws -> KeyState.Bundle {
+        let fields = TinfoilWrappedKeyAdapter.enclaveFields(try wrapKeyWithPRFResult(key: cek, credentialId: credentialId, prfResult: output))
+        return KeyState.Bundle(
+            credentialId: credentialId,
+            kekIv: fields.kekIvHex,
+            encryptedKeys: fields.wrappedKeyHex,
+            bundleVersion: nil,
+            createdAt: nil,
+            updatedAt: nil
+        )
+    }
+
+    func unwrap(_ bundle: KeyBundleInput, with output: PRFResult) throws -> Data {
+        let wrapped = TinfoilWrappedKeyAdapter.wrappedKey(.init(
+            credentialId: bundle.credentialId,
+            kekIvHex: bundle.kekIv,
+            wrappedKeyHex: bundle.encryptedKeys
+        ))
+        return try unwrapKeyWithPRFResult(wrappedKey: wrapped, prfResult: output)
+    }
+}
+
+/// A key registry holding `state`, which records what is sent to it.
+@MainActor
+private final class FakeRegistry: KeyRegistryCalls {
+    struct Registration {
+        let ifMatch: String
+        let createdVia: KeyOrigin
+    }
+
+    let state: KeyState
+    private(set) var reads = 0
+    private(set) var registrations: [Registration] = []
+    private(set) var added: [KeyBundleInput] = []
+
+    init(state: KeyState) {
+        self.state = state
+    }
+
+    func current() async throws -> KeyState {
+        reads += 1
+        return state
+    }
+
+    func register(key: String, ifMatch: String, createdVia: KeyOrigin, initialBundle: KeyBundleInput?) async throws -> String {
+        registrations.append(Registration(ifMatch: ifMatch, createdVia: createdVia))
+        return "registered"
+    }
+
+    func addBundle(keyId: String, key: String, _ bundle: KeyBundleInput) async throws {
+        added.append(bundle)
+    }
+}
+
+@MainActor
+private final class AnchorProvider: PasskeyPresentationAnchorProviding {
+    let presentationAnchor = UIWindow(frame: .zero)
+}

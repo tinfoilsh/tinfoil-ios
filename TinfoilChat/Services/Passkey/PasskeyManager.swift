@@ -62,6 +62,18 @@ struct PasskeySetupFailurePresentation: Equatable, Sendable {
         case .unknownPasskeys:
             title = "Couldn't Check Your Passkeys"
             message = "Tinfoil checks which passkey your workspaces use before setting one up. Check your connection, open each of your workspaces once, and try again."
+        case .noPasskeyOnThisDevice:
+            title = "No Passkey on This iPhone"
+            message = "Tinfoil found no passkey for your account on this iPhone, so it didn't change anything. Your encryption key is safe: the passkeys and backup key that unlocked it before still do."
+        case .noPasskeyOnThisDeviceForNewKey:
+            title = "No Passkey on This iPhone"
+            message = "Tinfoil found no passkey for your account on this iPhone, so it didn't set up cloud sync with one. You can set up cloud sync with an encryption key instead."
+        case .passkeySavedElsewhere:
+            title = "Passkey Not Used"
+            message = "The new passkey was saved on another device, so Tinfoil didn't use it, and it won't be listed for your account. To use a passkey here, save it on this iPhone. Nothing else was changed."
+        case .bundleBroken:
+            title = "Passkey Backup Doesn't Open"
+            message = "The backup of your key saved for this iPhone's passkey doesn't open with it, so Tinfoil left it as it is. Your encryption key is safe: your other passkeys and your backup key still unlock it."
         case .noRemoteBundle, .noRemoteKey, .bundleDecryptFailed, .registerFailed, .remoteKeyExists, .keyIdMismatch:
             title = "Couldn't Enable Cloud Sync"
             message = "Passkey setup failed. Please try again."
@@ -899,7 +911,8 @@ final class PasskeyManager: ObservableObject {
                 cek: cek,
                 keyIdHex: keyIdHex,
                 user: user,
-                source: source
+                source: source,
+                registered: state
             )
             guard canMutateAccountKey else { return .failure(.userCancelled) }
             switch result {
