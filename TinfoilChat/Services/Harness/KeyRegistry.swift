@@ -11,6 +11,9 @@ struct KeyState: Equatable, Sendable {
         let bundleVersion: Int?
         let createdAt: String?
         let updatedAt: String?
+        /// The bundle has the verifier its removal is checked against. One
+        /// without gets it from a device that opens the bundle.
+        var hasRemovalVerifier = false
     }
 
     let keyId: String?
@@ -37,7 +40,8 @@ struct KeyState: Equatable, Sendable {
         bundles = (wire.bundles?.additionalProperties ?? [:]).mapValues {
             Bundle(
                 credentialId: $0.credentialId, kekIv: $0.kekIv, encryptedKeys: $0.encryptedKeys,
-                bundleVersion: $0.bundleVersion, createdAt: $0.createdAt, updatedAt: $0.updatedAt
+                bundleVersion: $0.bundleVersion, createdAt: $0.createdAt, updatedAt: $0.updatedAt,
+                hasRemovalVerifier: $0.hasRemovalVerifier ?? false
             )
         }
         createdVia = wire.createdVia.flatMap { $0.value1?.rawValue ?? $0.value2 }
@@ -76,6 +80,8 @@ private struct AddBundleRequest: Encodable {
     let credentialId: String
     let kekIv: String
     let encryptedKeys: String
+    let removalVerifier: String?
+    let authenticatorAttachment: Components.Schemas.AuthenticatorAttachment?
     let idempotencyKey: String
 
     enum CodingKeys: String, CodingKey {
@@ -84,6 +90,8 @@ private struct AddBundleRequest: Encodable {
         case credentialId = "credential_id"
         case kekIv = "kek_iv"
         case encryptedKeys = "encrypted_keys"
+        case removalVerifier = "removal_verifier"
+        case authenticatorAttachment = "authenticator_attachment"
         case idempotencyKey = "idempotency_key"
     }
 }
@@ -92,12 +100,14 @@ private struct RemoveBundleRequest: Encodable {
     let keyId: String
     let key: String
     let credentialId: String
+    let removalSecret: String
     let idempotencyKey: String
 
     enum CodingKeys: String, CodingKey {
         case keyId = "key_id"
         case key
         case credentialId = "credential_id"
+        case removalSecret = "removal_secret"
         case idempotencyKey = "idempotency_key"
     }
 }
@@ -186,13 +196,17 @@ final class KeyRegistry {
     func addBundle(keyId: String, key: String, _ bundle: KeyBundleInput) async throws {
         let _: RawJSON = try await post(.keysAddBundle, AddBundleRequest(
             keyId: keyId, key: key, credentialId: bundle.credentialId, kekIv: bundle.kekIv, encryptedKeys: bundle.encryptedKeys,
+            removalVerifier: bundle.removalVerifier, authenticatorAttachment: bundle.authenticatorAttachment,
             idempotencyKey: Self.idempotencyKey()
         ))
     }
 
-    func removeBundle(keyId: String, key: String, credentialId: String) async throws {
+    /// Removes `credentialId`'s bundle, proving the caller holds its passkey
+    /// with the bundle's removal secret, as lowercase hex.
+    func removeBundle(keyId: String, key: String, credentialId: String, removalSecret: String) async throws {
         let _: RawJSON = try await post(.keysRemoveBundle, RemoveBundleRequest(
-            keyId: keyId, key: key, credentialId: credentialId, idempotencyKey: Self.idempotencyKey()
+            keyId: keyId, key: key, credentialId: credentialId, removalSecret: removalSecret,
+            idempotencyKey: Self.idempotencyKey()
         ))
     }
 

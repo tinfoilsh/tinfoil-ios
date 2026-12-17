@@ -198,6 +198,10 @@ enum HarnessErrorCode {
     static let researchLimitReached = "RESEARCH_LIMIT_REACHED"
     static let keyRequired = "KEY_REQUIRED"
     static let keyMismatch = "KEY_MISMATCH"
+    /// The key holds another bundle for the passkey, which is never replaced.
+    static let bundleExists = "BUNDLE_EXISTS"
+    /// A removal did not prove it holds the bundle's passkey.
+    static let bundleProofFailed = "BUNDLE_PROOF_FAILED"
     static let unauthenticated = "UNAUTHENTICATED"
     static let badRequest = "BAD_REQUEST"
     static let threadNotFound = "THREAD_NOT_FOUND"

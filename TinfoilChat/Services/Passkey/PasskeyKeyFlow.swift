@@ -207,6 +207,7 @@ protocol PasskeyCeremonies: AnyObject {
         preferredCredentialId: String?,
         immediatelyAvailable: Bool
     ) async throws -> EvaluatedCredential
+    func recoverKey(wrappedKeys: [WrappedKey], preferredCredentialId: String?, immediatelyAvailable: Bool) async throws -> RecoveredKey
     func wrapKeyWithPRFResult(key: Data, credentialId: String, prfResult: PRFResult) throws -> WrappedKey
     func unwrapKeyWithPRFResult(wrappedKey: WrappedKey, prfResult: PRFResult) throws -> Data
 }
@@ -219,6 +220,7 @@ protocol KeyRegistryCalls: AnyObject {
     func current() async throws -> KeyState
     func register(key: String, ifMatch: String, createdVia: KeyOrigin, initialBundle: KeyBundleInput?) async throws -> String
     func addBundle(keyId: String, key: String, _ bundle: KeyBundleInput) async throws
+    func removeBundle(keyId: String, key: String, credentialId: String, removalSecret: String) async throws
     func migrateAll(keys: [String], target: String) async throws
 }
 
@@ -332,8 +334,6 @@ enum PasskeyKeyFlow {
             return .failure(.registerFailed, message: error.localizedDescription)
         }
 
-        let bundle = TinfoilWrappedKeyAdapter.bundleBody(created.wrappedKey)
-
         // `If-Match: *` is create-only: the registry refuses it whenever a
         // key is registered. A start fresh replaces the key the user
         // confirmed replacing, by its etag, and no other: a key another
@@ -345,7 +345,7 @@ enum PasskeyKeyFlow {
                 key: cek.base64EncodedString(),
                 ifMatch: ifMatch,
                 createdVia: createdVia,
-                initialBundle: KeyBundleInput(credentialId: bundle.credentialId, kekIv: bundle.kekIvHex, encryptedKeys: bundle.wrappedKeyHex)
+                initialBundle: bundleInput(created)
             )
         } catch let err as HarnessError {
             return .failure(failureFromRegistryError(err), message: err.localizedDescription)
@@ -366,10 +366,17 @@ enum PasskeyKeyFlow {
     /// End-to-end "returning user" unlock against the enclave. Wraps
     /// keyCurrent() + unlockWithPasskey() + the key_id binding check
     /// into a single call.
-    static func unlockFromServer(prefer: String? = nil, silent: Bool = false) async -> PasskeyFlowResult {
+    static func unlockFromServer(
+        prefer: String? = nil,
+        silent: Bool = false,
+        ceremonies: PasskeyCeremonies = PasskeyService.shared,
+        registry: KeyRegistryCalls? = nil
+    ) async -> PasskeyFlowResult {
+        // The workspace bound now, whose registry stays this flow's through the passkey prompt.
+        let registry = registry ?? KeyRegistry.shared.pinnedToBoundAccount()
         let state: KeyState
         do {
-            state = try await KeyRegistry.shared.current()
+            state = try await registry.current()
         } catch let err as HarnessError {
             PasskeyDiagnostics.failure("unlock: keyCurrent failed", detail: err.localizedDescription)
             return .failure(failureFromRegistryError(err), message: err.localizedDescription)
@@ -387,10 +394,11 @@ enum PasskeyKeyFlow {
         }
 
         let candidates = state.bundles.values.sorted { $0.credentialId < $1.credentialId }
-        let result = await unlockWithPasskey(
+        let (result, opened) = await unlockWithPasskey(
             candidates: candidates,
             prefer: prefer,
-            silent: silent
+            silent: silent,
+            ceremonies: ceremonies
         )
         guard case .success(let cek, let derivedKeyIdHex, let credentialId, _) = result else {
             if case .failure(let failure, let message) = result {
@@ -409,6 +417,9 @@ enum PasskeyKeyFlow {
             PasskeyDiagnostics.failure("unlock: key id mismatch \(mismatch)")
             return .failure(.keyIdMismatch, message: mismatch)
         }
+        if let opened, let bundle = state.bundles.values.first(where: { stores($0, opened.wrappedKey) }) {
+            await backfillVerifier(opened.removalVerifierHex, of: bundle, keyIdHex: derivedKeyIdHex, cek: cek, registry: registry)
+        }
         return .success(
             cek: cek,
             keyIdHex: derivedKeyIdHex,
@@ -424,8 +435,11 @@ enum PasskeyKeyFlow {
         state: KeyState,
         prefer: String?,
         immediatelyAvailable: Bool,
-        ceremonies: PasskeyCeremonies = PasskeyService.shared
+        ceremonies: PasskeyCeremonies = PasskeyService.shared,
+        registry: KeyRegistryCalls? = nil
     ) async -> PasskeyFlowResult {
+        // The workspace bound now, whose registry stays this flow's through the passkey prompt.
+        let registry = registry ?? KeyRegistry.shared.pinnedToBoundAccount()
         let candidates = PasskeyRecoveryCandidates(
             bundles: state.bundles.values.sorted { $0.credentialId < $1.credentialId },
             preferredCredentialId: prefer
@@ -480,6 +494,10 @@ enum PasskeyKeyFlow {
         guard let keyIdHex = validatedKeyId(cek: cek, enclaveKeyId: state.keyId) else {
             return .failure(.bundleDecryptFailed, message: "unwrapped key failed the key id check")
         }
+        if let bundle = state.bundles.values.first(where: { stores($0, candidate.wrappedKey) }),
+           let verifier = try? removalVerifier(of: candidate.wrappedKey, output: evaluated.prfResult) {
+            await backfillVerifier(verifier, of: bundle, keyIdHex: keyIdHex, cek: cek, registry: registry)
+        }
         return .success(
             cek: cek,
             keyIdHex: keyIdHex,
@@ -512,45 +530,45 @@ enum PasskeyKeyFlow {
     /// Recover the user's CEK by re-authenticating their passkey and
     /// unwrapping a candidate bundle. The caller supplies the bundles —
     /// typically from a fresh `keyCurrent()` probe.
+    /// Also gives back what the passkey opened, for the backfill of the
+    /// bundle's removal verifier.
     private static func unlockWithPasskey(
         candidates: [KeyState.Bundle],
-        prefer: String? = nil,
-        silent: Bool = false
-    ) async -> PasskeyFlowResult {
+        prefer: String?,
+        silent: Bool,
+        ceremonies: PasskeyCeremonies
+    ) async -> (PasskeyFlowResult, RecoveredKey?) {
         let candidateSet = TinfoilWrappedKeyAdapter.partition(
             candidates,
             preferredCredentialId: prefer
         )
         guard !candidateSet.current.isEmpty else {
-            return .failure(.noRemoteBundle)
+            return (.failure(.noRemoteBundle), nil)
         }
-        let credentialId: String
-        let cek: Data
+        let recovered: RecoveredKey
         do {
-            let recovered = try await PasskeyService.shared.recoverKey(
+            recovered = try await ceremonies.recoverKey(
                 wrappedKeys: candidateSet.current.map(\.wrappedKey),
                 preferredCredentialId: prefer,
                 immediatelyAvailable: silent
             )
-            credentialId = recovered.credentialId
-            cek = recovered.key
         } catch let err {
-            return .failure(failureFromPasskeyError(err), message: err.localizedDescription)
+            return (.failure(failureFromPasskeyError(err), message: err.localizedDescription), nil)
         }
 
         let keyIdHex: String
         do {
-            keyIdHex = try ContentKeyBundle.deriveKeyIdHex(cek: cek)
+            keyIdHex = try ContentKeyBundle.deriveKeyIdHex(cek: recovered.key)
         } catch {
-            return .failure(.bundleDecryptFailed, message: error.localizedDescription)
+            return (.failure(.bundleDecryptFailed, message: error.localizedDescription), nil)
         }
 
-        return .success(
-            cek: cek,
+        return (.success(
+            cek: recovered.key,
             keyIdHex: keyIdHex,
-            credentialId: credentialId,
+            credentialId: recovered.credentialId,
             createdVia: nil
-        )
+        ), recovered)
     }
 
     // MARK: - First-time backup: register the existing local CEK
@@ -603,29 +621,40 @@ enum PasskeyKeyFlow {
         // The workspace bound now, whose registry stays this flow's through the passkey prompt.
         let registry = registry ?? KeyRegistry.shared.pinnedToBoundAccount()
         let created: CreatedWrappedKey
+        var asserted: EvaluatedCredential?
         do {
             let passkey = try await localPasskey(for: cek, user: user, source: source, ceremonies: ceremonies)
-            if case .asserted(let evaluated) = passkey,
-               let held = registered.bundles.values.first(where: { $0.credentialId == evaluated.credentialId }) {
-                guard opens(held, keyIdHex: keyIdHex, with: evaluated, ceremonies: ceremonies) else {
-                    PasskeyDiagnostics.failure("addBundle: this device's passkey does not open its bundle")
-                    return .failure(.bundleBroken)
+            if case .asserted(let evaluated) = passkey {
+                asserted = evaluated
+                if let held = registered.bundles.values.first(where: { $0.credentialId == evaluated.credentialId }) {
+                    guard opens(held, keyIdHex: keyIdHex, with: evaluated, ceremonies: ceremonies) else {
+                        PasskeyDiagnostics.failure("addBundle: this device's passkey does not open its bundle")
+                        return .failure(.bundleBroken)
+                    }
+                    return await confirmHeld(cek: cek, keyIdHex: keyIdHex, credentialId: evaluated.credentialId, registry: registry)
                 }
-                return await confirmHeld(cek: cek, keyIdHex: keyIdHex, credentialId: evaluated.credentialId, registry: registry)
             }
             created = try wrapped(cek, under: passkey, ceremonies: ceremonies)
         } catch let err {
             return .failure(failureFromPasskeyError(err), message: err.localizedDescription)
         }
 
-        let bundle = TinfoilWrappedKeyAdapter.bundleBody(created.wrappedKey)
-
         do {
             try await registry.addBundle(
                 keyId: keyIdHex,
                 key: cek.base64EncodedString(),
-                KeyBundleInput(credentialId: bundle.credentialId, kekIv: bundle.kekIvHex, encryptedKeys: bundle.wrappedKeyHex)
+                bundleInput(created)
             )
+        } catch let err as HarnessError where err.code == HarnessErrorCode.bundleExists {
+            // Another request stored this passkey's bundle meanwhile. It is
+            // never sent again with other bytes: the one stored is done where
+            // this device's passkey opens it to this key, and else broken.
+            guard let asserted else { return .failure(.bundleBroken) }
+            guard let now = try? await registry.current(), now.keyId == keyIdHex,
+                  let stored = now.bundles.values.first(where: { $0.credentialId == asserted.credentialId }),
+                  opens(stored, keyIdHex: keyIdHex, with: asserted, ceremonies: ceremonies)
+            else { return .failure(.bundleBroken) }
+            return .success(cek: cek, keyIdHex: keyIdHex, credentialId: asserted.credentialId, createdVia: nil)
         } catch let err as HarnessError {
             return .failure(failureFromRegistryError(err), message: err.localizedDescription)
         } catch {
@@ -674,8 +703,7 @@ enum PasskeyKeyFlow {
         guard let passkey = try? await localPasskey(for: cek, user: user, source: source, ceremonies: ceremonies),
               let created = try? wrapped(cek, under: passkey, ceremonies: ceremonies)
         else { return nil }
-        let bundle = TinfoilWrappedKeyAdapter.bundleBody(created.wrappedKey)
-        return KeyBundleInput(credentialId: bundle.credentialId, kekIv: bundle.kekIvHex, encryptedKeys: bundle.wrappedKeyHex)
+        return bundleInput(created)
     }
 
     /// Revoke a passkey bundle from the current key. Caller still
@@ -683,12 +711,108 @@ enum PasskeyKeyFlow {
     /// other enrolled passkeys. Throws on enclave error so callers
     /// can react to the specific failure (network, auth, no such
     /// bundle, etc.) instead of a yes/no signal.
+    ///
+    /// Only the passkey's holder removes its bundle: the passkey, asked of
+    /// this device or of another nearby, since whoever holds it is the
+    /// proof, opens the bundle here, which gives the removal secret the
+    /// registry checks. A bundle without a verifier gets it first, as one
+    /// the passkey opened may. Throws `PasskeyBundleRemovalError.passkeyNeeded`
+    /// where the passkey that answered does not open the bundle.
     static func removeBundleFromCurrentKey(
         cek: Data,
         keyIdHex: String,
-        credentialId: String
+        bundle: KeyState.Bundle,
+        ceremonies: PasskeyCeremonies = PasskeyService.shared,
+        registry: KeyRegistryCalls? = nil
     ) async throws {
-        try await KeyRegistry.shared.pinnedToBoundAccount().removeBundle(keyId: keyIdHex, key: cek.base64EncodedString(), credentialId: credentialId)
+        let registry = registry ?? KeyRegistry.shared.pinnedToBoundAccount()
+        guard let wrappedKey = TinfoilWrappedKeyAdapter.partition([bundle], preferredCredentialId: nil).current.first?.wrappedKey else {
+            throw PasskeyBundleRemovalError.passkeyNeeded
+        }
+        let evaluated = try await ceremonies.evaluateCredential(
+            credentialIds: [bundle.credentialId],
+            preferredCredentialId: bundle.credentialId,
+            immediatelyAvailable: false
+        )
+        let removalSecret: Data
+        do {
+            guard evaluated.credentialId == bundle.credentialId else { throw PasskeyBundleRemovalError.passkeyNeeded }
+            removalSecret = try deriveRemovalSecret(
+                profile: TinfoilPasskeyProfile.current,
+                prfOutput: evaluated.prfResult.output,
+                wrapped: wrappedKey
+            )
+        } catch {
+            throw PasskeyBundleRemovalError.passkeyNeeded
+        }
+        let key = cek.base64EncodedString()
+        if !bundle.hasRemovalVerifier {
+            try await registry.addBundle(keyId: keyIdHex, key: key, KeyBundleInput(
+                credentialId: bundle.credentialId,
+                kekIv: bundle.kekIv,
+                encryptedKeys: bundle.encryptedKeys,
+                removalVerifier: try TinfoilPasskeyKit.removalVerifierHex(removalSecret: removalSecret)
+            ))
+        }
+        try await registry.removeBundle(
+            keyId: keyIdHex,
+            key: key,
+            credentialId: bundle.credentialId,
+            removalSecret: try removalSecretHex(removalSecret: removalSecret)
+        )
+    }
+
+    /// The registry's bundle of a key wrapped under a passkey on this
+    /// device, with the verifier its removal is checked against and how the
+    /// passkey's authenticator was attached.
+    private static func bundleInput(_ created: CreatedWrappedKey) -> KeyBundleInput {
+        let fields = TinfoilWrappedKeyAdapter.bundleBody(created.wrappedKey)
+        return KeyBundleInput(
+            credentialId: fields.credentialId,
+            kekIv: fields.kekIvHex,
+            encryptedKeys: fields.wrappedKeyHex,
+            removalVerifier: created.removalVerifierHex,
+            authenticatorAttachment: created.authenticatorAttachment.map { .init(value1: $0 == .platform ? .platform : .crossPlatform) }
+        )
+    }
+
+    /// Whether the registry stores `bundle` as `wrappedKey`, byte for byte.
+    private static func stores(_ bundle: KeyState.Bundle, _ wrappedKey: WrappedKey) -> Bool {
+        let fields = TinfoilWrappedKeyAdapter.enclaveFields(wrappedKey)
+        return bundle.credentialId == fields.credentialId && bundle.kekIv == fields.kekIvHex && bundle.encryptedKeys == fields.wrappedKeyHex
+    }
+
+    /// The verifier of `wrappedKey`'s removal secret with `output`, which opens it.
+    private static func removalVerifier(of wrappedKey: WrappedKey, output: PRFResult) throws -> String {
+        try TinfoilPasskeyKit.removalVerifierHex(removalSecret: deriveRemovalSecret(
+            profile: TinfoilPasskeyProfile.current,
+            prfOutput: output.output,
+            wrapped: wrappedKey
+        ))
+    }
+
+    /// Gives `bundle`, which this device just opened, the removal verifier it
+    /// lacks: sent with the bundle exactly as stored, the registry attaches
+    /// it and changes nothing else. A bundle that has one is left as it is,
+    /// and a refusal leaves the unlock as it was.
+    private static func backfillVerifier(
+        _ verifierHex: String,
+        of bundle: KeyState.Bundle,
+        keyIdHex: String,
+        cek: Data,
+        registry: KeyRegistryCalls
+    ) async {
+        guard !bundle.hasRemovalVerifier else { return }
+        do {
+            try await registry.addBundle(keyId: keyIdHex, key: cek.base64EncodedString(), KeyBundleInput(
+                credentialId: bundle.credentialId,
+                kekIv: bundle.kekIv,
+                encryptedKeys: bundle.encryptedKeys,
+                removalVerifier: verifierHex
+            ))
+        } catch {
+            PasskeyDiagnostics.warn("backfill: removal verifier not attached", detail: PasskeyDiagnostics.describe(error))
+        }
     }
 
     /// The passkey on this device `cek` is wrapped under: one made for it,
@@ -777,16 +901,11 @@ enum PasskeyKeyFlow {
                 credentialId: evaluated.credentialId,
                 prfResult: evaluated.prfResult
             )
-            let removalSecret = try deriveRemovalSecret(
-                profile: TinfoilPasskeyProfile.current,
-                prfOutput: evaluated.prfResult.output,
-                wrapped: wrappedKey
-            )
             return CreatedWrappedKey(
                 credentialId: evaluated.credentialId,
                 wrappedKey: wrappedKey,
                 authenticatorAttachment: evaluated.authenticatorAttachment,
-                removalVerifierHex: try TinfoilPasskeyKit.removalVerifierHex(removalSecret: removalSecret)
+                removalVerifierHex: try removalVerifier(of: wrappedKey, output: evaluated.prfResult)
             )
         }
     }

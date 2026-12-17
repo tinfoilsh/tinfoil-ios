@@ -414,6 +414,11 @@ struct PasskeyCompositionTests {
         #expect(PasskeyManager.passkeyBundleRemovalError(from: HarnessError(
             code: HarnessErrorCode.upstreamRefused, message: "unavailable", action: .retry, status: 503
         )) == .server)
+        #expect(PasskeyManager.passkeyBundleRemovalError(from: HarnessError(
+            code: HarnessErrorCode.bundleProofFailed, message: "no proof", action: .stop, status: 403
+        )) == .passkeyNeeded)
+        #expect(PasskeyManager.passkeyBundleRemovalError(from: PasskeyBundleRemovalError.passkeyNeeded) == .passkeyNeeded)
+        #expect(PasskeyManager.passkeyBundleRemovalError(from: PasskeyError.userCancelled) == .cancelled)
     }
 
     @Test func keyIdentifierMatchesTinfoilVector() throws {

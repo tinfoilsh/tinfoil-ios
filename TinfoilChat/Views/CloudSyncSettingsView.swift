@@ -49,6 +49,9 @@ struct CloudSyncSettingsView: View {
     /// The workspace whose key the inventory shown lists.
     @State private var inventoryWorkspace: String?
     @State private var removingPasskeyId: String? = nil
+    /// The bundle of another platform's passkey the user asked to remove,
+    /// before they are told that passkey is needed.
+    @State private var otherPlatformRemoval: String? = nil
     @State private var passkeyBundleError: String? = nil
 
     private var passkeyBundles: [KeyState.Bundle] {
@@ -436,6 +439,21 @@ struct CloudSyncSettingsView: View {
             }
         }
         .padding(.vertical, 4)
+        .alert(
+            "Remove With That Passkey",
+            isPresented: Binding(
+                get: { otherPlatformRemoval != nil },
+                set: { if !$0 { otherPlatformRemoval = nil } }
+            ),
+            presenting: otherPlatformRemoval
+        ) { credentialId in
+            Button("Continue") {
+                Task { await removeBundle(credentialId) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Only a device with this passkey can remove it. Next, use the passkey on the device that holds it, here or nearby through a QR code.")
+        }
     }
 
     private func passkeyBundleRow(
@@ -480,7 +498,11 @@ struct CloudSyncSettingsView: View {
             }
             Spacer()
             Button(action: {
-                Task { await removeBundle(bundle.credentialId) }
+                if isCurrentPlatform {
+                    Task { await removeBundle(bundle.credentialId) }
+                } else {
+                    otherPlatformRemoval = bundle.credentialId
+                }
             }) {
                 Text(isRemoving ? "Removing…" : "Remove")
                     .font(.caption)
@@ -534,6 +556,7 @@ struct CloudSyncSettingsView: View {
             passkeyInventoryState = result.inventory
             await refreshPasskeyBundles()
         } catch {
+            if error as? PasskeyBundleRemovalError == .cancelled { return }
             if let removalError = error as? PasskeyBundleRemovalError,
                removalError == .keyMismatch || removalError == .unverifiable {
                 passkeyInventoryState = passkeyInventoryState.preservingBundlesAsUnverified()
@@ -547,7 +570,7 @@ struct CloudSyncSettingsView: View {
         case .match where bundleCount == 1:
             return "You can remove this final cloud recovery bundle. Cloud sync remains available on this device, but passkey recovery is unavailable until you add another. This does not delete the passkey stored by the platform."
         case .match:
-            return "Remove revokes a platform's cloud recovery bundle. It does not delete the passkey stored by that platform."
+            return "Remove revokes a platform's cloud recovery bundle, and takes that platform's passkey. It does not delete the passkey stored by that platform."
         case .mismatch:
             return "Removal is disabled because this device does not have the current cloud encryption key. Recover the current key first."
         case .unverified:
@@ -579,6 +602,10 @@ struct CloudSyncSettingsView: View {
             return "Sign in again to manage registered passkeys."
         case .server:
             return "Couldn't remove the passkey because the server is unavailable. Please try again."
+        case .passkeyNeeded:
+            return "Only a device with this passkey can remove it."
+        case .cancelled:
+            return "The passkey wasn't removed."
         }
     }
 
