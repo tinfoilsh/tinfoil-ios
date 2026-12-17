@@ -80,7 +80,8 @@ final class PasskeyService {
         userId: String,
         userEmail: String,
         displayName: String,
-        key: Data
+        key: Data,
+        excludeCredentialIds: [String]
     ) async throws -> CreatedWrappedKey {
         do {
             try presentationAnchorProvider.requirePresentationAnchor()
@@ -91,7 +92,8 @@ final class PasskeyService {
                     name: userEmail,
                     displayName: displayName
                 ),
-                key: key
+                key: key,
+                excludeCredentialIds: excludeCredentialIds
             )
         } catch {
             throw Self.mapError(error)

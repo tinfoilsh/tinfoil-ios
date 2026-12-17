@@ -466,21 +466,26 @@ struct PasskeyCompositionTests {
 
     /// A passkey made for the user replaces the one they have, stranding
     /// every key wrapped under it: any workspace's key is wrapped under a
-    /// passkey the user has, once one is known.
+    /// passkey the user has, once one is known, and one is made only
+    /// excluding every one known, once every registry was read.
     @Test func aKeyIsWrappedUnderAPasskeyTheUserHasWheneverOneIsKnown() {
         #expect(PasskeySource.choose(
             localCredentialId: "AQ", requiredRegistries: [["Ag", "AQ"], nil],
             otherCredentialIds: ["Aw"], workspacesListed: false
         ) == .existing(["AQ", "Ag", "Aw"]))
         #expect(PasskeySource.choose(
-            localCredentialId: nil, requiredRegistries: [[], ["Ag"]],
-            otherCredentialIds: [], workspacesListed: true
+            localCredentialId: nil, requiredRegistries: [["Ag"]],
+            otherCredentialIds: [], workspacesListed: false
         ) == .existing(["Ag"]))
+        #expect(PasskeySource.choose(
+            localCredentialId: "AQ", requiredRegistries: [[], ["Ag"]],
+            otherCredentialIds: [], workspacesListed: true
+        ) == .existingOrNew(["AQ", "Ag"]))
         // A key of a workspace no longer listed, whose bundles stay.
         #expect(PasskeySource.choose(
             localCredentialId: nil, requiredRegistries: [[]],
             otherCredentialIds: ["Aw"], workspacesListed: true
-        ) == .existing(["Aw"]))
+        ) == .existingOrNew(["Aw"]))
     }
 
     @Test func aPasskeyIsMadeOnlyForAUserKnownToHaveNone() {

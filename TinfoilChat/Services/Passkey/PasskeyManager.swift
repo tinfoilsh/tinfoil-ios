@@ -958,16 +958,17 @@ final class PasskeyManager: ObservableObject {
         }
     }
 
-    /// `key`, made for a start fresh, wrapped under a passkey of the user's
-    /// as one on this device answers for it, or nil where none answers. No
-    /// passkey is made for it.
+    /// `key`, made for a start fresh, wrapped under a passkey on this device:
+    /// one of the user's as this device answers for it, or one made for it
+    /// where every registry was read, excluding every one known. Nil where
+    /// there is none.
     func bundleUnderThisDevicesPasskey(forKey key: String) async -> KeyBundleInput? {
         guard canMutateAccountKey,
               let user = userInfo(),
               let cek = try? EncryptionService.shared.getAlternativeKeyBytes(key),
-              case .existing(let credentialIds) = passkeySource(registry: nil)
+              let source = passkeySource(registry: nil)
         else { return nil }
-        let bundle = await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, credentialIds: credentialIds)
+        let bundle = await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, source: source)
         // A bundle made for an account or workspace left meanwhile is not used.
         return canMutateAccountKey ? bundle : nil
     }
