@@ -815,6 +815,17 @@ enum PasskeyKeyFlow {
     ) async {
         guard !bundle.hasRemovalVerifier else { return }
         do {
+            // Sent for a bundle the registry no longer holds, as one removed
+            // while the passkey prompt was open, add-bundle would store it
+            // again: the verifier goes only to the same bundle of the same
+            // key, still without one.
+            let current = try await registry.current()
+            guard current.keyId == keyIdHex,
+                  current.bundles.values.contains(where: {
+                      $0.credentialId == bundle.credentialId && $0.kekIv == bundle.kekIv
+                          && $0.encryptedKeys == bundle.encryptedKeys && !$0.hasRemovalVerifier
+                  })
+            else { return }
             try await registry.addBundle(keyId: keyIdHex, key: cek.base64EncodedString(), KeyBundleInput(
                 credentialId: bundle.credentialId,
                 kekIv: bundle.kekIv,

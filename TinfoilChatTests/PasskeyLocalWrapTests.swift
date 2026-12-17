@@ -187,6 +187,23 @@ struct PasskeyLocalWrapTests {
         #expect(withVerifier.added.isEmpty)
     }
 
+    /// A bundle removed while the passkey prompt was open, which the
+    /// registry would store again with the verifier, is left removed; the
+    /// unlock still succeeds with what it opened.
+    @Test func aBundleRemovedWhileThePromptWasOpenIsNotStoredAgain() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let lacking = try ceremonies.bundle(of: cek, credentialId: "AQ", under: thisIPhone)
+        let beforeThePrompt = try registered(held: lacking)
+        let removedMeanwhile = FakeRegistry(state: try registered())
+
+        let unlocked = await PasskeyKeyFlow.recoverFromRegistry(
+            state: beforeThePrompt, prefer: nil, immediatelyAvailable: false, ceremonies: ceremonies, registry: removedMeanwhile
+        )
+
+        #expect(unlocked.succeeded)
+        #expect(removedMeanwhile.added.isEmpty)
+    }
+
     @Test func aBundleIsRemovedWithTheSecretItsPasskeyGivesWhereverThePasskeyIs() async throws {
         let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: overQR, attachment: .crossPlatform))
         var bundle = try ceremonies.bundle(of: cek, credentialId: "AQ", under: overQR)
