@@ -73,10 +73,7 @@ struct KeyKeptOnceRegisteredTests {
         let held = keys.generateKey()
         try await keys.setKey(held)
         let registry = refusingRegistry()
-        registry.stateAfterRegistering = KeyState(
-            keyId: try ContentKeyBundle.deriveKeyIdHex(cek: keys.getAlternativeKeyBytes(held)),
-            etag: "since", bundles: [:], createdVia: KeyOrigin.recovery.rawValue, createdAt: nil, hasData: true
-        )
+        registry.stateAfterRegistering = try registered(held, by: keys)
 
         try await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: registry)
 
@@ -150,10 +147,7 @@ struct KeyKeptOnceRegisteredTests {
         defer { cleanup() }
         let entered = keys.generateKey()
         let registry = FakeRegistry(state: olderChats)
-        registry.stateAfterRegistering = KeyState(
-            keyId: try ContentKeyBundle.deriveKeyIdHex(cek: keys.getAlternativeKeyBytes(entered)),
-            etag: "since", bundles: [:], createdVia: KeyOrigin.recovery.rawValue, createdAt: nil, hasData: true
-        )
+        registry.stateAfterRegistering = try registered(entered, by: keys)
         registry.refusal = URLError(.networkConnectionLost)
 
         try await CloudKeyAuthorizationStore.applyEnteredKey(entered, keys: keys, registry: registry)
@@ -276,6 +270,14 @@ struct KeyKeptOnceRegisteredTests {
         #expect(keys.getKey() == nil)
         await #expect(throws: KeychainError.self) { try await keys.setKey(keys.generateKey()) }
         #expect(try keys.getAllKeys().primary == held)
+    }
+
+    /// The registry's state once it holds `key`, as `keys` derives its id.
+    private func registered(_ key: String, by keys: EncryptionService) throws -> KeyState {
+        KeyState(
+            keyId: try ContentKeyBundle.deriveKeyIdHex(cek: keys.getAlternativeKeyBytes(key)),
+            etag: "since", bundles: [:], createdVia: KeyOrigin.recovery.rawValue, createdAt: nil, hasData: true
+        )
     }
 
     /// A registry for an account with older chats that refuses every key,
