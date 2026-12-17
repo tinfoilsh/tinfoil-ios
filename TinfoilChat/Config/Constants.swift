@@ -1092,6 +1092,8 @@ enum Constants {
             static let passkeyEnclaveKeyId = "tinfoil-secret-passkey-enclave-key-id"
             static let passkeyEnclaveCredentialId = "tinfoil-secret-passkey-enclave-credential-id"
             static let passkeyRecoveryDismissedKeyId = "tinfoil-secret-passkey-recovery-dismissed-key-id"
+            /// The key this device last offered to add a passkey of its own for.
+            static let passkeyOfferedKeyId = "tinfoil-secret-passkey-offered-key-id"
             /// The passkeys each key is wrapped under, by the account whose
             /// key it is.
             static let knownPasskeyCredentialIdsPrefix = "tinfoil-secret-passkey-credential-ids-"

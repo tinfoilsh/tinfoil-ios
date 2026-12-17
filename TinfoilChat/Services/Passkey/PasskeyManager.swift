@@ -161,6 +161,8 @@ final class PasskeyManager: ObservableObject {
     /// having Windows Hello on another device).
     @Published var passkeyAddDeviceAvailable: Bool = false
     @Published var showPasskeyRecoveryChoice: Bool = false
+    /// The offer to add a passkey on this device is shown.
+    @Published var showAddPasskeyOffer: Bool = false
 
     // MARK: - Callbacks
 
@@ -254,6 +256,7 @@ final class PasskeyManager: ObservableObject {
         passkeyService.clearLocalCredential()
         UserDefaults.standard.removeObject(forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyEnclaveKeyId))
         UserDefaults.standard.removeObject(forKey: Constants.StorageKeys.Secret.passkeyEnclaveCredentialId)
+        UserDefaults.standard.removeObject(forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyOfferedKeyId))
     }
 
     /// Stops the passkey work of the workspace being left, a ceremony in
@@ -276,6 +279,7 @@ final class PasskeyManager: ObservableObject {
         passkeySetupAvailable = false
         passkeyAddDeviceAvailable = false
         showPasskeyRecoveryChoice = false
+        showAddPasskeyOffer = false
         pendingRecoveryKeyId = nil
         pendingRecoveryEtag = nil
         onRecoveryComplete = nil
@@ -287,6 +291,7 @@ final class PasskeyManager: ObservableObject {
     static func forgetWorkspace(_ workspace: String) {
         UserDefaults.standard.removeObject(forKey: ChatWorkspaceStore.scoped(Constants.StorageKeys.Secret.passkeyEnclaveKeyId, workspace: workspace))
         UserDefaults.standard.removeObject(forKey: ChatWorkspaceStore.scoped(Constants.StorageKeys.Secret.passkeyRecoveryDismissedKeyId, workspace: workspace))
+        UserDefaults.standard.removeObject(forKey: ChatWorkspaceStore.scoped(Constants.StorageKeys.Secret.passkeyOfferedKeyId, workspace: workspace))
     }
 
     func resumeAccountOperations() {
@@ -964,6 +969,20 @@ final class PasskeyManager: ObservableObject {
         }
     }
 
+    /// Offers, once per key, to add a passkey on this device where it holds
+    /// the account's key but none of its passkeys wraps it while another
+    /// device's does, as after unlocking with another device's passkey or the
+    /// backup key. Adding one runs as Settings' does, reusing a passkey on
+    /// this device before making one.
+    func offerPasskeyOnThisDeviceIfNeeded() async {
+        guard canMutateAccountKey else { return }
+        await refreshBundleState()
+        guard canMutateAccountKey, passkeyAddDeviceAvailable, let keyId = localKeyIdHex(),
+              AddPasskeyOffer.take(keyId: keyId, defaults: .standard, name: workspaceKey(Constants.StorageKeys.Secret.passkeyOfferedKeyId))
+        else { return }
+        showAddPasskeyOffer = true
+    }
+
     /// `key`, made for a start fresh, wrapped under a passkey on this device:
     /// one of the user's as this device answers for it, or one made for it
     /// where every registry was read, excluding every one known. Nil where
@@ -1399,5 +1418,17 @@ final class PasskeyManager: ObservableObject {
         } catch {
             // Non-fatal — try again on the next tick.
         }
+    }
+}
+
+/// The offer to add a passkey on this device, made once per key.
+enum AddPasskeyOffer {
+    /// Whether to offer one for the key `keyId`, recording that it was
+    /// offered under `name`: an offer declined is not made again for the
+    /// same key, which Settings still offers to add a passkey for.
+    static func take(keyId: String, defaults: UserDefaults, name: String) -> Bool {
+        guard defaults.string(forKey: name) != keyId else { return false }
+        defaults.set(keyId, forKey: name)
+        return true
     }
 }

@@ -590,6 +590,19 @@ struct PasskeyCompositionTests {
         #expect(KnownPasskeys.credentialIds(owner: "user-a~org_b", defaults: defaults) == nil)
     }
 
+    /// Declining the offer to add a passkey on this device keeps it from
+    /// coming back for the same key; a new key is offered again.
+    @Test func addingAPasskeyOnThisDeviceIsOfferedOncePerKey() throws {
+        let suiteName = "PasskeyCompositionTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        #expect(AddPasskeyOffer.take(keyId: "k1", defaults: defaults, name: "offered"))
+        #expect(!AddPasskeyOffer.take(keyId: "k1", defaults: defaults, name: "offered"))
+        #expect(AddPasskeyOffer.take(keyId: "k1", defaults: defaults, name: "offered~org_b"))
+        #expect(AddPasskeyOffer.take(keyId: "k2", defaults: defaults, name: "offered"))
+    }
+
     @Test func accountGenerationRejectsPasskeyCompletionFromPriorAccount() {
         var fence = AccountOperationFence()
         let passkeyOperation = fence.begin(userId: "user-a", workspace: nil)
