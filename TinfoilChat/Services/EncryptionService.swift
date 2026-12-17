@@ -85,9 +85,18 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         set { keychainLock.withLock { _sessionRefusedKeyId = newValue } }
     }
 
-    init(keychainService: String = EncryptionService.defaultKeychainService, defaults: UserDefaults = .standard) {
+    /// Where the refusal of a stored key is kept: in the Keychain, beside
+    /// the key, unless a test keeps it elsewhere.
+    private let refusedKeys: RefusedKeyStore
+
+    init(
+        keychainService: String = EncryptionService.defaultKeychainService,
+        defaults: UserDefaults = .standard,
+        refusedKeys: RefusedKeyStore? = nil
+    ) {
         self.keychainService = keychainService
         self.defaults = defaults
+        self.refusedKeys = refusedKeys ?? KeychainRefusedKeyStore(service: keychainService)
     }
 
     // MARK: - Account
@@ -391,13 +400,19 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     private func clear(_ slot: KeyNames) -> Bool {
         let keyStatus = deleteKeyFromKeychain(slot.key)
         let historyStatus = deleteKeyHistoryFromKeychain(slot.history)
-        let refusedStatus = SecItemDelete(itemQuery(account: slot.refused) as CFDictionary)
+        var refusalCleared = true
+        do {
+            try refusedKeys.save(nil, account: slot.refused)
+        } catch {
+            refusalCleared = false
+            Self.logger.error("Failed to remove the refused encryption key: \(error, privacy: .public)")
+        }
         defaults.removeObject(forKey: slot.setUp)
-        let failures = [keyStatus, historyStatus, refusedStatus].filter { $0 != errSecSuccess && $0 != errSecItemNotFound }
+        let failures = [keyStatus, historyStatus].filter { $0 != errSecSuccess && $0 != errSecItemNotFound }
         for status in failures {
             Self.logger.error("Failed to remove the encryption key from the keychain: \(status, privacy: .public)")
         }
-        return failures.isEmpty
+        return failures.isEmpty && refusalCleared
     }
     
     // MARK: - Helper Methods
@@ -599,35 +614,12 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
 
     /// The id of the stored key the registry refused, if any and readable.
     private func loadRefusedKeyId() -> String? {
-        var query = itemQuery(account: boundNames.refused)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        refusedKeys.load(account: boundNames.refused)
     }
 
     /// Records `keyId` as the refused key's, or none for nil.
     private func saveRefusedKeyId(_ keyId: String?) throws {
-        let query = itemQuery(account: boundNames.refused)
-        guard let keyId else {
-            let status = SecItemDelete(query as CFDictionary)
-            guard status == errSecSuccess || status == errSecItemNotFound else {
-                throw EncryptionError.keychainSaveFailed(status: status)
-            }
-            return
-        }
-        let attributes: [String: Any] = [
-            kSecValueData as String: Data(keyId.utf8),
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        ]
-        var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-        if status == errSecItemNotFound {
-            status = SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)
-        }
-        if status != errSecSuccess {
-            throw EncryptionError.keychainSaveFailed(status: status)
-        }
+        try refusedKeys.save(keyId, account: boundNames.refused)
     }
 
     /// The bound account's primary key, unless the registry refused it.
@@ -667,6 +659,60 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     
     private func deleteKeyFromKeychain(_ account: String) -> OSStatus {
         SecItemDelete(itemQuery(account: account) as CFDictionary)
+    }
+}
+
+/// Keeps the id of the stored key the registry refused, by the name of the
+/// slot it is kept under.
+protocol RefusedKeyStore {
+    /// The id kept under `account`, if any and readable.
+    func load(account: String) -> String?
+    /// Keeps `keyId` under `account`, or removes what is kept for nil.
+    func save(_ keyId: String?, account: String) throws
+}
+
+/// Keeps a refusal in the Keychain beside the key, which outlives the app
+/// as the key does.
+struct KeychainRefusedKeyStore: RefusedKeyStore {
+    let service: String
+
+    private func query(account: String) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+    }
+
+    func load(account: String) -> String? {
+        var query = query(account: account)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    func save(_ keyId: String?, account: String) throws {
+        let query = query(account: account)
+        guard let keyId else {
+            let status = SecItemDelete(query as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else {
+                throw EncryptionError.keychainSaveFailed(status: status)
+            }
+            return
+        }
+        let attributes: [String: Any] = [
+            kSecValueData as String: Data(keyId.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        ]
+        var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)
+        }
+        if status != errSecSuccess {
+            throw EncryptionError.keychainSaveFailed(status: status)
+        }
     }
 }
 
