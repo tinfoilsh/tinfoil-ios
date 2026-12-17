@@ -124,19 +124,18 @@ struct KeyKeptOnceRegisteredTests {
         #expect(keys.getKey() == held)
     }
 
-    @Test func signingOutForgetsWhichKeyWasRefused() async throws {
-        let (keys, defaults, cleanup) = try makeKeys()
+    @Test func forgettingTheKeyForgetsItsRefusal() async throws {
+        let (keys, name, cleanup) = try makeKeys()
         defer { cleanup() }
         try await keys.setKey(keys.generateKey())
         let refusing = FakeRegistry(state: olderChats)
         refusing.refusal = opensNone
         _ = try? await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: refusing)
-        let recorded = { defaults.dictionaryRepresentation().keys.contains(Constants.StorageKeys.Secret.encryptionKeyRefused) }
-        #expect(recorded())
+        #expect(refusalStored(keychainService: name))
 
-        keys.clearAllKeys()
+        keys.clearKey()
 
-        #expect(!recorded())
+        #expect(!refusalStored(keychainService: name))
     }
 
     @Test func anEnteredKeyTheRegistryTookThoughItsAnswerWasLostIsKept() async throws {
@@ -155,14 +154,35 @@ struct KeyKeptOnceRegisteredTests {
         #expect(keys.getKey() == entered)
     }
 
+    /// The Keychain keeps the key after the app is deleted, and so keeps its
+    /// refusal; the app's own settings go with it.
+    @Test func aRefusalOutlivesTheAppBeingReinstalled() async throws {
+        let (keys, name, cleanup) = try makeKeys()
+        defer { cleanup() }
+        let held = keys.generateKey()
+        try await keys.setKey(held)
+        let refusing = FakeRegistry(state: olderChats)
+        refusing.refusal = opensNone
+        _ = try? await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: refusing)
+        let freshSettings = "\(name).reinstalled"
+        let defaults = try #require(UserDefaults(suiteName: freshSettings))
+        defer { defaults.removePersistentDomain(forName: freshSettings) }
+
+        let reinstalled = EncryptionService(keychainService: name, defaults: defaults)
+        reinstalled.bind(userId: "user-a")
+
+        #expect(try reinstalled.getAllKeys().primary == held)
+        #expect(reinstalled.getKey() == nil)
+    }
+
     /// The keys are kept under a keychain service of their own, removed when
     /// the test ends.
-    private func makeKeys() throws -> (EncryptionService, UserDefaults, () -> Void) {
+    private func makeKeys() throws -> (EncryptionService, String, () -> Void) {
         let name = "KeyKeptOnceRegisteredTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
         let keys = EncryptionService(keychainService: name, defaults: defaults)
         keys.bind(userId: "user-a")
-        return (keys, defaults, {
+        return (keys, name, {
             keys.clearKey()
             SecItemDelete([
                 kSecClass as String: kSecClassGenericPassword,
@@ -170,5 +190,14 @@ struct KeyKeptOnceRegisteredTests {
             ] as CFDictionary)
             defaults.removePersistentDomain(forName: name)
         })
+    }
+
+    /// Whether a refusal is stored under `keychainService`.
+    private func refusalStored(keychainService: String) -> Bool {
+        SecItemCopyMatching([
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: "key_refused",
+        ] as CFDictionary, nil) == errSecSuccess
     }
 }

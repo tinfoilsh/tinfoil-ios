@@ -28,8 +28,10 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     private let keychainKey = "sh.tinfoil.encryptionKey"
     private let keychainService: String
     private let keychainHistoryKey = "key_history"
+    /// Where the id of the stored key the registry refused is kept, beside
+    /// the key, which outlives the app as it does.
+    private let keychainRefusedKey = "key_refused"
     private let encryptionKeySetupFlagKey = Constants.StorageKeys.Secret.encryptionKeySetUp
-    private let refusedKeyIdKey = Constants.StorageKeys.Secret.encryptionKeyRefused
     private let unownedKeyClaimKey = Constants.StorageKeys.Secret.encryptionKeyClaim
     private let defaults: UserDefaults
     private let keychainLock = NSLock()
@@ -54,7 +56,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
             key: ChatWorkspaceStore.scoped(keychainKey, workspace: workspace),
             history: ChatWorkspaceStore.scoped(keychainHistoryKey, workspace: workspace),
             setUp: ChatWorkspaceStore.scoped(encryptionKeySetupFlagKey, workspace: workspace),
-            refused: ChatWorkspaceStore.scoped(refusedKeyIdKey, workspace: workspace)
+            refused: ChatWorkspaceStore.scoped(keychainRefusedKey, workspace: workspace)
         )
     }
 
@@ -309,13 +311,18 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     @discardableResult
     func markRefused(_ key: String) -> Bool {
         guard let stored = try? loadKeyFromKeychain(), stored == key, let keyId = keyId(of: key) else { return false }
-        defaults.set(keyId, forKey: boundNames.refused)
+        do {
+            try saveRefusedKeyId(keyId)
+        } catch {
+            Self.logger.error("Failed to record the refused encryption key: \(error, privacy: .public)")
+            return false
+        }
         return true
     }
 
     /// Whether the registry refused `key` as the stored key.
     func isRefused(_ key: String) -> Bool {
-        guard let refused = defaults.string(forKey: boundNames.refused) else { return false }
+        guard let refused = loadRefusedKeyId() else { return false }
         return keyId(of: key) == refused
     }
 
@@ -354,11 +361,9 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: keychainService,
         ] as CFDictionary)
-        for flag in [encryptionKeySetupFlagKey, refusedKeyIdKey] {
-            let workspacePrefix = flag + Constants.Workspaces.storageSeparator
-            for key in defaults.dictionaryRepresentation().keys where key == flag || key.hasPrefix(workspacePrefix) {
-                defaults.removeObject(forKey: key)
-            }
+        let workspaceSetUpPrefix = encryptionKeySetupFlagKey + Constants.Workspaces.storageSeparator
+        for key in defaults.dictionaryRepresentation().keys where key == encryptionKeySetupFlagKey || key.hasPrefix(workspaceSetUpPrefix) {
+            defaults.removeObject(forKey: key)
         }
         defaults.removeObject(forKey: unownedKeyClaimKey)
         guard status == errSecSuccess || status == errSecItemNotFound else {
@@ -371,9 +376,9 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     private func clear(_ slot: KeyNames) -> Bool {
         let keyStatus = deleteKeyFromKeychain(slot.key)
         let historyStatus = deleteKeyHistoryFromKeychain(slot.history)
+        let refusedStatus = SecItemDelete(itemQuery(account: slot.refused) as CFDictionary)
         defaults.removeObject(forKey: slot.setUp)
-        defaults.removeObject(forKey: slot.refused)
-        let failures = [keyStatus, historyStatus].filter { $0 != errSecSuccess && $0 != errSecItemNotFound }
+        let failures = [keyStatus, historyStatus, refusedStatus].filter { $0 != errSecSuccess && $0 != errSecItemNotFound }
         for status in failures {
             Self.logger.error("Failed to remove the encryption key from the keychain: \(status, privacy: .public)")
         }
@@ -404,7 +409,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     private func store(_ key: String, discardingHistory: Bool) throws {
         let previousKey = try loadKeyFromKeychain()
         try saveKeyToKeychain(key)
-        defaults.removeObject(forKey: boundNames.refused)
+        try saveRefusedKeyId(nil)
         if discardingHistory {
             try saveKeyHistory([])
         } else {
@@ -569,6 +574,39 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         guard let stored = try loadStoredKey(account: names(workspace).key) else { return nil }
         guard let owner, stored.owner == owner else { return nil }
         return stored.key
+    }
+
+    /// The id of the stored key the registry refused, if any and readable.
+    private func loadRefusedKeyId() -> String? {
+        var query = itemQuery(account: boundNames.refused)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    /// Records `keyId` as the refused key's, or none for nil.
+    private func saveRefusedKeyId(_ keyId: String?) throws {
+        let query = itemQuery(account: boundNames.refused)
+        guard let keyId else {
+            let status = SecItemDelete(query as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else {
+                throw EncryptionError.keychainSaveFailed(status: status)
+            }
+            return
+        }
+        let attributes: [String: Any] = [
+            kSecValueData as String: Data(keyId.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        ]
+        var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)
+        }
+        if status != errSecSuccess {
+            throw EncryptionError.keychainSaveFailed(status: status)
+        }
     }
 
     /// The bound account's primary key, unless the registry refused it.

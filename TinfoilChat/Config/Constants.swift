@@ -1086,9 +1086,6 @@ enum Constants {
         // MARK: - Secret / Sensitive
         enum Secret {
             static let encryptionKeySetUp = "tinfoil-secret-encryption-key-set-up"
-            /// The id of the stored key the key registry refused, which is
-            /// kept but not used.
-            static let encryptionKeyRefused = "tinfoil-secret-encryption-key-refused"
             /// The account an older version left signed in, whose claim on
             /// the encryption key it kept waits for the keychain.
             static let encryptionKeyClaim = "tinfoil-secret-encryption-key-claim"
