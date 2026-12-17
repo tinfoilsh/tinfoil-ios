@@ -502,10 +502,10 @@ final class PasskeyManager: ObservableObject {
         confirmedEtag: String? = nil
     ) async -> PasskeyBackupResult {
         guard let user = userInfo() else { return .failure(.registerFailed) }
-        let began = recoveryAccountSnapshot()
-        let beganIn = workspace
-        guard let source = await passkeySource(registry: state) else { return .failure(.unknownPasskeys) }
-        guard operationStillCurrent(began, in: beganIn) else { return .failure(.userCancelled) }
+        guard let read = await Self.whileCurrent({ operationContext }, { await passkeySource(registry: state) }) else {
+            return .failure(.userCancelled)
+        }
+        guard let source = read else { return .failure(.unknownPasskeys) }
 
         let result = await PasskeyKeyFlow.registerNewKeyWithPasskey(
             user: user,
@@ -917,10 +917,10 @@ final class PasskeyManager: ObservableObject {
         do {
             let state = try await KeyRegistry.shared.current()
             guard canMutateAccountKey else { return .failure(.userCancelled) }
-            let began = recoveryAccountSnapshot()
-            let beganIn = workspace
-            guard let source = await passkeySource(registry: state) else { return .failure(.unknownPasskeys) }
-            guard operationStillCurrent(began, in: beganIn) else { return .failure(.userCancelled) }
+            guard let read = await Self.whileCurrent({ operationContext }, { await passkeySource(registry: state) }) else {
+                return .failure(.userCancelled)
+            }
+            guard let source = read else { return .failure(.unknownPasskeys) }
             if state.keyId == nil {
                 let result = await PasskeyKeyFlow.registerExistingKeyWithPasskey(
                     existingCek: cek,
@@ -969,17 +969,16 @@ final class PasskeyManager: ObservableObject {
     /// where every registry was read, excluding every one known. Nil where
     /// there is none.
     func bundleUnderThisDevicesPasskey(forKey key: String) async -> KeyBundleInput? {
-        let began = recoveryAccountSnapshot()
-        let beganIn = workspace
-        guard canMutateAccountKey,
-              let user = userInfo(),
+        guard let user = userInfo(),
               let cek = try? EncryptionService.shared.getAlternativeKeyBytes(key),
-              let source = await passkeySource(registry: nil),
-              operationStillCurrent(began, in: beganIn)
+              let read = await Self.whileCurrent({ operationContext }, { await passkeySource(registry: nil) }),
+              let source = read
         else { return nil }
-        let bundle = await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, source: source)
         // A bundle made for an account or workspace left meanwhile is not used.
-        return canMutateAccountKey ? bundle : nil
+        let bundle = await Self.whileCurrent({ operationContext }) {
+            await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, source: source)
+        }
+        return bundle ?? nil
     }
 
     // MARK: - Private Helpers
@@ -1189,13 +1188,31 @@ final class PasskeyManager: ObservableObject {
             && expectedAccount.generation == currentGeneration
     }
 
-    /// Whether an operation that saw the account as `snapshot`, in
-    /// `workspace`, may go on: account operations are open, and no other
-    /// account or workspace, nor a stop of the account's operations, came
-    /// between.
-    private func operationStillCurrent(_ snapshot: RecoveryAccountSnapshot?, in workspace: String?) -> Bool {
-        guard canMutateAccountKey, let snapshot, self.workspace == workspace else { return false }
-        return Self.isExpectedRecoveryAccount(snapshot, currentUserId: Clerk.shared.user?.id, currentGeneration: accountGeneration)
+    /// The account an operation on its key runs for: who is signed in, the
+    /// workspace open, how often the account's operations stopped, as each
+    /// sign-out and workspace switch stops them, and whether they are open.
+    struct AccountOperationContext: Equatable {
+        let userId: String?
+        let workspace: String?
+        let generation: Int
+        let open: Bool
+    }
+
+    /// What `work` gives, where `context` reads the same after it as before,
+    /// with account operations open; nil where they were closed, or where
+    /// another account, another workspace or a stop of the account's
+    /// operations came while it ran, so nothing begun for the account left
+    /// goes on.
+    static func whileCurrent<T>(_ context: () -> AccountOperationContext, _ work: () async -> T) async -> T? {
+        let began = context()
+        guard began.open else { return nil }
+        let result = await work()
+        guard context() == began else { return nil }
+        return result
+    }
+
+    private var operationContext: AccountOperationContext {
+        AccountOperationContext(userId: Clerk.shared.user?.id, workspace: workspace, generation: accountGeneration, open: canMutateAccountKey)
     }
 
     private func recoveryAccountSnapshot() -> RecoveryAccountSnapshot? {
