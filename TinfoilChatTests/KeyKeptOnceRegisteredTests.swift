@@ -35,8 +35,7 @@ struct KeyKeptOnceRegisteredTests {
         let held = keys.generateKey()
         try await keys.setKey(older)
         try await keys.setKey(held)
-        let registry = FakeRegistry(state: olderChats)
-        registry.refusal = opensNone
+        let registry = refusingRegistry()
 
         await #expect(throws: CloudKeyAuthorizationError.self) {
             try await CloudKeyAuthorizationStore.applyEnteredKey(keys.generateKey(), keys: keys, registry: registry)
@@ -54,8 +53,7 @@ struct KeyKeptOnceRegisteredTests {
         let held = keys.generateKey()
         try await keys.setKey(older)
         try await keys.setKey(held)
-        let registry = FakeRegistry(state: olderChats)
-        registry.refusal = opensNone
+        let registry = refusingRegistry()
 
         await #expect(throws: CloudKeyAuthorizationError.self) {
             try await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: registry)
@@ -78,9 +76,7 @@ struct KeyKeptOnceRegisteredTests {
         let held = keys.generateKey()
         try await keys.setKey(older)
         try await keys.setKey(held)
-        let refusing = FakeRegistry(state: olderChats)
-        refusing.refusal = opensNone
-        _ = try? await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: refusing)
+        await refuseHeldKey(keys)
 
         keys.bind(userId: "user-a")
         let nextLaunch = FakeRegistry(state: olderChats)
@@ -98,9 +94,7 @@ struct KeyKeptOnceRegisteredTests {
         defer { cleanup() }
         let held = keys.generateKey()
         try await keys.setKey(held)
-        let refusing = FakeRegistry(state: olderChats)
-        refusing.refusal = opensNone
-        _ = try? await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: refusing)
+        await refuseHeldKey(keys)
         let entered = keys.generateKey()
 
         try await CloudKeyAuthorizationStore.applyEnteredKey(entered, keys: keys, registry: FakeRegistry(state: olderChats))
@@ -115,9 +109,7 @@ struct KeyKeptOnceRegisteredTests {
         defer { cleanup() }
         let held = keys.generateKey()
         try await keys.setKey(held)
-        let refusing = FakeRegistry(state: olderChats)
-        refusing.refusal = opensNone
-        _ = try? await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: refusing)
+        await refuseHeldKey(keys)
 
         try await CloudKeyAuthorizationStore.applyEnteredKey(held, keys: keys, registry: FakeRegistry(state: olderChats))
 
@@ -128,9 +120,7 @@ struct KeyKeptOnceRegisteredTests {
         let (keys, name, cleanup) = try makeKeys()
         defer { cleanup() }
         try await keys.setKey(keys.generateKey())
-        let refusing = FakeRegistry(state: olderChats)
-        refusing.refusal = opensNone
-        _ = try? await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: refusing)
+        await refuseHeldKey(keys)
         #expect(refusalStored(keychainService: name))
 
         keys.clearKey()
@@ -161,9 +151,7 @@ struct KeyKeptOnceRegisteredTests {
         defer { cleanup() }
         let held = keys.generateKey()
         try await keys.setKey(held)
-        let refusing = FakeRegistry(state: olderChats)
-        refusing.refusal = opensNone
-        _ = try? await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: refusing)
+        await refuseHeldKey(keys)
         let freshSettings = "\(name).reinstalled"
         let defaults = try #require(UserDefaults(suiteName: freshSettings))
         defer { defaults.removePersistentDomain(forName: freshSettings) }
@@ -182,9 +170,7 @@ struct KeyKeptOnceRegisteredTests {
         defer { cleanup() }
         try await keys.setKey(keys.generateKey())
         try await keys.setKey(keys.generateKey())
-        let refusing = FakeRegistry(state: olderChats)
-        refusing.refusal = opensNone
-        _ = try? await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: refusing)
+        await refuseHeldKey(keys)
         let before = try keys.getAllKeys()
 
         try await keys.setKey(keys.generateKey())
@@ -192,6 +178,19 @@ struct KeyKeptOnceRegisteredTests {
 
         #expect(try keys.getAllKeys().primary == before.primary)
         #expect(keys.getKey() == nil)
+    }
+
+    /// A registry for an account with older chats that refuses every key,
+    /// as one that opens none of them.
+    private func refusingRegistry() -> FakeRegistry {
+        let registry = FakeRegistry(state: olderChats)
+        registry.refusal = opensNone
+        return registry
+    }
+
+    /// Offers the key `keys` holds to a registry that refuses it.
+    private func refuseHeldKey(_ keys: EncryptionService) async {
+        _ = try? await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: refusingRegistry())
     }
 
     /// The keys are kept under a keychain service of their own, removed when
