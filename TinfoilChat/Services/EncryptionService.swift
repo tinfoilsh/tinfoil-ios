@@ -77,6 +77,14 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         set { keychainLock.withLock { _stagedPrimaryKey = newValue } }
     }
 
+    /// The id of the stored key the registry refused, for this session,
+    /// where the Keychain could not keep the refusal.
+    private var _sessionRefusedKeyId: String?
+    private var sessionRefusedKeyId: String? {
+        get { keychainLock.withLock { _sessionRefusedKeyId } }
+        set { keychainLock.withLock { _sessionRefusedKeyId = newValue } }
+    }
+
     init(keychainService: String = EncryptionService.defaultKeychainService, defaults: UserDefaults = .standard) {
         self.keychainService = keychainService
         self.defaults = defaults
@@ -94,6 +102,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     /// workspace's key as it is.
     func bind(userId: String?, workspace: String? = nil) {
         stagedPrimaryKey = nil
+        sessionRefusedKeyId = nil
         // A workspace no organization's id names keeps no key: nothing is
         // read or stored for it.
         let validWorkspace = workspace.map(ChatWorkspace.isOrganizationId) ?? true
@@ -314,15 +323,16 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         do {
             try saveRefusedKeyId(keyId)
         } catch {
+            // The key is refused all the same, for as long as the app runs.
             Self.logger.error("Failed to record the refused encryption key: \(error, privacy: .public)")
-            return false
+            sessionRefusedKeyId = keyId
         }
         return true
     }
 
     /// Whether the registry refused `key` as the stored key.
     func isRefused(_ key: String) -> Bool {
-        guard let refused = loadRefusedKeyId() else { return false }
+        guard let refused = loadRefusedKeyId() ?? sessionRefusedKeyId else { return false }
         return keyId(of: key) == refused
     }
 
@@ -336,6 +346,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     @discardableResult
     func clearKey() -> Bool {
         stagedPrimaryKey = nil
+        sessionRefusedKeyId = nil
         let workspace = keychainLock.withLock { _workspace }
         if workspace == nil { defaults.removeObject(forKey: unownedKeyClaimKey) }
         return clear(names(workspace))
@@ -346,7 +357,10 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     @discardableResult
     func clearKey(workspace: String) -> Bool {
         guard ChatWorkspace.isOrganizationId(workspace) else { return false }
-        if keychainLock.withLock({ _workspace }) == workspace { stagedPrimaryKey = nil }
+        if keychainLock.withLock({ _workspace }) == workspace {
+            stagedPrimaryKey = nil
+            sessionRefusedKeyId = nil
+        }
         return clear(names(workspace))
     }
 
@@ -357,6 +371,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     @discardableResult
     func clearAllKeys() -> Bool {
         stagedPrimaryKey = nil
+        sessionRefusedKeyId = nil
         let status = SecItemDelete([
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: keychainService,
@@ -411,7 +426,10 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         try saveKeyToKeychain(key)
         // A refused key stored again is one the registry took since. Another
         // key leaves the refusal, which a refused key put back keeps.
-        if isRefused(key) { try saveRefusedKeyId(nil) }
+        if isRefused(key) {
+            try saveRefusedKeyId(nil)
+            sessionRefusedKeyId = nil
+        }
         if discardingHistory {
             try saveKeyHistory([])
         } else {
