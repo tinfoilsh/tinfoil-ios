@@ -798,6 +798,7 @@ struct CloudSyncOnboardingView: View {
                 case .showKey(let key):
                     pendingGeneratedKey = nil
                     generatedKey = key
+                    keyError = nil
                     direction = .trailing
                     withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
                         currentStep = .keyDisplay
