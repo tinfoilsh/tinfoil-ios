@@ -125,6 +125,9 @@ struct CloudSyncOnboardingView: View {
     /// The etag of the key the start fresh being confirmed replaces.
     @State private var startFreshEtag: String?
     @State private var startFreshCheckFailed = false
+    /// The registry's read before a start fresh is confirmed, which a step
+    /// left or the screen closed cancels.
+    @State private var startFreshCheck: Task<Void, Never>?
 
     private var currentPageIndex: Int {
         switch currentStep {
@@ -202,6 +205,8 @@ struct CloudSyncOnboardingView: View {
             .navigationBarHidden(true)
         }
         .interactiveDismissDisabled(currentStep == .keyDisplay && keyError == nil)
+        .onChange(of: currentStep) { _, _ in cancelStartFreshCheck() }
+        .onDisappear { cancelStartFreshCheck() }
         .fileImporter(
             isPresented: $showFilePicker,
             allowedContentTypes: [UTType(filenameExtension: "pem") ?? .plainText],
@@ -776,21 +781,34 @@ struct CloudSyncOnboardingView: View {
     /// registry holds as the confirmation shows, and no key registered since.
     private func confirmStartFresh() {
         isProcessing = true
-        Task {
+        startFreshCheck?.cancel()
+        startFreshCheck = Task {
             do {
                 let etag = try await CloudKeyAuthorizationStore.shared.registeredKeyEtag()
                 await MainActor.run {
+                    guard !Task.isCancelled else { return }
+                    startFreshCheck = nil
                     isProcessing = false
                     startFreshEtag = etag
                     isStartFreshConfirmationPresented = true
                 }
             } catch {
                 await MainActor.run {
+                    guard !Task.isCancelled else { return }
+                    startFreshCheck = nil
                     isProcessing = false
                     startFreshCheckFailed = true
                 }
             }
         }
+    }
+
+    /// Ends a read before a start fresh, whose answer then asks nothing.
+    private func cancelStartFreshCheck() {
+        guard let check = startFreshCheck else { return }
+        check.cancel()
+        startFreshCheck = nil
+        isProcessing = false
     }
 
     private func handleRestoreKey() {
