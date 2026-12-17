@@ -139,6 +139,22 @@ struct KeyKeptOnceRegisteredTests {
         #expect(!recorded())
     }
 
+    @Test func anEnteredKeyTheRegistryTookThoughItsAnswerWasLostIsKept() async throws {
+        let (keys, _, cleanup) = try makeKeys()
+        defer { cleanup() }
+        let entered = keys.generateKey()
+        let registry = FakeRegistry(state: olderChats)
+        registry.stateAfterRegistering = KeyState(
+            keyId: try ContentKeyBundle.deriveKeyIdHex(cek: keys.getAlternativeKeyBytes(entered)),
+            etag: "since", bundles: [:], createdVia: KeyOrigin.recovery.rawValue, createdAt: nil, hasData: true
+        )
+        registry.refusal = URLError(.networkConnectionLost)
+
+        try await CloudKeyAuthorizationStore.applyEnteredKey(entered, keys: keys, registry: registry)
+
+        #expect(keys.getKey() == entered)
+    }
+
     /// The keys are kept under a keychain service of their own, removed when
     /// the test ends.
     private func makeKeys() throws -> (EncryptionService, UserDefaults, () -> Void) {

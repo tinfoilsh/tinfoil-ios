@@ -83,8 +83,12 @@ final class CloudKeyAuthorizationStore {
                 createdVia: current.hasData ? .recovery : .manual,
                 initialBundle: nil
             )
-        } catch let error as HarnessError where error.isKeyMismatch {
-            throw CloudKeyAuthorizationError.validationFailed(CloudKeyPreflightValidator.mismatchMessage)
+        } catch {
+            if await holds(cek, registry: registry) { return }
+            if let error = error as? HarnessError, error.isKeyMismatch {
+                throw CloudKeyAuthorizationError.validationFailed(CloudKeyPreflightValidator.mismatchMessage)
+            }
+            throw error
         }
     }
 
