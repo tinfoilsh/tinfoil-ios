@@ -129,6 +129,48 @@ enum PasskeySource: Equatable {
         if !credentialIds.isEmpty { return everyRegistryRead ? .existingOrNew(credentialIds) : .existing(credentialIds) }
         return everyRegistryRead ? .create : nil
     }
+
+    /// `choose`, with the personal registry and each active workspace's read
+    /// now: a passkey another device added since this one last read a
+    /// registry is known too, and one that cannot be read keeps any passkey
+    /// from being made. Workspaces no longer active count with the passkeys
+    /// remembered from their last read.
+    /// - Parameters:
+    ///   - activeWorkspaces: The workspaces the user has a seat in, nil
+    ///     when they could not be listed.
+    ///   - bound: The open workspace's registry as just read, which is not
+    ///     read again.
+    ///   - read: The registry of a workspace, nil for the personal one, or
+    ///     nil where it could not be read.
+    static func reading(
+        localCredentialId: String?,
+        activeWorkspaces: [String]?,
+        bound: (workspace: String?, state: KeyState)?,
+        rememberedCredentialIds: [String],
+        read: (String?) async -> KeyState?
+    ) async -> PasskeySource? {
+        let workspaces: [String?] = [nil] + (activeWorkspaces ?? [])
+        var required: [[String]?] = []
+        for workspace in workspaces {
+            let state: KeyState?
+            if let bound, bound.workspace == workspace {
+                state = bound.state
+            } else {
+                state = await read(workspace)
+            }
+            required.append(state.map { $0.bundles.values.map(\.credentialId).sorted() })
+        }
+        var others = rememberedCredentialIds
+        if let bound, !workspaces.contains(bound.workspace) {
+            others += bound.state.bundles.values.map(\.credentialId).sorted()
+        }
+        return choose(
+            localCredentialId: localCredentialId,
+            requiredRegistries: required,
+            otherCredentialIds: others,
+            workspacesListed: activeWorkspaces != nil
+        )
+    }
 }
 
 /// The passkeys each of the user's keys is wrapped under, by the account

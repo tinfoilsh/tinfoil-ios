@@ -502,7 +502,8 @@ final class PasskeyManager: ObservableObject {
         confirmedEtag: String? = nil
     ) async -> PasskeyBackupResult {
         guard let user = userInfo() else { return .failure(.registerFailed) }
-        guard let source = passkeySource(registry: state) else { return .failure(.unknownPasskeys) }
+        guard let source = await passkeySource(registry: state) else { return .failure(.unknownPasskeys) }
+        guard canMutateAccountKey else { return .failure(.userCancelled) }
 
         let result = await PasskeyKeyFlow.registerNewKeyWithPasskey(
             user: user,
@@ -914,7 +915,8 @@ final class PasskeyManager: ObservableObject {
         do {
             let state = try await KeyRegistry.shared.current()
             guard canMutateAccountKey else { return .failure(.userCancelled) }
-            guard let source = passkeySource(registry: state) else { return .failure(.unknownPasskeys) }
+            guard let source = await passkeySource(registry: state) else { return .failure(.unknownPasskeys) }
+            guard canMutateAccountKey else { return .failure(.userCancelled) }
             if state.keyId == nil {
                 let result = await PasskeyKeyFlow.registerExistingKeyWithPasskey(
                     existingCek: cek,
@@ -966,7 +968,8 @@ final class PasskeyManager: ObservableObject {
         guard canMutateAccountKey,
               let user = userInfo(),
               let cek = try? EncryptionService.shared.getAlternativeKeyBytes(key),
-              let source = passkeySource(registry: nil)
+              let source = await passkeySource(registry: nil),
+              canMutateAccountKey
         else { return nil }
         let bundle = await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, source: source)
         // A bundle made for an account or workspace left meanwhile is not used.
@@ -1097,18 +1100,25 @@ final class PasskeyManager: ObservableObject {
 
     /// The passkey a new bundle of the bound workspace's key is wrapped
     /// under, given the registry state read for it, or nil when none may be
-    /// made and none is known.
-    private func passkeySource(registry state: KeyState?) -> PasskeySource? {
+    /// made and none is known. The personal registry and each active
+    /// workspace's are read now; one that cannot be read keeps any passkey
+    /// from being made.
+    private func passkeySource(registry state: KeyState?) async -> PasskeySource? {
         guard let userId = Clerk.shared.user?.id else { return nil }
-        let listed = listedWorkspaces ?? []
-        let required = [userId] + listed.map { ChatWorkspaceStore.scoped(userId, workspace: $0) }
-        let unlisted = ChatWorkspaceStore.opened(userId: userId).filter { !listed.contains($0) }
-        let others = unlisted.flatMap { KnownPasskeys.credentialIds(owner: ChatWorkspaceStore.scoped(userId, workspace: $0)) ?? [] }
-        return PasskeySource.choose(
+        let listed = listedWorkspaces
+        let unlisted = ChatWorkspaceStore.opened(userId: userId).filter { !(listed ?? []).contains($0) }
+        let remembered = unlisted.flatMap { KnownPasskeys.credentialIds(owner: ChatWorkspaceStore.scoped(userId, workspace: $0)) ?? [] }
+        let boundWorkspace = workspace
+        let others = try? WorkspaceKeyRegistries(userId: userId)
+        return await PasskeySource.reading(
             localCredentialId: localCredentialId,
-            requiredRegistries: required.map { KnownPasskeys.credentialIds(owner: $0) },
-            otherCredentialIds: others + (state.map { $0.bundles.values.map(\.credentialId).sorted() } ?? []),
-            workspacesListed: listedWorkspaces != nil
+            activeWorkspaces: listed,
+            bound: state.map { (boundWorkspace, $0) },
+            rememberedCredentialIds: remembered,
+            read: { readWorkspace in
+                if readWorkspace == boundWorkspace { return try? await KeyRegistry.shared.pinnedToBoundAccount().current() }
+                return try? await others?.current(workspace: readWorkspace)
+            }
         )
     }
 

@@ -488,6 +488,38 @@ struct PasskeyCompositionTests {
         ) == .existingOrNew(["Aw"]))
     }
 
+    /// Each active workspace's registry is read before a passkey is made: a
+    /// passkey another device added to one since this device last read it
+    /// is excluded, and a registry that cannot be read keeps one from being
+    /// made.
+    @Test func everyActiveRegistryIsReadBeforeAPasskeyIsMade() async {
+        let personal = currentKeyState(keyId: "k", credentialIds: ["AQ"])
+        let addedSince = currentKeyState(keyId: "k2", credentialIds: ["Ag"])
+        var reads: [String?] = []
+
+        let source = await PasskeySource.reading(
+            localCredentialId: nil,
+            activeWorkspaces: ["org_b"],
+            bound: (workspace: nil, state: personal),
+            rememberedCredentialIds: ["Aw"],
+            read: { workspace in
+                reads.append(workspace)
+                return workspace == "org_b" ? addedSince : nil
+            }
+        )
+        let unreadable = await PasskeySource.reading(
+            localCredentialId: nil,
+            activeWorkspaces: ["org_b"],
+            bound: (workspace: nil, state: personal),
+            rememberedCredentialIds: [],
+            read: { _ in nil }
+        )
+
+        #expect(source == .existingOrNew(["AQ", "Ag", "Aw"]))
+        #expect(reads == ["org_b"])
+        #expect(unreadable == .existing(["AQ"]))
+    }
+
     @Test func aPasskeyIsMadeOnlyForAUserKnownToHaveNone() {
         #expect(PasskeySource.choose(
             localCredentialId: nil, requiredRegistries: [[], []],
