@@ -217,6 +217,19 @@ struct PasskeyLocalWrapTests {
         #expect(registry.added.map(\.encryptedKeys) == [bundle.encryptedKeys])
     }
 
+    @Test func aBundleOpeningToAnotherKeyIsNotRemovedWithIt() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let bundle = try ceremonies.bundle(of: Data(repeating: 42, count: 32), credentialId: "AQ", under: thisIPhone)
+        let registry = FakeRegistry(state: try registered(held: bundle))
+
+        await #expect(throws: PasskeyBundleRemovalError.passkeyNeeded) {
+            try await PasskeyKeyFlow.removeBundleFromCurrentKey(
+                cek: cek, keyIdHex: try ContentKeyBundle.deriveKeyIdHex(cek: cek), bundle: bundle, ceremonies: ceremonies, registry: registry
+            )
+        }
+        #expect(registry.log.isEmpty)
+    }
+
     @Test func aPasskeyThatDoesNotOpenTheBundleRemovesNothing() async throws {
         let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
         let bundle = try ceremonies.bundle(of: cek, credentialId: "AQ", under: overQR)

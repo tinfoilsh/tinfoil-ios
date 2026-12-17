@@ -736,7 +736,9 @@ enum PasskeyKeyFlow {
         )
         let removalSecret: Data
         do {
-            guard evaluated.credentialId == bundle.credentialId else { throw PasskeyBundleRemovalError.passkeyNeeded }
+            guard evaluated.credentialId == bundle.credentialId,
+                  opens(bundle, keyIdHex: keyIdHex, with: evaluated, ceremonies: ceremonies)
+            else { throw PasskeyBundleRemovalError.passkeyNeeded }
             removalSecret = try deriveRemovalSecret(
                 profile: TinfoilPasskeyProfile.current,
                 prfOutput: evaluated.prfResult.output,
