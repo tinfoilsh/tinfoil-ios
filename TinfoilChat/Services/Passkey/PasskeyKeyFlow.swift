@@ -751,12 +751,16 @@ enum PasskeyKeyFlow {
                 excludeCredentialIds: excluded
             )
         } catch PasskeyError.alreadyRegistered {
-            do {
-                return try await onThisDevice(excluded, ceremonies: ceremonies)
-            } catch LocalPasskeyRefusal.noneOnThisDevice {
-                // The authenticator holds one, so the user closed the prompt.
-                throw PasskeyError.userCancelled
-            }
+            // The authenticator holds one of them, so asked again it answers
+            // on this device unless the user closes the prompt, which stays
+            // a cancellation rather than "none here".
+            let evaluated = try await ceremonies.evaluateCredential(
+                credentialIds: excluded,
+                preferredCredentialId: nil,
+                immediatelyAvailable: true
+            )
+            guard evaluated.authenticatorAttachment == .platform else { throw LocalPasskeyRefusal.noneOnThisDevice }
+            return .asserted(evaluated)
         }
         guard created.authenticatorAttachment == .platform else { throw LocalPasskeyRefusal.savedElsewhere }
         return .created(created)

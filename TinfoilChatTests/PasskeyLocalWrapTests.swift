@@ -131,6 +131,19 @@ struct PasskeyLocalWrapTests {
         #expect(registry.added.isEmpty)
     }
 
+    @Test func anotherDevicesAnswerWhenThisIPhoneHoldsAPasskeyIsNotACancellation() async throws {
+        let ceremonies = try FakeCeremonies(
+            answers: [.nothingOnThisDevice, .assertion(credentialId: "AQ", output: overQR, attachment: .crossPlatform)],
+            creation: .alreadyRegistered
+        )
+        let registry = FakeRegistry(state: try registered())
+
+        let result = await addBundle(source: .existingOrNew(["AQ"]), ceremonies: ceremonies, registry: registry)
+
+        #expect(result.failure == .noPasskeyOnThisDevice)
+        #expect(registry.added.isEmpty)
+    }
+
     @Test func aPasskeyWhoseBundleTheRegistryHoldsIsNotSentAgain() async throws {
         let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
         let registry = FakeRegistry(state: try registered(held: ceremonies.bundle(of: cek, credentialId: "AQ", under: thisIPhone)))
