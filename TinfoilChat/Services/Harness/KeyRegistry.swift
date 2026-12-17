@@ -143,7 +143,7 @@ final class KeyRegistry {
         pinned = false
     }
 
-    private init(pinnedTo account: HarnessAccount?) {
+    init(pinnedTo account: HarnessAccount?) {
         self.account = account
         pinned = true
     }
