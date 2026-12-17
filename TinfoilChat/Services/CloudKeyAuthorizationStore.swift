@@ -120,8 +120,12 @@ final class CloudKeyAuthorizationStore {
                 createdVia: .startFresh,
                 initialBundle: initialBundle
             )
-        } catch let error as HarnessError where error.isKeyMismatch {
-            throw CloudKeyAuthorizationError.validationFailed(CloudKeyPreflightValidator.keyChangedElsewhereMessage)
+        } catch {
+            if await holds(cek, registry: registry) { return }
+            if let error = error as? HarnessError, error.isKeyMismatch {
+                throw CloudKeyAuthorizationError.validationFailed(CloudKeyPreflightValidator.keyChangedElsewhereMessage)
+            }
+            throw error
         }
     }
 
@@ -143,9 +147,21 @@ final class CloudKeyAuthorizationStore {
                 createdVia: .manual,
                 initialBundle: nil
             )
-        } catch let error as HarnessError where error.isKeyMismatch {
-            throw CloudKeyAuthorizationError.validationFailed(CloudKeyPreflightValidator.keyExistsElsewhereMessage)
+        } catch {
+            if await holds(cek, registry: registry) { return }
+            if let error = error as? HarnessError, error.isKeyMismatch {
+                throw CloudKeyAuthorizationError.validationFailed(CloudKeyPreflightValidator.keyExistsElsewhereMessage)
+            }
+            throw error
         }
+    }
+
+    /// Whether the registry holds `cek` as the account's key, as it may
+    /// after a registration that failed only on the way back, or one sent
+    /// again after such a failure.
+    private static func holds(_ cek: Data, registry: KeyRegistryCalls) async -> Bool {
+        guard let keyId = try? await registry.current().keyId else { return false }
+        return keyId == (try? ContentKeyBundle.deriveKeyIdHex(cek: cek))
     }
 
     /// Makes the held key the account's where the registry has none, and

@@ -132,6 +132,10 @@ struct CloudSyncOnboardingView: View {
     /// The registry's read before a start fresh is confirmed, which a step
     /// left or the screen closed cancels.
     @State private var startFreshCheck: Task<Void, Never>?
+    /// The key the last setup that failed generated, which the next sends
+    /// again: one the registry took though its answer was lost is then the
+    /// key kept and shown.
+    @State private var pendingGeneratedKey: String?
 
     private var generatedKeyStartsFresh: Bool {
         if case .explicitStartFresh = generatedKeyMode { return true }
@@ -770,8 +774,9 @@ struct CloudSyncOnboardingView: View {
     private func handleGenerateKey() {
         isProcessing = true
         generateKeyError = nil
+        let newKey = pendingGeneratedKey ?? EncryptionService.shared.generateKey()
+        pendingGeneratedKey = newKey
         Task {
-            let newKey = EncryptionService.shared.generateKey()
             let outcome = await GeneratedKeySetup.run(
                 key: newKey,
                 startFresh: mode == .recovery,
@@ -787,8 +792,10 @@ struct CloudSyncOnboardingView: View {
                 isProcessing = false
                 switch outcome {
                 case .keptByPasskey:
+                    pendingGeneratedKey = nil
                     finish()
                 case .showKey(let key):
+                    pendingGeneratedKey = nil
                     generatedKey = key
                     direction = .trailing
                     withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {

@@ -205,6 +205,30 @@ struct PasskeyLocalWrapTests {
         #expect(registry.registrations.map(\.createdVia) == [.manual])
     }
 
+    @Test func aNewKeyTheRegistryTookThoughItsAnswerWasLostIsKept() async throws {
+        let took = FakeRegistry(state: unregistered())
+        took.stateAfterRegistering = try registered()
+        took.refusal = URLError(.networkConnectionLost)
+        let lost = FakeRegistry(state: unregistered())
+        lost.refusal = URLError(.networkConnectionLost)
+
+        try await CloudKeyAuthorizationStore.registerNewKey(cek: cek, registry: took)
+
+        await #expect(throws: URLError.self) {
+            try await CloudKeyAuthorizationStore.registerNewKey(cek: cek, registry: lost)
+        }
+    }
+
+    @Test func aStartFreshTheRegistryTookThoughItsAnswerWasLostIsKept() async throws {
+        let registry = FakeRegistry(state: KeyState(
+            keyId: "replaced", etag: "confirmed", bundles: [:], createdVia: KeyOrigin.manual.rawValue, createdAt: nil, hasData: true
+        ))
+        registry.stateAfterRegistering = try registered()
+        registry.refusal = URLError(.networkConnectionLost)
+
+        try await CloudKeyAuthorizationStore.registerStartFresh(cek: cek, confirmedEtag: "confirmed", initialBundle: nil, registry: registry)
+    }
+
     @Test func aNewKeyTheRegistryRefusesSaysTheAccountHasAKey() async throws {
         let registry = FakeRegistry(state: try registered())
         registry.refusal = HarnessError(code: HarnessErrorCode.keyMismatch, message: "Another key", action: .retry)
@@ -363,8 +387,11 @@ private final class FakeRegistry: KeyRegistryCalls {
         let initialBundle: KeyBundleInput?
     }
 
-    let state: KeyState
-    var refusal: HarnessError?
+    private(set) var state: KeyState
+    /// What the registry holds once a registration reaches it, whatever
+    /// the answer, as when the answer is lost on the way back.
+    var stateAfterRegistering: KeyState?
+    var refusal: Error?
     private(set) var reads = 0
     private(set) var registrations: [Registration] = []
     private(set) var added: [KeyBundleInput] = []
@@ -379,6 +406,7 @@ private final class FakeRegistry: KeyRegistryCalls {
     }
 
     func register(key: String, ifMatch: String, createdVia: KeyOrigin, initialBundle: KeyBundleInput?) async throws -> String {
+        if let stateAfterRegistering { state = stateAfterRegistering }
         if let refusal { throw refusal }
         registrations.append(Registration(ifMatch: ifMatch, createdVia: createdVia, initialBundle: initialBundle))
         return "registered"
