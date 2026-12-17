@@ -455,7 +455,7 @@ enum Constants {
         static let configRepo = "tinfoilsh/confidential-tinfoil-harness"
         /// The chat service's config registry project, under which its
         /// enclave attests once its releases are published there.
-        static let configProject = "tinfoil/confidential-tinfoil-harness"
+        static let configProject = "tinfoil/chat-harness"
         static let keyPreviewEndLength = 32
 
         enum Keys {
