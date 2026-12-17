@@ -51,7 +51,7 @@ struct PasskeyLocalWrapTests {
 
     @Test func aNewKeyWithNoPasskeyOnThisIPhoneIsNotRegistered() async throws {
         let ceremonies = try FakeCeremonies(answer: .nothingOnThisDevice)
-        let registry = FakeRegistry(state: KeyState(keyId: nil, etag: nil, bundles: [:], createdVia: nil, createdAt: nil, hasData: false))
+        let registry = FakeRegistry(state: unregistered())
 
         let result = await PasskeyKeyFlow.registerNewKeyWithPasskey(
             user: user, source: .existing(["AQ"]), ceremonies: ceremonies, registry: registry
@@ -63,7 +63,7 @@ struct PasskeyLocalWrapTests {
 
     @Test func aPasskeySavedOnAnotherDeviceIsNotUsed() async throws {
         let ceremonies = try FakeCeremonies(answer: .creation(attachment: .crossPlatform))
-        let registry = FakeRegistry(state: KeyState(keyId: nil, etag: nil, bundles: [:], createdVia: nil, createdAt: nil, hasData: false))
+        let registry = FakeRegistry(state: unregistered())
 
         let result = await PasskeyKeyFlow.registerNewKeyWithPasskey(user: user, source: .create, ceremonies: ceremonies, registry: registry)
 
@@ -197,7 +197,7 @@ struct PasskeyLocalWrapTests {
     }
 
     @Test func aNewKeyIsRegisteredAsTheAccountsFirst() async throws {
-        let registry = FakeRegistry(state: KeyState(keyId: nil, etag: nil, bundles: [:], createdVia: nil, createdAt: nil, hasData: false))
+        let registry = FakeRegistry(state: unregistered())
 
         try await CloudKeyAuthorizationStore.registerNewKey(cek: Data(repeating: 42, count: 32), registry: registry)
 
@@ -250,6 +250,10 @@ struct PasskeyLocalWrapTests {
             ceremonies: ceremonies,
             registry: registry
         )
+    }
+
+    private func unregistered() -> KeyState {
+        KeyState(keyId: nil, etag: nil, bundles: [:], createdVia: nil, createdAt: nil, hasData: false)
     }
 
     /// The registry's state for `cek`, holding `held` if given.
