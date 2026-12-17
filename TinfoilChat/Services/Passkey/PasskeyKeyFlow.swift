@@ -534,7 +534,9 @@ enum PasskeyKeyFlow {
     /// Adds a bundle of the current key under this device's passkey. A
     /// passkey whose bundle the registry already holds, as `registered`
     /// lists them, never has one sent again: the registry keeps that
-    /// bundle, which this device's passkey opens or which is broken.
+    /// bundle, which this device's passkey opens or which is broken. The
+    /// registry is read again once the passkey answers, as another device
+    /// may have replaced the key or removed the bundle meanwhile.
     static func addBundleForCurrentKey(
         cek: Data,
         keyIdHex: String,
@@ -555,7 +557,7 @@ enum PasskeyKeyFlow {
                     PasskeyDiagnostics.failure("addBundle: this device's passkey does not open its bundle")
                     return .failure(.bundleBroken)
                 }
-                return .success(cek: cek, keyIdHex: keyIdHex, credentialId: evaluated.credentialId, createdVia: nil)
+                return await confirmHeld(cek: cek, keyIdHex: keyIdHex, credentialId: evaluated.credentialId, registry: registry)
             }
             created = try wrapped(cek, under: passkey, ceremonies: ceremonies)
         } catch let err {
@@ -582,6 +584,29 @@ enum PasskeyKeyFlow {
             credentialId: created.credentialId,
             createdVia: nil
         )
+    }
+
+    /// Succeeds where the registry still holds the key `keyIdHex` names with
+    /// `credentialId`'s bundle of it.
+    private static func confirmHeld(
+        cek: Data,
+        keyIdHex: String,
+        credentialId: String,
+        registry: KeyRegistryCalls
+    ) async -> PasskeyFlowResult {
+        let now: KeyState
+        do {
+            now = try await registry.current()
+        } catch let err as HarnessError {
+            return .failure(failureFromRegistryError(err), message: err.localizedDescription)
+        } catch {
+            return .failure(.enclaveUnavailable, message: error.localizedDescription)
+        }
+        guard now.keyId == keyIdHex, now.bundles.values.contains(where: { $0.credentialId == credentialId }) else {
+            PasskeyDiagnostics.failure("addBundle: the key or this passkey's bundle changed during the prompt")
+            return .failure(.keyChangedElsewhere)
+        }
+        return .success(cek: cek, keyIdHex: keyIdHex, credentialId: credentialId, createdVia: nil)
     }
 
     /// Revoke a passkey bundle from the current key. Caller still

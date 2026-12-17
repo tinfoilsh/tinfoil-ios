@@ -81,6 +81,25 @@ struct PasskeyLocalWrapTests {
         #expect(registry.added.isEmpty)
     }
 
+    @Test func aHeldBundleIsNotTakenAsBackedUpOnceTheKeyOrBundleChangedDuringThePrompt() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let held = try registered(held: ceremonies.bundle(of: cek, credentialId: "AQ", under: thisIPhone))
+        // Another device started fresh under the same synced passkey.
+        let replacement = try ceremonies.bundle(of: Data(repeating: 42, count: 32), credentialId: "AQ", under: thisIPhone)
+        let replaced = FakeRegistry(state: KeyState(
+            keyId: "another", etag: "since", bundles: ["AQ": replacement], createdVia: KeyOrigin.startFresh.rawValue, createdAt: nil, hasData: false
+        ))
+        let removed = FakeRegistry(state: try registered())
+
+        let afterReplacing = await addBundle(source: .existing(["AQ"]), registered: held, ceremonies: ceremonies, registry: replaced)
+        let afterRemoving = await addBundle(source: .existing(["AQ"]), registered: held, ceremonies: ceremonies, registry: removed)
+
+        #expect(afterReplacing.failure == .keyChangedElsewhere)
+        #expect(afterRemoving.failure == .keyChangedElsewhere)
+        #expect(replaced.added.isEmpty)
+        #expect(removed.added.isEmpty)
+    }
+
     @Test func aHeldBundleThisIPhonesPasskeyDoesNotOpenIsLeftAsItIs() async throws {
         let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
         let registry = FakeRegistry(state: try registered(held: ceremonies.bundle(of: cek, credentialId: "AQ", under: overQR)))
@@ -159,8 +178,11 @@ struct PasskeyLocalWrapTests {
         #expect(registry.registrations.map(\.createdVia) == [.startFresh])
     }
 
+    /// Adds a bundle where the registry was read as `registered`, by
+    /// default as it holds now.
     private func addBundle(
         source: PasskeySource,
+        registered: KeyState? = nil,
         ceremonies: FakeCeremonies,
         registry: FakeRegistry
     ) async -> PasskeyFlowResult {
@@ -169,7 +191,7 @@ struct PasskeyLocalWrapTests {
             keyIdHex: (try? ContentKeyBundle.deriveKeyIdHex(cek: cek)) ?? "",
             user: user,
             source: source,
-            registered: registry.state,
+            registered: registered ?? registry.state,
             ceremonies: ceremonies,
             registry: registry
         )
