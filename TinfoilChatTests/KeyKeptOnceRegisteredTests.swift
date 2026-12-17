@@ -69,6 +69,23 @@ struct KeyKeptOnceRegisteredTests {
 
     /// The app binds the account's keys again at each launch, which removes
     /// replaced keys held without a key beside them.
+    @Test func aHeldKeyTheRegistryHoldsDespiteARefusalStaysInUse() async throws {
+        let (keys, _, cleanup) = try makeKeys()
+        defer { cleanup() }
+        let held = keys.generateKey()
+        try await keys.setKey(held)
+        let registry = refusingRegistry()
+        registry.stateAfterRegistering = KeyState(
+            keyId: try ContentKeyBundle.deriveKeyIdHex(cek: keys.getAlternativeKeyBytes(held)),
+            etag: "since", bundles: [:], createdVia: KeyOrigin.recovery.rawValue, createdAt: nil, hasData: true
+        )
+
+        try await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: registry)
+
+        #expect(keys.getKey() == held)
+        #expect(registry.migrations.count == 1)
+    }
+
     @Test func aHeldKeyTheRegistryRefusedIsNotOfferedAgainAtTheNextLaunch() async throws {
         let (keys, _, cleanup) = try makeKeys()
         defer { cleanup() }

@@ -275,9 +275,12 @@ final class CloudKeyAuthorizationStore {
                 _ = try await registry.register(
                     key: target, ifMatch: KeyRegistry.noKey, createdVia: current.hasData ? .recovery : .manual, initialBundle: nil
                 )
-            } catch let error as HarnessError where error.isKeyMismatch {
-                guard encryption.markRefused(primary) else { throw error }
-                throw CloudKeyAuthorizationError.heldKeyRefused
+            } catch {
+                // A registry that holds the key took it, whatever it answered.
+                guard await holds(primaryBytes, registry: registry) else {
+                    guard let refusal = error as? HarnessError, refusal.isKeyMismatch, encryption.markRefused(primary) else { throw error }
+                    throw CloudKeyAuthorizationError.heldKeyRefused
+                }
             }
             guard current.hasData else { return }
         }
