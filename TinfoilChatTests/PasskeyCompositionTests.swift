@@ -430,6 +430,10 @@ struct PasskeyCompositionTests {
         let timeout = PasskeyService.mapError(PasskeyKeyError.timeout())
         let invalid = PasskeyService.mapError(PasskeyKeyError.invalidInput())
         let missingAnchor = PasskeyError.presentationAnchorUnavailable
+        guard case .alreadyRegistered = PasskeyService.mapError(PasskeyKeyError.alreadyRegistered()) else {
+            Issue.record("A creation the authenticator refused for an excluded passkey should say so")
+            return
+        }
 
         #expect(PasskeyKeyFlow.failureFromPasskeyError(unsupported) == .prfUnsupported)
         #expect(PasskeyKeyFlow.failureFromPasskeyError(cancelled) == .userCancelled)

@@ -687,10 +687,16 @@ enum PasskeyKeyFlow {
                 credentialId: evaluated.credentialId,
                 prfResult: evaluated.prfResult
             )
+            let removalSecret = try deriveRemovalSecret(
+                profile: TinfoilPasskeyProfile.current,
+                prfOutput: evaluated.prfResult.output,
+                wrapped: wrappedKey
+            )
             return CreatedWrappedKey(
                 credentialId: evaluated.credentialId,
                 wrappedKey: wrappedKey,
-                authenticatorAttachment: evaluated.authenticatorAttachment
+                authenticatorAttachment: evaluated.authenticatorAttachment,
+                removalVerifierHex: try TinfoilPasskeyKit.removalVerifierHex(removalSecret: removalSecret)
             )
         }
     }
@@ -727,7 +733,7 @@ enum PasskeyKeyFlow {
                 return .userCancelled
             case .timedOut:
                 return .timedOut
-            case .authorizationFailed, .randomGenerationFailed, .invalidBase64url:
+            case .authorizationFailed, .randomGenerationFailed, .invalidBase64url, .alreadyRegistered:
                 return .registerFailed
             case .presentationAnchorUnavailable:
                 return .presentationUnavailable

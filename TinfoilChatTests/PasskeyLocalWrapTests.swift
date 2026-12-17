@@ -345,7 +345,13 @@ private final class FakeCeremonies: PasskeyCeremonies {
         guard case .creation(let attachment) = answer else { throw PasskeyError.userCancelled }
         let output = PRFResult(output: Data(repeating: 3, count: 32))
         let wrapped = try manager.wrapKeyWithPRFResult(keyMaterial: key, credentialId: "Aw", prfResult: output)
-        return CreatedWrappedKey(credentialId: "Aw", wrappedKey: wrapped, authenticatorAttachment: attachment)
+        let removalSecret = try deriveRemovalSecret(profile: TinfoilPasskeyProfile.current, prfOutput: output.output, wrapped: wrapped)
+        return CreatedWrappedKey(
+            credentialId: "Aw",
+            wrappedKey: wrapped,
+            authenticatorAttachment: attachment,
+            removalVerifierHex: try removalVerifierHex(removalSecret: removalSecret)
+        )
     }
 
     func evaluateCredential(
