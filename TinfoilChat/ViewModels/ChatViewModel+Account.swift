@@ -355,7 +355,8 @@ extension ChatViewModel {
     // MARK: - Legacy rows
 
     /// A held key the registry does not know becomes the account's, and
-    /// rows older keys sealed are resealed under it by the harness.
+    /// rows older keys sealed are resealed under it by the harness. One the
+    /// registry refuses is no longer used, and the user is asked for a key.
     func registerHeldKey(token: AccountOperationFence.Token, userId: String) {
         let previousTask = heldKeyRegistrationTask
         previousTask?.cancel()
@@ -364,6 +365,13 @@ extension ChatViewModel {
             guard let self, isCurrentSignIn(token, userId: userId) else { return }
             do {
                 try await CloudKeyAuthorizationStore.shared.registerHeldKeyIfNeeded()
+            } catch CloudKeyAuthorizationError.heldKeyRefused {
+                guard isCurrentSignIn(token, userId: userId) else { return }
+                await keyChanged()
+                guard isCurrentSignIn(token, userId: userId) else { return }
+                cloudSyncOnboardingMode = .recovery
+                showCloudSyncOnboarding = true
+                return
             } catch {
                 guard !(error is CancellationError) else { return }
                 Self.logger.error("Failed to register the held key: \(error, privacy: .public)")

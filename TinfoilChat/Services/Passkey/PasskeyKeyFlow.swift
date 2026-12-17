@@ -166,6 +166,7 @@ protocol KeyRegistryCalls: AnyObject {
     func current() async throws -> KeyState
     func register(key: String, ifMatch: String, createdVia: KeyOrigin, initialBundle: KeyBundleInput?) async throws -> String
     func addBundle(keyId: String, key: String, _ bundle: KeyBundleInput) async throws
+    func migrateAll(keys: [String], target: String) async throws
 }
 
 extension KeyRegistry: KeyRegistryCalls {}

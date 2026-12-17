@@ -47,6 +47,98 @@ struct KeyKeptOnceRegisteredTests {
         #expect(try keys.getAllKeys().alternatives == [older])
     }
 
+    @Test func aHeldKeyTheRegistryRefusesIsKeptWithItsHistoryButNoLongerUsed() async throws {
+        let (keys, _, cleanup) = try makeKeys()
+        defer { cleanup() }
+        let older = keys.generateKey()
+        let held = keys.generateKey()
+        try await keys.setKey(older)
+        try await keys.setKey(held)
+        let registry = FakeRegistry(state: olderChats)
+        registry.refusal = opensNone
+
+        await #expect(throws: CloudKeyAuthorizationError.self) {
+            try await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: registry)
+        }
+
+        #expect(try keys.getAllKeys().primary == held)
+        #expect(try keys.getAllKeys().alternatives == [older])
+        #expect(keys.getKey() == nil)
+        #expect(!keys.hasEncryptionKey())
+        #expect(throws: EncryptionError.self) { try keys.getKeyBytesOrThrow() }
+        await #expect(throws: EncryptionError.self) { try await keys.initialize() }
+    }
+
+    /// The app binds the account's keys again at each launch, which removes
+    /// replaced keys held without a key beside them.
+    @Test func aHeldKeyTheRegistryRefusedIsNotOfferedAgainAtTheNextLaunch() async throws {
+        let (keys, _, cleanup) = try makeKeys()
+        defer { cleanup() }
+        let older = keys.generateKey()
+        let held = keys.generateKey()
+        try await keys.setKey(older)
+        try await keys.setKey(held)
+        let refusing = FakeRegistry(state: olderChats)
+        refusing.refusal = opensNone
+        _ = try? await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: refusing)
+
+        keys.bind(userId: "user-a")
+        let nextLaunch = FakeRegistry(state: olderChats)
+        try await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: nextLaunch)
+
+        #expect(nextLaunch.reads == 0)
+        #expect(nextLaunch.registrations.isEmpty)
+        #expect(try keys.getAllKeys().primary == held)
+        #expect(try keys.getAllKeys().alternatives == [older])
+        #expect(keys.getKey() == nil)
+    }
+
+    @Test func aKeyEnteredAfterARefusedOneTakesItsPlaceAndKeepsItAsAnOlderKey() async throws {
+        let (keys, _, cleanup) = try makeKeys()
+        defer { cleanup() }
+        let held = keys.generateKey()
+        try await keys.setKey(held)
+        let refusing = FakeRegistry(state: olderChats)
+        refusing.refusal = opensNone
+        _ = try? await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: refusing)
+        let entered = keys.generateKey()
+
+        try await CloudKeyAuthorizationStore.applyEnteredKey(entered, keys: keys, registry: FakeRegistry(state: olderChats))
+
+        #expect(keys.getKey() == entered)
+        #expect(keys.hasEncryptionKey())
+        #expect(try keys.getAllKeys().alternatives == [held])
+    }
+
+    @Test func aRefusedKeyTheRegistryLaterHoldsIsUsedAgain() async throws {
+        let (keys, _, cleanup) = try makeKeys()
+        defer { cleanup() }
+        let held = keys.generateKey()
+        try await keys.setKey(held)
+        let refusing = FakeRegistry(state: olderChats)
+        refusing.refusal = opensNone
+        _ = try? await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: refusing)
+
+        try await CloudKeyAuthorizationStore.applyEnteredKey(held, keys: keys, registry: FakeRegistry(state: olderChats))
+
+        #expect(keys.getKey() == held)
+    }
+
+    @Test func signingOutForgetsWhichKeyWasRefused() async throws {
+        let (keys, defaults, cleanup) = try makeKeys()
+        defer { cleanup() }
+        try await keys.setKey(keys.generateKey())
+        let refusing = FakeRegistry(state: olderChats)
+        refusing.refusal = opensNone
+        _ = try? await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: refusing)
+        let recorded = { defaults.dictionaryRepresentation().keys.contains(Constants.StorageKeys.Secret.encryptionKeyRefused) }
+        #expect(recorded())
+
+        keys.clearAllKeys()
+
+        #expect(!recorded())
+    }
+
     /// The keys are kept under a keychain service of their own, removed when
     /// the test ends.
     private func makeKeys() throws -> (EncryptionService, UserDefaults, () -> Void) {
