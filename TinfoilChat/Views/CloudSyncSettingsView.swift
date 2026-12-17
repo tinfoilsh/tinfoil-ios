@@ -37,6 +37,7 @@ struct CloudSyncSettingsView: View {
     
     @State private var copiedToClipboard: Bool = false
     @State private var showBackupKeySheet: Bool = false
+    @State private var showKeyQRCode: Bool = false
     @State private var isEnablingCloudSync = false
     @State private var cloudSyncSetupErrorTitle = "Couldn't Enable Cloud Sync"
     @State private var cloudSyncSetupError: String?
@@ -117,6 +118,13 @@ struct CloudSyncSettingsView: View {
                             Label("Reveal Backup Key", tinfoil: .key)
                                 .foregroundColor(.primary)
                         }
+                    } else if viewModel.getCurrentEncryptionKey() != nil {
+                        Button(action: {
+                            showKeyQRCode = true
+                        }) {
+                            Label("Show as QR Code", tinfoil: .qrCode)
+                                .foregroundColor(.primary)
+                        }
                     }
             } header: {
                 Text("Encryption")
@@ -190,6 +198,11 @@ struct CloudSyncSettingsView: View {
         }
         .sheet(isPresented: $showBackupKeySheet) {
             BackupEncryptionKeySheet()
+        }
+        .sheet(isPresented: $showKeyQRCode) {
+            if let key = viewModel.getCurrentEncryptionKey() {
+                CloudKeyQRCodeSheet(key: key)
+            }
         }
     }
 
@@ -648,6 +661,7 @@ private struct BackupEncryptionKeySheet: View {
     @Environment(\.accent) private var accent
     @State private var isCopied: Bool = false
     @State private var showFullKey: Bool = false
+    @State private var showQRCode: Bool = false
 
     private var key: String? {
         EncryptionService.shared.getKey()
@@ -687,6 +701,7 @@ private struct BackupEncryptionKeySheet: View {
                             .cornerRadius(10)
                             .textSelection(.enabled)
                             .animation(nil, value: showFullKey)
+                            .concealedWhileCaptured()
 
                         HStack(spacing: 12) {
                             Button(action: {
@@ -713,8 +728,20 @@ private struct BackupEncryptionKeySheet: View {
                             }
                         }
                         .foregroundColor(.primary)
+
+                        Button(action: { showQRCode = true }) {
+                            Label("Show as QR Code", tinfoil: .qrCode)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(Color(UIColor.tertiarySystemBackground))
+                                .cornerRadius(10)
+                        }
+                        .foregroundColor(.primary)
                     }
                     .padding(.horizontal)
+                    .sheet(isPresented: $showQRCode) {
+                        CloudKeyQRCodeSheet(key: key)
+                    }
                 } else {
                     Text("No encryption key found on this device.")
                         .font(.subheadline)
@@ -746,6 +773,55 @@ private struct BackupEncryptionKeySheet: View {
         isCopied = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             isCopied = false
+        }
+    }
+}
+
+/// What the cloud key's QR code holds: the key as Copy gives it, `key_` and
+/// its letters, which every app's scanner takes as if typed.
+enum CloudKeyQRCode {
+    static func text(for key: String) -> String {
+        key
+    }
+}
+
+/// The current encryption key as a QR code, for another device to scan as
+/// it restores the key. Hidden while the screen is recorded or shared.
+private struct CloudKeyQRCodeSheet: View {
+    let key: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 20) {
+                Text("Scan to Restore Your Key")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                    .padding(.top, 24)
+
+                Text("On your other device, choose to restore your encryption key, then scan this code. Anyone who scans it can read your chats, so show it only to your own devices.")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+
+                QRCodeImage(
+                    value: CloudKeyQRCode.text(for: key),
+                    label: "Encryption key QR code",
+                    loadingLabel: "Generating encryption key QR code"
+                )
+                .concealedWhileCaptured()
+
+                Spacer()
+            }
+            .scrollsWhenShort()
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
         }
     }
 }

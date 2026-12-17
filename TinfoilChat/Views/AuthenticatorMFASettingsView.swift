@@ -1,5 +1,4 @@
 import ClerkKit
-import CoreImage.CIFilterBuiltins
 import SwiftUI
 import TinfoilIcons
 import UIKit
@@ -219,7 +218,11 @@ private struct AuthenticatorMFASetupView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
 
-                    QRCodeImage(value: details.uri)
+                    QRCodeImage(
+                        value: details.uri,
+                        label: "Authenticator setup QR code",
+                        loadingLabel: "Generating authenticator setup QR code"
+                    )
                         .frame(maxWidth: .infinity)
 
                     VStack(alignment: .leading, spacing: 8) {
@@ -309,43 +312,6 @@ private struct AuthenticatorMFASetupView: View {
 
     private func copySetupKey() {
         copySensitiveTextToClipboard(details.secret, copied: $setupKeyCopied)
-    }
-}
-
-private struct QRCodeImage: View {
-    let value: String
-    @State private var image: UIImage?
-
-    private static let context = CIContext()
-
-    var body: some View {
-        Group {
-            if let image {
-                Image(uiImage: image)
-                    .interpolation(.none)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 180, height: 180)
-                    .padding(12)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 10))
-                    .accessibilityLabel("Authenticator setup QR code")
-            } else {
-                ProgressView()
-                    .accessibilityLabel("Generating authenticator setup QR code")
-            }
-        }
-        .task(id: value) {
-            image = Self.makeImage(value: value)
-        }
-    }
-
-    private static func makeImage(value: String) -> UIImage? {
-        let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(value.utf8)
-        filter.correctionLevel = Constants.Security.qrCodeCorrectionLevel
-        guard let outputImage = filter.outputImage else { return nil }
-        guard let cgImage = context.createCGImage(outputImage, from: outputImage.extent) else { return nil }
-        return UIImage(cgImage: cgImage)
     }
 }
 
