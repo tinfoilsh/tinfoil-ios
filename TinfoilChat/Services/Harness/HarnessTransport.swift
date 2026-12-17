@@ -64,11 +64,16 @@ actor SealedTransport: HarnessTransport {
     private let origin: URL
     private let enclave: String
     private let repo: String
+    private let project: String
     /// The enclave's client, made and verified by the first request and
     /// shared by every request after it.
     private var connecting: Task<EnclaveHTTPClient, Error>?
 
-    init(url: String = Constants.Harness.url, repo: String = Constants.Harness.configRepo) throws {
+    init(
+        url: String = Constants.Harness.url,
+        repo: String = Constants.Harness.configRepo,
+        project: String = Constants.Harness.configProject
+    ) throws {
         guard let parsed = URL(string: url), parsed.scheme == "https", let host = parsed.host,
               parsed.user == nil, parsed.password == nil, parsed.path.isEmpty || parsed.path == "/",
               parsed.query == nil, parsed.fragment == nil,
@@ -82,6 +87,7 @@ actor SealedTransport: HarnessTransport {
         self.origin = origin
         enclave = parsed.port.map { "\(host):\($0)" } ?? host
         self.repo = repo
+        self.project = project
         (verifications, verified) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
     }
 
@@ -166,13 +172,16 @@ actor SealedTransport: HarnessTransport {
     private func connect() -> Task<EnclaveHTTPClient, Error> {
         let enclave = enclave
         let repo = repo
+        let project = project
         let verified = verified
         return Task {
             try await withThrowingTaskGroup(of: EnclaveHTTPClient.self) { group in
                 group.addTask {
                     try await EnclaveHTTPClient(
                         enclave: enclave,
-                        trust: .repo(repo),
+                        // A release of the repository or a revision of the
+                        // registry project, whichever the enclave attests.
+                        trust: .either(repo: repo, project: project),
                         options: EnclaveOptions(
                             transport: .ehbp(),
                             onVerificationAttempt: { _, result in verified.yield(result) }
