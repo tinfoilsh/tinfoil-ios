@@ -210,6 +210,32 @@ struct KeyKeptOnceRegisteredTests {
         #expect(keys.getKey() == entered)
     }
 
+    /// A refused key stored again, as once the registry takes it, has its
+    /// refusal cleared first: where that fails, the key is not stored, and
+    /// the key stored before stays.
+    @Test func aRefusalThatCannotBeClearedLeavesItsKeyUnstored() async throws {
+        let name = "KeyKeptOnceRegisteredTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        let refusals = FailingRefusedKeys()
+        let keys = EncryptionService(keychainService: name, defaults: defaults, refusedKeys: refusals)
+        keys.bind(userId: "user-a")
+        defer {
+            keys.clearKey()
+            SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: name] as CFDictionary)
+            defaults.removePersistentDomain(forName: name)
+        }
+        let refused = keys.generateKey()
+        let other = keys.generateKey()
+        try await keys.setKey(refused)
+        #expect(keys.markRefused(refused))
+        try await keys.setKey(other)
+        refusals.failsWrites = true
+
+        await #expect(throws: EncryptionError.self) { try await keys.setKey(refused) }
+
+        #expect(try keys.getAllKeys().primary == other)
+    }
+
     /// A registry for an account with older chats that refuses every key,
     /// as one that opens none of them.
     private func refusingRegistry() -> FakeRegistry {
@@ -254,5 +280,20 @@ struct KeyKeptOnceRegisteredTests {
             kSecAttrService as String: keychainService,
             kSecAttrAccount as String: "key_refused",
         ] as CFDictionary, nil) == errSecSuccess
+    }
+}
+
+/// Refusals kept in memory, whose writes fail once `failsWrites` is set.
+private final class FailingRefusedKeys: RefusedKeyStore {
+    private var kept: [String: String] = [:]
+    var failsWrites = false
+
+    func load(account: String) -> String? {
+        kept[account]
+    }
+
+    func save(_ keyId: String?, account: String) throws {
+        if failsWrites { throw EncryptionError.keychainSaveFailed(status: errSecIO) }
+        kept[account] = keyId
     }
 }
