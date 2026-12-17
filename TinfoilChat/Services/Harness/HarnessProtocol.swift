@@ -202,6 +202,9 @@ enum HarnessErrorCode {
     static let bundleExists = "BUNDLE_EXISTS"
     /// A removal did not prove it holds the bundle's passkey.
     static let bundleProofFailed = "BUNDLE_PROOF_FAILED"
+    /// The key no longer holds the bundle a verifier was attached to, as
+    /// when another device removed it.
+    static let bundleNotFound = "BUNDLE_NOT_FOUND"
     static let unauthenticated = "UNAUTHENTICATED"
     static let badRequest = "BAD_REQUEST"
     static let threadNotFound = "THREAD_NOT_FOUND"

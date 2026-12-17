@@ -82,6 +82,7 @@ private struct AddBundleRequest: Encodable {
     let encryptedKeys: String
     let removalVerifier: String?
     let authenticatorAttachment: Components.Schemas.AuthenticatorAttachment?
+    let attachVerifierOnly: Bool?
     let idempotencyKey: String
 
     enum CodingKeys: String, CodingKey {
@@ -92,6 +93,7 @@ private struct AddBundleRequest: Encodable {
         case encryptedKeys = "encrypted_keys"
         case removalVerifier = "removal_verifier"
         case authenticatorAttachment = "authenticator_attachment"
+        case attachVerifierOnly = "attach_verifier_only"
         case idempotencyKey = "idempotency_key"
     }
 }
@@ -197,7 +199,19 @@ final class KeyRegistry {
         let _: RawJSON = try await post(.keysAddBundle, AddBundleRequest(
             keyId: keyId, key: key, credentialId: bundle.credentialId, kekIv: bundle.kekIv, encryptedKeys: bundle.encryptedKeys,
             removalVerifier: bundle.removalVerifier, authenticatorAttachment: bundle.authenticatorAttachment,
-            idempotencyKey: Self.idempotencyKey()
+            attachVerifierOnly: nil, idempotencyKey: Self.idempotencyKey()
+        ))
+    }
+
+    /// Gives the stored `bundle`, sent byte for byte as read, its removal
+    /// verifier, without ever storing a bundle: one the key no longer holds
+    /// is refused with BUNDLE_NOT_FOUND, and one that differs or keeps
+    /// another verifier with BUNDLE_EXISTS.
+    func attachVerifier(keyId: String, key: String, _ bundle: KeyBundleInput) async throws {
+        let _: RawJSON = try await post(.keysAddBundle, AddBundleRequest(
+            keyId: keyId, key: key, credentialId: bundle.credentialId, kekIv: bundle.kekIv, encryptedKeys: bundle.encryptedKeys,
+            removalVerifier: bundle.removalVerifier, authenticatorAttachment: nil,
+            attachVerifierOnly: true, idempotencyKey: Self.idempotencyKey()
         ))
     }
 

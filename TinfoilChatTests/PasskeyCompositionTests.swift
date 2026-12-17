@@ -417,6 +417,9 @@ struct PasskeyCompositionTests {
         #expect(PasskeyManager.passkeyBundleRemovalError(from: HarnessError(
             code: HarnessErrorCode.bundleProofFailed, message: "no proof", action: .stop, status: 403
         )) == .passkeyNeeded)
+        #expect(PasskeyManager.passkeyBundleRemovalError(from: HarnessError(
+            code: HarnessErrorCode.bundleNotFound, message: "gone", action: .stop
+        )) == .missing)
         #expect(PasskeyManager.passkeyBundleRemovalError(from: PasskeyBundleRemovalError.passkeyNeeded) == .passkeyNeeded)
         #expect(PasskeyManager.passkeyBundleRemovalError(from: PasskeyError.userCancelled) == .cancelled)
         #expect(PasskeyManager.passkeyBundleRemovalError(from: PasskeyError.timedOut) == .passkeyNeeded)

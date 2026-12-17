@@ -183,9 +183,11 @@ struct PasskeyLocalWrapTests {
         #expect(unlocked.succeeded)
         #expect(unlockedWithVerifier.succeeded)
         #expect(unlockedThroughTheServer.succeeded)
-        #expect(withoutVerifier.added == [backfill])
-        #expect(throughTheServer.added == [backfill])
-        #expect(withVerifier.added.isEmpty)
+        #expect(withoutVerifier.log == ["attach"])
+        #expect(withoutVerifier.attached == [backfill])
+        #expect(throughTheServer.log == ["attach"])
+        #expect(throughTheServer.attached == [backfill])
+        #expect(withVerifier.log.isEmpty)
     }
 
     /// A bundle removed while the passkey prompt was open, which the
@@ -202,7 +204,23 @@ struct PasskeyLocalWrapTests {
         )
 
         #expect(unlocked.succeeded)
-        #expect(removedMeanwhile.added.isEmpty)
+        #expect(removedMeanwhile.log.isEmpty)
+    }
+
+    /// A bundle removed after the backfill read it is refused, and the
+    /// backfill is dropped: the bundle is not added again.
+    @Test func aBackfillForABundleRemovedSinceItWasReadIsDropped() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let lacking = try ceremonies.bundle(of: cek, credentialId: "AQ", under: thisIPhone)
+        let registry = FakeRegistry(state: try registered(held: lacking))
+        registry.attachRefusal = HarnessError(code: HarnessErrorCode.bundleNotFound, message: "gone", action: .stop, status: 404)
+
+        let unlocked = await PasskeyKeyFlow.recoverFromRegistry(
+            state: registry.state, prefer: nil, immediatelyAvailable: false, ceremonies: ceremonies, registry: registry
+        )
+
+        #expect(unlocked.succeeded)
+        #expect(registry.log == ["attach"])
     }
 
     @Test func aBundleIsRemovedWithTheSecretItsPasskeyGivesWhereverThePasskeyIs() async throws {
@@ -230,9 +248,29 @@ struct PasskeyLocalWrapTests {
             cek: cek, keyIdHex: try ContentKeyBundle.deriveKeyIdHex(cek: cek), bundle: bundle, ceremonies: ceremonies, registry: registry
         )
 
-        #expect(registry.log == ["add", "remove"])
-        #expect(registry.added.map(\.removalVerifier) == [try ceremonies.removal(of: bundle, with: thisIPhone).verifierHex])
-        #expect(registry.added.map(\.encryptedKeys) == [bundle.encryptedKeys])
+        #expect(registry.log == ["attach", "remove"])
+        #expect(registry.attached.map(\.removalVerifier) == [try ceremonies.removal(of: bundle, with: thisIPhone).verifierHex])
+        #expect(registry.attached.map(\.encryptedKeys) == [bundle.encryptedKeys])
+    }
+
+    /// A bundle without a verifier that another device removed meanwhile
+    /// refuses the verifier: the removal ends there, as one already done,
+    /// and its secret is never sent.
+    @Test func aBundleGoneBeforeItsVerifierIsClaimedEndsItsRemoval() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let bundle = try ceremonies.bundle(of: cek, credentialId: "AQ", under: thisIPhone)
+        let registry = FakeRegistry(state: try registered(held: bundle))
+        let gone = HarnessError(code: HarnessErrorCode.bundleNotFound, message: "gone", action: .stop, status: 404)
+        registry.attachRefusal = gone
+
+        await #expect(throws: gone) {
+            try await PasskeyKeyFlow.removeBundleFromCurrentKey(
+                cek: cek, keyIdHex: try ContentKeyBundle.deriveKeyIdHex(cek: cek), bundle: bundle, ceremonies: ceremonies, registry: registry
+            )
+        }
+
+        #expect(registry.log == ["attach"])
+        #expect(registry.removals.isEmpty)
     }
 
     @Test func aBundleOpeningToAnotherKeyIsNotRemovedWithIt() async throws {
@@ -708,6 +746,8 @@ final class FakeRegistry: KeyRegistryCalls {
     /// The registry's bundle calls in the order they came.
     private(set) var log: [String] = []
     var addRefusal: Error?
+    private(set) var attached: [KeyBundleInput] = []
+    var attachRefusal: Error?
     var readFailure: Error?
     /// What the registry holds once an added bundle reaches it.
     var stateAfterAdding: KeyState?
@@ -734,6 +774,12 @@ final class FakeRegistry: KeyRegistryCalls {
         if let stateAfterAdding { state = stateAfterAdding }
         if let addRefusal { throw addRefusal }
         added.append(bundle)
+    }
+
+    func attachVerifier(keyId: String, key: String, _ bundle: KeyBundleInput) async throws {
+        log.append("attach")
+        if let attachRefusal { throw attachRefusal }
+        attached.append(bundle)
     }
 
     func removeBundle(keyId: String, key: String, credentialId: String, removalSecret: String) async throws {

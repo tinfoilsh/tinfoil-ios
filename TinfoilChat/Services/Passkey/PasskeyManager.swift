@@ -1113,6 +1113,9 @@ final class PasskeyManager: ObservableObject {
         if registryError.code == HarnessErrorCode.bundleProofFailed {
             return .passkeyNeeded
         }
+        if registryError.code == HarnessErrorCode.bundleNotFound {
+            return .missing
+        }
         if registryError.code == HarnessErrorCode.unauthenticated || registryError.action == .reauthenticate {
             return .authentication
         }

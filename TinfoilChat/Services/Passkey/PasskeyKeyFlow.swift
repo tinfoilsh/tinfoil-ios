@@ -220,6 +220,7 @@ protocol KeyRegistryCalls: AnyObject {
     func current() async throws -> KeyState
     func register(key: String, ifMatch: String, createdVia: KeyOrigin, initialBundle: KeyBundleInput?) async throws -> String
     func addBundle(keyId: String, key: String, _ bundle: KeyBundleInput) async throws
+    func attachVerifier(keyId: String, key: String, _ bundle: KeyBundleInput) async throws
     func removeBundle(keyId: String, key: String, credentialId: String, removalSecret: String) async throws
     func migrateAll(keys: [String], target: String) async throws
 }
@@ -757,8 +758,10 @@ enum PasskeyKeyFlow {
             throw PasskeyBundleRemovalError.passkeyNeeded
         }
         let key = cek.base64EncodedString()
+        // A bundle the key no longer holds is refused with BUNDLE_NOT_FOUND,
+        // which ends the removal as one already done, its secret unsent.
         if !bundle.hasRemovalVerifier {
-            try await registry.addBundle(keyId: keyIdHex, key: key, KeyBundleInput(
+            try await registry.attachVerifier(keyId: keyIdHex, key: key, KeyBundleInput(
                 credentialId: bundle.credentialId,
                 kekIv: bundle.kekIv,
                 encryptedKeys: bundle.encryptedKeys,
@@ -803,9 +806,10 @@ enum PasskeyKeyFlow {
     }
 
     /// Gives `bundle`, which this device just opened, the removal verifier it
-    /// lacks: sent with the bundle exactly as stored, the registry attaches
-    /// it and changes nothing else. A bundle that has one is left as it is,
-    /// and a refusal leaves the unlock as it was.
+    /// lacks: sent with the bundle exactly as stored, the registry only
+    /// attaches it, and never stores a bundle. A bundle that has one is left
+    /// as it is, and a refusal, as for a bundle removed meanwhile, drops the
+    /// backfill and leaves the unlock as it was.
     private static func backfillVerifier(
         _ verifierHex: String,
         of bundle: KeyState.Bundle,
@@ -815,10 +819,9 @@ enum PasskeyKeyFlow {
     ) async {
         guard !bundle.hasRemovalVerifier else { return }
         do {
-            // Sent for a bundle the registry no longer holds, as one removed
-            // while the passkey prompt was open, add-bundle would store it
-            // again: the verifier goes only to the same bundle of the same
-            // key, still without one.
+            // A bundle removed while the passkey prompt was open is refused,
+            // but read first, none is asked for in vain: the verifier goes
+            // only to the same bundle of the same key, still without one.
             let current = try await registry.current()
             guard current.keyId == keyIdHex,
                   current.bundles.values.contains(where: {
@@ -826,7 +829,7 @@ enum PasskeyKeyFlow {
                           && $0.encryptedKeys == bundle.encryptedKeys && !$0.hasRemovalVerifier
                   })
             else { return }
-            try await registry.addBundle(keyId: keyIdHex, key: cek.base64EncodedString(), KeyBundleInput(
+            try await registry.attachVerifier(keyId: keyIdHex, key: cek.base64EncodedString(), KeyBundleInput(
                 credentialId: bundle.credentialId,
                 kekIv: bundle.kekIv,
                 encryptedKeys: bundle.encryptedKeys,
