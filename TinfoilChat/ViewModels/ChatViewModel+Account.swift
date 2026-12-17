@@ -423,29 +423,50 @@ extension ChatViewModel {
             case .recoverExisting:
                 try await CloudKeyAuthorizationStore.shared.applyPrimaryKeyWithValidation(key)
                 try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)
-            case .explicitStartFresh(let confirmedEtag):
-                // Stage the key in memory so the enclave handshake runs
-                // against it without writing it to the Keychain first. Only
-                // after the enclave registers the start-fresh key do we
-                // persist it, so a new key is never stranded locally while
-                // the enclave keeps the old one.
-                var remoteRegistrationCommitted = false
-                do {
-                    try await EncryptionService.shared.setKey(key, persist: false)
-                    try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)
-                    try await CloudKeyAuthorizationStore.shared.registerStartFreshKeyIfNeeded(confirmedEtag: confirmedEtag)
-                    remoteRegistrationCommitted = true
-                    try EncryptionService.shared.persistCurrentKeyState(discardingHistory: true)
-                } catch {
-                    if !remoteRegistrationCommitted { EncryptionService.shared.discardStagedKeyState() }
-                    throw error
+            case .newKey:
+                try await registerStagedKey(key, discardingHistory: false, operationUserId: operationUserId, operationWorkspace: operationWorkspace) {
+                    try await CloudKeyAuthorizationStore.shared.registerNewKey()
+                }
+            case .explicitStartFresh(let confirmedEtag, let initialBundle):
+                try await registerStagedKey(key, discardingHistory: true, operationUserId: operationUserId, operationWorkspace: operationWorkspace) {
+                    try await CloudKeyAuthorizationStore.shared.registerStartFreshKeyIfNeeded(
+                        confirmedEtag: confirmedEtag,
+                        initialBundle: initialBundle
+                    )
                 }
             }
             try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)
             await keyChanged()
             try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)
+            // A key registered here holds this device's passkey bundle or
+            // none, which the passkey state follows.
+            if mode != .recoverExisting { await passkeyManager.refreshBundleState() }
         } catch {
             guard isCurrentOperation(operationUserId, workspace: operationWorkspace) else { throw CancellationError() }
+            throw error
+        }
+    }
+
+    /// Stages `key` in memory so the registry's handshake runs against it
+    /// without writing it to the Keychain first, and keeps it only once
+    /// `register` has made it the registry's key, so a new key is never
+    /// stranded locally while the registry keeps another.
+    private func registerStagedKey(
+        _ key: String,
+        discardingHistory: Bool,
+        operationUserId: String,
+        operationWorkspace: String?,
+        register: () async throws -> Void
+    ) async throws {
+        var remoteRegistrationCommitted = false
+        do {
+            try await EncryptionService.shared.setKey(key, persist: false)
+            try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)
+            try await register()
+            remoteRegistrationCommitted = true
+            try EncryptionService.shared.persistCurrentKeyState(discardingHistory: discardingHistory)
+        } catch {
+            if !remoteRegistrationCommitted { EncryptionService.shared.discardStagedKeyState() }
             throw error
         }
     }

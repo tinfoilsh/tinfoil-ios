@@ -179,10 +179,58 @@ struct PasskeyLocalWrapTests {
         let registry = FakeRegistry(state: try registered(etag: "registered-since"))
         let newKey = Data(repeating: 42, count: 32)
 
-        try await CloudKeyAuthorizationStore.registerStartFresh(cek: newKey, confirmedEtag: "confirmed", registry: registry)
+        try await CloudKeyAuthorizationStore.registerStartFresh(cek: newKey, confirmedEtag: "confirmed", initialBundle: nil, registry: registry)
 
         #expect(registry.registrations.map(\.ifMatch) == ["confirmed"])
         #expect(registry.registrations.map(\.createdVia) == [.startFresh])
+    }
+
+    @Test func aStartFreshWithAKeyGoesInWithThisIPhonesBundle() async throws {
+        let registry = FakeRegistry(state: try registered())
+        let bundle = KeyBundleInput(credentialId: "AQ", kekIv: "00", encryptedKeys: "11")
+
+        try await CloudKeyAuthorizationStore.registerStartFresh(
+            cek: Data(repeating: 42, count: 32), confirmedEtag: "etag", initialBundle: bundle, registry: registry
+        )
+
+        #expect(registry.registrations.map(\.initialBundle) == [bundle])
+    }
+
+    @Test func aNewKeyIsRegisteredAsTheAccountsFirst() async throws {
+        let registry = FakeRegistry(state: KeyState(keyId: nil, etag: nil, bundles: [:], createdVia: nil, createdAt: nil, hasData: false))
+
+        try await CloudKeyAuthorizationStore.registerNewKey(cek: Data(repeating: 42, count: 32), registry: registry)
+
+        #expect(registry.registrations.map(\.ifMatch) == [KeyRegistry.noKey])
+        #expect(registry.registrations.map(\.createdVia) == [.manual])
+    }
+
+    @Test func aNewKeyTheRegistryRefusesSaysTheAccountHasAKey() async throws {
+        let registry = FakeRegistry(state: try registered())
+        registry.refusal = HarnessError(code: HarnessErrorCode.keyMismatch, message: "Another key", action: .retry)
+
+        await #expect(throws: CloudKeyAuthorizationError.self) {
+            try await CloudKeyAuthorizationStore.registerNewKey(cek: Data(repeating: 42, count: 32), registry: registry)
+        }
+    }
+
+    @Test func aNewKeyIsWrappedUnderAPasskeyThatAnswersOnThisIPhone() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+
+        let bundle = await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, credentialIds: ["AQ"], ceremonies: ceremonies)
+
+        let held = try #require(bundle)
+        #expect(ceremonies.askedOnThisDeviceOnly == [true])
+        #expect(try ceremonies.unwrap(held, with: thisIPhone) == cek)
+    }
+
+    @Test func aNewKeyNoPasskeyOnThisIPhoneAnswersForStaysUnwrapped() async throws {
+        let nothing = try FakeCeremonies(answer: .nothingOnThisDevice)
+        let elsewhere = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: overQR, attachment: .crossPlatform))
+
+        #expect(await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, credentialIds: ["AQ"], ceremonies: nothing) == nil)
+        #expect(await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, credentialIds: ["AQ"], ceremonies: elsewhere) == nil)
+        #expect(nothing.creations == 0)
     }
 
     /// Adds a bundle where the registry was read as `registered`, by

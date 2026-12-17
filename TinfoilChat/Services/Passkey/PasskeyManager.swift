@@ -958,6 +958,17 @@ final class PasskeyManager: ObservableObject {
         }
     }
 
+    /// `key`, made for a start fresh, wrapped under a passkey of the user's
+    /// as one on this device answers for it, or nil where none answers. No
+    /// passkey is made for it.
+    func bundleUnderThisDevicesPasskey(forKey key: String) async -> KeyBundleInput? {
+        guard let user = userInfo(),
+              let cek = try? EncryptionService.shared.getAlternativeKeyBytes(key),
+              case .existing(let credentialIds) = passkeySource(registry: nil)
+        else { return nil }
+        return await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, credentialIds: credentialIds)
+    }
+
     // MARK: - Private Helpers
 
     private func activatePasskey() {

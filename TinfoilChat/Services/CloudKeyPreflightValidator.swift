@@ -19,6 +19,7 @@ private enum CloudKeyValidationMessages {
     static let unknownRemoteState = "We couldn't verify whether encrypted cloud data already exists."
     static let keyMismatch = "This key doesn't match your existing cloud data."
     static let keyChangedElsewhere = "Another device changed your encryption key while this was open, so nothing was replaced. Try unlocking again with the new key."
+    static let keyExistsElsewhere = "Your account already has an encryption key, so this new one wasn't used. Restore your existing key instead."
 }
 
 struct CloudKeyValidationResult {
@@ -32,6 +33,7 @@ final class CloudKeyPreflightValidator {
     static let mismatchMessage = CloudKeyValidationMessages.keyMismatch
     static let unknownRemoteStateMessage = CloudKeyValidationMessages.unknownRemoteState
     static let keyChangedElsewhereMessage = CloudKeyValidationMessages.keyChangedElsewhere
+    static let keyExistsElsewhereMessage = CloudKeyValidationMessages.keyExistsElsewhere
 
     private let encryptionService = EncryptionService.shared
 

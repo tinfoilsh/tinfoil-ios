@@ -609,6 +609,23 @@ enum PasskeyKeyFlow {
         return .success(cek: cek, keyIdHex: keyIdHex, credentialId: credentialId, createdVia: nil)
     }
 
+    /// `cek` wrapped under one of `credentialIds`, as a passkey on this
+    /// device answers for it, for a start fresh to register the key with,
+    /// or nil where none answers. No passkey is made for it.
+    static func bundleUnderLocalPasskey(
+        cek: Data,
+        user: PasskeyUserInfo,
+        credentialIds: [String],
+        ceremonies: PasskeyCeremonies = PasskeyService.shared
+    ) async -> KeyBundleInput? {
+        guard !credentialIds.isEmpty,
+              let passkey = try? await localPasskey(for: cek, user: user, source: .existing(credentialIds), ceremonies: ceremonies),
+              let created = try? wrapped(cek, under: passkey, ceremonies: ceremonies)
+        else { return nil }
+        let bundle = TinfoilWrappedKeyAdapter.bundleBody(created.wrappedKey)
+        return KeyBundleInput(credentialId: bundle.credentialId, kekIv: bundle.kekIvHex, encryptedKeys: bundle.wrappedKeyHex)
+    }
+
     /// Revoke a passkey bundle from the current key. Caller still
     /// holds the CEK locally so cloud reads/writes keep working from
     /// other enrolled passkeys. Throws on enclave error so callers

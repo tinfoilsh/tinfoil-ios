@@ -77,18 +77,27 @@ final class CloudKeyAuthorizationStore {
     /// surfaces "try again" instead of stranding a local-only key the
     /// registry never accepted.
     ///
-    /// - Parameter confirmedEtag: The etag of the key the user confirmed
-    ///   replacing, nil where none was registered then. A key another
-    ///   device registered since makes the registry refuse the new one.
-    func registerStartFreshKeyIfNeeded(confirmedEtag: String?) async throws {
+    /// - Parameters:
+    ///   - confirmedEtag: The etag of the key the user confirmed replacing,
+    ///     nil where none was registered then. A key another device
+    ///     registered since makes the registry refuse the new one.
+    ///   - initialBundle: The key wrapped under this device's passkey, which
+    ///     the registry keeps with it, where one answered for it.
+    func registerStartFreshKeyIfNeeded(confirmedEtag: String?, initialBundle: KeyBundleInput?) async throws {
         try await Self.registerStartFresh(
             cek: EncryptionService.shared.getKeyBytesOrThrow(),
             confirmedEtag: confirmedEtag,
+            initialBundle: initialBundle,
             registry: KeyRegistry.shared.pinnedToBoundAccount()
         )
     }
 
-    static func registerStartFresh(cek: Data, confirmedEtag: String?, registry: KeyRegistryCalls) async throws {
+    static func registerStartFresh(
+        cek: Data,
+        confirmedEtag: String?,
+        initialBundle: KeyBundleInput?,
+        registry: KeyRegistryCalls
+    ) async throws {
         let current: KeyState
         do {
             current = try await registry.current()
@@ -109,10 +118,33 @@ final class CloudKeyAuthorizationStore {
                 key: cek.base64EncodedString(),
                 ifMatch: confirmedEtag ?? KeyRegistry.noKey,
                 createdVia: .startFresh,
-                initialBundle: nil
+                initialBundle: initialBundle
             )
         } catch let error as HarnessError where error.isKeyMismatch {
             throw CloudKeyAuthorizationError.validationFailed(CloudKeyPreflightValidator.keyChangedElsewhereMessage)
+        }
+    }
+
+    /// Makes the current (staged) key, made here, the account's key, as
+    /// the registry's first: one the registry refuses, as when another
+    /// device set up a key meanwhile, is never kept or shown.
+    func registerNewKey() async throws {
+        try await Self.registerNewKey(
+            cek: EncryptionService.shared.getKeyBytesOrThrow(),
+            registry: KeyRegistry.shared.pinnedToBoundAccount()
+        )
+    }
+
+    static func registerNewKey(cek: Data, registry: KeyRegistryCalls) async throws {
+        do {
+            _ = try await registry.register(
+                key: cek.base64EncodedString(),
+                ifMatch: KeyRegistry.noKey,
+                createdVia: .manual,
+                initialBundle: nil
+            )
+        } catch let error as HarnessError where error.isKeyMismatch {
+            throw CloudKeyAuthorizationError.validationFailed(CloudKeyPreflightValidator.keyExistsElsewhereMessage)
         }
     }
 
