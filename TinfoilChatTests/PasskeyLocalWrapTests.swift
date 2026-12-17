@@ -171,7 +171,7 @@ struct PasskeyLocalWrapTests {
         let unlocked = await PasskeyKeyFlow.recoverFromRegistry(
             state: withoutVerifier.state, prefer: nil, immediatelyAvailable: false, ceremonies: ceremonies, registry: withoutVerifier
         )
-        _ = await PasskeyKeyFlow.recoverFromRegistry(
+        let unlockedWithVerifier = await PasskeyKeyFlow.recoverFromRegistry(
             state: withVerifier.state, prefer: nil, immediatelyAvailable: false, ceremonies: ceremonies, registry: withVerifier
         )
         let unlockedThroughTheServer = await PasskeyKeyFlow.unlockFromServer(ceremonies: ceremonies, registry: throughTheServer)
@@ -181,6 +181,7 @@ struct PasskeyLocalWrapTests {
             removalVerifier: try ceremonies.removal(of: lacking, with: thisIPhone).verifierHex
         )
         #expect(unlocked.succeeded)
+        #expect(unlockedWithVerifier.succeeded)
         #expect(unlockedThroughTheServer.succeeded)
         #expect(withoutVerifier.added == [backfill])
         #expect(throughTheServer.added == [backfill])
