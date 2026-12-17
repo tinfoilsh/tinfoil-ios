@@ -229,9 +229,7 @@ struct PasskeyLocalWrapTests {
         bundle.hasRemovalVerifier = true
         let registry = FakeRegistry(state: try registered(held: bundle))
 
-        try await PasskeyKeyFlow.removeBundleFromCurrentKey(
-            cek: cek, keyIdHex: try ContentKeyBundle.deriveKeyIdHex(cek: cek), bundle: bundle, ceremonies: ceremonies, registry: registry
-        )
+        try await removeBundle(bundle, ceremonies: ceremonies, registry: registry)
 
         #expect(ceremonies.askedOnThisDeviceOnly == [false])
         #expect(registry.removals.map(\.credentialId) == ["AQ"])
@@ -244,9 +242,7 @@ struct PasskeyLocalWrapTests {
         let bundle = try ceremonies.bundle(of: cek, credentialId: "AQ", under: thisIPhone)
         let registry = FakeRegistry(state: try registered(held: bundle))
 
-        try await PasskeyKeyFlow.removeBundleFromCurrentKey(
-            cek: cek, keyIdHex: try ContentKeyBundle.deriveKeyIdHex(cek: cek), bundle: bundle, ceremonies: ceremonies, registry: registry
-        )
+        try await removeBundle(bundle, ceremonies: ceremonies, registry: registry)
 
         #expect(registry.log == ["attach", "remove"])
         #expect(registry.attached.map(\.removalVerifier) == [try ceremonies.removal(of: bundle, with: thisIPhone).verifierHex])
@@ -264,9 +260,7 @@ struct PasskeyLocalWrapTests {
         registry.attachRefusal = gone
 
         await #expect(throws: gone) {
-            try await PasskeyKeyFlow.removeBundleFromCurrentKey(
-                cek: cek, keyIdHex: try ContentKeyBundle.deriveKeyIdHex(cek: cek), bundle: bundle, ceremonies: ceremonies, registry: registry
-            )
+            try await removeBundle(bundle, ceremonies: ceremonies, registry: registry)
         }
 
         #expect(registry.log == ["attach"])
@@ -279,9 +273,7 @@ struct PasskeyLocalWrapTests {
         let registry = FakeRegistry(state: try registered(held: bundle))
 
         await #expect(throws: PasskeyBundleRemovalError.passkeyNeeded) {
-            try await PasskeyKeyFlow.removeBundleFromCurrentKey(
-                cek: cek, keyIdHex: try ContentKeyBundle.deriveKeyIdHex(cek: cek), bundle: bundle, ceremonies: ceremonies, registry: registry
-            )
+            try await removeBundle(bundle, ceremonies: ceremonies, registry: registry)
         }
         #expect(registry.log.isEmpty)
     }
@@ -292,9 +284,7 @@ struct PasskeyLocalWrapTests {
         let registry = FakeRegistry(state: try registered(held: bundle))
 
         await #expect(throws: PasskeyBundleRemovalError.passkeyNeeded) {
-            try await PasskeyKeyFlow.removeBundleFromCurrentKey(
-                cek: cek, keyIdHex: try ContentKeyBundle.deriveKeyIdHex(cek: cek), bundle: bundle, ceremonies: ceremonies, registry: registry
-            )
+            try await removeBundle(bundle, ceremonies: ceremonies, registry: registry)
         }
         #expect(registry.log.isEmpty)
     }
@@ -535,6 +525,13 @@ struct PasskeyLocalWrapTests {
 
     /// Adds a bundle where the registry was read as `registered`, by
     /// default as it holds now.
+    /// Removes `bundle` from `cek`, the key the registry holds.
+    private func removeBundle(_ bundle: KeyState.Bundle, ceremonies: FakeCeremonies, registry: FakeRegistry) async throws {
+        try await PasskeyKeyFlow.removeBundleFromCurrentKey(
+            cek: cek, keyIdHex: try ContentKeyBundle.deriveKeyIdHex(cek: cek), bundle: bundle, ceremonies: ceremonies, registry: registry
+        )
+    }
+
     private func addBundle(
         source: PasskeySource,
         registered: KeyState? = nil,
