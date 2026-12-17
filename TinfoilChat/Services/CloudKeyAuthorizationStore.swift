@@ -34,26 +34,52 @@ final class CloudKeyAuthorizationStore {
     /// then write it to the Keychain. On failure the staged key is dropped
     /// so a key the registry rejects is never persisted locally.
     func applyPrimaryKeyWithValidation(_ key: String) async throws {
-        do {
-            try await EncryptionService.shared.setKey(key, persist: false)
-        } catch let stageError {
-            EncryptionService.shared.discardStagedKeyState()
-            throw stageError
-        }
+        try await Self.applyEnteredKey(key, keys: EncryptionService.shared, registry: KeyRegistry.shared.pinnedToBoundAccount())
+    }
 
-        let validation = await CloudKeyPreflightValidator.shared.validateCurrentPrimaryKey()
-        guard validation.canWrite else {
-            EncryptionService.shared.discardStagedKeyState()
-            throw CloudKeyAuthorizationError.validationFailed(
-                validation.message ?? CloudKeyPreflightValidator.mismatchMessage
-            )
-        }
-
+    /// Keeps `key`, which the user entered, once it is the registry's key.
+    /// Where the account has no key, `key` is registered first: the registry
+    /// refuses a key that opens none of the account's older chats, and a key
+    /// it refuses is never kept. The key held before stays as it was.
+    static func applyEnteredKey(_ key: String, keys: EncryptionService, registry: KeyRegistryCalls) async throws {
         do {
-            try EncryptionService.shared.persistCurrentKeyState()
+            try await keys.setKey(key, persist: false)
+            try await acceptEnteredKey(cek: keys.getKeyBytesOrThrow(), registry: registry)
         } catch {
-            EncryptionService.shared.discardStagedKeyState()
+            keys.discardStagedKeyState()
+            throw error
+        }
+
+        do {
+            try keys.persistCurrentKeyState()
+        } catch {
+            keys.discardStagedKeyState()
             throw CloudKeyAuthorizationError.authorizationUnavailable
+        }
+    }
+
+    private static func acceptEnteredKey(cek: Data, registry: KeyRegistryCalls) async throws {
+        let current: KeyState
+        do {
+            current = try await registry.current()
+        } catch {
+            throw CloudKeyAuthorizationError.validationFailed(CloudKeyPreflightValidator.unknownRemoteStateMessage)
+        }
+        guard current.keyId == nil else {
+            guard current.keyId == (try? ContentKeyBundle.deriveKeyIdHex(cek: cek)) else {
+                throw CloudKeyAuthorizationError.validationFailed(CloudKeyPreflightValidator.mismatchMessage)
+            }
+            return
+        }
+        do {
+            _ = try await registry.register(
+                key: cek.base64EncodedString(),
+                ifMatch: KeyRegistry.noKey,
+                createdVia: current.hasData ? .recovery : .manual,
+                initialBundle: nil
+            )
+        } catch let error as HarnessError where error.isKeyMismatch {
+            throw CloudKeyAuthorizationError.validationFailed(CloudKeyPreflightValidator.mismatchMessage)
         }
     }
 

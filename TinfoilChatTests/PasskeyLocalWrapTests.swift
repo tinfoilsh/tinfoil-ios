@@ -391,7 +391,7 @@ private final class FakeCeremonies: PasskeyCeremonies {
 
 /// A key registry holding `state`, which records what is sent to it.
 @MainActor
-private final class FakeRegistry: KeyRegistryCalls {
+final class FakeRegistry: KeyRegistryCalls {
     struct Registration {
         let ifMatch: String
         let createdVia: KeyOrigin
