@@ -30,6 +30,7 @@ actor HarnessClient {
     /// The organization whose workspace every request acts in, or nil for
     /// the personal workspace.
     private let workspace: String?
+    private let app: String?
     private let languages: @Sendable () -> [String]
     /// The instance holding each chat's latest run, by chat, which requests
     /// about the chat's runs are routed to.
@@ -44,11 +45,13 @@ actor HarnessClient {
         credentials: HarnessCredentials,
         transport: HarnessTransport,
         workspace: String? = nil,
+        app: String? = Constants.Harness.app,
         languages: @escaping @Sendable () -> [String] = { Locale.preferredLanguages }
     ) {
         self.credentials = credentials
         self.transport = transport
         self.workspace = workspace
+        self.app = app
         self.languages = languages
     }
 
@@ -218,6 +221,7 @@ actor HarnessClient {
             if !languages.isEmpty { headers["Accept-Language"] = languages.joined(separator: ",") }
             if let token { headers["Authorization"] = "Bearer \(token)" }
             if let workspace { headers[HarnessHeader.workspace] = workspace }
+            if route == .session, let app { headers[HarnessHeader.app] = app }
             if let credential { headers[HarnessHeader.inferenceKey] = credential }
             if let instance { headers[HarnessHeader.instance] = instance }
             if let lastEventId { headers[HarnessHeader.lastEventId] = String(lastEventId) }
