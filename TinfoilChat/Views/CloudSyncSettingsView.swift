@@ -570,7 +570,7 @@ struct CloudSyncSettingsView: View {
         case .match where bundleCount == 1:
             return "You can remove this final cloud recovery bundle. Cloud sync remains available on this device, but passkey recovery is unavailable until you add another. This does not delete the passkey stored by the platform."
         case .match:
-            return "Remove revokes a platform's cloud recovery bundle, and takes that platform's passkey. It does not delete the passkey stored by that platform."
+            return "Remove revokes a platform's cloud recovery bundle and needs that platform's passkey to do so. It does not delete the passkey stored by that platform."
         case .mismatch:
             return "Removal is disabled because this device does not have the current cloud encryption key. Recover the current key first."
         case .unverified:

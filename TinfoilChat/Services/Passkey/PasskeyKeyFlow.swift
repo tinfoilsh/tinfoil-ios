@@ -429,8 +429,9 @@ enum PasskeyKeyFlow {
     }
 
     /// Unlocks the key with any of the user's passkeys, one on another
-    /// device too. Its output only unwraps: nothing is wrapped with it, nor
-    /// sent to the registry.
+    /// device too. Its output only unwraps: nothing is wrapped with it. The
+    /// bundle it opened gets the removal verifier it lacks, sent to the
+    /// registry with the bundle as stored.
     static func recoverFromRegistry(
         state: KeyState,
         prefer: String?,
