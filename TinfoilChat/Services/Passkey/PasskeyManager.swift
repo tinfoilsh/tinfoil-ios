@@ -975,9 +975,8 @@ final class PasskeyManager: ObservableObject {
     /// backup key. Adding one runs as Settings' does, reusing a passkey on
     /// this device before making one.
     func offerPasskeyOnThisDeviceIfNeeded() async {
-        guard canMutateAccountKey else { return }
-        await refreshBundleState()
-        guard canMutateAccountKey, passkeyAddDeviceAvailable, let keyId = localKeyIdHex(),
+        guard await Self.whileCurrent({ operationContext }, { await refreshBundleState() }) != nil,
+              passkeyAddDeviceAvailable, let keyId = localKeyIdHex(),
               AddPasskeyOffer.take(keyId: keyId, defaults: .standard, name: workspaceKey(Constants.StorageKeys.Secret.passkeyOfferedKeyId))
         else { return }
         showAddPasskeyOffer = true
