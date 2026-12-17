@@ -286,8 +286,11 @@ struct ContentView: View {
 
     /// Offers to add a passkey on this device once a sheet that may have
     /// unlocked the key with another device's passkey or the backup key is
-    /// gone, so that the offer is not shown over it.
+    /// gone, so that the offer is not shown over it. While another such
+    /// sheet is shown, as key entry chosen from the recovery choice, that
+    /// one offers it as it goes.
     private func offerPasskeyOnThisDevice() {
+        guard !showKeyInputModal, !passkeyManager.showPasskeyRecoveryChoice, !chatViewModel.showCloudSyncOnboarding else { return }
         Task { await passkeyManager.offerPasskeyOnThisDeviceIfNeeded() }
     }
 
