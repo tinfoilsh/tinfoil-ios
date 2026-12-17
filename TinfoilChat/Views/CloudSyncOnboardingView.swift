@@ -168,6 +168,7 @@ struct CloudSyncOnboardingView: View {
                                     .fill(Color(UIColor.secondarySystemBackground))
                             )
                     }
+                    .disabled(isProcessing)
                     Spacer()
                 }
                 .padding(.horizontal, 24)
@@ -217,7 +218,7 @@ struct CloudSyncOnboardingView: View {
             .background(backgroundGradient)
             .navigationBarHidden(true)
         }
-        .interactiveDismissDisabled(currentStep == .keyDisplay && keyError == nil)
+        .interactiveDismissDisabled(isProcessing || (currentStep == .keyDisplay && keyError == nil))
         .onChange(of: currentStep) { _, _ in cancelStartFreshCheck() }
         .onDisappear { cancelStartFreshCheck() }
         .fileImporter(
