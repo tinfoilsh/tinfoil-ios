@@ -409,7 +409,9 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     private func store(_ key: String, discardingHistory: Bool) throws {
         let previousKey = try loadKeyFromKeychain()
         try saveKeyToKeychain(key)
-        try saveRefusedKeyId(nil)
+        // A refused key stored again is one the registry took since. Another
+        // key leaves the refusal, which a refused key put back keeps.
+        if isRefused(key) { try saveRefusedKeyId(nil) }
         if discardingHistory {
             try saveKeyHistory([])
         } else {

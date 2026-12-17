@@ -175,6 +175,25 @@ struct KeyKeptOnceRegisteredTests {
         #expect(reinstalled.getKey() == nil)
     }
 
+    /// A passkey recovery puts the keys back as they were when the key it
+    /// recovered is not the registry's.
+    @Test func aRefusedKeyPutBackAfterAFailedRecoveryStaysRefused() async throws {
+        let (keys, _, cleanup) = try makeKeys()
+        defer { cleanup() }
+        try await keys.setKey(keys.generateKey())
+        try await keys.setKey(keys.generateKey())
+        let refusing = FakeRegistry(state: olderChats)
+        refusing.refusal = opensNone
+        _ = try? await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: refusing)
+        let before = try keys.getAllKeys()
+
+        try await keys.setKey(keys.generateKey())
+        try keys.replaceKeyBundle(primary: before.primary, alternatives: before.alternatives)
+
+        #expect(try keys.getAllKeys().primary == before.primary)
+        #expect(keys.getKey() == nil)
+    }
+
     /// The keys are kept under a keychain service of their own, removed when
     /// the test ends.
     private func makeKeys() throws -> (EncryptionService, String, () -> Void) {
