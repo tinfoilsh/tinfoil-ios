@@ -419,6 +419,7 @@ struct PasskeyCompositionTests {
         )) == .passkeyNeeded)
         #expect(PasskeyManager.passkeyBundleRemovalError(from: PasskeyBundleRemovalError.passkeyNeeded) == .passkeyNeeded)
         #expect(PasskeyManager.passkeyBundleRemovalError(from: PasskeyError.userCancelled) == .cancelled)
+        #expect(PasskeyManager.passkeyBundleRemovalError(from: PasskeyError.timedOut) == .passkeyNeeded)
     }
 
     @Test func keyIdentifierMatchesTinfoilVector() throws {

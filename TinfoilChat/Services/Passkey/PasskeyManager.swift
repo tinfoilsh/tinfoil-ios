@@ -1107,6 +1107,8 @@ final class PasskeyManager: ObservableObject {
     static func passkeyBundleRemovalError(from error: Error) -> PasskeyBundleRemovalError {
         if let removalError = error as? PasskeyBundleRemovalError { return removalError }
         if case PasskeyError.userCancelled = error { return .cancelled }
+        // Any other passkey failure is this device's, not the server's.
+        if error is PasskeyError { return .passkeyNeeded }
         guard let registryError = error as? HarnessError else { return .server }
         if registryError.code == HarnessErrorCode.bundleProofFailed {
             return .passkeyNeeded
