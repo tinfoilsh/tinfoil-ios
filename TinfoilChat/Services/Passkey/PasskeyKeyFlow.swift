@@ -57,6 +57,9 @@ enum PasskeyFlowFailure: String, Sendable {
     /// The registry's bundle for this device's passkey does not open with
     /// it, so it was left as it is.
     case bundleBroken
+    /// Another device replaced the key the user chose to start fresh from,
+    /// so nothing was replaced.
+    case keyChangedElsewhere
 }
 
 enum PasskeyFlowResult: Sendable {
@@ -192,10 +195,13 @@ enum PasskeyKeyFlow {
 
     // MARK: - Brand-new user: generate + register CEK
 
+    /// - Parameter confirmedEtag: For a start fresh, the etag of the key the
+    ///   user confirmed replacing, nil where none was registered then.
     static func registerNewKeyWithPasskey(
         user: PasskeyUserInfo,
         createdVia: KeyOrigin = .passkey,
         source: PasskeySource,
+        confirmedEtag: String? = nil,
         ceremonies: PasskeyCeremonies = PasskeyService.shared,
         registry: KeyRegistryCalls? = nil
     ) async -> PasskeyFlowResult {
@@ -212,9 +218,13 @@ enum PasskeyKeyFlow {
             cek: cek,
             createdVia: createdVia,
             source: source,
+            confirmedEtag: confirmedEtag,
             ceremonies: ceremonies,
             registry: registry
         )
+        if createdVia == .startFresh, case .failure(.remoteKeyExists, let message) = result {
+            return .failure(.keyChangedElsewhere, message: message)
+        }
         // No key was registered, so no key the user has is in question.
         if createdVia != .startFresh, case .failure(.noPasskeyOnThisDevice, let message) = result {
             return .failure(.noPasskeyOnThisDeviceForNewKey, message: message)
@@ -243,6 +253,7 @@ enum PasskeyKeyFlow {
         cek: Data,
         createdVia: KeyOrigin,
         source: PasskeySource,
+        confirmedEtag: String?,
         ceremonies: PasskeyCeremonies,
         registry: KeyRegistryCalls
     ) async -> PasskeyFlowResult {
@@ -269,23 +280,11 @@ enum PasskeyKeyFlow {
 
         let bundle = TinfoilWrappedKeyAdapter.bundleBody(created.wrappedKey)
 
-        // `If-Match: *` is create-only: the controlplane rejects it
-        // whenever a key row already exists. A start-fresh over an
-        // existing key must instead CAS on the current etag so the
-        // wipe-and-replace lands (the recovery chooser shows the
-        // start-fresh option precisely when a key is registered).
-        var ifMatch = KeyRegistry.noKey
-        if createdVia == .startFresh {
-            do {
-                let current = try await registry.current()
-                if current.keyId != nil, let etag = current.etag {
-                    ifMatch = etag
-                }
-            } catch {
-                // Fall through with '*': correct for the no-key case,
-                // and fails closed (key mismatch) when a key actually exists.
-            }
-        }
+        // `If-Match: *` is create-only: the registry refuses it whenever a
+        // key is registered. A start fresh replaces the key the user
+        // confirmed replacing, by its etag, and no other: a key another
+        // device registered since makes the registry refuse it.
+        let ifMatch = createdVia == .startFresh ? confirmedEtag ?? KeyRegistry.noKey : KeyRegistry.noKey
 
         do {
             _ = try await registry.register(
@@ -524,6 +523,7 @@ enum PasskeyKeyFlow {
             cek: existingCek,
             createdVia: createdVia,
             source: source,
+            confirmedEtag: nil,
             ceremonies: ceremonies,
             registry: registry
         )

@@ -4,8 +4,9 @@ import TinfoilPasskeyKit
 import UIKit
 @testable import TinfoilChat
 
-/// A key is wrapped only under a passkey on this iPhone, and a passkey whose
-/// bundle the registry holds never has one sent again.
+/// A key is wrapped only under a passkey on this iPhone, a passkey whose
+/// bundle the registry holds never has one sent again, and a start fresh
+/// replaces only the key the user confirmed replacing.
 @MainActor
 @Suite("Wrapping a key only under this iPhone's passkey")
 struct PasskeyLocalWrapTests {
@@ -112,6 +113,50 @@ struct PasskeyLocalWrapTests {
             return
         }
         #expect(recovered == cek)
+    }
+
+    @Test func aPasskeyStartFreshReplacesOnlyTheKeyTheUserConfirmed() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let registry = FakeRegistry(state: try registered(etag: "registered-since"))
+
+        _ = await PasskeyKeyFlow.registerNewKeyWithPasskey(
+            user: user,
+            createdVia: .startFresh,
+            source: .existing(["AQ"]),
+            confirmedEtag: "confirmed",
+            ceremonies: ceremonies,
+            registry: registry
+        )
+
+        #expect(registry.registrations.map(\.ifMatch) == ["confirmed"])
+        #expect(registry.reads == 0)
+    }
+
+    @Test func aPasskeyStartFreshTheRegistryRefusesSaysTheKeyChanged() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let registry = FakeRegistry(state: try registered())
+        registry.refusal = HarnessError(code: HarnessErrorCode.keyMismatch, message: "The key changed", action: .retry)
+
+        let result = await PasskeyKeyFlow.registerNewKeyWithPasskey(
+            user: user,
+            createdVia: .startFresh,
+            source: .existing(["AQ"]),
+            confirmedEtag: "confirmed",
+            ceremonies: ceremonies,
+            registry: registry
+        )
+
+        #expect(result.failure == .keyChangedElsewhere)
+    }
+
+    @Test func aStartFreshWithAKeyReplacesOnlyTheKeyTheUserConfirmed() async throws {
+        let registry = FakeRegistry(state: try registered(etag: "registered-since"))
+        let newKey = Data(repeating: 42, count: 32)
+
+        try await CloudKeyAuthorizationStore.registerStartFresh(cek: newKey, confirmedEtag: "confirmed", registry: registry)
+
+        #expect(registry.registrations.map(\.ifMatch) == ["confirmed"])
+        #expect(registry.registrations.map(\.createdVia) == [.startFresh])
     }
 
     private func addBundle(
@@ -237,6 +282,7 @@ private final class FakeRegistry: KeyRegistryCalls {
     }
 
     let state: KeyState
+    var refusal: HarnessError?
     private(set) var reads = 0
     private(set) var registrations: [Registration] = []
     private(set) var added: [KeyBundleInput] = []
@@ -251,6 +297,7 @@ private final class FakeRegistry: KeyRegistryCalls {
     }
 
     func register(key: String, ifMatch: String, createdVia: KeyOrigin, initialBundle: KeyBundleInput?) async throws -> String {
+        if let refusal { throw refusal }
         registrations.append(Registration(ifMatch: ifMatch, createdVia: createdVia))
         return "registered"
     }

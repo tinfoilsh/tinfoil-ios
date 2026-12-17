@@ -122,6 +122,9 @@ struct CloudSyncOnboardingView: View {
     @State private var showFeatures: Bool = false
     @State private var animateIcon: Bool = false
     @State private var isStartFreshConfirmationPresented = false
+    /// The etag of the key the start fresh being confirmed replaces.
+    @State private var startFreshEtag: String?
+    @State private var startFreshCheckFailed = false
 
     private var currentPageIndex: Int {
         switch currentStep {
@@ -212,6 +215,11 @@ struct CloudSyncOnboardingView: View {
                 inputKey = scannedKey
                 keyError = nil
             }
+        }
+        .alert("Couldn't Check Your Key", isPresented: $startFreshCheckFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(CloudKeyPreflightValidator.unknownRemoteStateMessage)
         }
         .alert(
             StartFreshConfirmation.title,
@@ -396,7 +404,7 @@ struct CloudSyncOnboardingView: View {
 
                     Button(action: {
                         if mode == .recovery {
-                            isStartFreshConfirmationPresented = true
+                            confirmStartFresh()
                         } else {
                             handleGenerateKey()
                         }
@@ -462,7 +470,7 @@ struct CloudSyncOnboardingView: View {
 
                 // Description
                 Text(
-                    generatedKeyMode == .explicitStartFresh
+                    generatedKeyMode != .recoverExisting
                         ? "Save this key securely. Using it will start a new encrypted cloud history on this device."
                         : "Save this key securely. You'll need it to access your chats on other devices."
                 )
@@ -736,7 +744,7 @@ struct CloudSyncOnboardingView: View {
         isProcessing = true
         Task {
             let newKey = EncryptionService.shared.generateKey()
-            let activationMode: CloudKeyActivationMode = mode == .recovery ? .explicitStartFresh : .recoverExisting
+            let activationMode: CloudKeyActivationMode = mode == .recovery ? .explicitStartFresh(confirmedEtag: startFreshEtag) : .recoverExisting
 
             // If the user already has an active passkey, the passkey wraps the
             // encryption key and they don't need to manually save a recovery
@@ -759,6 +767,27 @@ struct CloudSyncOnboardingView: View {
                 direction = .trailing
                 withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
                     currentStep = .keyDisplay
+                }
+            }
+        }
+    }
+
+    /// Asks the user to confirm a start fresh, replacing the key the
+    /// registry holds as the confirmation shows, and no key registered since.
+    private func confirmStartFresh() {
+        isProcessing = true
+        Task {
+            do {
+                let etag = try await CloudKeyAuthorizationStore.shared.registeredKeyEtag()
+                await MainActor.run {
+                    isProcessing = false
+                    startFreshEtag = etag
+                    isStartFreshConfirmationPresented = true
+                }
+            } catch {
+                await MainActor.run {
+                    isProcessing = false
+                    startFreshCheckFailed = true
                 }
             }
         }

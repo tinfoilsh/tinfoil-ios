@@ -423,7 +423,7 @@ extension ChatViewModel {
             case .recoverExisting:
                 try await CloudKeyAuthorizationStore.shared.applyPrimaryKeyWithValidation(key)
                 try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)
-            case .explicitStartFresh:
+            case .explicitStartFresh(let confirmedEtag):
                 // Stage the key in memory so the enclave handshake runs
                 // against it without writing it to the Keychain first. Only
                 // after the enclave registers the start-fresh key do we
@@ -433,7 +433,7 @@ extension ChatViewModel {
                 do {
                     try await EncryptionService.shared.setKey(key, persist: false)
                     try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)
-                    try await CloudKeyAuthorizationStore.shared.registerStartFreshKeyIfNeeded()
+                    try await CloudKeyAuthorizationStore.shared.registerStartFreshKeyIfNeeded(confirmedEtag: confirmedEtag)
                     remoteRegistrationCommitted = true
                     try EncryptionService.shared.persistCurrentKeyState(discardingHistory: true)
                 } catch {
