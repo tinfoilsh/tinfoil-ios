@@ -520,6 +520,43 @@ struct PasskeyCompositionTests {
         #expect(unreadable == .existing(["AQ"]))
     }
 
+    /// An operation on the account's key gives nothing where another
+    /// account, another workspace or a stop of the account's operations came
+    /// while it waited, and doesn't run while they are closed.
+    @Test func anAccountOperationGivesNothingOnceItsAccountChanged() async {
+        typealias Context = PasskeyManager.AccountOperationContext
+        let open = Context(userId: "user_1", workspace: nil, generation: 1, open: true)
+        var context = open
+        func run(becoming next: Context) async -> String? {
+            context = open
+            return await PasskeyManager.whileCurrent({ context }) {
+                context = next
+                return "read"
+            }
+        }
+        var ran = false
+        let closed = Context(userId: "user_1", workspace: nil, generation: 1, open: false)
+
+        let unchanged = await run(becoming: open)
+        let otherWorkspace = await run(becoming: Context(userId: "user_1", workspace: "org_b", generation: 1, open: true))
+        let stoppedAndReopened = await run(becoming: Context(userId: "user_1", workspace: nil, generation: 2, open: true))
+        let otherAccount = await run(becoming: Context(userId: "user_2", workspace: nil, generation: 1, open: true))
+        let nowClosed = await run(becoming: closed)
+        context = closed
+        let whileClosed = await PasskeyManager.whileCurrent({ context }) { () -> String in
+            ran = true
+            return "read"
+        }
+
+        #expect(unchanged == "read")
+        #expect(otherWorkspace == nil)
+        #expect(stoppedAndReopened == nil)
+        #expect(otherAccount == nil)
+        #expect(nowClosed == nil)
+        #expect(whileClosed == nil)
+        #expect(!ran)
+    }
+
     @Test func aPasskeyIsMadeOnlyForAUserKnownToHaveNone() {
         #expect(PasskeySource.choose(
             localCredentialId: nil, requiredRegistries: [[], []],
