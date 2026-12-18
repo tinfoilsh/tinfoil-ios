@@ -10,28 +10,36 @@ import UserNotifications
 /// Firebase starts its messaging, which watches whether Google can be
 /// reached, so nothing of it runs for a user who never asked.
 @MainActor
-final class FirebasePush: PushRegistration {
+final class FirebasePush: NSObject, PushRegistration, MessagingDelegate {
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TinfoilChat", category: "Notifications")
 
     static let shared = FirebasePush()
 
-    /// Whether Firebase holds a registration token of this device.
+    private enum RegistrationError: Error {
+        case missingInstallationID
+    }
+
+    /// Whether Firebase holds a registration of this device.
     private enum TokenState: String {
         case none
         case held
-        /// The token is to be deleted, which has not succeeded yet.
+        /// The registration is to be removed, which has not succeeded yet.
         case revoking
     }
 
     private let defaults: UserDefaults
     /// The requests waiting for APNs to answer a registration.
     private var apnsWaiters: [CheckedContinuation<Void, Error>] = []
-    /// The latest of Firebase's token operations, which run one after
-    /// another so a deletion never overlaps a fetch.
+    /// The registration waiting for MessagingDelegate to deliver the FID.
+    private var registrationWaiter: CheckedContinuation<String, Error>?
+    private var registrationResult: Result<String, Error>?
+    /// The latest of Firebase's registration operations, which run one after
+    /// another so an unregistration never overlaps a registration.
     private var operations: Task<Void, Never>?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        super.init()
     }
 
     private var tokenState: TokenState {
@@ -48,17 +56,17 @@ final class FirebasePush: PushRegistration {
     }
 
     func token() async throws -> String {
-        // Recorded at once, so an account that signs out before the fetch
-        // runs has the token it issues deleted.
+        // Recorded at once, so an account that signs out before registration
+        // runs has the registration it creates removed.
         if tokenState == .none { tokenState = .held }
         return try await serially { [self] in
-            // A token an account that signed out left is deleted before
-            // another is issued.
+            // A registration an account that signed out left is removed before
+            // another is created.
             if tokenState == .revoking { try await deleteToken() }
             configure()
             tokenState = .held
             try await registerWithAPNs()
-            return try await Messaging.messaging().token()
+            return try await registerInstallationID()
         }
     }
 
@@ -68,7 +76,7 @@ final class FirebasePush: PushRegistration {
         startDeletion()
     }
 
-    /// Deletes the token an earlier launch failed to.
+    /// Deletes the registration an earlier launch failed to.
     func resumeRevocation() {
         guard tokenState == .revoking else { return }
         startDeletion()
@@ -85,9 +93,47 @@ final class FirebasePush: PushRegistration {
         resumeAPNsWaiters(with: error)
     }
 
+    nonisolated func messaging(_ messaging: Messaging, didReceiveRegistration installationId: String?) {
+        let deliver: @MainActor () -> Void = { [weak self] in
+            guard let self else { return }
+            let result: Result<String, Error> = if let installationId, !installationId.isEmpty {
+                .success(installationId)
+            } else {
+                .failure(RegistrationError.missingInstallationID)
+            }
+            self.registrationResult = result
+            if let waiter = self.registrationWaiter {
+                self.registrationWaiter = nil
+                waiter.resume(with: result)
+            }
+        }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated(deliver)
+        } else {
+            Task { @MainActor in deliver() }
+        }
+    }
+
     private func configure() {
-        guard FirebaseApp.app() == nil else { return }
-        FirebaseApp.configure()
+        if FirebaseApp.app() == nil {
+            FirebaseApp.configure()
+        }
+        Messaging.messaging().delegate = self
+    }
+
+    private func registerInstallationID() async throws -> String {
+        registrationResult = nil
+        try await Messaging.messaging().register()
+        if let result = registrationResult {
+            return try result.get()
+        }
+        return try await withCheckedThrowingContinuation { continuation in
+            if let result = registrationResult {
+                continuation.resume(with: result)
+            } else {
+                registrationWaiter = continuation
+            }
+        }
     }
 
     private func startDeletion() {
@@ -95,16 +141,16 @@ final class FirebasePush: PushRegistration {
             do {
                 try await serially { [self] in try await deleteToken() }
             } catch {
-                Self.logger.error("Failed to delete the FCM registration token: \(error, privacy: .public)")
+                Self.logger.error("Failed to unregister from FCM: \(error, privacy: .public)")
             }
         }
     }
 
-    /// Deletes the token whatever this device last recorded of it, as a fetch
-    /// may have issued one since the deletion was asked for.
+    /// Unregisters the installation whatever this device last recorded of it,
+    /// as a registration may have completed since the removal was asked for.
     private func deleteToken() async throws {
         configure()
-        try await Messaging.messaging().deleteToken()
+        try await Messaging.messaging().unregister()
         tokenState = .none
     }
 

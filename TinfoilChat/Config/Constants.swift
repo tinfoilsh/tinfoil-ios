@@ -974,6 +974,10 @@ enum Constants {
         /// Where the control plane keeps the devices it notifies for an
         /// account.
         static let devicesURL = URL(string: "\(API.baseURL)/api/notifications/devices")!
+        static let tokenField = "token"
+        static let kindField = "kind"
+        static let fidKind = "fid"
+        static let replacesTokenField = "replaces_token"
         static let requestTimeoutSeconds: TimeInterval = 30
         /// How long signing out waits for the control plane to forget this
         /// device before it goes on without it.
