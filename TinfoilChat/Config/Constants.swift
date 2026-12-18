@@ -1012,6 +1012,9 @@ enum Constants {
         /// How long a note can be, in UTF-16 code units as the other apps
         /// count it, which keeps it within what the API takes.
         static let noteMaxLength = 1000
+        /// The note's least height at the default text size; it grows with
+        /// the user's text size.
+        static let noteMinHeight: CGFloat = 88
         /// A longer reply's text is cut to this many bytes of UTF-8.
         static let replyTextMaxBytes = 64 * 1024
         /// The model ids the API takes: up to this many of the ASCII letters,

@@ -11,6 +11,7 @@ struct ReportReplySheet: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
+    @ScaledMetric(relativeTo: .body) private var noteMinHeight = Constants.ReplyReports.noteMinHeight
     @State private var showsFailure = false
 
     private var failure: ReplyReportFailure? {
@@ -47,7 +48,7 @@ struct ReportReplySheet: View {
 
                 Section {
                     TextEditor(text: $form.note)
-                        .frame(minHeight: 88)
+                        .frame(minHeight: noteMinHeight)
                         .overlay(alignment: .topLeading) {
                             if form.note.isEmpty {
                                 Text("What was wrong?")
