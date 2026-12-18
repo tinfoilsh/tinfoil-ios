@@ -1000,6 +1000,33 @@ enum Constants {
         static let dismissLabel = "Dismiss"
     }
 
+    enum ReplyReports {
+        /// Where Tinfoil's API takes reports of replies.
+        static let url = URL(string: "\(API.baseURL)/api/chat/reports")!
+        static let requestTimeoutSeconds: TimeInterval = 15
+        static let client = "ios"
+        /// The only answer that says the report was stored.
+        static let storedStatus = 204
+        static let unauthorizedStatus = 401
+        static let tooManyRequestsStatus = 429
+        /// How long a note can be, in UTF-16 code units as the other apps
+        /// count it, which keeps it within what the API takes.
+        static let noteMaxLength = 1000
+        /// A longer reply's text is cut to this many bytes of UTF-8.
+        static let replyTextMaxBytes = 64 * 1024
+        /// The model ids the API takes: up to this many of the ASCII letters,
+        /// digits and modelPunctuation, starting with a letter or digit.
+        static let modelMaxBytes = 128
+        static let modelPunctuation = "._:/@+-"
+        static let unknownVersion = "unknown"
+        static let actionLabel = "Report this reply"
+        static let actionIcon: TinfoilIcon = .flag
+        static let sentMessage = "Thanks. Your report was sent."
+        static let offlineMessage = "You're offline. Your report wasn't sent."
+        static let rateLimitedMessage = "You've sent a lot of reports recently. Try again later."
+        static let failedMessage = "Your report couldn't be sent. Try again."
+    }
+
     enum WebApp {
         /// Chat export lives on the web app's cloud-sync settings tab.
         static let exportChatsURL = URL(string: "https://chat.tinfoil.sh/#settings/cloud-sync")!

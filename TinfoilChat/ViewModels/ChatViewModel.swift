@@ -2134,6 +2134,38 @@ class ChatViewModel: ObservableObject {
         return session.state.messages.contains { $0.id == messageId }
     }
 
+    /// Whether the row's reply can be reported: a reply the chat stores that
+    /// is finished and shows something, signed in or not, and in a chat a
+    /// safeguard flagged too. A reply the chat service failed to write is
+    /// not the model's.
+    func canReportReply(_ row: Message) -> Bool {
+        guard let session, row.role == .assistant, row.isError != true, row.hasVisibleAssistantContent else { return false }
+        let messageId = messageId(ofRow: row.id)
+        guard let index = session.state.messages.lastIndex(where: { $0.id == messageId }) else { return false }
+        return !(session.running && index == session.state.messages.count - 1)
+    }
+
+    /// A report of the row's reply, sent as the account the session is for.
+    /// It closes unsent once the session is another account's.
+    func replyReportForm(for row: Message) -> ReplyReportForm? {
+        guard let account, canReportReply(row) else { return nil }
+        let signedIn = account.userId != nil
+        let reportedUnder = ObjectIdentifier(account)
+        let accountChanges = $session
+            .map { $0.map { ObjectIdentifier($0.account) } }
+            .filter { $0 != reportedUnder }
+            .map { _ in () }
+        return ReplyReportForm(
+            reply: row,
+            signedIn: signedIn,
+            sender: ReplyReportSender(
+                credentials: AccountReplyReportCredentials(credentials: account.credentials, signedIn: signedIn),
+                transport: URLSessionReplyReportTransport()
+            ),
+            accountChanges: accountChanges
+        )
+    }
+
     func deleteMessage(id: String, in chatId: String) {
         guard let session, session.open.id == chatId else { return }
         let messageId = messageId(ofRow: id)
