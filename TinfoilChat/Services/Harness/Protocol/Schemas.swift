@@ -341,6 +341,9 @@ extension Components {
                 case bundleExists = "BUNDLE_EXISTS"
                 case bundleNotFound = "BUNDLE_NOT_FOUND"
                 case bundleProofFailed = "BUNDLE_PROOF_FAILED"
+                case bunkerKeyMismatch = "BUNKER_KEY_MISMATCH"
+                case bunkerStarting = "BUNKER_STARTING"
+                case bunkerUnavailable = "BUNKER_UNAVAILABLE"
                 case chatFlagged = "CHAT_FLAGGED"
                 case compactionFailed = "COMPACTION_FAILED"
                 case connectorLimit = "CONNECTOR_LIMIT"
@@ -577,7 +580,7 @@ extension Components {
             internal var composer: Components.Schemas.Composer
             /// - Remark: Generated from `#/components/schemas/Session/presets`.
             internal var presets: [Components.Schemas.Preset]
-            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call.
+            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker is true while this signed-in caller's turns of stored chats, and its deletes of them, may send bunkerKeys, which offer the replies the account's Bunker and remove the deleted chats' directories from it, as the bunker tag describes.
             ///
             /// - Remark: Generated from `#/components/schemas/Session/features`.
             internal struct FeaturesPayload: Codable, Hashable, Sendable {
@@ -597,7 +600,7 @@ extension Components {
                     try encoder.encodeAdditionalProperties(additionalProperties)
                 }
             }
-            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call.
+            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker is true while this signed-in caller's turns of stored chats, and its deletes of them, may send bunkerKeys, which offer the replies the account's Bunker and remove the deleted chats' directories from it, as the bunker tag describes.
             ///
             /// - Remark: Generated from `#/components/schemas/Session/features`.
             internal var features: Components.Schemas.Session.FeaturesPayload
@@ -614,7 +617,7 @@ extension Components {
             ///   - profileDefaults:
             ///   - composer:
             ///   - presets:
-            ///   - features: Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call.
+            ///   - features: Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker is true while this signed-in caller's turns of stored chats, and its deletes of them, may send bunkerKeys, which offer the replies the account's Bunker and remove the deleted chats' directories from it, as the bunker tag describes.
             internal init(
                 _protocol: Components.Schemas.Session._ProtocolPayload,
                 user: Components.Schemas.Session.UserPayload,
@@ -1128,6 +1131,8 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Turn/key`.
             internal var key: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/Turn/bunkerKeys`.
+            internal var bunkerKeys: Components.Schemas.BunkerKeys?
             /// A nonce. A turn sent again with it is answered with the run it started.
             ///
             /// - Remark: Generated from `#/components/schemas/Turn/clientRequestId`.
@@ -1223,6 +1228,7 @@ extension Components {
             ///
             /// - Parameters:
             ///   - key: The account's content key, base64. Absent for device chats and signed-out callers.
+            ///   - bunkerKeys:
             ///   - clientRequestId: A nonce. A turn sent again with it is answered with the run it started.
             ///   - threadId:
             ///   - kind: send when absent.
@@ -1243,6 +1249,7 @@ extension Components {
             ///   - options:
             internal init(
                 key: Swift.String? = nil,
+                bunkerKeys: Components.Schemas.BunkerKeys? = nil,
                 clientRequestId: Swift.String,
                 threadId: Components.Schemas.Identifier,
                 kind: Components.Schemas.Turn.KindPayload? = nil,
@@ -1263,6 +1270,7 @@ extension Components {
                 options: Components.Schemas.TurnOptions? = nil
             ) {
                 self.key = key
+                self.bunkerKeys = bunkerKeys
                 self.clientRequestId = clientRequestId
                 self.threadId = threadId
                 self.kind = kind
@@ -1284,6 +1292,7 @@ extension Components {
             }
             internal enum CodingKeys: String, CodingKey {
                 case key
+                case bunkerKeys
                 case clientRequestId
                 case threadId
                 case kind
@@ -3576,6 +3585,10 @@ extension Components {
             internal var annotations: [Components.Schemas.Annotation]?
             /// - Remark: Generated from `#/components/schemas/CommittedReply/research`.
             internal var research: Components.Schemas.Research?
+            /// The files the reply's calls gave the user, as bunker_export calls do, as the reply's view lists them. Absent when there are none.
+            ///
+            /// - Remark: Generated from `#/components/schemas/CommittedReply/attachments`.
+            internal var attachments: [Components.Schemas.AttachmentView]?
             /// Creates a new `CommittedReply`.
             ///
             /// - Parameters:
@@ -3587,6 +3600,7 @@ extension Components {
             ///   - isInterrupted:
             ///   - annotations:
             ///   - research:
+            ///   - attachments: The files the reply's calls gave the user, as bunker_export calls do, as the reply's view lists them. Absent when there are none.
             internal init(
                 id: Swift.String,
                 model: Swift.String? = nil,
@@ -3595,7 +3609,8 @@ extension Components {
                 isError: Swift.Bool? = nil,
                 isInterrupted: Swift.Bool? = nil,
                 annotations: [Components.Schemas.Annotation]? = nil,
-                research: Components.Schemas.Research? = nil
+                research: Components.Schemas.Research? = nil,
+                attachments: [Components.Schemas.AttachmentView]? = nil
             ) {
                 self.id = id
                 self.model = model
@@ -3605,6 +3620,7 @@ extension Components {
                 self.isInterrupted = isInterrupted
                 self.annotations = annotations
                 self.research = research
+                self.attachments = attachments
             }
             internal enum CodingKeys: String, CodingKey {
                 case id
@@ -3615,6 +3631,7 @@ extension Components {
                 case isInterrupted
                 case annotations
                 case research
+                case attachments
             }
         }
         /// How a chat came by its title. A client shows the title of a state it does not know as it is.
@@ -4065,7 +4082,7 @@ extension Components {
                 case hasOlder
             }
         }
-        /// A message as a client shows it, a question's text or a reply's timeline, with its attachments' metadata.
+        /// A message as a client shows it, a question's text or a reply's timeline, with its attachments' metadata. A reply may have attachments too, the files its bunker_export calls gave the user.
         ///
         /// - Remark: Generated from `#/components/schemas/MessageView`.
         internal struct MessageView: Codable, Hashable, Sendable {
@@ -4447,7 +4464,7 @@ extension Components {
                 case completionTokens
             }
         }
-        /// One step of a reply, text, reasoning, or a tool call. What a tool returned is kept as it came.
+        /// One step of a reply, text, reasoning, or a tool call. What a tool returned is kept as it came. A remote_bash call's arguments are RemoteBashArguments, and its result RemoteBashResult, and a bunker_export call's BunkerExportArguments and BunkerExportResult; either that did not run has a BunkerToolFailure as its result. A Bunker call's metadata is BunkerCallMetadata.
         ///
         /// - Remark: Generated from `#/components/schemas/Block`.
         internal struct Block: Codable, Hashable, Sendable {
@@ -6670,6 +6687,308 @@ extension Components {
                 case textContent
                 case pages
                 case original
+            }
+        }
+        /// A chat account's Bunker keys, which the client that first creates its Bunker generates, and which last until the account starts fresh. owner seeds the Ed25519 key the harness signs in to the Bunker with; workspace unlocks the Bunker's volume. The harness uses them for the request, or the run, that sends them, and keeps none.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerKeys`.
+        internal struct BunkerKeys: Codable, Hashable, Sendable {
+            /// 32 random bytes, base64.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerKeys/owner`.
+            internal var owner: Swift.String
+            /// 32 random bytes, base64.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerKeys/workspace`.
+            internal var workspace: Swift.String
+            /// Creates a new `BunkerKeys`.
+            ///
+            /// - Parameters:
+            ///   - owner: 32 random bytes, base64.
+            ///   - workspace: 32 random bytes, base64.
+            internal init(
+                owner: Swift.String,
+                workspace: Swift.String
+            ) {
+                self.owner = owner
+                self.workspace = workspace
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case owner
+                case workspace
+            }
+        }
+        /// Where a Bunker is. A client treats a value it does not know as starting.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerStatus`.
+        internal struct BunkerStatus: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/BunkerStatus/value1`.
+            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                case starting = "starting"
+                case running = "running"
+                case stopped = "stopped"
+                case failed = "failed"
+            }
+            /// - Remark: Generated from `#/components/schemas/BunkerStatus/value1`.
+            internal var value1: Components.Schemas.BunkerStatus.Value1Payload?
+            /// - Remark: Generated from `#/components/schemas/BunkerStatus/value2`.
+            internal var value2: Swift.String?
+            /// Creates a new `BunkerStatus`.
+            ///
+            /// - Parameters:
+            ///   - value1:
+            ///   - value2:
+            internal init(
+                value1: Components.Schemas.BunkerStatus.Value1Payload? = nil,
+                value2: Swift.String? = nil
+            ) {
+                self.value1 = value1
+                self.value2 = value2
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self.value1 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self.value2 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                    [
+                        self.value1,
+                        self.value2
+                    ],
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                    self.value1,
+                    self.value2
+                ])
+            }
+        }
+        /// The arguments of a remote_bash call, which a reply offered the Bunker makes to run a command in the chat's directory in the Bunker. A client shows the call as a step that reads summary, running until the call's result and then done, or failed when the result is a BunkerToolFailure. A command that exits with a code other than 0 ran, and is done. A client may show the script and its output to the chat's owner, and never renders them in a shared chat.
+        ///
+        /// - Remark: Generated from `#/components/schemas/RemoteBashArguments`.
+        internal struct RemoteBashArguments: Codable, Hashable, Sendable {
+            /// The bash script the command runs.
+            ///
+            /// - Remark: Generated from `#/components/schemas/RemoteBashArguments/script`.
+            internal var script: Swift.String
+            /// What the command does, in a few plain words for the user.
+            ///
+            /// - Remark: Generated from `#/components/schemas/RemoteBashArguments/summary`.
+            internal var summary: Swift.String
+            /// Creates a new `RemoteBashArguments`.
+            ///
+            /// - Parameters:
+            ///   - script: The bash script the command runs.
+            ///   - summary: What the command does, in a few plain words for the user.
+            internal init(
+                script: Swift.String,
+                summary: Swift.String
+            ) {
+                self.script = script
+                self.summary = summary
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case script
+                case summary
+            }
+        }
+        /// The result of a remote_bash call that ran, as the model reads it.
+        ///
+        /// - Remark: Generated from `#/components/schemas/RemoteBashResult`.
+        internal struct RemoteBashResult: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RemoteBashResult/exitCode`.
+            internal var exitCode: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/RemoteBashResult/stdout`.
+            internal var stdout: Swift.String
+            /// - Remark: Generated from `#/components/schemas/RemoteBashResult/stderr`.
+            internal var stderr: Swift.String
+            /// Part of stdout or stderr was cut.
+            ///
+            /// - Remark: Generated from `#/components/schemas/RemoteBashResult/truncated`.
+            internal var truncated: Swift.Bool
+            /// The names of the chat's files the run could not copy into the chat's directory: one that could not be read from storage, one too large to copy, or one whose name holds a different file. Present once, on the first result after the run tried to copy them.
+            ///
+            /// - Remark: Generated from `#/components/schemas/RemoteBashResult/notCopied`.
+            internal var notCopied: [Swift.String]?
+            /// Creates a new `RemoteBashResult`.
+            ///
+            /// - Parameters:
+            ///   - exitCode:
+            ///   - stdout:
+            ///   - stderr:
+            ///   - truncated: Part of stdout or stderr was cut.
+            ///   - notCopied: The names of the chat's files the run could not copy into the chat's directory: one that could not be read from storage, one too large to copy, or one whose name holds a different file. Present once, on the first result after the run tried to copy them.
+            internal init(
+                exitCode: Swift.Int,
+                stdout: Swift.String,
+                stderr: Swift.String,
+                truncated: Swift.Bool,
+                notCopied: [Swift.String]? = nil
+            ) {
+                self.exitCode = exitCode
+                self.stdout = stdout
+                self.stderr = stderr
+                self.truncated = truncated
+                self.notCopied = notCopied
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case exitCode
+                case stdout
+                case stderr
+                case truncated
+                case notCopied
+            }
+        }
+        /// The metadata of a remote_bash or bunker_export call's TOOL_CALL_RESULT, kept as the block's metadata, which the model never reads. bunker is present once the call's run reached a Bunker it verified: configDigest is the lowercase hex SHA-256 of the Bunker's whole configuration, which the harness verified as a sandbox release's and its attestation proved, release the tag of that sandbox release, and verifiedAt when the run's connection verified it. An export's also carries its attachment, as BunkerExportResult describes.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata`.
+        internal struct BunkerCallMetadata: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata/bunker`.
+            internal struct BunkerPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata/bunker/configDigest`.
+                internal var configDigest: Swift.String
+                /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata/bunker/release`.
+                internal var release: Swift.String
+                /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata/bunker/verifiedAt`.
+                internal var verifiedAt: Foundation.Date
+                /// Creates a new `BunkerPayload`.
+                ///
+                /// - Parameters:
+                ///   - configDigest:
+                ///   - release:
+                ///   - verifiedAt:
+                internal init(
+                    configDigest: Swift.String,
+                    release: Swift.String,
+                    verifiedAt: Foundation.Date
+                ) {
+                    self.configDigest = configDigest
+                    self.release = release
+                    self.verifiedAt = verifiedAt
+                }
+                internal enum CodingKeys: String, CodingKey {
+                    case configDigest
+                    case release
+                    case verifiedAt
+                }
+            }
+            /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata/bunker`.
+            internal var bunker: Components.Schemas.BunkerCallMetadata.BunkerPayload?
+            /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata/attachment`.
+            internal var attachment: Components.Schemas.AttachmentView?
+            /// Creates a new `BunkerCallMetadata`.
+            ///
+            /// - Parameters:
+            ///   - bunker:
+            ///   - attachment:
+            internal init(
+                bunker: Components.Schemas.BunkerCallMetadata.BunkerPayload? = nil,
+                attachment: Components.Schemas.AttachmentView? = nil
+            ) {
+                self.bunker = bunker
+                self.attachment = attachment
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case bunker
+                case attachment
+            }
+        }
+        /// The result of a remote_bash or bunker_export call that did not run or did not finish, as the model reads it: its arguments were missing, the Bunker was starting or could not be reached, the command ran out of time, the reply was stopped, or the file could not be read, found or stored. code is BUNKER_STARTING or BUNKER_UNAVAILABLE when that is why; BUNKER_CALL_INTERRUPTED for a command whose connection was lost while it ran, which may have partly run and is not run again; BUNKER_CALL_STOPPED for a call abandoned because the user stopped the reply; BUNKER_KEY_MISMATCH when the turn's Bunker keys are not the ones the Bunker was created with, so the client fetches /v1/bunker/keys/current before its next turn; and absent otherwise. A client shows the call as failed, or as stopped for BUNKER_CALL_STOPPED, and treats a code it does not know as absent.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerToolFailure`.
+        internal struct BunkerToolFailure: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/BunkerToolFailure/error`.
+            internal var error: Swift.String
+            /// - Remark: Generated from `#/components/schemas/BunkerToolFailure/code`.
+            internal var code: Swift.String?
+            /// Creates a new `BunkerToolFailure`.
+            ///
+            /// - Parameters:
+            ///   - error:
+            ///   - code:
+            internal init(
+                error: Swift.String,
+                code: Swift.String? = nil
+            ) {
+                self.error = error
+                self.code = code
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case error
+                case code
+            }
+        }
+        /// The arguments of a bunker_export call, which stores a file of the chat's directory in the Bunker as an attachment of the reply that made the call. A client shows it as remote_bash's, by its summary.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerExportArguments`.
+        internal struct BunkerExportArguments: Codable, Hashable, Sendable {
+            /// The file's path within the chat's directory.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerExportArguments/path`.
+            internal var path: Swift.String
+            /// What is given to the user, in a few plain words.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerExportArguments/summary`.
+            internal var summary: Swift.String
+            /// Creates a new `BunkerExportArguments`.
+            ///
+            /// - Parameters:
+            ///   - path: The file's path within the chat's directory.
+            ///   - summary: What is given to the user, in a few plain words.
+            internal init(
+                path: Swift.String,
+                summary: Swift.String
+            ) {
+                self.path = path
+                self.summary = summary
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case path
+                case summary
+            }
+        }
+        /// The result of a bunker_export call that ran, as the model reads it. The file is an attachment of the reply that made the call, among the reply's attachments once the run has stored it, whose original is the file. Its content is, as an upload's, an image's copy for display (kind image, with a thumbnail), or a file's text, or for a file that is not text a note saying to download the original; it downloads through /v1/attachments/get by the chat's id and attachmentId. The call's TOOL_CALL_RESULT carries the attachment as the reply will list it in its metadata, as {attachment: AttachmentView}, which a client adds to the reply's attachments as it arrives; the run's RUN_FINISHED lists it in its metadata's messages, and the reply's view lists it from then on.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerExportResult`.
+        internal struct BunkerExportResult: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/BunkerExportResult/attachmentId`.
+            internal var attachmentId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/BunkerExportResult/fileName`.
+            internal var fileName: Swift.String
+            /// The file's size in bytes.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerExportResult/size`.
+            internal var size: Swift.Int
+            /// Creates a new `BunkerExportResult`.
+            ///
+            /// - Parameters:
+            ///   - attachmentId:
+            ///   - fileName:
+            ///   - size: The file's size in bytes.
+            internal init(
+                attachmentId: Swift.String,
+                fileName: Swift.String,
+                size: Swift.Int
+            ) {
+                self.attachmentId = attachmentId
+                self.fileName = fileName
+                self.size = size
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case attachmentId
+                case fileName
+                case size
             }
         }
         /// The account's settings. A field a profile leaves out takes its value from the session's profileDefaults.
