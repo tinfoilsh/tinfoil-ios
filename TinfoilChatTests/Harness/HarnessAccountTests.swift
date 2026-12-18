@@ -498,7 +498,7 @@ struct HarnessAccountTests {
     @Test func onlyTheControlPlaneCanReplaceSharedMaxUsage() throws {
         let (account, _) = makeAccount(userId: "user-1", answers: [])
         let hourly = HarnessRateLimit(kind: .named(.hourly))
-        let windows = MaxUsageWindow.ID.allCases.map { MaxUsageWindow(id: $0, usedPercent: 50, resetsAt: .distantFuture) }
+        let windows = MaxUsageWindow.ID.allCases.map { MaxUsageWindow(id: $0, usedPercent: 50, resetsAt: .distantFuture, resetsInFull: true) }
         account.reportMintedRateLimit(ChatQuota(hourly, maxWindows: windows))
         account.reportRateLimit(HarnessRateLimit(kind: .named(.hourly), inputTokens: .init(max: 100, used: 30, remaining: 70)))
         account.reportUsage(.init(promptTokens: 5, completionTokens: 3, totalTokens: 8))

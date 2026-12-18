@@ -3,6 +3,14 @@ import Testing
 @testable import TinfoilChat
 
 struct RateLimitInfoTests {
+    @Test func onlyUnusedShortMaxWindowsWaitForFirstUse() {
+        let reset = Date(timeIntervalSince1970: 1_767_225_600)
+        #expect(MaxUsageWindow(id: .session, usedPercent: 0, resetsAt: reset, resetsInFull: false).scheduledReset == nil)
+        #expect(MaxUsageWindow(id: .day, usedPercent: 0, resetsAt: reset, resetsInFull: false).scheduledReset == nil)
+        #expect(MaxUsageWindow(id: .day, usedPercent: 0.01, resetsAt: reset, resetsInFull: true).scheduledReset == reset)
+        #expect(MaxUsageWindow(id: .month, usedPercent: 0, resetsAt: reset, resetsInFull: false).scheduledReset == reset)
+    }
+
     @Test func anHourlyPlanThatBudgetsTokensIsNotExhausted() {
         let minted = HarnessRateLimit(kind: .named(.hourly), inputTokens: .init(max: 1000, used: 10, remaining: 990))
         let info = RateLimitInfo(minted)
