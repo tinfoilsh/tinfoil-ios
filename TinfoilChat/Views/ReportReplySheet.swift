@@ -91,6 +91,7 @@ struct ReportReplySheet: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button("Cancel") { form.close() }
+                        .disabled(isSending)
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if isSending {
