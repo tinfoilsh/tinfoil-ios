@@ -184,7 +184,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         options.tracePropagationTargets = []
         // Sentry gives an event without a user the installation's ID as one,
         // and its app context a hash of the device's identifier for this
-        // vendor: either would identify the device.
+        // vendor: either would identify the device. Sentry 9 runs this for
+        // performance transactions too; Sentry 10 needs beforeSendTransaction.
         options.beforeSend = { event in
             event.user = nil
             event.context?[Constants.Observability.appContextKey]?[Constants.Observability.deviceAppHashKey] = nil
