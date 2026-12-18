@@ -47,6 +47,16 @@ private struct FreeKeyControlPlane: ControlPlaneTransport {
     }
 }
 
+/// A signed-out caller's credentials, holding the free key it was issued.
+private func signedOutCredentials() -> HarnessCredentialProvider {
+    let controlPlane = FreeKeyControlPlane()
+    return HarnessCredentialProvider(
+        identity: { _ in nil },
+        chatAccess: ChatAccessCache(controlPlane: controlPlane) { _ in },
+        anonymousAccess: AnonymousAccessCache(controlPlane: controlPlane)
+    )
+}
+
 private func encoded(_ report: ReplyReport) throws -> [String: Any] {
     try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(report)) as? [String: Any])
 }
@@ -152,12 +162,7 @@ struct ReplyReportSenderTests {
     }
 
     @Test func aSignedOutReportIsNotSentOnceSomeoneSignsIn() async throws {
-        let controlPlane = FreeKeyControlPlane()
-        let credentials = HarnessCredentialProvider(
-            identity: { _ in nil },
-            chatAccess: ChatAccessCache(controlPlane: controlPlane) { _ in },
-            anonymousAccess: AnonymousAccessCache(controlPlane: controlPlane)
-        )
+        let credentials = signedOutCredentials()
         let signedOut = AccountReplyReportCredentials(credentials: credentials, signedIn: false) { nil }
         #expect(try await signedOut.bearer(refresh: false) == "free_test")
 
@@ -279,12 +284,7 @@ private struct Fixture {
             "presets": [], "features": [:],
         ]
         let transport = ScriptedTransport([Answers.json(opened)])
-        let controlPlane = FreeKeyControlPlane()
-        let credentials = HarnessCredentialProvider(
-            identity: { _ in nil },
-            chatAccess: ChatAccessCache(controlPlane: controlPlane) { _ in },
-            anonymousAccess: AnonymousAccessCache(controlPlane: controlPlane)
-        )
+        let credentials = signedOutCredentials()
         let client = HarnessClient(credentials: credentials, transport: transport, languages: { ["en"] })
         let account = HarnessAccount(userId: nil, client: client, credentials: credentials, keyBytes: { nil }, settings: MemoryProfileStorage(), cloudSync: false)
         try await account.refresh()
