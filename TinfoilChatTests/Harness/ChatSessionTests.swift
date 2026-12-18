@@ -2145,8 +2145,11 @@ struct ChatSessionTests {
         }])
         let session = fixture.session
         #expect(try await session.openChat(threadId, local: false) == .opened)
-        var attachment = Attachment(id: "att_gif", type: .image, fileName: "movie.gif", mimeType: "image/gif")
-        attachment.hasOriginalFile = true
+        let attachment = ChatViewMapping.attachment(Components.Schemas.AttachmentView(
+            id: "att_gif", kind: .init(value1: .image), fileName: "movie.jpg", mimeType: "image/jpeg",
+            hasOriginal: true, originalMimeType: "image/gif"
+        ))
+        #expect(attachment.shouldLoadGIF)
         #expect(try await session.image(attachment).data == file)
         let request = try #require(await fixture.transport.requests.last)
         #expect(request.route == .attachmentGet)

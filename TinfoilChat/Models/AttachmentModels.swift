@@ -48,6 +48,12 @@ struct Attachment: Identifiable, Equatable {
     var hasOriginalFile = false
     var originalFileName: String?
 
+    // Device chats retain the picked name even when a large GIF uploads as JPEG.
+    var shouldLoadGIF: Bool {
+        mimeType == Constants.Metadata.gifContentType ||
+        (!hasOriginalFile && fileName.lowercased().hasSuffix(Constants.Metadata.gifExtension))
+    }
+
     init(
         id: String = UUID().uuidString.lowercased(),
         type: AttachmentType,

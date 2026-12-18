@@ -277,7 +277,7 @@ private struct ImageThumbnail: View {
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .task(id: attachment.id) {
             animation = nil
-            guard attachment.mimeType == Constants.Metadata.gifContentType else { return }
+            guard attachment.shouldLoadGIF else { return }
             let key = "attachment-loaded-\(attachment.id)"
             if let cached = Base64ImageDecoder.cachedImage(for: key) {
                 animation = cached
@@ -520,7 +520,7 @@ struct ZoomableImagePage: View {
 
             // An image shown from its thumbnail, or without one, is replaced
             // by the full image once it loads.
-            guard attachment.base64 == nil || attachment.mimeType == Constants.Metadata.gifContentType, let loadFullImage else {
+            guard attachment.base64 == nil || attachment.shouldLoadGIF, let loadFullImage else {
                 failed = decodedImage == nil
                 return
             }

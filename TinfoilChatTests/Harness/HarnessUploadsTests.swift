@@ -33,6 +33,16 @@ struct HarnessUploadsTests {
         #expect(max(image.size.width * image.scale, image.size.height * image.scale) == 100)
     }
 
+    @Test func aDeviceChatLooksUpTheGIFEvenWhenTheUploadWasResized() async throws {
+        let gif = try Self.encoded(.gif, side: 200)
+        let prepared = try await HarnessUploads.prepare(gif, fileName: "Photo.GIF", mimeType: "image/gif", groups: Self.harnessGroups)
+        #expect(prepared.mimeType == "image/jpeg")
+        let image = ChatViewMapping.attachment(Components.Schemas.AttachmentView(
+            id: "att_resized", kind: .init(value1: .image), fileName: prepared.fileName, mimeType: prepared.mimeType
+        ))
+        #expect(image.shouldLoadGIF)
+    }
+
     /// The groups the harness offers: text, and the image types it decodes.
     private static let harnessGroups = [
         Components.Schemas.FileGroup(accept: [".txt", ".md"], maxBytes: 10_000),

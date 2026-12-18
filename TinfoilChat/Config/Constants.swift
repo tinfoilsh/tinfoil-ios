@@ -870,6 +870,7 @@ enum Constants {
         static let imageURLLengthLimit = 8192
         static let imageContentType = "image/png"
         static let gifContentType = "image/gif"
+        static let gifExtension = ".gif"
         static let gifHeader = Data("GIF8".utf8)
     }
 
