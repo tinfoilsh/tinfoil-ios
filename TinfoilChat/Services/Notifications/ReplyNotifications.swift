@@ -29,7 +29,7 @@ protocol PushRegistration: AnyObject {
 /// The devices the control plane notifies for an account, which each
 /// request makes under the account's own session.
 protocol NotificationDevices: Sendable {
-    func register(token: String, userId: String) async throws
+    func register(token: String, userId: String, replacing previousToken: String?) async throws
     func unregister(token: String, userId: String) async throws
 }
 
@@ -114,7 +114,10 @@ final class ReplyNotifications: ObservableObject {
             try Self.ensure(isCurrent)
             let token = try await push.token()
             try Self.ensure(isCurrent)
-            try await devices.register(token: token, userId: target.userId)
+            let previousToken = registeredDevice?.userId == target.userId && registeredDevice?.token != token
+                ? registeredDevice?.token
+                : nil
+            try await devices.register(token: token, userId: target.userId, replacing: previousToken)
             // An account that signed out meanwhile has no device to remove
             // later: its token is deleted as it signs out.
             try Self.ensure(isCurrent)

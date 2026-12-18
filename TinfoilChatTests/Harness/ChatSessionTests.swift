@@ -913,7 +913,7 @@ struct ChatSessionTests {
         let (confirmed, kept) = try await notify(answer: Answers.json([:]))
         #expect(confirmed == .confirmed)
         #expect(tags.target(of: kept) == target)
-        #expect(await devices.calls.first == .register(token: "fcm-token", userId: "user-1"))
+        #expect(await devices.calls.first == .register(token: "fcm-token", userId: "user-1", replacing: nil))
         // A run that is ending or over needs no notification, and one the
         // chat service refused will send none: no push carries their tags.
         for (answer, expected) in [
