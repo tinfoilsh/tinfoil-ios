@@ -86,7 +86,7 @@ struct ChatAccessTests {
         {"plan":"max","resets_at":"\(inAnHour)","windows":[
           {"id":"month","used_percent":15,"resets_at":"2027-02-01T00:00:00Z"},
           {"id":"session","used_percent":100,"resets_at":"\(inAnHour)"},
-          {"id":"day","used_percent":70.5,"resets_at":"2027-01-15T02:00:00.123456Z","resets_in_full":true}
+          {"id":"day","used_percent":70.5,"resets_at":"2027-01-15T02:00:00.000001Z","resets_in_full":true}
         ]}
         """
         let plane = ScriptedControlPlane([
@@ -103,6 +103,7 @@ struct ChatAccessTests {
         #expect(info.maxWindows.map(\.id) == [.session, .day, .month])
         #expect(info.maxWindows.map(\.usedPercent) == [100, 70.5, 15])
         #expect(info.maxWindows.first?.resetsAt == now.addingTimeInterval(3600))
+        #expect(info.maxWindows[0].refreshAt == now.addingTimeInterval(3600))
         #expect(info.maxWindows[0].scheduledReset == nil)
         #expect(info.maxWindows[1].scheduledReset == ChatAccessCache.date(of: "2027-01-15T02:00:01Z"))
         try await access.allowCredits(identity: "jwt")

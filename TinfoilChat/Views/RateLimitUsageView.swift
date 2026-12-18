@@ -6,7 +6,7 @@ struct RateLimitUsageView: View {
     @Environment(\.accent) private var accent
 
     var body: some View {
-        if let reset = limit.maxWindows.compactMap(\.scheduledReset).min() {
+        if let reset = limit.maxWindows.compactMap(\.refreshAt).min() {
             TimelineView(.periodic(from: reset, by: Constants.RateLimit.countdownMinute)) { context in
                 VStack(alignment: .leading) {
                     Text(limit.usageTitle)

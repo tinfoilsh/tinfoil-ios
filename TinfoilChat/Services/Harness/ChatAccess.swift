@@ -123,9 +123,13 @@ struct MaxUsageWindow: Equatable, Identifiable, Sendable {
     let resetsAt: Date
     let resetsInFull: Bool
 
-    var scheduledReset: Date? {
-        guard id == .month || (usedPercent > 0 && resetsInFull) else { return nil }
+    var refreshAt: Date? {
+        guard id == .month || usedPercent > 0 else { return nil }
         return Date(timeIntervalSince1970: resetsAt.timeIntervalSince1970.rounded(.up))
+    }
+
+    var scheduledReset: Date? {
+        id == .month || resetsInFull ? refreshAt : nil
     }
 
     static func windows(from value: Any?) -> [Self] {
@@ -136,7 +140,8 @@ struct MaxUsageWindow: Equatable, Identifiable, Sendable {
             guard let entry = entries.first(where: { $0["id"] as? String == id.rawValue }),
                   let used = entry["used_percent"] as? NSNumber, CFGetTypeID(used) != CFBooleanGetTypeID(),
                   (0...Constants.RateLimit.fullPercent).contains(used.doubleValue),
-                  let reset = entry["resets_at"] as? String, let date = ChatAccessCache.date(of: reset) else { return [] }
+                  let reset = entry["resets_at"] as? String,
+                  let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: reset.contains(".")).parse(reset) else { return [] }
             let full = entry["resets_in_full"] as? NSNumber
             let resetsInFull = full.map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false
             windows.append(Self(id: id, usedPercent: used.doubleValue, resetsAt: date, resetsInFull: resetsInFull))
