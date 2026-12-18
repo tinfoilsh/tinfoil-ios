@@ -89,7 +89,9 @@ final class ReplyReportForm: ObservableObject, Identifiable {
                 try await sender.send(report)
                 self?.settle(.sent)
             } catch is CancellationError {
-                return
+                // The report was given up, or the account it was written
+                // under is no longer signed in: it is not sent as anyone else.
+                self?.settle(.closed)
             } catch {
                 self?.settle(.failed(error as? ReplyReportFailure ?? .notStored(status: nil)))
             }

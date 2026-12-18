@@ -187,12 +187,13 @@ struct ReplyReportFormTests {
     private static func form(
         _ api: ScriptedReportAPI,
         content: String = "You fool.",
+        credentials: ReplyReportCredentials = RenewedTokens(),
         accountChanges: some Publisher<Void, Never> = Empty()
     ) -> ReplyReportForm {
         ReplyReportForm(
             reply: reply(content: content),
             signedIn: true,
-            sender: ReplyReportSender(credentials: RenewedTokens(), transport: api),
+            sender: ReplyReportSender(credentials: credentials, transport: api),
             clientVersion: "2.14.6 (1)",
             accountChanges: accountChanges
         )
@@ -253,6 +254,17 @@ struct ReplyReportFormTests {
 
         accountChanges.send()
         #expect(form.phase == .closed)
+        await form.send()
+        #expect(form.phase == .closed)
+        #expect(await api.bodies.isEmpty)
+    }
+
+    @Test func aReportWhoseCallerHasSignedInSinceClosesUnsent() async throws {
+        let api = ScriptedReportAPI(statuses: [204])
+        let signedInSince = AccountReplyReportCredentials(credentials: signedOutCredentials(), signedIn: false) { "user_2" }
+        let form = Self.form(api, credentials: signedInSince)
+        form.reason = .hateful
+
         await form.send()
         #expect(form.phase == .closed)
         #expect(await api.bodies.isEmpty)
