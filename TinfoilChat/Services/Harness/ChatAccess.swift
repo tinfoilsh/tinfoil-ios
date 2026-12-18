@@ -122,6 +122,10 @@ struct MaxUsageWindow: Equatable, Identifiable, Sendable {
     let usedPercent: Double
     let resetsAt: Date
 
+    var scheduledReset: Date? {
+        id == .month || usedPercent > 0 ? resetsAt : nil
+    }
+
     static func windows(from value: Any?) -> [Self] {
         guard let raw = value as? [String: Any], raw["plan"] as? String == Constants.RateLimit.maxPlan,
               let entries = raw["windows"] as? [[String: Any]], entries.count == ID.allCases.count else { return [] }

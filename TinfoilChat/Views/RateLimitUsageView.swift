@@ -6,7 +6,7 @@ struct RateLimitUsageView: View {
     @Environment(\.accent) private var accent
 
     var body: some View {
-        if let reset = limit.maxWindows.map(\.resetsAt).min() {
+        if let reset = limit.maxWindows.compactMap(\.scheduledReset).min() {
             TimelineView(.periodic(from: reset, by: Constants.RateLimit.countdownMinute)) { context in
                 VStack(alignment: .leading) {
                     Text(limit.usageTitle)
@@ -16,8 +16,8 @@ struct RateLimitUsageView: View {
                         usageBar(window.id.label, fraction: window.usedPercent / Constants.RateLimit.fullPercent,
                                  exhausted: window.usedPercent >= Constants.RateLimit.fullPercent,
                                  value: "\(percent)% used", accessibilityValue: "\(percent)% used")
-                        let date = window.resetsAt.formatted(date: .abbreviated, time: .shortened)
-                        Text(window.id == .month ? "Resets \(date)" : "Next refill \(date)")
+                        let date = window.scheduledReset?.formatted(date: .abbreviated, time: .shortened)
+                        Text(date.map { "Resets \($0)" } ?? "Starts on first use")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
