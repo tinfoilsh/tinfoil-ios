@@ -1022,6 +1022,9 @@ enum Constants {
         static let actionLabel = "Report this reply"
         static let actionIcon: TinfoilIcon = .flag
         static let sentMessage = "Thanks. Your report was sent."
+        /// How long the thanks shows above the composer before it goes.
+        static let sentShownSeconds: TimeInterval = 4
+        static let dismissLabel = "Dismiss"
         static let offlineMessage = "You're offline. Your report wasn't sent."
         static let rateLimitedMessage = "You've sent a lot of reports recently. Try again later."
         static let failedMessage = "Your report couldn't be sent. Try again."

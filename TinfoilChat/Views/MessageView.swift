@@ -177,7 +177,6 @@ struct MessageView: View, Equatable {
     @State private var messagePendingDeletion: (chatId: String, messageId: String)?
     @State private var reportForm: ReplyReportForm?
     @State private var reportWasSent = false
-    @State private var showReportSent = false
 
     static func == (lhs: MessageView, rhs: MessageView) -> Bool {
         lhs.message == rhs.message
@@ -1143,7 +1142,7 @@ struct MessageView: View, Equatable {
         .sheet(item: $reportForm, onDismiss: {
             if reportWasSent {
                 reportWasSent = false
-                showReportSent = true
+                viewModel.confirmReplyReportSent()
             }
         }) { form in
             ReportReplySheet(form: form) {
@@ -1151,9 +1150,6 @@ struct MessageView: View, Equatable {
             }
             .presentationDetents([.medium, .large])
             .pageSheetSizing(in: horizontalSizeClass)
-        }
-        .alert(Constants.ReplyReports.sentMessage, isPresented: $showReportSent) {
-            Button("OK", role: .cancel) {}
         }
         .onChange(of: isAnyMessageSheetPresented) { _, value in
             viewModel.showMessageSheet = value

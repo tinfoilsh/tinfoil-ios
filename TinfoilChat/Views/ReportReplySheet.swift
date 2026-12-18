@@ -1,4 +1,5 @@
 import SwiftUI
+import TinfoilIcons
 
 /// Where a reply is reported: a reason, an optional note, and whether to
 /// include the reply's text, which stays out unless the user turns it on.
@@ -127,5 +128,38 @@ struct ReportReplySheet: View {
             }
         }
         .onDisappear { form.close() }
+    }
+}
+
+/// Thanks the user, above the composer, once Tinfoil stored their report.
+struct ReplyReportSentNotice: View {
+    let isDarkMode: Bool
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(Constants.ReplyReports.sentMessage)
+                .font(.system(size: 14))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(action: onDismiss) {
+                Image(tinfoil: .xmark)
+                    .font(.system(size: 12))
+                    .foregroundColor(.secondary)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle().inset(by: -12))
+            }
+            .accessibilityLabel(Constants.ReplyReports.dismissLabel)
+        }
+        .padding(.leading, 12)
+        .padding([.vertical, .trailing], 8)
+        .background(
+            RoundedRectangle(cornerRadius: 16)
+                .fill(Color.chatSurface(isDarkMode: isDarkMode))
+        )
+        .padding(.horizontal, 12)
+        .padding(.bottom, 6)
+        .accessibilityElement(children: .contain)
+        .onAppear { AccessibilityAnnouncer.announce(Constants.ReplyReports.sentMessage) }
     }
 }

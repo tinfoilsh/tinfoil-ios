@@ -279,6 +279,10 @@ class ChatViewModel: ObservableObject {
         set { rateLimitPaywallRequested = newValue && offersUpgrade }
     }
     @Published var actionFailure: ChatActionFailure?
+    /// Tinfoil stored the user's report of a reply, which the chat thanks
+    /// them for above the composer for a while.
+    @Published private(set) var isReplyReportSentShown = false
+    private var replyReportSentShown: Task<Void, Never>?
     /// The offer above the composer to notify the user once the reply
     /// streaming is ready.
     let replyNotificationOffer = ReplyNotificationOffer()
@@ -2164,6 +2168,21 @@ class ChatViewModel: ObservableObject {
             ),
             accountChanges: accountChanges
         )
+    }
+
+    func confirmReplyReportSent() {
+        replyReportSentShown?.cancel()
+        isReplyReportSentShown = true
+        replyReportSentShown = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(Constants.ReplyReports.sentShownSeconds)) } catch { return }
+            self?.isReplyReportSentShown = false
+        }
+    }
+
+    func dismissReplyReportSent() {
+        replyReportSentShown?.cancel()
+        replyReportSentShown = nil
+        isReplyReportSentShown = false
     }
 
     func deleteMessage(id: String, in chatId: String) {
