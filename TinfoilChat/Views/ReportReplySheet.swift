@@ -68,7 +68,9 @@ struct ReportReplySheet: View {
                 .listRowBackground(Color.cardSurface(for: colorScheme))
 
                 Section {
-                    Toggle("Include the reply's text", isOn: $form.includesReplyText)
+                    if form.offersReplyText {
+                        Toggle("Include the reply's text", isOn: $form.includesReplyText)
+                    }
                 } footer: {
                     Text(form.includesReplyText
                         ? "The reply's text leaves end-to-end encryption and is sent to Tinfoil with your report, where Tinfoil staff can read it. Your question and the rest of the chat are never sent."

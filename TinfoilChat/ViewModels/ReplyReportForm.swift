@@ -55,6 +55,13 @@ final class ReplyReportForm: ObservableObject, Identifiable {
         accountChange = accountChanges.sink { [weak self] in self?.close() }
     }
 
+    /// Whether the reply has text to include. A reply that only shows
+    /// sources, searches or widgets has none, so its report never carries
+    /// text.
+    var offersReplyText: Bool {
+        !reply.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var canSend: Bool {
         guard reason != nil else { return false }
         switch phase {
@@ -73,7 +80,7 @@ final class ReplyReportForm: ObservableObject, Identifiable {
             clientVersion: clientVersion,
             repliedAt: reply.timestamp,
             note: note,
-            replyText: includesReplyText ? reply.content : nil
+            replyText: includesReplyText && offersReplyText ? reply.content : nil
         )
         phase = .sending
         let sender = sender

@@ -173,15 +173,19 @@ struct ReplyReportSenderTests {
 @Suite("The report sheet's form")
 @MainActor
 struct ReplyReportFormTests {
-    private static func reply() -> Message {
-        var reply = Message(id: "msg_1", role: .assistant, content: "You fool.", timestamp: Date(timeIntervalSince1970: 1_800_000_000))
+    private static func reply(content: String) -> Message {
+        var reply = Message(id: "msg_1", role: .assistant, content: content, timestamp: Date(timeIntervalSince1970: 1_800_000_000))
         reply.model = "gpt-oss-120b"
         return reply
     }
 
-    private static func form(_ api: ScriptedReportAPI, accountChanges: some Publisher<Void, Never> = Empty()) -> ReplyReportForm {
+    private static func form(
+        _ api: ScriptedReportAPI,
+        content: String = "You fool.",
+        accountChanges: some Publisher<Void, Never> = Empty()
+    ) -> ReplyReportForm {
         ReplyReportForm(
-            reply: reply(),
+            reply: reply(content: content),
             signedIn: true,
             sender: ReplyReportSender(credentials: RenewedTokens(), transport: api),
             clientVersion: "2.14.6 (1)",
@@ -206,6 +210,20 @@ struct ReplyReportFormTests {
         #expect(reports[0]["reason"] as? String == "misleading")
         #expect(reports[0]["model"] as? String == "gpt-oss-120b")
         #expect(reports[1]["reply_text"] as? String == "You fool.")
+    }
+
+    @Test func aReplyWithNoTextOffersNoSwitchAndSendsNoText() async throws {
+        let api = ScriptedReportAPI(statuses: [204])
+        #expect(Self.form(api).offersReplyText)
+
+        // A reply that only shows a widget, between blocks of blank text.
+        let form = Self.form(api, content: "\n\n")
+        #expect(!form.offersReplyText)
+        form.reason = .other
+        form.includesReplyText = true
+        await form.send()
+        #expect(form.phase == .sent)
+        #expect(try await api.reports()[0]["reply_text"] == nil)
     }
 
     @Test func aRetrySendsTheSameReportUnderItsId() async throws {
@@ -246,8 +264,8 @@ struct ReplyReportFormTests {
 
 private let threadId = "0000000000001_00000000-0000-4000-8000-000000000001"
 
-/// A signed-out caller's chat on this device, with a reply, and a reply the
-/// chat service failed to write.
+/// A signed-out caller's chat on this device, with a reply, a reply the chat
+/// service failed to write, and a reply that only shows a widget.
 @MainActor
 private struct Fixture {
     let session: ChatSession
@@ -278,6 +296,9 @@ private struct Fixture {
             ["id": "u2", "role": "user", "createdAt": "2026-12-17T10:01:00Z", "content": "And Spain?"],
             ["id": "a2", "role": "assistant", "createdAt": "2026-12-17T10:01:01Z", "content": "The model is unavailable.", "isError": true,
              "timeline": [["id": "a2_content_0", "type": "content", "content": "The model is unavailable."]]],
+            ["id": "u3", "role": "user", "createdAt": "2026-12-17T10:02:00Z", "content": "Chart the populations."],
+            ["id": "a3", "role": "assistant", "createdAt": "2026-12-17T10:02:01Z", "model": "gpt-oss-120b",
+             "timeline": [["id": "a3_tool_0", "type": "tool_call", "toolCallId": "call_3", "name": "render_chart", "arguments": "{}", "complete": true]]],
         ]
         let thread: [String: Any] = [
             "id": threadId, "title": "Capitals", "titleState": "generated", "createdAt": "2026-12-17T10:00:00Z", "model": "gpt-oss-120b",
@@ -309,6 +330,9 @@ struct ReplyReportOfferTests {
         let failed = try fixture.row("a2")
         #expect(failed.hasVisibleAssistantContent)
         #expect(!fixture.viewModel.canReportReply(failed))
+        let widgetOnly = try fixture.row("a3")
+        #expect(widgetOnly.content.isEmpty)
+        #expect(fixture.viewModel.canReportReply(widgetOnly))
         // A row the chat does not store under its id, as a reply still
         // awaited.
         #expect(!fixture.viewModel.canReportReply(Message(role: .assistant, content: "Paris.")))
