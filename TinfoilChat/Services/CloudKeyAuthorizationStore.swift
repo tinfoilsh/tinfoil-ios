@@ -55,6 +55,12 @@ final class CloudKeyAuthorizationStore {
         }
     }
 
+    /// The etag of the key the registry holds now, nil where it holds none,
+    /// which a start fresh the user then confirms replaces.
+    func registeredKeyEtag() async throws -> String? {
+        try await KeyRegistry.shared.pinnedToBoundAccount().current().etag
+    }
+
     /// Make the current (staged or persisted) primary CEK the registry's
     /// key for an explicit "start fresh". When existing cloud data sits
     /// under a different key, the chat service refuses the new key; the
@@ -70,11 +76,19 @@ final class CloudKeyAuthorizationStore {
     /// it. Throws when the registry can't be reached so the caller
     /// surfaces "try again" instead of stranding a local-only key the
     /// registry never accepted.
-    func registerStartFreshKeyIfNeeded() async throws {
-        let registry = KeyRegistry.shared.pinnedToBoundAccount()
-        let cek = try EncryptionService.shared.getKeyBytesOrThrow()
-        let keyB64 = cek.base64EncodedString()
+    ///
+    /// - Parameter confirmedEtag: The etag of the key the user confirmed
+    ///   replacing, nil where none was registered then. A key another
+    ///   device registered since makes the registry refuse the new one.
+    func registerStartFreshKeyIfNeeded(confirmedEtag: String?) async throws {
+        try await Self.registerStartFresh(
+            cek: EncryptionService.shared.getKeyBytesOrThrow(),
+            confirmedEtag: confirmedEtag,
+            registry: KeyRegistry.shared.pinnedToBoundAccount()
+        )
+    }
 
+    static func registerStartFresh(cek: Data, confirmedEtag: String?, registry: KeyRegistryCalls) async throws {
         let current: KeyState
         do {
             current = try await registry.current()
@@ -90,7 +104,16 @@ final class CloudKeyAuthorizationStore {
             return
         }
 
-        _ = try await registry.register(key: keyB64, ifMatch: current.etag ?? KeyRegistry.noKey, createdVia: .startFresh)
+        do {
+            _ = try await registry.register(
+                key: cek.base64EncodedString(),
+                ifMatch: confirmedEtag ?? KeyRegistry.noKey,
+                createdVia: .startFresh,
+                initialBundle: nil
+            )
+        } catch let error as HarnessError where error.isKeyMismatch {
+            throw CloudKeyAuthorizationError.validationFailed(CloudKeyPreflightValidator.keyChangedElsewhereMessage)
+        }
     }
 
     /// Makes the held key the account's where the registry has none, and

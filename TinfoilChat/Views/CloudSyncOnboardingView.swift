@@ -122,6 +122,12 @@ struct CloudSyncOnboardingView: View {
     @State private var showFeatures: Bool = false
     @State private var animateIcon: Bool = false
     @State private var isStartFreshConfirmationPresented = false
+    /// The etag of the key the start fresh being confirmed replaces.
+    @State private var startFreshEtag: String?
+    @State private var startFreshCheckFailed = false
+    /// The registry's read before a start fresh is confirmed, which a step
+    /// left or the screen closed cancels.
+    @State private var startFreshCheck: Task<Void, Never>?
 
     private var currentPageIndex: Int {
         switch currentStep {
@@ -199,6 +205,8 @@ struct CloudSyncOnboardingView: View {
             .navigationBarHidden(true)
         }
         .interactiveDismissDisabled(currentStep == .keyDisplay && keyError == nil)
+        .onChange(of: currentStep) { _, _ in cancelStartFreshCheck() }
+        .onDisappear { cancelStartFreshCheck() }
         .fileImporter(
             isPresented: $showFilePicker,
             allowedContentTypes: [UTType(filenameExtension: "pem") ?? .plainText],
@@ -212,6 +220,11 @@ struct CloudSyncOnboardingView: View {
                 inputKey = scannedKey
                 keyError = nil
             }
+        }
+        .alert("Couldn't Check Your Key", isPresented: $startFreshCheckFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(CloudKeyPreflightValidator.unknownRemoteStateMessage)
         }
         .alert(
             StartFreshConfirmation.title,
@@ -396,7 +409,7 @@ struct CloudSyncOnboardingView: View {
 
                     Button(action: {
                         if mode == .recovery {
-                            isStartFreshConfirmationPresented = true
+                            confirmStartFresh()
                         } else {
                             handleGenerateKey()
                         }
@@ -462,7 +475,7 @@ struct CloudSyncOnboardingView: View {
 
                 // Description
                 Text(
-                    generatedKeyMode == .explicitStartFresh
+                    generatedKeyMode != .recoverExisting
                         ? "Save this key securely. Using it will start a new encrypted cloud history on this device."
                         : "Save this key securely. You'll need it to access your chats on other devices."
                 )
@@ -736,7 +749,7 @@ struct CloudSyncOnboardingView: View {
         isProcessing = true
         Task {
             let newKey = EncryptionService.shared.generateKey()
-            let activationMode: CloudKeyActivationMode = mode == .recovery ? .explicitStartFresh : .recoverExisting
+            let activationMode: CloudKeyActivationMode = mode == .recovery ? .explicitStartFresh(confirmedEtag: startFreshEtag) : .recoverExisting
 
             // If the user already has an active passkey, the passkey wraps the
             // encryption key and they don't need to manually save a recovery
@@ -762,6 +775,40 @@ struct CloudSyncOnboardingView: View {
                 }
             }
         }
+    }
+
+    /// Asks the user to confirm a start fresh, replacing the key the
+    /// registry holds as the confirmation shows, and no key registered since.
+    private func confirmStartFresh() {
+        isProcessing = true
+        startFreshCheck?.cancel()
+        startFreshCheck = Task {
+            do {
+                let etag = try await CloudKeyAuthorizationStore.shared.registeredKeyEtag()
+                await MainActor.run {
+                    guard !Task.isCancelled else { return }
+                    startFreshCheck = nil
+                    isProcessing = false
+                    startFreshEtag = etag
+                    isStartFreshConfirmationPresented = true
+                }
+            } catch {
+                await MainActor.run {
+                    guard !Task.isCancelled else { return }
+                    startFreshCheck = nil
+                    isProcessing = false
+                    startFreshCheckFailed = true
+                }
+            }
+        }
+    }
+
+    /// Ends a read before a start fresh, whose answer then asks nothing.
+    private func cancelStartFreshCheck() {
+        guard let check = startFreshCheck else { return }
+        check.cancel()
+        startFreshCheck = nil
+        isProcessing = false
     }
 
     private func handleRestoreKey() {

@@ -62,6 +62,21 @@ struct PasskeySetupFailurePresentation: Equatable, Sendable {
         case .unknownPasskeys:
             title = "Couldn't Check Your Passkeys"
             message = "Tinfoil checks which passkey your workspaces use before setting one up. Check your connection, open each of your workspaces once, and try again."
+        case .noPasskeyOnThisDevice:
+            title = "No Passkey on This iPhone"
+            message = "Tinfoil found no passkey for your account on this iPhone, so it didn't change anything. Your encryption key is safe: the passkeys and backup key that unlocked it before still do."
+        case .noPasskeyOnThisDeviceForNewKey:
+            title = "No Passkey on This iPhone"
+            message = "Tinfoil found no passkey for your account on this iPhone, so it didn't set up cloud sync with one. You can set up cloud sync with an encryption key instead."
+        case .passkeySavedElsewhere:
+            title = "Passkey Not Used"
+            message = "The new passkey was saved on another device, so Tinfoil didn't use it, and it won't be listed for your account. To use a passkey here, save it on this iPhone. Nothing else was changed."
+        case .bundleBroken:
+            title = "Passkey Backup Doesn't Open"
+            message = "The backup of your key saved for this iPhone's passkey doesn't open with it, so Tinfoil left it as it is. Your encryption key is safe: your other passkeys and your backup key still unlock it."
+        case .keyChangedElsewhere:
+            title = "Your Key Changed"
+            message = CloudKeyPreflightValidator.keyChangedElsewhereMessage
         case .noRemoteBundle, .noRemoteKey, .bundleDecryptFailed, .registerFailed, .remoteKeyExists, .keyIdMismatch:
             title = "Couldn't Enable Cloud Sync"
             message = "Passkey setup failed. Please try again."
@@ -170,6 +185,9 @@ final class PasskeyManager: ObservableObject {
     /// captured so a "Skip for Now" can record exactly which keyId the
     /// user dismissed.
     private var pendingRecoveryKeyId: String?
+    /// The etag of the key the recovery-choice sheet is for, which a start
+    /// fresh chosen there replaces, and no key registered since.
+    private var pendingRecoveryEtag: String?
 
     /// True when the user skipped recovery for the current remote key
     /// and has not since regained a usable key. Mirrors the webapp's
@@ -259,6 +277,7 @@ final class PasskeyManager: ObservableObject {
         passkeyAddDeviceAvailable = false
         showPasskeyRecoveryChoice = false
         pendingRecoveryKeyId = nil
+        pendingRecoveryEtag = nil
         onRecoveryComplete = nil
         onKeyRefreshedFromBackup = nil
     }
@@ -323,7 +342,7 @@ final class PasskeyManager: ObservableObject {
                     detail: message
                 )
             }
-            surfaceRecoveryChoice(forKeyId: state.keyId)
+            surfaceRecoveryChoice(for: state)
             return .recoveryFailed
         }
 
@@ -415,7 +434,7 @@ final class PasskeyManager: ObservableObject {
                 try await applyRecoveredCek(cek: recoveredCek)
             } catch {
                 guard canMutateAccountKey else { return .noMismatch }
-                surfaceRecoveryChoice(forKeyId: remoteKeyId)
+                surfaceRecoveryChoice(for: state)
                 return .passkeyPromptShown
             }
             guard canMutateAccountKey else { return .noMismatch }
@@ -424,7 +443,7 @@ final class PasskeyManager: ObservableObject {
             onKeyRefreshedFromBackup?()
             return .resolvedSilently
         }
-        surfaceRecoveryChoice(forKeyId: remoteKeyId)
+        surfaceRecoveryChoice(for: state)
         return .passkeyPromptShown
     }
 
@@ -479,7 +498,8 @@ final class PasskeyManager: ObservableObject {
     @discardableResult
     private func attemptNewUserPasskeySetup(
         createdVia: KeyOrigin = .passkey,
-        registry state: KeyState? = nil
+        registry state: KeyState? = nil,
+        confirmedEtag: String? = nil
     ) async -> PasskeyBackupResult {
         guard let user = userInfo() else { return .failure(.registerFailed) }
         guard let source = passkeySource(registry: state) else { return .failure(.unknownPasskeys) }
@@ -487,7 +507,8 @@ final class PasskeyManager: ObservableObject {
         let result = await PasskeyKeyFlow.registerNewKeyWithPasskey(
             user: user,
             createdVia: createdVia,
-            source: source
+            source: source,
+            confirmedEtag: confirmedEtag
         )
         guard canMutateAccountKey else { return .failure(.userCancelled) }
         switch result {
@@ -517,17 +538,24 @@ final class PasskeyManager: ObservableObject {
     /// Surface the recovery-choice sheet for a given remote keyId,
     /// unless the user already skipped recovery for that same keyId.
     /// Records the keyId so a later Skip can suppress re-prompting.
-    private func surfaceRecoveryChoice(forKeyId keyId: String?) {
+    private func surfaceRecoveryChoice(for state: KeyState) {
+        let keyId = state.keyId
         if let keyId, keyId == dismissedRecoveryKeyId {
             PasskeyDiagnostics.warn(
                 "recoveryChoice: suppressed, user previously skipped keyId=\(PasskeyDiagnostics.keyIdPrefix(keyId))"
             )
             return
         }
+        // A sheet already shown stays for the key it was shown for: a start
+        // fresh chosen there replaces only that key, and is refused if
+        // another device changed it since, rather than replacing a key the
+        // user never saw.
+        guard !showPasskeyRecoveryChoice else { return }
         PasskeyDiagnostics.step(
             "recoveryChoice: presenting sheet for keyId=\(PasskeyDiagnostics.keyIdPrefix(keyId))"
         )
         pendingRecoveryKeyId = keyId
+        pendingRecoveryEtag = state.etag
         showPasskeyRecoveryChoice = true
     }
 
@@ -651,11 +679,22 @@ final class PasskeyManager: ObservableObject {
         }
     }
 
+    /// Replaces the key the recovery-choice sheet is for with a new one,
+    /// as the user confirmed there. A key another device registered since
+    /// is not replaced: the sheet is then for that key.
     func startFreshWithNewKey() async -> PasskeyBackupResult {
-        let result = await attemptNewUserPasskeySetup(createdVia: .startFresh)
-        if case .success = result {
+        let result = await attemptNewUserPasskeySetup(createdVia: .startFresh, confirmedEtag: pendingRecoveryEtag)
+        switch result {
+        case .success:
             showPasskeyRecoveryChoice = false
             Self.takeRecoveryCompletion(&onRecoveryComplete)?()
+        case .failure(.keyChangedElsewhere):
+            if let state = try? await KeyRegistry.shared.current(), canMutateAccountKey {
+                pendingRecoveryKeyId = state.keyId
+                pendingRecoveryEtag = state.etag
+            }
+        case .failure:
+            break
         }
         return result
     }
@@ -899,7 +938,8 @@ final class PasskeyManager: ObservableObject {
                 cek: cek,
                 keyIdHex: keyIdHex,
                 user: user,
-                source: source
+                source: source,
+                registered: state
             )
             guard canMutateAccountKey else { return .failure(.userCancelled) }
             switch result {
@@ -1268,7 +1308,7 @@ final class PasskeyManager: ObservableObject {
                !state.bundles.values.contains(where: { $0.credentialId == credentialId }) {
                 // Our credential is gone too — the only path forward
                 // is a fresh recovery from another device.
-                surfaceRecoveryChoice(forKeyId: remoteKeyId)
+                surfaceRecoveryChoice(for: state)
                 return
             }
 
@@ -1288,7 +1328,7 @@ final class PasskeyManager: ObservableObject {
                     onKeyRefreshedFromBackup?()
                 } catch {
                     guard canMutateAccountKey else { return }
-                    surfaceRecoveryChoice(forKeyId: remoteKeyId)
+                    surfaceRecoveryChoice(for: state)
                 }
             case .failure(.enclaveUnavailable, _):
                 // Transient enclave/network failure — the keyId is
@@ -1297,7 +1337,7 @@ final class PasskeyManager: ObservableObject {
                 // recovery / start-fresh prompt.
                 break
             case .failure:
-                surfaceRecoveryChoice(forKeyId: remoteKeyId)
+                surfaceRecoveryChoice(for: state)
             }
         } catch {
             // Non-fatal — try again on the next tick.
