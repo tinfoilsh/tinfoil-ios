@@ -391,6 +391,8 @@ struct Message: Identifiable, Equatable {
     let role: MessageRole
     var content: String
     var modelDisplayName: String? = nil
+    /// The id of the model that wrote the reply, as the chat service names it.
+    var model: String? = nil
     var thoughts: String? = nil
     var isThinking: Bool = false
     var timestamp: Date

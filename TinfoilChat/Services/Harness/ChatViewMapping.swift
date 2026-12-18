@@ -19,6 +19,7 @@ enum ChatViewMapping {
         let role: MessageRole = wire.role.value1 == .user ? .user : .assistant
         var message = Message(id: id ?? wire.id, role: role, content: wire.content ?? "", timestamp: ChatAccessCache.date(of: wire.createdAt) ?? .distantPast)
         message.modelDisplayName = wire.modelDisplayName
+        message.model = wire.model
         message.isError = wire.isError
         if role == .assistant, wire.isInterrupted == true { message.replyStop = .stopped }
         message.annotations = wire.annotations?.compactMap { annotation in
