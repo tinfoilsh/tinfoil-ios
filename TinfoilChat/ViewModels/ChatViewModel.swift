@@ -1306,7 +1306,10 @@ class ChatViewModel: ObservableObject {
     /// The messages waiting to be sent: one held for its files first, as it
     /// goes first, then those queued behind the running reply.
     var queuedMessages: [QueuedMessage] {
-        heldQueuedMessages + (session?.state.snapshot.queue ?? []).map(ChatViewMapping.queuedMessage)
+        guard let session else { return heldQueuedMessages }
+        return heldQueuedMessages + session.state.snapshot.queue.map {
+            ChatViewMapping.queuedMessage($0, originals: session.attachments.originals)
+        }
     }
 
     var isMessageQueueFull: Bool {

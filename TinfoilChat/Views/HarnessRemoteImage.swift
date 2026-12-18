@@ -23,6 +23,10 @@ private struct RemoteImageRequest<Content: View>: View {
                     try Task.checkCancellation()
                     guard let image = UIImage(data: data) else { throw LinkMetadataError.unavailable }
                     phase = .success(Image(uiImage: image))
+                    for await frame in GIFPlayback.frames(in: data) {
+                        guard !Task.isCancelled else { return }
+                        phase = .success(Image(uiImage: UIImage(cgImage: frame)))
+                    }
                 } catch {
                     guard !Task.isCancelled else { return }
                     phase = .failure(error)
@@ -50,7 +54,7 @@ private struct HarnessImageAttachment: Textual.Attachment {
 
     var body: some View {
         if let image = UIImage(data: data) {
-            Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
+            ChatImage(poster: image, data: data, contentMode: .fit)
                 .accessibilityLabel(description)
         }
     }
@@ -60,5 +64,7 @@ private struct HarnessImageAttachment: Textual.Attachment {
         return CGSize(width: fittedWidth, height: fittedWidth * height / width)
     }
 
-    func pngData() -> Data? { data }
+    func pngData() -> Data? {
+        data.starts(with: Constants.Metadata.gifHeader) ? UIImage(data: data)?.pngData() : data
+    }
 }

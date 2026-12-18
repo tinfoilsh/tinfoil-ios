@@ -869,6 +869,8 @@ enum Constants {
         static let imageMaxBytes = 8 << 20
         static let imageURLLengthLimit = 8192
         static let imageContentType = "image/png"
+        static let gifContentType = "image/gif"
+        static let gifHeader = Data("GIF8".utf8)
     }
 
     enum Audio {

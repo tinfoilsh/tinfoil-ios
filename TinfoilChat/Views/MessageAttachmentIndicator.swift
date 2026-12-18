@@ -7,37 +7,52 @@
 import SwiftUI
 import TinfoilIcons
 
-private enum Base64ImageDecoder {
-    static let cache = NSCache<NSString, UIImage>()
+private final class DecodedImage: Sendable {
+    let poster: UIImage
+    let animation: Data?
 
-    static func cachedImage(for cacheKey: String) -> UIImage? {
+    init?(data: Data) {
+        guard let poster = UIImage(data: data) else { return nil }
+        self.poster = poster
+        animation = data.starts(with: Constants.Metadata.gifHeader) ? data : nil
+    }
+}
+
+private enum Base64ImageDecoder {
+    static let cache: NSCache<NSString, DecodedImage> = {
+        let cache = NSCache<NSString, DecodedImage>()
+        cache.totalCostLimit = Constants.Metadata.imageCacheBytes
+        return cache
+    }()
+
+    static func cachedImage(for cacheKey: String) -> DecodedImage? {
         cache.object(forKey: cacheKey as NSString)
     }
 
-    static func decode(base64: String, cacheKey: String) async -> UIImage? {
+    static func decode(base64: String, cacheKey: String) async -> DecodedImage? {
         if let cached = cachedImage(for: cacheKey) {
             return cached
         }
 
-        let image = await Task.detached(priority: .utility) { () -> UIImage? in
+        let image = await Task.detached(priority: .utility) { () -> DecodedImage? in
             guard let data = Data(base64Encoded: base64) else { return nil }
-            return UIImage(data: data)
+            return DecodedImage(data: data)
         }.value
 
         if let image {
-            cache.setObject(image, forKey: cacheKey as NSString)
+            cache.setObject(image, forKey: cacheKey as NSString, cost: image.animation?.count ?? 0)
         }
 
         return image
     }
 
-    static func decode(data: Data, cacheKey: String) async -> UIImage? {
+    static func decode(data: Data, cacheKey: String) async -> DecodedImage? {
         if let cached = cachedImage(for: cacheKey) {
             return cached
         }
-        let image = await Task.detached(priority: .utility) { UIImage(data: data) }.value
+        let image = await Task.detached(priority: .utility) { DecodedImage(data: data) }.value
         if let image {
-            cache.setObject(image, forKey: cacheKey as NSString)
+            cache.setObject(image, forKey: cacheKey as NSString, cost: image.animation?.count ?? 0)
         }
         return image
     }
@@ -49,7 +64,7 @@ struct DecodedBase64ImageView<Placeholder: View>: View {
     let contentMode: ContentMode
     let placeholder: Placeholder
 
-    @State private var image: UIImage?
+    @State private var image: DecodedImage?
 
     init(
         base64: String?,
@@ -67,9 +82,7 @@ struct DecodedBase64ImageView<Placeholder: View>: View {
     var body: some View {
         Group {
             if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: contentMode)
+                ChatImage(poster: image.poster, data: image.animation, contentMode: contentMode)
             } else {
                 placeholder
             }
@@ -231,6 +244,8 @@ private struct AttachmentChip: View {
 private struct ImageThumbnail: View {
     let attachment: Attachment
     let size: CGFloat
+    @EnvironmentObject private var viewModel: ChatViewModel
+    @State private var animation: DecodedImage?
 
     private var thumbnailBase64: String? {
         attachment.thumbnailBase64 ?? attachment.base64
@@ -241,16 +256,32 @@ private struct ImageThumbnail: View {
     }
 
     var body: some View {
-        DecodedBase64ImageView(base64: thumbnailBase64, cacheKey: cacheKey) {
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color.gray.opacity(0.3))
-                .overlay {
-                    Image(tinfoil: .image)
-                        .foregroundColor(.gray)
+        Group {
+            if let animation {
+                ChatImage(poster: animation.poster, data: animation.animation, contentMode: .fill)
+            } else {
+                DecodedBase64ImageView(base64: thumbnailBase64, cacheKey: cacheKey) {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(Color.gray.opacity(0.3))
+                        .overlay {
+                            Image(tinfoil: .image)
+                                .foregroundColor(.gray)
+                        }
                 }
+            }
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: 8))
+        .task(id: attachment.id) {
+            animation = nil
+            guard attachment.mimeType == Constants.Metadata.gifContentType else { return }
+            let key = "attachment-loaded-\(attachment.id)"
+            if let cached = Base64ImageDecoder.cachedImage(for: key) {
+                animation = cached
+            } else if let data = await viewModel.fullImageData(for: attachment), !Task.isCancelled {
+                animation = await Base64ImageDecoder.decode(data: data, cacheKey: key)
+            }
+        }
     }
 }
 
@@ -404,7 +435,7 @@ struct ZoomableImagePage: View {
     @State private var lastScale: CGFloat = 1.0
     @State private var offset: CGSize = .zero
     @State private var lastOffset: CGSize = .zero
-    @State private var decodedImage: UIImage?
+    @State private var decodedImage: DecodedImage?
     /// The image has no preview to show, and its full copy did not load.
     @State private var failed = false
 
@@ -419,9 +450,7 @@ struct ZoomableImagePage: View {
     var body: some View {
         Group {
             if let decodedImage {
-                Image(uiImage: decodedImage)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
+                ChatImage(poster: decodedImage.poster, data: isActive ? decodedImage.animation : nil, contentMode: .fit)
                     .accessibilityLabel("Image")
                     .scaleEffect(scale)
                     .offset(offset)
@@ -488,7 +517,7 @@ struct ZoomableImagePage: View {
 
             // An image shown from its thumbnail, or without one, is replaced
             // by the full image once it loads.
-            guard attachment.base64 == nil, let loadFullImage else {
+            guard attachment.base64 == nil || attachment.mimeType == Constants.Metadata.gifContentType, let loadFullImage else {
                 failed = decodedImage == nil
                 return
             }

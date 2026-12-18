@@ -2138,6 +2138,26 @@ struct ChatSessionTests {
         #expect(await sending.value)
     }
 
+    @Test func aStoredGIFLoadsItsAnimationAndReusesAPickedOriginal() async throws {
+        let file = Data("stored GIF".utf8)
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(firstQuestionWindow), { _ in
+            HarnessResponse.collected(status: 200, headers: ["content-type": "application/octet-stream"], sealed: true, body: file)
+        }])
+        let session = fixture.session
+        #expect(try await session.openChat(threadId, local: false) == .opened)
+        var attachment = Attachment(id: "att_gif", type: .image, fileName: "movie.gif", mimeType: "image/gif")
+        attachment.hasOriginalFile = true
+        #expect(try await session.image(attachment).data == file)
+        let request = try #require(await fixture.transport.requests.last)
+        #expect(request.route == .attachmentGet)
+        #expect(request.json["id"] as? String == attachment.id)
+        #expect(request.json["original"] as? Bool == true)
+        let picked = Data("picked GIF".utf8)
+        session.attachments.keepOriginal(attachment.id, AttachmentOriginal(base64: picked.base64EncodedString(), mimeType: "image/gif"))
+        #expect(try await session.image(attachment).data == picked)
+        #expect(await fixture.transport.requests.count == 2)
+    }
+
     @Test func theFileAnAttachmentWasUploadedAsIsReadFromAStoredChatAlone() async throws {
         let file = Data([1, 2, 3])
         let fixture = Fixture(userId: "user-1", answers: [Answers.json(firstQuestionWindow), { _ in
@@ -2384,7 +2404,7 @@ struct ChatSessionTests {
         #expect(try #require(await fixture.transport.requests.last).json["quote"] as? String == "answer a1")
         #expect(session.open.quote == nil)
         // It waits in the queue with its quote, rather than among the messages.
-        let waiting = session.state.snapshot.queue.map(ChatViewMapping.queuedMessage)
+        let waiting = session.state.snapshot.queue.map { ChatViewMapping.queuedMessage($0, originals: session.attachments.originals) }
         #expect(waiting.map(\.id) == ["run_3"])
         #expect(waiting.map(\.quote) == ["answer a1"])
         #expect(!session.state.messages.contains { $0.quote != nil })

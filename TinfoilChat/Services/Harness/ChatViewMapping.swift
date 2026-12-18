@@ -262,6 +262,7 @@ enum ChatViewMapping {
             thumbnail: view.thumbnail, textContent: view.textContent, description: view.description
         )
         mapped.hasOriginalFile = view.hasOriginal == true
+        if view.originalMimeType == Constants.Metadata.gifContentType { mapped.mimeType = view.originalMimeType }
         mapped.originalFileName = view.originalFileName
         return mapped
     }
@@ -297,16 +298,17 @@ enum ChatViewMapping {
 
     /// A queued turn's attachments that can be shown. One the chat already
     /// holds is named by its id alone.
-    static func queuedAttachments(_ item: QueueItem) -> [Attachment] {
+    static func queuedAttachments(_ item: QueueItem, originals: Originals) -> [Attachment] {
         item.attachments.compactMap { queued in
             guard let id = queued.id, let kind = queued.kind, let fileName = queued.fileName else { return nil }
-            return attachment(Components.Schemas.AttachmentView(id: id, kind: kind, fileName: fileName, mimeType: queued.mimeType ?? "", size: queued.size, thumbnail: queued.thumbnail))
+            let gif = originals[id].flatMap { $0.mimeType == Constants.Metadata.gifContentType ? $0 : nil }
+            return attachment(Components.Schemas.AttachmentView(id: id, kind: kind, fileName: fileName, mimeType: queued.mimeType ?? "", size: queued.size, thumbnail: gif?.base64 ?? queued.thumbnail))
         }
     }
 
     /// A queued turn as the queue shows it, with the text it quotes.
-    static func queuedMessage(_ item: QueueItem) -> QueuedMessage {
-        QueuedMessage(id: item.queueId, text: item.content ?? "", quote: item.quote, attachments: queuedAttachments(item))
+    static func queuedMessage(_ item: QueueItem, originals: Originals) -> QueuedMessage {
+        QueuedMessage(id: item.queueId, text: item.content ?? "", quote: item.quote, attachments: queuedAttachments(item, originals: originals))
     }
 
     /// A chat waiting for its generated title shows the default one.
