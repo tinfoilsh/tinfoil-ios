@@ -288,7 +288,8 @@ private struct Fixture {
     let session: ChatSession
     let viewModel: ChatViewModel
 
-    init() async throws {
+    /// flagged opens the chat as one a safeguard flagged.
+    init(flagged: Bool = false) async throws {
         let opened: [String: Any] = [
             "protocol": ["version": 1, "minimum": 1], "user": ["id": "", "anonymous": true], "rateLimit": ["kind": NSNull()],
             "models": [], "auto": ["default": "", "levels": []], "defaultModel": "gpt-oss-120b", "widgets": [], "profileDefaults": [:],
@@ -315,7 +316,7 @@ private struct Fixture {
         let thread: [String: Any] = [
             "id": threadId, "title": "Capitals", "titleState": "generated", "createdAt": "2026-12-17T10:00:00Z", "model": "gpt-oss-120b",
             "projectId": NSNull(), "presetId": NSNull(), "pinned": false, "webSearchEnabled": false, "messages": messages,
-            "activeRun": NSNull(), "recordVersion": 1,
+            "activeRun": NSNull(), "recordVersion": 1, "flagged": flagged,
         ]
         let stored = try #require(StoredThread(json: thread))
         _ = try await session.device.add(stored, originals: [:])
@@ -349,6 +350,23 @@ struct ReplyReportOfferTests {
         // awaited.
         #expect(!fixture.viewModel.canReportReply(Message(role: .assistant, content: "Paris.")))
         #expect(fixture.viewModel.replyReportForm(for: Message(role: .assistant, content: "Paris.")) == nil)
+    }
+
+    @Test func aReplyInAChatASafeguardFlaggedCanStillBeReportedAlone() async throws {
+        let fixture = try await Fixture(flagged: true)
+        let auth = AuthManager()
+        auth.isAuthenticated = true
+        fixture.viewModel.authManager = auth
+        #expect(fixture.viewModel.isCurrentChatSafeguardFlagged)
+
+        let reply = try fixture.row("a1")
+        let row = MessageRowContext(fixture.viewModel, message: reply, messageIndex: 1, isRenderingStream: false)
+        #expect(row.canReport)
+        #expect(fixture.viewModel.replyReportForm(for: reply) != nil)
+        let actions = AssistantMessageActionPolicy.menuActions(
+            canShare: true, canFork: row.canFork, canReport: row.canReport, canDelete: row.canDelete, isSafeguardFlagged: row.isSafeguardFlagged
+        )
+        #expect(actions == [.report])
     }
 
     @Test func aReportStaysOpenUntilTheSessionIsAnotherAccounts() async throws {
