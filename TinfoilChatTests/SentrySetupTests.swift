@@ -17,8 +17,10 @@ struct SentrySetupTests {
         return options
     }
 
-    @Test func noSessionIsTracked() {
-        #expect(!Self.configured().enableAutoSessionTracking)
+    @Test func noSessionOrMetricIsSent() {
+        let options = Self.configured()
+        #expect(!options.enableAutoSessionTracking)
+        #expect(!options.enableMetrics)
     }
 
     @Test func anEventGoesWithoutTheInstallationsIDOrTheDevicesHash() throws {

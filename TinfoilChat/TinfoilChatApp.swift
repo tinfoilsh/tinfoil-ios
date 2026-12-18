@@ -172,6 +172,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         options.tracesSampleRate = NSNumber(value: Constants.Observability.traceSampleRate)
         // A session carries the installation's ID, which identifies the device.
         options.enableAutoSessionTracking = false
+        // A metric would carry it too, as its user.
+        options.enableMetrics = false
         // Disable PII collection for privacy
         // For more information, visit: https://docs.sentry.io/platforms/apple/data-management/data-collected/
         options.sendDefaultPii = false
