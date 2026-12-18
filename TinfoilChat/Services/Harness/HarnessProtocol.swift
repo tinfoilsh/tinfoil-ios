@@ -172,6 +172,9 @@ enum HarnessHeader {
     /// Names the organization whose workspace a signed-in caller acts in.
     /// Without it the caller acts in their personal workspace.
     static let workspace = "X-Tinfoil-Workspace"
+    /// Names the app that opens a session and its version, as name/version,
+    /// which the harness counts sessions by.
+    static let app = "X-Tinfoil-App"
 }
 
 /// Every widget the harness declares is named with this prefix.

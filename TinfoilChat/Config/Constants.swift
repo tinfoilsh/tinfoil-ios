@@ -456,6 +456,11 @@ enum Constants {
         /// The chat service's config registry project, under which its
         /// enclave attests once its releases are published there.
         static let configProject = "tinfoil/chat-harness"
+        /// What the app names itself to the chat service as it opens a
+        /// session: the app and its version.
+        static var app: String? {
+            (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).map { "ios/\($0)" }
+        }
         static let keyPreviewEndLength = 32
 
         enum Keys {
