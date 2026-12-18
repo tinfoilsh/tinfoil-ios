@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 typealias CloudKeySnapshot = (primary: String?, alternatives: [String])
 
@@ -25,6 +26,7 @@ enum CloudKeyAuthorizationError: LocalizedError {
 @MainActor
 final class CloudKeyAuthorizationStore {
     static let shared = CloudKeyAuthorizationStore()
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TinfoilChat", category: "Keys")
 
     private init() {}
 
@@ -77,18 +79,27 @@ final class CloudKeyAuthorizationStore {
     /// surfaces "try again" instead of stranding a local-only key the
     /// registry never accepted.
     ///
-    /// - Parameter confirmedEtag: The etag of the key the user confirmed
-    ///   replacing, nil where none was registered then. A key another
-    ///   device registered since makes the registry refuse the new one.
-    func registerStartFreshKeyIfNeeded(confirmedEtag: String?) async throws {
+    /// - Parameters:
+    ///   - confirmedEtag: The etag of the key the user confirmed replacing,
+    ///     nil where none was registered then. A key another device
+    ///     registered since makes the registry refuse the new one.
+    ///   - initialBundle: The key wrapped under this device's passkey, which
+    ///     the registry keeps with it, where one answered for it.
+    func registerStartFreshKeyIfNeeded(confirmedEtag: String?, initialBundle: KeyBundleInput?) async throws {
         try await Self.registerStartFresh(
             cek: EncryptionService.shared.getKeyBytesOrThrow(),
             confirmedEtag: confirmedEtag,
+            initialBundle: initialBundle,
             registry: KeyRegistry.shared.pinnedToBoundAccount()
         )
     }
 
-    static func registerStartFresh(cek: Data, confirmedEtag: String?, registry: KeyRegistryCalls) async throws {
+    static func registerStartFresh(
+        cek: Data,
+        confirmedEtag: String?,
+        initialBundle: KeyBundleInput?,
+        registry: KeyRegistryCalls
+    ) async throws {
         let current: KeyState
         do {
             current = try await registry.current()
@@ -109,10 +120,90 @@ final class CloudKeyAuthorizationStore {
                 key: cek.base64EncodedString(),
                 ifMatch: confirmedEtag ?? KeyRegistry.noKey,
                 createdVia: .startFresh,
+                initialBundle: initialBundle
+            )
+        } catch {
+            if await holds(cek, registry: registry) { return }
+            if let error = error as? HarnessError, error.isKeyMismatch {
+                throw CloudKeyAuthorizationError.validationFailed(CloudKeyPreflightValidator.keyChangedElsewhereMessage)
+            }
+            throw error
+        }
+    }
+
+    /// Makes the current (staged) key, made here, the account's key, as
+    /// the registry's first: one the registry refuses, as when another
+    /// device set up a key meanwhile, is never kept or shown.
+    func registerNewKey() async throws {
+        try await Self.registerNewKey(
+            cek: EncryptionService.shared.getKeyBytesOrThrow(),
+            registry: KeyRegistry.shared.pinnedToBoundAccount()
+        )
+    }
+
+    static func registerNewKey(cek: Data, registry: KeyRegistryCalls) async throws {
+        do {
+            _ = try await registry.register(
+                key: cek.base64EncodedString(),
+                ifMatch: KeyRegistry.noKey,
+                createdVia: .manual,
                 initialBundle: nil
             )
-        } catch let error as HarnessError where error.isKeyMismatch {
-            throw CloudKeyAuthorizationError.validationFailed(CloudKeyPreflightValidator.keyChangedElsewhereMessage)
+        } catch {
+            if await holds(cek, registry: registry) { return }
+            if let error = error as? HarnessError, error.isKeyMismatch {
+                throw CloudKeyAuthorizationError.validationFailed(CloudKeyPreflightValidator.keyExistsElsewhereMessage)
+            }
+            throw error
+        }
+    }
+
+    /// Whether the registry holds `key` as the account's key with `bundle`'s
+    /// passkey among its bundles. A registry that cannot be read holds none.
+    func holds(bundle: KeyBundleInput, ofKey key: String) async -> Bool {
+        guard let cek = try? EncryptionService.shared.getAlternativeKeyBytes(key) else { return false }
+        return await Self.holds(bundle: bundle, of: cek, registry: KeyRegistry.shared.pinnedToBoundAccount())
+    }
+
+    static func holds(bundle: KeyBundleInput, of cek: Data, registry: KeyRegistryCalls) async -> Bool {
+        guard let current = try? await registry.current(),
+              let keyId = current.keyId, keyId == (try? ContentKeyBundle.deriveKeyIdHex(cek: cek)) else { return false }
+        return current.bundles.values.contains { $0.credentialId == bundle.credentialId }
+    }
+
+    /// Whether the registry holds `cek` as the account's key, as it may
+    /// after a registration that failed only on the way back, or one sent
+    /// again after such a failure.
+    private static func holds(_ cek: Data, registry: KeyRegistryCalls) async -> Bool {
+        guard let keyId = try? await registry.current().keyId else { return false }
+        return keyId == (try? ContentKeyBundle.deriveKeyIdHex(cek: cek))
+    }
+
+    /// Stages `key` in memory so the registry's handshake runs against it
+    /// without writing it to the Keychain first, and keeps it only once
+    /// `register` has made it the registry's key, so a new key is never
+    /// stranded locally while the registry keeps another. Once the registry
+    /// holds it, the key stays in use even where the Keychain refuses it, as
+    /// it is then shown to be saved.
+    static func registerStaged(
+        _ key: String,
+        discardingHistory: Bool,
+        keys: EncryptionService,
+        checkAccount: () throws -> Void,
+        register: () async throws -> Void
+    ) async throws {
+        do {
+            try await keys.setKey(key, persist: false)
+            try checkAccount()
+            try await register()
+        } catch {
+            keys.discardStagedKeyState()
+            throw error
+        }
+        do {
+            try keys.persistCurrentKeyState(discardingHistory: discardingHistory)
+        } catch {
+            logger.error("Failed to store the registered key: \(error, privacy: .public)")
         }
     }
 

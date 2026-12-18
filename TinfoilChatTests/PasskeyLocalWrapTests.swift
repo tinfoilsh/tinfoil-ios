@@ -51,7 +51,7 @@ struct PasskeyLocalWrapTests {
 
     @Test func aNewKeyWithNoPasskeyOnThisIPhoneIsNotRegistered() async throws {
         let ceremonies = try FakeCeremonies(answer: .nothingOnThisDevice)
-        let registry = FakeRegistry(state: KeyState(keyId: nil, etag: nil, bundles: [:], createdVia: nil, createdAt: nil, hasData: false))
+        let registry = FakeRegistry(state: unregistered())
 
         let result = await PasskeyKeyFlow.registerNewKeyWithPasskey(
             user: user, source: .existing(["AQ"]), ceremonies: ceremonies, registry: registry
@@ -63,7 +63,7 @@ struct PasskeyLocalWrapTests {
 
     @Test func aPasskeySavedOnAnotherDeviceIsNotUsed() async throws {
         let ceremonies = try FakeCeremonies(answer: .creation(attachment: .crossPlatform))
-        let registry = FakeRegistry(state: KeyState(keyId: nil, etag: nil, bundles: [:], createdVia: nil, createdAt: nil, hasData: false))
+        let registry = FakeRegistry(state: unregistered())
 
         let result = await PasskeyKeyFlow.registerNewKeyWithPasskey(user: user, source: .create, ceremonies: ceremonies, registry: registry)
 
@@ -179,10 +179,93 @@ struct PasskeyLocalWrapTests {
         let registry = FakeRegistry(state: try registered(etag: "registered-since"))
         let newKey = Data(repeating: 42, count: 32)
 
-        try await CloudKeyAuthorizationStore.registerStartFresh(cek: newKey, confirmedEtag: "confirmed", registry: registry)
+        try await CloudKeyAuthorizationStore.registerStartFresh(cek: newKey, confirmedEtag: "confirmed", initialBundle: nil, registry: registry)
 
         #expect(registry.registrations.map(\.ifMatch) == ["confirmed"])
         #expect(registry.registrations.map(\.createdVia) == [.startFresh])
+    }
+
+    @Test func aStartFreshWithAKeyGoesInWithThisIPhonesBundle() async throws {
+        let registry = FakeRegistry(state: try registered())
+        let bundle = KeyBundleInput(credentialId: "AQ", kekIv: "00", encryptedKeys: "11")
+
+        try await CloudKeyAuthorizationStore.registerStartFresh(
+            cek: Data(repeating: 42, count: 32), confirmedEtag: "etag", initialBundle: bundle, registry: registry
+        )
+
+        #expect(registry.registrations.map(\.initialBundle) == [bundle])
+    }
+
+    @Test func aNewKeyIsRegisteredAsTheAccountsFirst() async throws {
+        let registry = FakeRegistry(state: unregistered())
+
+        try await CloudKeyAuthorizationStore.registerNewKey(cek: Data(repeating: 42, count: 32), registry: registry)
+
+        #expect(registry.registrations.map(\.ifMatch) == [KeyRegistry.noKey])
+        #expect(registry.registrations.map(\.createdVia) == [.manual])
+    }
+
+    @Test func aNewKeyTheRegistryTookThoughItsAnswerWasLostIsKept() async throws {
+        let took = FakeRegistry(state: unregistered())
+        took.stateAfterRegistering = try registered()
+        took.refusal = URLError(.networkConnectionLost)
+        let lost = FakeRegistry(state: unregistered())
+        lost.refusal = URLError(.networkConnectionLost)
+
+        try await CloudKeyAuthorizationStore.registerNewKey(cek: cek, registry: took)
+
+        await #expect(throws: URLError.self) {
+            try await CloudKeyAuthorizationStore.registerNewKey(cek: cek, registry: lost)
+        }
+    }
+
+    @Test func aStartFreshTheRegistryTookThoughItsAnswerWasLostIsKept() async throws {
+        let registry = FakeRegistry(state: KeyState(
+            keyId: "replaced", etag: "confirmed", bundles: [:], createdVia: KeyOrigin.manual.rawValue, createdAt: nil, hasData: true
+        ))
+        registry.stateAfterRegistering = try registered()
+        registry.refusal = URLError(.networkConnectionLost)
+
+        try await CloudKeyAuthorizationStore.registerStartFresh(cek: cek, confirmedEtag: "confirmed", initialBundle: nil, registry: registry)
+    }
+
+    @Test func aBundleCountsAsHeldOnlyWhereTheRegistryHoldsItsPasskeyForTheKey() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let withBundle = FakeRegistry(state: try registered(held: ceremonies.bundle(of: cek, credentialId: "AQ", under: thisIPhone)))
+        let withoutBundle = FakeRegistry(state: try registered())
+        let sent = KeyBundleInput(credentialId: "AQ", kekIv: "00", encryptedKeys: "11")
+
+        #expect(await CloudKeyAuthorizationStore.holds(bundle: sent, of: cek, registry: withBundle))
+        #expect(!(await CloudKeyAuthorizationStore.holds(bundle: sent, of: cek, registry: withoutBundle)))
+        #expect(!(await CloudKeyAuthorizationStore.holds(bundle: sent, of: Data(repeating: 42, count: 32), registry: withBundle)))
+    }
+
+    @Test func aNewKeyTheRegistryRefusesSaysTheAccountHasAKey() async throws {
+        let registry = FakeRegistry(state: try registered())
+        registry.refusal = HarnessError(code: HarnessErrorCode.keyMismatch, message: "Another key", action: .retry)
+
+        await #expect(throws: CloudKeyAuthorizationError.self) {
+            try await CloudKeyAuthorizationStore.registerNewKey(cek: Data(repeating: 42, count: 32), registry: registry)
+        }
+    }
+
+    @Test func aNewKeyIsWrappedUnderAPasskeyThatAnswersOnThisIPhone() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+
+        let bundle = await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, credentialIds: ["AQ"], ceremonies: ceremonies)
+
+        let held = try #require(bundle)
+        #expect(ceremonies.askedOnThisDeviceOnly == [true])
+        #expect(try ceremonies.unwrap(held, with: thisIPhone) == cek)
+    }
+
+    @Test func aNewKeyNoPasskeyOnThisIPhoneAnswersForStaysUnwrapped() async throws {
+        let nothing = try FakeCeremonies(answer: .nothingOnThisDevice)
+        let elsewhere = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: overQR, attachment: .crossPlatform))
+
+        #expect(await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, credentialIds: ["AQ"], ceremonies: nothing) == nil)
+        #expect(await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, credentialIds: ["AQ"], ceremonies: elsewhere) == nil)
+        #expect(nothing.creations == 0)
     }
 
     /// Adds a bundle where the registry was read as `registered`, by
@@ -202,6 +285,10 @@ struct PasskeyLocalWrapTests {
             ceremonies: ceremonies,
             registry: registry
         )
+    }
+
+    private func unregistered() -> KeyState {
+        KeyState(keyId: nil, etag: nil, bundles: [:], createdVia: nil, createdAt: nil, hasData: false)
     }
 
     /// The registry's state for `cek`, holding `held` if given.
@@ -311,8 +398,11 @@ private final class FakeRegistry: KeyRegistryCalls {
         let initialBundle: KeyBundleInput?
     }
 
-    let state: KeyState
-    var refusal: HarnessError?
+    private(set) var state: KeyState
+    /// What the registry holds once a registration reaches it, whatever
+    /// the answer, as when the answer is lost on the way back.
+    var stateAfterRegistering: KeyState?
+    var refusal: Error?
     private(set) var reads = 0
     private(set) var registrations: [Registration] = []
     private(set) var added: [KeyBundleInput] = []
@@ -327,6 +417,7 @@ private final class FakeRegistry: KeyRegistryCalls {
     }
 
     func register(key: String, ifMatch: String, createdVia: KeyOrigin, initialBundle: KeyBundleInput?) async throws -> String {
+        if let stateAfterRegistering { state = stateAfterRegistering }
         if let refusal { throw refusal }
         registrations.append(Registration(ifMatch: ifMatch, createdVia: createdVia, initialBundle: initialBundle))
         return "registered"

@@ -137,14 +137,14 @@ struct ContentView: View {
                 onSetupComplete: { key, activationMode in
                     do {
                         try await chatViewModel.setEncryptionKey(key, mode: activationMode, workspace: chatViewModel.cloudSyncOnboardingWorkspace)
-                        await MainActor.run {
-                            chatViewModel.showCloudSyncOnboarding = false
-                        }
-                        chatViewModel.resumeAfterManualKeySetup()
                         return nil
                     } catch {
                         return error.localizedDescription
                     }
+                },
+                onFinish: {
+                    chatViewModel.showCloudSyncOnboarding = false
+                    chatViewModel.resumeAfterManualKeySetup()
                 },
                 onDismissWithoutSetup: {
                     chatViewModel.showCloudSyncOnboarding = false

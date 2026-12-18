@@ -106,6 +106,8 @@ struct CloudSyncOnboardingView: View {
 
     var mode: CloudSyncOnboardingMode = .setup
     var onSetupComplete: ((String, CloudKeyActivationMode) async -> String?)?
+    /// The user is done with a key that is set up, as once they saved one shown to them.
+    var onFinish: (() -> Void)?
     var onDismissWithoutSetup: (() -> Void)?
 
     @State private var currentStep: CloudSyncOnboardingStep = .intro
@@ -116,6 +118,8 @@ struct CloudSyncOnboardingView: View {
     @State private var isProcessing: Bool = false
     @State private var isCopied: Bool = false
     @State private var keyError: String? = nil
+    /// Why a new key could not be set up, which the generate step shows.
+    @State private var generateKeyError: String? = nil
     @State private var showFilePicker: Bool = false
     @State private var showQRScanner: Bool = false
     @State private var direction: Edge = .trailing
@@ -128,6 +132,15 @@ struct CloudSyncOnboardingView: View {
     /// The registry's read before a start fresh is confirmed, which a step
     /// left or the screen closed cancels.
     @State private var startFreshCheck: Task<Void, Never>?
+    /// The key the last setup that failed generated, which the next sends
+    /// again: one the registry took though its answer was lost is then the
+    /// key kept and shown.
+    @State private var pendingGeneratedKey: String?
+
+    private var generatedKeyStartsFresh: Bool {
+        if case .explicitStartFresh = generatedKeyMode { return true }
+        return false
+    }
 
     private var currentPageIndex: Int {
         switch currentStep {
@@ -155,6 +168,7 @@ struct CloudSyncOnboardingView: View {
                                     .fill(Color(UIColor.secondarySystemBackground))
                             )
                     }
+                    .disabled(isProcessing)
                     Spacer()
                 }
                 .padding(.horizontal, 24)
@@ -204,7 +218,7 @@ struct CloudSyncOnboardingView: View {
             .background(backgroundGradient)
             .navigationBarHidden(true)
         }
-        .interactiveDismissDisabled(currentStep == .keyDisplay && keyError == nil)
+        .interactiveDismissDisabled(isProcessing || (currentStep == .keyDisplay && keyError == nil))
         .onChange(of: currentStep) { _, _ in cancelStartFreshCheck() }
         .onDisappear { cancelStartFreshCheck() }
         .fileImporter(
@@ -429,6 +443,14 @@ struct CloudSyncOnboardingView: View {
                 .padding(.horizontal, 24)
                 .padding(.top, 8)
 
+                if let generateKeyError {
+                    Text(generateKeyError)
+                        .font(.caption)
+                        .foregroundColor(.red)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+                }
+
                 Spacer().frame(height: 20)
             }
         }
@@ -475,7 +497,7 @@ struct CloudSyncOnboardingView: View {
 
                 // Description
                 Text(
-                    generatedKeyMode != .recoverExisting
+                    generatedKeyStartsFresh
                         ? "Save this key securely. Using it will start a new encrypted cloud history on this device."
                         : "Save this key securely. You'll need it to access your chats on other devices."
                 )
@@ -738,40 +760,52 @@ struct CloudSyncOnboardingView: View {
 
     private func handleClose() {
         if currentStep == .keyDisplay && keyError == nil {
-            handleComplete()
+            finish()
         } else {
             onDismissWithoutSetup?()
             dismiss()
         }
     }
 
+    /// Sets a new key up, and shows it to be saved only once the registry
+    /// holds it. A start fresh with a passkey active wraps the new key
+    /// under this device's passkey where one answers, which keeps it so it
+    /// need not be shown; otherwise the key is shown, so that it is never
+    /// held only in this device's Keychain.
     private func handleGenerateKey() {
         isProcessing = true
+        generateKeyError = nil
+        let newKey = pendingGeneratedKey ?? EncryptionService.shared.generateKey()
+        pendingGeneratedKey = newKey
         Task {
-            let newKey = EncryptionService.shared.generateKey()
-            let activationMode: CloudKeyActivationMode = mode == .recovery ? .explicitStartFresh(confirmedEtag: startFreshEtag) : .recoverExisting
-
-            // If the user already has an active passkey, the passkey wraps the
-            // encryption key and they don't need to manually save a recovery
-            // copy. Complete setup immediately and let them reveal a backup
-            // copy from Settings later if they want.
-            if PasskeyManager.shared.passkeyActive {
-                await MainActor.run {
-                    generatedKey = newKey
-                    generatedKeyMode = activationMode
-                }
-                await completeSetup(with: newKey, activationMode: activationMode, showingKeyOnFailure: true)
-                return
-            }
-
+            let outcome = await GeneratedKeySetup.run(
+                key: newKey,
+                startFresh: mode == .recovery,
+                confirmedEtag: startFreshEtag,
+                passkeyActive: PasskeyManager.shared.passkeyActive,
+                bundleUnderThisDevicesPasskey: { await PasskeyManager.shared.bundleUnderThisDevicesPasskey(forKey: $0) },
+                activate: { key, activationMode in
+                    await MainActor.run { generatedKeyMode = activationMode }
+                    return await onSetupComplete?(key, activationMode) ?? nil
+                },
+                registryHolds: { await CloudKeyAuthorizationStore.shared.holds(bundle: $1, ofKey: $0) }
+            )
             await MainActor.run {
-                generatedKey = newKey
-                generatedKeyMode = activationMode
-                keyError = nil
                 isProcessing = false
-                direction = .trailing
-                withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
-                    currentStep = .keyDisplay
+                switch outcome {
+                case .keptByPasskey:
+                    pendingGeneratedKey = nil
+                    finish()
+                case .showKey(let key):
+                    pendingGeneratedKey = nil
+                    generatedKey = key
+                    keyError = nil
+                    direction = .trailing
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+                        currentStep = .keyDisplay
+                    }
+                case .failed(let message):
+                    generateKeyError = message
                 }
             }
         }
@@ -781,6 +815,7 @@ struct CloudSyncOnboardingView: View {
     /// registry holds as the confirmation shows, and no key registered since.
     private func confirmStartFresh() {
         isProcessing = true
+        generateKeyError = nil
         startFreshCheck?.cancel()
         startFreshCheck = Task {
             do {
@@ -822,35 +857,27 @@ struct CloudSyncOnboardingView: View {
     }
 
     private func handleComplete() {
-        guard let key = generatedKey, !isProcessing else { return }
-        isProcessing = true
-        Task {
-            await completeSetup(with: key, activationMode: generatedKeyMode)
-        }
+        guard generatedKey != nil, !isProcessing else { return }
+        finish()
     }
 
-    /// Sets the key up. A failure shows on the step the user is on, unless
-    /// `showingKeyOnFailure` asks for the key display: a key generated while
-    /// a passkey is active skipped it, and shows there beside the error so it
-    /// can be saved and set up again.
-    private func completeSetup(with key: String, activationMode: CloudKeyActivationMode, showingKeyOnFailure: Bool = false) async {
+    private func finish() {
+        SettingsManager.shared.isCloudSyncEnabled = true
+        onFinish?()
+        dismiss()
+    }
+
+    /// Sets the key up, showing a failure on the step the user is on.
+    private func completeSetup(with key: String, activationMode: CloudKeyActivationMode) async {
         let errorMessage = await onSetupComplete?(key, activationMode) ?? nil
 
         await MainActor.run {
             isProcessing = false
             if let errorMessage {
                 keyError = errorMessage
-                if showingKeyOnFailure && currentStep != .keyDisplay {
-                    direction = .trailing
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
-                        currentStep = .keyDisplay
-                    }
-                }
                 return
             }
-
-            SettingsManager.shared.isCloudSyncEnabled = true
-            dismiss()
+            finish()
         }
     }
 
