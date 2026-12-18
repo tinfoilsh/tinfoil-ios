@@ -10,11 +10,14 @@ import TinfoilIcons
 private final class DecodedImage: Sendable {
     let poster: UIImage
     let animation: Data?
+    let cacheCost: Int
 
     init?(data: Data) {
         guard let poster = UIImage(data: data) else { return nil }
         self.poster = poster
         animation = data.starts(with: Constants.Metadata.gifHeader) ? data : nil
+        let pixels = poster.cgImage.map { $0.bytesPerRow * $0.height } ?? data.count
+        cacheCost = pixels + (animation?.count ?? 0)
     }
 }
 
@@ -40,7 +43,7 @@ private enum Base64ImageDecoder {
         }.value
 
         if let image {
-            cache.setObject(image, forKey: cacheKey as NSString, cost: image.animation?.count ?? 0)
+            cache.setObject(image, forKey: cacheKey as NSString, cost: image.cacheCost)
         }
 
         return image
@@ -52,7 +55,7 @@ private enum Base64ImageDecoder {
         }
         let image = await Task.detached(priority: .utility) { DecodedImage(data: data) }.value
         if let image {
-            cache.setObject(image, forKey: cacheKey as NSString, cost: image.animation?.count ?? 0)
+            cache.setObject(image, forKey: cacheKey as NSString, cost: image.cacheCost)
         }
         return image
     }
