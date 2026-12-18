@@ -317,6 +317,10 @@ enum Constants {
     enum Observability {
         static let traceSampleRate = 0.1
         static let profileSessionSampleRate: Float = 0.1
+        /// The context Sentry describes the app in, on every event.
+        static let appContextKey = "app"
+        /// The app context's hash of the device's identifier for this vendor.
+        static let deviceAppHashKey = "device_app_hash"
         /// The app Tinfoil ships, the only one whose reports Tinfoil reads.
         static let reportingBundleIdentifier = "sh.tinfoil.TinfoilChat"
         /// Whether this build sends crash and performance reports. A debug
