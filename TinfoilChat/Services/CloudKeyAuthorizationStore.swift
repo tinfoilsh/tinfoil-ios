@@ -7,6 +7,9 @@ enum CloudKeyAuthorizationError: LocalizedError {
     case validationFailed(String)
     case rollbackFailed(underlying: Error)
     case authorizationUnavailable
+    /// The registry refused the key this device held, which is kept but
+    /// no longer used.
+    case heldKeyRefused
 
     var errorDescription: String? {
         switch self {
@@ -16,6 +19,8 @@ enum CloudKeyAuthorizationError: LocalizedError {
             return "Failed to restore the previous encryption key: \(underlying.localizedDescription)"
         case .authorizationUnavailable:
             return "Failed to authorize the current encryption key."
+        case .heldKeyRefused:
+            return CloudKeyPreflightValidator.mismatchMessage
         }
     }
 }
@@ -34,26 +39,57 @@ final class CloudKeyAuthorizationStore {
     /// then write it to the Keychain. On failure the staged key is dropped
     /// so a key the registry rejects is never persisted locally.
     func applyPrimaryKeyWithValidation(_ key: String) async throws {
-        do {
-            try await EncryptionService.shared.setKey(key, persist: false)
-        } catch let stageError {
-            EncryptionService.shared.discardStagedKeyState()
-            throw stageError
-        }
+        try await Self.applyEnteredKey(key, keys: EncryptionService.shared, registry: KeyRegistry.shared.pinnedToBoundAccount())
+    }
 
-        let validation = await CloudKeyPreflightValidator.shared.validateCurrentPrimaryKey()
-        guard validation.canWrite else {
-            EncryptionService.shared.discardStagedKeyState()
-            throw CloudKeyAuthorizationError.validationFailed(
-                validation.message ?? CloudKeyPreflightValidator.mismatchMessage
-            )
-        }
-
+    /// Keeps `key`, which the user entered, once it is the registry's key.
+    /// Where the account has no key, `key` is registered first: the registry
+    /// refuses a key that opens none of the account's older chats, and a key
+    /// it refuses is never kept. The key held before stays as it was.
+    static func applyEnteredKey(_ key: String, keys: EncryptionService, registry: KeyRegistryCalls) async throws {
         do {
-            try EncryptionService.shared.persistCurrentKeyState()
+            try await keys.setKey(key, persist: false)
+            try await acceptEnteredKey(cek: keys.getKeyBytesOrThrow(), registry: registry)
         } catch {
-            EncryptionService.shared.discardStagedKeyState()
-            throw CloudKeyAuthorizationError.authorizationUnavailable
+            keys.discardStagedKeyState()
+            throw error
+        }
+
+        // The registry holds the key now, so it stays in use even where the
+        // Keychain refuses it.
+        do {
+            try keys.persistCurrentKeyState()
+        } catch {
+            logger.error("Failed to store the entered key: \(error, privacy: .public)")
+        }
+    }
+
+    private static func acceptEnteredKey(cek: Data, registry: KeyRegistryCalls) async throws {
+        let current: KeyState
+        do {
+            current = try await registry.current()
+        } catch {
+            throw CloudKeyAuthorizationError.validationFailed(CloudKeyPreflightValidator.unknownRemoteStateMessage)
+        }
+        guard current.keyId == nil else {
+            guard current.keyId == (try? ContentKeyBundle.deriveKeyIdHex(cek: cek)) else {
+                throw CloudKeyAuthorizationError.validationFailed(CloudKeyPreflightValidator.mismatchMessage)
+            }
+            return
+        }
+        do {
+            _ = try await registry.register(
+                key: cek.base64EncodedString(),
+                ifMatch: KeyRegistry.noKey,
+                createdVia: current.hasData ? .recovery : .manual,
+                initialBundle: nil
+            )
+        } catch {
+            if await holds(cek, registry: registry) { return }
+            if let error = error as? HarnessError, error.isKeyMismatch {
+                throw CloudKeyAuthorizationError.validationFailed(CloudKeyPreflightValidator.mismatchMessage)
+            }
+            throw error
         }
     }
 
@@ -214,28 +250,45 @@ final class CloudKeyAuthorizationStore {
     /// The harness reseals only under the registered key, and owns the
     /// resealing once asked. Once no row sealed under another key remains,
     /// the keys the held one replaced are dropped.
+    ///
+    /// A held key the registry refuses is kept but no longer used, and is
+    /// not offered again (`heldKeyRefused`).
     func registerHeldKeyIfNeeded() async throws {
-        let registry = KeyRegistry.shared.pinnedToBoundAccount()
-        let held = try EncryptionService.shared.getAllKeys()
-        guard let primary = held.primary, let primaryBytes = try? EncryptionService.shared.getAlternativeKeyBytes(primary) else { return }
+        try await Self.registerHeldKey(keys: EncryptionService.shared, registry: KeyRegistry.shared.pinnedToBoundAccount())
+    }
+
+    static func registerHeldKey(keys encryption: EncryptionService, registry: KeyRegistryCalls) async throws {
+        let held = try encryption.getAllKeys()
+        guard let primary = held.primary, !encryption.isRefused(primary),
+              let primaryBytes = try? encryption.getAlternativeKeyBytes(primary) else { return }
         let current = try await registry.current()
         let target = primaryBytes.base64EncodedString()
         if let keyId = current.keyId {
             guard keyId == (try? ContentKeyBundle.deriveKeyIdHex(cek: primaryBytes)) else { return }
             guard current.hasData else {
-                if !held.alternatives.isEmpty, try EncryptionService.shared.getAllKeys().primary == primary {
-                    try EncryptionService.shared.clearKeyHistory()
+                if !held.alternatives.isEmpty, try encryption.getAllKeys().primary == primary {
+                    try encryption.clearKeyHistory()
                 }
                 return
             }
         } else {
-            _ = try await registry.register(key: target, ifMatch: KeyRegistry.noKey, createdVia: current.hasData ? .recovery : .manual)
+            do {
+                _ = try await registry.register(
+                    key: target, ifMatch: KeyRegistry.noKey, createdVia: current.hasData ? .recovery : .manual, initialBundle: nil
+                )
+            } catch {
+                // A registry that holds the key took it, whatever it answered.
+                guard await holds(primaryBytes, registry: registry) else {
+                    guard let refusal = error as? HarnessError, refusal.isKeyMismatch, encryption.markRefused(primary) else { throw error }
+                    throw CloudKeyAuthorizationError.heldKeyRefused
+                }
+            }
             guard current.hasData else { return }
         }
         // Every key this device holds may have sealed a row.
         var keys = [target]
         for alternative in held.alternatives where alternative != primary {
-            guard let bytes = try? EncryptionService.shared.getAlternativeKeyBytes(alternative) else { continue }
+            guard let bytes = try? encryption.getAlternativeKeyBytes(alternative) else { continue }
             keys.append(bytes.base64EncodedString())
         }
         try await registry.migrateAll(keys: keys, target: target)

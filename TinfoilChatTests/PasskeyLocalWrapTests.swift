@@ -391,7 +391,7 @@ private final class FakeCeremonies: PasskeyCeremonies {
 
 /// A key registry holding `state`, which records what is sent to it.
 @MainActor
-private final class FakeRegistry: KeyRegistryCalls {
+final class FakeRegistry: KeyRegistryCalls {
     struct Registration {
         let ifMatch: String
         let createdVia: KeyOrigin
@@ -406,6 +406,7 @@ private final class FakeRegistry: KeyRegistryCalls {
     private(set) var reads = 0
     private(set) var registrations: [Registration] = []
     private(set) var added: [KeyBundleInput] = []
+    private(set) var migrations: [[String]] = []
 
     init(state: KeyState) {
         self.state = state
@@ -425,6 +426,10 @@ private final class FakeRegistry: KeyRegistryCalls {
 
     func addBundle(keyId: String, key: String, _ bundle: KeyBundleInput) async throws {
         added.append(bundle)
+    }
+
+    func migrateAll(keys: [String], target: String) async throws {
+        migrations.append(keys)
     }
 }
 
