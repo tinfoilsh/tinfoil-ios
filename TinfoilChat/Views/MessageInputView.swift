@@ -776,6 +776,7 @@ struct MessageInputView: View {
                     AttachmentPreviewBar(
                         attachments: viewModel.pendingAttachments,
                         thumbnails: viewModel.pendingImageThumbnails,
+                        preview: viewModel.pendingFilePreview,
                         onRemove: { id in viewModel.removePendingAttachment(id: id) }
                     )
                     .padding(.horizontal, 12)
@@ -815,6 +816,7 @@ struct MessageInputView: View {
                     AttachmentPreviewBar(
                         attachments: viewModel.pendingAttachments,
                         thumbnails: viewModel.pendingImageThumbnails,
+                        preview: viewModel.pendingFilePreview,
                         onRemove: { id in viewModel.removePendingAttachment(id: id) }
                     )
                     .padding(.horizontal, 12)
