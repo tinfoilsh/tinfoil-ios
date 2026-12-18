@@ -72,7 +72,7 @@ struct ReportReplySheet: View {
                 } footer: {
                     Text(form.includesReplyText
                         ? "The reply's text leaves end-to-end encryption and is sent to Tinfoil with your report, where Tinfoil staff can read it. Your question and the rest of the chat are never sent."
-                        : "Without the text, Tinfoil sees only your reason, your note, the model and this app's version. The chat stays end-to-end encrypted.")
+                        : "Without the text, Tinfoil sees only your reason, your note, the day of the reply, the model and this app's version. The chat stays end-to-end encrypted.")
                 }
                 .listRowBackground(Color.cardSurface(for: colorScheme))
 
