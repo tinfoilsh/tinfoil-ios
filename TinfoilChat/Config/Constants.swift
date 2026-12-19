@@ -877,6 +877,9 @@ enum Constants {
         /// 80 MiB and up to half a CPU core, and fit a 1080p GIF beside
         /// smaller ones.
         static let gifPlaybackPixelBudget = 2048 * 2048
+        /// The largest GIF a message thumbnail animates, small enough to stay
+        /// in the image cache; a larger one shows its first frame.
+        static let gifThumbnailAnimationMaxBytes = 2 << 20
     }
 
     enum Audio {

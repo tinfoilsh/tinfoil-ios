@@ -2161,6 +2161,25 @@ struct ChatSessionTests {
         #expect(await fixture.transport.requests.count == 2)
     }
 
+    @Test func aResizedGIFShowsAsOneOnlyWhereItsGIFIsHeld() async throws {
+        let resized = ChatViewMapping.attachment(Components.Schemas.AttachmentView(
+            id: "att_resized", kind: .init(value1: .image), fileName: "movie.gif", mimeType: "image/jpeg"
+        ))
+        #expect(resized.shouldLoadGIF)
+        let cloud = Fixture(userId: "user-1", answers: [Answers.json(firstQuestionWindow)])
+        #expect(try await cloud.session.openChat(threadId, local: false) == .opened)
+        // The chat service kept only the copy the model was sent.
+        #expect(!cloud.session.holdsGIF(resized))
+        cloud.session.attachments.keepOriginal(resized.id, AttachmentOriginal(base64: "R0lGOA==", mimeType: "image/gif"))
+        #expect(cloud.session.holdsGIF(resized))
+
+        let device = Fixture(answers: [])
+        _ = try await device.session.device.add(StoredThread(json: record(messages: []))!, originals: [:])
+        device.session.list.reloadDevice()
+        #expect(try await device.session.openChat(threadId, local: true) == .opened)
+        #expect(device.session.holdsGIF(resized))
+    }
+
     @Test func theFileAnAttachmentWasUploadedAsIsReadFromAStoredChatAlone() async throws {
         let file = Data([1, 2, 3])
         let fixture = Fixture(userId: "user-1", answers: [Answers.json(firstQuestionWindow), { _ in

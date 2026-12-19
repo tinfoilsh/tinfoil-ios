@@ -4,10 +4,11 @@
 //
 //  Copyright © 2025 Tinfoil. All rights reserved.
 
+import ImageIO
 import SwiftUI
 import TinfoilIcons
 
-private final class DecodedImage: Sendable {
+final class DecodedImage: Sendable {
     let poster: UIImage
     let animation: Data?
     let cacheCost: Int
@@ -18,6 +19,21 @@ private final class DecodedImage: Sendable {
         animation = data.starts(with: Constants.Metadata.gifHeader) ? data : nil
         let pixels = poster.cgImage.map { $0.bytesPerRow * $0.height } ?? data.count
         cacheCost = pixels + (animation?.count ?? 0)
+    }
+
+    /// A thumbnail of a GIF: its first frame no larger than thumbnails show,
+    /// and the GIF itself only when it is small enough to stay cached.
+    init?(thumbnailOf data: Data, animationMaxBytes: Int = Constants.Metadata.gifThumbnailAnimationMaxBytes) {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: Constants.Attachments.thumbnailMaxDimension,
+        ]
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let frame = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        poster = UIImage(cgImage: frame)
+        animation = data.starts(with: Constants.Metadata.gifHeader) && data.count <= animationMaxBytes ? data : nil
+        cacheCost = frame.bytesPerRow * frame.height + (animation?.count ?? 0)
     }
 }
 
@@ -49,11 +65,13 @@ private enum Base64ImageDecoder {
         return image
     }
 
-    static func decode(data: Data, cacheKey: String) async -> DecodedImage? {
+    static func decode(data: Data, cacheKey: String, asThumbnail: Bool = false) async -> DecodedImage? {
         if let cached = cachedImage(for: cacheKey) {
             return cached
         }
-        let image = await Task.detached(priority: .utility) { DecodedImage(data: data) }.value
+        let image = await Task.detached(priority: .utility) {
+            asThumbnail ? DecodedImage(thumbnailOf: data) : DecodedImage(data: data)
+        }.value
         if let image {
             cache.setObject(image, forKey: cacheKey as NSString, cost: image.cacheCost)
         }
@@ -277,12 +295,12 @@ private struct ImageThumbnail: View {
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .task(id: attachment.id) {
             animation = nil
-            guard attachment.shouldLoadGIF else { return }
-            let key = "attachment-loaded-\(attachment.id)"
+            guard viewModel.holdsGIF(attachment) else { return }
+            let key = "attachment-gif-thumbnail-\(attachment.id)"
             if let cached = Base64ImageDecoder.cachedImage(for: key) {
                 animation = cached
             } else if let data = await viewModel.fullImageData(for: attachment), !Task.isCancelled {
-                animation = await Base64ImageDecoder.decode(data: data, cacheKey: key)
+                animation = await Base64ImageDecoder.decode(data: data, cacheKey: key, asThumbnail: true)
             }
         }
     }

@@ -1618,6 +1618,14 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         return try await openStore().documentText(open.id, attachmentId: attachment.id)
     }
 
+    /// Whether the open chat holds a GIF to show for an image: the chat
+    /// service keeps one, or this device holds the GIF a resized upload was
+    /// picked as. Others have only the still the model was sent.
+    func holdsGIF(_ attachment: Attachment) -> Bool {
+        guard attachment.shouldLoadGIF else { return false }
+        return attachment.mimeType == Constants.Metadata.gifContentType || open.onDevice || attachments.originals[attachment.id] != nil
+    }
+
     func image(_ attachment: Attachment) async throws -> (data: Data, mimeType: String) {
         if attachment.mimeType == Constants.Metadata.gifContentType, attachment.hasOriginalFile,
            !open.onDevice, attachments.originals[attachment.id] == nil {
