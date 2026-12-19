@@ -190,6 +190,10 @@ struct ChatListView: View {
                     )
                     .id(chatId)
                 }
+                if viewModel.isReplyReportSentShown {
+                    ReplyReportSentNotice(isDarkMode: isDarkMode, onDismiss: viewModel.dismissReplyReportSent)
+                        .transition(.opacity)
+                }
                 if !isCurrentChatReadOnly {
                     if viewModel.isCompactionRunning {
                         CompactionStatusView(isDarkMode: isDarkMode)

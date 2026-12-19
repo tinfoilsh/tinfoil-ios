@@ -96,4 +96,16 @@ struct AssistantMessageActionPolicyTests {
         #expect(Message(role: .assistant, content: "Partial").hasContinuableResponse)
         #expect(!Message(role: .user, content: "Question").hasContinuableResponse)
     }
+
+    @Test func aReplyInAChatASafeguardFlaggedCanOnlyBeReported() {
+        func actions(canReport: Bool, flagged: Bool) -> [AssistantMessageActionPolicy.MenuAction] {
+            AssistantMessageActionPolicy.menuActions(
+                canShare: true, canFork: true, canReport: canReport, canDelete: true, isSafeguardFlagged: flagged
+            )
+        }
+
+        #expect(actions(canReport: true, flagged: false) == [.share, .fork, .report, .delete])
+        #expect(actions(canReport: true, flagged: true) == [.report])
+        #expect(actions(canReport: false, flagged: true).isEmpty)
+    }
 }

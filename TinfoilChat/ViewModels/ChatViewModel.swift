@@ -279,6 +279,10 @@ class ChatViewModel: ObservableObject {
         set { rateLimitPaywallRequested = newValue && offersUpgrade }
     }
     @Published var actionFailure: ChatActionFailure?
+    /// Tinfoil stored the user's report of a reply, which the chat thanks
+    /// them for above the composer for a while.
+    @Published private(set) var isReplyReportSentShown = false
+    private var replyReportSentShown: Task<Void, Never>?
     /// The offer above the composer to notify the user once the reply
     /// streaming is ready.
     let replyNotificationOffer = ReplyNotificationOffer()
@@ -2132,6 +2136,53 @@ class ChatViewModel: ObservableObject {
               messageEditSession == nil, session.state.messages.count > 1 || session.state.hasOlder else { return false }
         let messageId = messageId(ofRow: id)
         return session.state.messages.contains { $0.id == messageId }
+    }
+
+    /// Whether the row's reply can be reported: a reply the chat stores that
+    /// is finished and shows something, signed in or not, and in a chat a
+    /// safeguard flagged too. A reply the chat service failed to write is
+    /// not the model's.
+    func canReportReply(_ row: Message) -> Bool {
+        guard let session, row.role == .assistant, row.isError != true, row.hasVisibleAssistantContent else { return false }
+        let messageId = messageId(ofRow: row.id)
+        guard let index = session.state.messages.lastIndex(where: { $0.id == messageId }) else { return false }
+        return !(session.running && index == session.state.messages.count - 1)
+    }
+
+    /// A report of the row's reply, sent as the account the session is for.
+    /// It closes unsent once the session is another account's.
+    func replyReportForm(for row: Message) -> ReplyReportForm? {
+        guard let account, canReportReply(row) else { return nil }
+        let signedIn = account.userId != nil
+        let reportedUnder = ObjectIdentifier(account)
+        let accountChanges = $session
+            .map { $0.map { ObjectIdentifier($0.account) } }
+            .filter { $0 != reportedUnder }
+            .map { _ in () }
+        return ReplyReportForm(
+            reply: row,
+            signedIn: signedIn,
+            sender: ReplyReportSender(
+                credentials: AccountReplyReportCredentials(credentials: account.credentials, signedIn: signedIn),
+                transport: URLSessionReplyReportTransport()
+            ),
+            accountChanges: accountChanges
+        )
+    }
+
+    func confirmReplyReportSent() {
+        replyReportSentShown?.cancel()
+        isReplyReportSentShown = true
+        replyReportSentShown = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(Constants.ReplyReports.sentShownSeconds)) } catch { return }
+            self?.isReplyReportSentShown = false
+        }
+    }
+
+    func dismissReplyReportSent() {
+        replyReportSentShown?.cancel()
+        replyReportSentShown = nil
+        isReplyReportSentShown = false
     }
 
     func deleteMessage(id: String, in chatId: String) {
