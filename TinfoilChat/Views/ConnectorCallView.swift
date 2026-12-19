@@ -65,14 +65,15 @@ struct ConnectorCallView: View {
             .accessibilityElement(children: .combine)
             if asks {
                 if !call.arguments.isEmpty {
-                    ScrollView {
-                        Text(verbatim: call.arguments)
-                            .font(.system(.caption, design: .monospaced))
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                    let details = Text(verbatim: call.arguments)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    ViewThatFits(in: .vertical) {
+                        details
+                        ScrollView { details }
                     }
-                    .scrollBounceBehavior(.basedOnSize)
                     .frame(maxHeight: ConnectorCallLayout.maxArgumentsHeight)
                 }
                 ViewThatFits(in: .horizontal) {

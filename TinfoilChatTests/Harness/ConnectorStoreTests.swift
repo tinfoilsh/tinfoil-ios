@@ -256,12 +256,17 @@ struct ConnectorStoreTests {
 
     @Test func aLateToolListingDoesNotRestoreARemovedConnector() async throws {
         let fixture = try await Fixture.listing([connector("c1"), connector("c2")])
+        await fixture.transport.hold(route: .connectorsRefresh)
+        let listing = Task { try await fixture.store.refreshTools("c1") }
+        await fixture.transport.arrived()
         await fixture.transport.push(Answers.json([:]))
+        await fixture.transport.push(Answers.json(["connector": connector("c1")]))
         try await fixture.store.remove("c1")
         #expect(fixture.store.connectors.map(\.id) == ["c2"])
 
-        await fixture.transport.push(Answers.json(["connector": connector("c1")]))
-        try await fixture.store.refreshTools("c1")
+        await fixture.transport.release()
+        try await listing.value
+        #expect(await fixture.transport.requests.suffix(2).map(\.route) == [.connectorsRefresh, .connectorsDelete])
         #expect(fixture.store.connectors.map(\.id) == ["c2"])
     }
 
