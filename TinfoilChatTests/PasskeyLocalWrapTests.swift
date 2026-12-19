@@ -523,8 +523,6 @@ struct PasskeyLocalWrapTests {
         #expect(try ceremonies.unwrap(made, with: FakeCeremonies.madeOutput) == cek)
     }
 
-    /// Adds a bundle where the registry was read as `registered`, by
-    /// default as it holds now.
     /// Removes `bundle` from `cek`, the key the registry holds.
     private func removeBundle(_ bundle: KeyState.Bundle, ceremonies: FakeCeremonies, registry: FakeRegistry) async throws {
         try await PasskeyKeyFlow.removeBundleFromCurrentKey(
@@ -532,6 +530,8 @@ struct PasskeyLocalWrapTests {
         )
     }
 
+    /// Adds a bundle where the registry was read as `registered`, by
+    /// default as it holds now.
     private func addBundle(
         source: PasskeySource,
         registered: KeyState? = nil,
