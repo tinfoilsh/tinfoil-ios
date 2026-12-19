@@ -61,12 +61,13 @@ extension ChatViewModel {
                 guard publication.isCurrent else { return }
                 uploadedAttachments[attachmentId] = uploaded
                 attachment.mimeType = uploaded.mimeType
-                attachment.thumbnailBase64 = uploaded.thumbnail
+                let gif = file.data.starts(with: Constants.Metadata.gifHeader) ? session.attachments.originals[uploaded.id] : nil
+                attachment.thumbnailBase64 = gif?.base64 ?? uploaded.thumbnail
                 attachment.textContent = uploaded.textContent
                 attachment.description = uploaded.description
                 attachment.fileSize = Int64(uploaded.size ?? file.data.count)
                 attachment.processingState = .completed
-                if let thumbnail = uploaded.thumbnail { pendingImageThumbnails[attachmentId] = thumbnail }
+                if let thumbnail = attachment.thumbnailBase64 { pendingImageThumbnails[attachmentId] = thumbnail }
                 updateProcessedAttachment(attachment)
             } catch {
                 // A row the user removed is gone; one whose upload the

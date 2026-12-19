@@ -32,7 +32,8 @@ final class ArtifactImageHandler: NSObject, WKURLSchemeHandler {
                 let data = try await LinkMetadataService.shared.image(for: imageURL)
                 guard let self, !Task.isCancelled, self.tasks[id] != nil else { return }
                 defer { self.tasks[id] = nil }
-                urlSchemeTask.didReceive(URLResponse(url: requestURL, mimeType: Constants.Metadata.imageContentType, expectedContentLength: data.count, textEncodingName: nil))
+                let type = data.starts(with: Constants.Metadata.gifHeader) ? Constants.Metadata.gifContentType : Constants.Metadata.imageContentType
+                urlSchemeTask.didReceive(URLResponse(url: requestURL, mimeType: type, expectedContentLength: data.count, textEncodingName: nil))
                 urlSchemeTask.didReceive(data)
                 urlSchemeTask.didFinish()
             } catch {

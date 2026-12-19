@@ -111,23 +111,100 @@ extension Components {
                 case url
             }
         }
+        /// - Remark: Generated from `#/components/schemas/RemoteImageRequest`.
+        internal struct RemoteImageRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RemoteImageRequest/url`.
+            internal var url: Swift.String
+            /// Accept GIF animation. Omit for a PNG of the first frame.
+            ///
+            /// - Remark: Generated from `#/components/schemas/RemoteImageRequest/animated`.
+            internal var animated: Swift.Bool?
+            /// Creates a new `RemoteImageRequest`.
+            ///
+            /// - Parameters:
+            ///   - url:
+            ///   - animated: Accept GIF animation. Omit for a PNG of the first frame.
+            internal init(
+                url: Swift.String,
+                animated: Swift.Bool? = nil
+            ) {
+                self.url = url
+                self.animated = animated
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case url
+                case animated
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/RemoteImage`.
         internal struct RemoteImage: Codable, Hashable, Sendable {
-            /// Base64-encoded PNG, no more than 8 MiB before base64 encoding.
+            /// Base64-encoded image, no more than 8 MiB before base64 encoding.
             ///
             /// - Remark: Generated from `#/components/schemas/RemoteImage/image_bytes`.
             internal var imageBytes: Swift.String
+            /// Clients display only recognized image types and discard other responses.
+            ///
             /// - Remark: Generated from `#/components/schemas/RemoteImage/image_content_type`.
-            internal enum ImageContentTypePayload: String, Codable, Hashable, Sendable, CaseIterable {
-                case imagePng = "image/png"
+            internal struct ImageContentTypePayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/RemoteImage/image_content_type/value1`.
+                internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case imagePng = "image/png"
+                    case imageGif = "image/gif"
+                }
+                /// - Remark: Generated from `#/components/schemas/RemoteImage/image_content_type/value1`.
+                internal var value1: Components.Schemas.RemoteImage.ImageContentTypePayload.Value1Payload?
+                /// - Remark: Generated from `#/components/schemas/RemoteImage/image_content_type/value2`.
+                internal var value2: Swift.String?
+                /// Creates a new `ImageContentTypePayload`.
+                ///
+                /// - Parameters:
+                ///   - value1:
+                ///   - value2:
+                internal init(
+                    value1: Components.Schemas.RemoteImage.ImageContentTypePayload.Value1Payload? = nil,
+                    value2: Swift.String? = nil
+                ) {
+                    self.value1 = value1
+                    self.value2 = value2
+                }
+                internal init(from decoder: any Swift.Decoder) throws {
+                    var errors: [any Swift.Error] = []
+                    do {
+                        self.value1 = try decoder.decodeFromSingleValueContainer()
+                    } catch {
+                        errors.append(error)
+                    }
+                    do {
+                        self.value2 = try decoder.decodeFromSingleValueContainer()
+                    } catch {
+                        errors.append(error)
+                    }
+                    try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                        [
+                            self.value1,
+                            self.value2
+                        ],
+                        type: Self.self,
+                        codingPath: decoder.codingPath,
+                        errors: errors
+                    )
+                }
+                internal func encode(to encoder: any Swift.Encoder) throws {
+                    try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                        self.value1,
+                        self.value2
+                    ])
+                }
             }
+            /// Clients display only recognized image types and discard other responses.
+            ///
             /// - Remark: Generated from `#/components/schemas/RemoteImage/image_content_type`.
             internal var imageContentType: Components.Schemas.RemoteImage.ImageContentTypePayload
             /// Creates a new `RemoteImage`.
             ///
             /// - Parameters:
-            ///   - imageBytes: Base64-encoded PNG, no more than 8 MiB before base64 encoding.
-            ///   - imageContentType:
+            ///   - imageBytes: Base64-encoded image, no more than 8 MiB before base64 encoding.
+            ///   - imageContentType: Clients display only recognized image types and discard other responses.
             internal init(
                 imageBytes: Swift.String,
                 imageContentType: Components.Schemas.RemoteImage.ImageContentTypePayload

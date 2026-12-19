@@ -14,8 +14,9 @@ info:
     served as a signed-out caller is and pays for the chat's web search as an
     API request's caller does), `X-Tinfoil-Inference-Key` the
     chat access the client minted, `X-Tinfoil-Workspace` the organization
-    workspace a signed-in caller acts in, and `Accept-Language` the caller's
-    languages. A request about a run names the instance holding it and, when
+    workspace a signed-in caller acts in, `Accept-Language` the caller's
+    languages, and `X-Tinfoil-App` the app that sends the request and its
+    version. A request about a run names the instance holding it and, when
     following it, the last event the client applied. Everything else,
     including the account's content key when a route needs it, is in the
     body.
@@ -208,6 +209,7 @@ paths:
       summary: Open the app
       tags: [session]
       description: What a client opens the app with. A signed-out caller is answered too.
+      parameters: [{$ref: "#/components/parameters/App"}]
       requestBody:
         content:
           application/json:
@@ -1933,12 +1935,12 @@ paths:
       operationId: remoteImage
       summary: Load a public image inside the enclave
       tags: [metadata]
-      description: Fetches an HTTPS image without caller headers or cookies and returns a PNG copy. Private destinations, nonstandard ports, excessive redirects, oversized downloads and images over the pixel limit are refused. Animation is reduced to its first frame. Clients never fall back to downloading the URL directly. A caller loads a bounded number of images at once. An image past them, or one that finds every converter for fetched images busy, waits briefly, then is told to retry with UPSTREAM_REFUSED and Retry-After. A request whose body does not arrive within seconds ends with REQUEST_TIMEOUT.
+      description: Fetches an HTTPS image without caller headers or cookies and returns a PNG copy by default. With animated set, GIF sources return a re-encoded GIF preserving animation, and an animation over the frame limits returns a PNG of its first frame. Private destinations, nonstandard ports, excessive redirects, oversized downloads and images over the pixel limit are refused. Clients never fall back to downloading the URL directly. A caller loads a bounded number of images at once. An image past them, or one that finds every converter for fetched images busy, waits briefly, then is told to retry with UPSTREAM_REFUSED and Retry-After. A request whose body does not arrive within seconds ends with REQUEST_TIMEOUT.
       requestBody:
         required: true
         content:
           application/json:
-            schema: {$ref: "#/components/schemas/PageRequest"}
+            schema: {$ref: "#/components/schemas/RemoteImageRequest"}
       responses:
         "200":
           description: Image bytes for local display.
@@ -1972,6 +1974,12 @@ components:
       in: header
       description: The cursor of the last event of the run the client applied. The stream resumes after it, and starts from the run's first event without it; either starts with a checkpoint when the harness no longer holds the events that follow. A cursor the run never sent is refused.
       schema: {type: integer, minimum: 0}
+
+    App:
+      name: X-Tinfoil-App
+      in: header
+      description: The app that sends the request and its version, as name/version, where the name is web, extension, ios or android (ios/2.14.7). The harness counts the sessions each app and version opens, to tell which are in use; no answer depends on it, and it says nothing else about the caller.
+      schema: {type: string}
 
     HarnessInstance:
       name: X-Tinfoil-Harness-Instance
@@ -2137,12 +2145,23 @@ components:
       properties:
         url: {type: string}
 
+    RemoteImageRequest:
+      type: object
+      required: [url]
+      properties:
+        url: {type: string}
+        animated: {type: boolean, description: "Accept GIF animation. Omit for a PNG of the first frame."}
+
     RemoteImage:
       type: object
       required: [image_bytes, image_content_type]
       properties:
-        image_bytes: {type: string, description: "Base64-encoded PNG, no more than 8 MiB before base64 encoding."}
-        image_content_type: {type: string, const: "image/png"}
+        image_bytes: {type: string, description: "Base64-encoded image, no more than 8 MiB before base64 encoding."}
+        image_content_type:
+          description: Clients display only recognized image types and discard other responses.
+          anyOf:
+            - {type: string, enum: ["image/png", "image/gif"]}
+            - {type: string}
 
     # --- Errors ---------------------------------------------------------------
 

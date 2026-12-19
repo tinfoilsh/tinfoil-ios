@@ -590,11 +590,12 @@ private struct FaviconReply: Decodable {
 @MainActor
 enum HarnessMetadata {
     static func image(_ account: HarnessAccount, url: String) async throws -> Data {
-        let reply: RemoteImageReply = try await account.post(.remoteImage, Components.Schemas.PageRequest(url: url), keyless: true)
+        let reply: RemoteImageReply = try await account.post(.remoteImage, Components.Schemas.RemoteImageRequest(url: url, animated: true), keyless: true)
         let encodedLimit = ((Constants.Metadata.imageMaxBytes + 2) / 3) * 4
-        guard reply.imageContentType == .imagePng,
+        guard let type = reply.imageContentType.value1, type == .imagePng || type == .imageGif,
               reply.imageBytes.utf8.count <= encodedLimit,
               let data = Data(base64Encoded: reply.imageBytes), !data.isEmpty,
+              data.starts(with: Constants.Metadata.gifHeader) == (type == .imageGif),
               data.count <= Constants.Metadata.imageMaxBytes else {
             throw LinkMetadataError.unavailable
         }

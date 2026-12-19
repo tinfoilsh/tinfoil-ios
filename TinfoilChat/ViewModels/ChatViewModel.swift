@@ -1219,6 +1219,10 @@ class ChatViewModel: ObservableObject {
         }
     }
 
+    func holdsGIF(_ attachment: Attachment) -> Bool {
+        session?.holdsGIF(attachment) == true
+    }
+
     /// The harness's id of the message a row of the open chat shows.
     func messageId(ofRow rowId: String) -> String {
         rows.messageId(ofRow: rowId)
@@ -1310,7 +1314,10 @@ class ChatViewModel: ObservableObject {
     /// The messages waiting to be sent: one held for its files first, as it
     /// goes first, then those queued behind the running reply.
     var queuedMessages: [QueuedMessage] {
-        heldQueuedMessages + (session?.state.snapshot.queue ?? []).map(ChatViewMapping.queuedMessage)
+        guard let session else { return heldQueuedMessages }
+        return heldQueuedMessages + session.state.snapshot.queue.map {
+            ChatViewMapping.queuedMessage($0, originals: session.attachments.originals)
+        }
     }
 
     var isMessageQueueFull: Bool {
