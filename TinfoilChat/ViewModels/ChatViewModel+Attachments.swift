@@ -7,7 +7,7 @@ import VisionKit
 struct PendingFilePreview: Identifiable {
     enum Content {
         case images([Attachment], index: Int)
-        case document(name: String, text: String, pages: [Components.Schemas.DocumentPage])
+        case document(name: String, text: String, truncated: Bool, pages: [Components.Schemas.DocumentPage])
     }
 
     let id: String
@@ -327,9 +327,12 @@ extension ChatViewModel {
         }
         let pages = uploaded.pages ?? []
         let text = uploaded.textContent ?? ""
+        let fullText = text.isEmpty ? pages.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n") : text
+        let shownText = fullText.prefix(Constants.Attachments.previewTextMaxCharacters)
         let content = PendingFilePreview.Content.document(
             name: selected.fileName,
-            text: text.isEmpty ? pages.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n") : text,
+            text: String(shownText),
+            truncated: shownText.endIndex < fullText.endIndex,
             pages: pages.filter { !$0.image.isEmpty }
         )
         return PendingFilePreview(id: id, content: content)

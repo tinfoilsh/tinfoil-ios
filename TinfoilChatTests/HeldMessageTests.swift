@@ -176,19 +176,39 @@ struct HeldMessageTests {
         upload.open()
         await fixture.composer { $0.last?.processingState == .completed }
 
-        guard case .document(_, let initial, _) = viewModel.pendingFilePreview(id: first)?.content,
-              case .document(_, let text, let pages) = viewModel.pendingFilePreview(id: second)?.content else {
+        guard case .document(_, let initial, _, _) = viewModel.pendingFilePreview(id: first)?.content,
+              case .document(_, let text, let truncated, let pages) = viewModel.pendingFilePreview(id: second)?.content else {
             Issue.record("Expected two document previews")
             return
         }
         #expect(initial == name)
         #expect(text == "Final draft")
+        #expect(!truncated)
         #expect(pages.map(\.image) == ["c2Nhbg=="])
         viewModel.removePendingAttachment(id: first)
         #expect(viewModel.pendingFilePreview(id: first) == nil)
         #expect(await fixture.sentTurns().isEmpty)
         let turn = try await fixture.nextTurn { _ = viewModel.sendMessage(text: "Review the final draft") }
         #expect(sentAttachmentIds(turn) == ["att_second"])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aLongDocumentPreviewsOnlyItsBeginning() async throws {
+        let fixture = try await Fixture()
+        let limit = Constants.Attachments.previewTextMaxCharacters
+        let log = String(repeating: "request served\n", count: limit)
+        await fixture.transport.push(Answers.json(["attachment": [
+            "id": "att_log", "kind": "document", "fileName": "server.log", "mimeType": "text/plain", "textContent": log,
+        ]]))
+        try fixture.attach("server.log")
+        await fixture.composer { $0.last?.processingState == .completed }
+        let id = try #require(fixture.viewModel.pendingAttachments.last?.id)
+        guard case .document(_, let text, let truncated, _) = fixture.viewModel.pendingFilePreview(id: id)?.content else {
+            Issue.record("Expected a document preview")
+            return
+        }
+        #expect(text == String(log.prefix(limit)))
+        #expect(truncated)
     }
 
     @Test(.timeLimit(.minutes(1)))

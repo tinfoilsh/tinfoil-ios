@@ -38,7 +38,7 @@ struct AttachmentPreviewBar: View {
             switch file.content {
             case .images(let images, let index):
                 ImageViewerOverlay(images: images, initialIndex: index, onDismiss: { selected = nil })
-            case .document(let name, let text, let pages):
+            case .document(let name, let text, let truncated, let pages):
                 NavigationStack {
                     ScrollView {
                         LazyVStack(alignment: .leading) {
@@ -46,6 +46,11 @@ struct AttachmentPreviewBar: View {
                                 Text("No preview available for this file.")
                             } else if !text.isEmpty {
                                 Text(verbatim: text).textSelection(.enabled)
+                                if truncated {
+                                    Text(Constants.Attachments.previewTextTruncatedNotice)
+                                        .font(.footnote)
+                                        .foregroundColor(.secondary)
+                                }
                             }
                             ForEach(pages, id: \.page) { page in
                                 DecodedBase64ImageView(
