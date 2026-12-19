@@ -271,6 +271,7 @@ private struct CustomConnectorSheet: View {
     @State private var name = ""
     @State private var address = ""
     @State private var isAdding = false
+    @State private var addedID: String?
     @State private var errorMessage: String?
 
     private var trimmedName: String {
@@ -298,14 +299,16 @@ private struct CustomConnectorSheet: View {
             Form {
                 Section {
                     TextField("Name", text: $name)
-                        .disabled(isAdding)
+                        .disabled(isAdding || addedID != nil)
                     TextField("MCP server URL (HTTPS)", text: $address)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .disabled(isAdding)
+                        .disabled(isAdding || addedID != nil)
                 } footer: {
-                    if nameIsTooLong {
+                    if addedID != nil {
+                        Text("The connector was added. Sign in to finish connecting it.")
+                    } else if nameIsTooLong {
                         Text("Use a name of \(Constants.Connectors.maxNameLength) characters or fewer.")
                     }
                 }
@@ -336,7 +339,7 @@ private struct CustomConnectorSheet: View {
                         if isAdding {
                             ProgressView()
                         }
-                        Button("Add") {
+                        Button(addedID == nil ? "Add" : "Sign In") {
                             add()
                         }
                         .fontWeight(.semibold)
@@ -356,7 +359,11 @@ private struct CustomConnectorSheet: View {
         errorMessage = nil
         Task {
             do {
-                try await store.add(name: connectorName, url: url)
+                if let addedID {
+                    try await store.signIn(addedID)
+                } else {
+                    try await store.add(name: connectorName, url: url) { addedID = $0 }
+                }
                 isAdding = false
                 dismiss()
             } catch {

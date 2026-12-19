@@ -100,11 +100,12 @@ final class ConnectorStore: ObservableObject {
     }
 
     /// Connects a server, and sends the user to sign in to it when it asks.
-    func add(name: String, url: String) async throws {
+    func add(name: String, url: String, onAdded: (String) -> Void = { _ in }) async throws {
         guard let account, usable else { return }
         let answer = try await HarnessConnectors.add(account, name: name, url: url)
         guard self.account === account else { return }
-        show(answer.connector)
+        show(answer.connector, adding: true)
+        onAdded(answer.connector.id)
         try await signInIfAsked(answer, account)
     }
 
@@ -190,11 +191,11 @@ final class ConnectorStore: ObservableObject {
 
     /// Shows a connector as the chat service answered with it, in place of
     /// the one listed. A listing read meanwhile no longer applies.
-    private func show(_ connector: Components.Schemas.Connector) {
+    private func show(_ connector: Components.Schemas.Connector, adding: Bool = false) {
         let shown = Connector(connector)
         if connectors.contains(where: { $0.id == shown.id }) {
             replace(shown)
-        } else {
+        } else if adding {
             endListing()
             connectors.append(shown)
         }

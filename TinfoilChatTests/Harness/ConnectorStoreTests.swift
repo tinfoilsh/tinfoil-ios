@@ -199,9 +199,13 @@ struct ConnectorStoreTests {
         let fixture = try await Fixture.listing([], signIn: ConnectorSignInAnswer(state: "state-1", error: "access_denied"))
         await fixture.transport.push(Answers.json(["connector": connector("c1", status: "signedOut"), "authorizationUrl": signInPage]))
 
-        let refused = await failure { try await fixture.store.add(name: "Fake", url: serverURL) }
+        var addedID: String?
+        let refused = await failure {
+            try await fixture.store.add(name: "Fake", url: serverURL) { addedID = $0 }
+        }
 
         #expect(refused?.code == HarnessErrorCode.connectorSignInFailed)
+        #expect(addedID == "c1")
         #expect(fixture.presenter.pages.count == 1)
         #expect(fixture.store.connectors.map(\.connected) == [false])
         #expect(await fixture.transport.requests.map(\.route) == [.session, .profileGet, .connectorsList, .connectorsAdd])
@@ -248,6 +252,17 @@ struct ConnectorStoreTests {
         let requests = await fixture.transport.requests
         #expect(requests.map(\.route) == [.session, .profileGet, .connectorsList, .connectorsRefresh, .connectorsList])
         #expect(requests.dropLast().last?.json["id"] as? String == "c1")
+    }
+
+    @Test func aLateToolListingDoesNotRestoreARemovedConnector() async throws {
+        let fixture = try await Fixture.listing([connector("c1"), connector("c2")])
+        await fixture.transport.push(Answers.json([:]))
+        try await fixture.store.remove("c1")
+        #expect(fixture.store.connectors.map(\.id) == ["c2"])
+
+        await fixture.transport.push(Answers.json(["connector": connector("c1")]))
+        try await fixture.store.refreshTools("c1")
+        #expect(fixture.store.connectors.map(\.id) == ["c2"])
     }
 
     @Test func anAccountWhoseChatsStayOnThisDeviceIsAskedForNoConnectors() async throws {
