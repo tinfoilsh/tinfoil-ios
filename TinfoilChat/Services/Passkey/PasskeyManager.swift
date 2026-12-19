@@ -62,6 +62,21 @@ struct PasskeySetupFailurePresentation: Equatable, Sendable {
         case .unknownPasskeys:
             title = "Couldn't Check Your Passkeys"
             message = "Tinfoil checks which passkey your workspaces use before setting one up. Check your connection, open each of your workspaces once, and try again."
+        case .noPasskeyOnThisDevice:
+            title = "No Passkey on This iPhone"
+            message = "Tinfoil found no passkey for your account on this iPhone, so it didn't change anything. Your encryption key is safe: the passkeys and backup key that unlocked it before still do."
+        case .noPasskeyOnThisDeviceForNewKey:
+            title = "No Passkey on This iPhone"
+            message = "Tinfoil found no passkey for your account on this iPhone, so it didn't set up cloud sync with one. You can set up cloud sync with an encryption key instead."
+        case .passkeySavedElsewhere:
+            title = "Passkey Not Used"
+            message = "The new passkey was saved on another device, so Tinfoil didn't use it, and it won't be listed for your account. To use a passkey here, save it on this iPhone. Nothing else was changed."
+        case .bundleBroken:
+            title = "Passkey Backup Doesn't Open"
+            message = "The backup of your key saved for this iPhone's passkey doesn't open with it, so Tinfoil left it as it is. Your encryption key is safe: your other passkeys and your backup key still unlock it."
+        case .keyChangedElsewhere:
+            title = "Your Key Changed"
+            message = CloudKeyPreflightValidator.keyChangedElsewhereMessage
         case .noRemoteBundle, .noRemoteKey, .bundleDecryptFailed, .registerFailed, .remoteKeyExists, .keyIdMismatch:
             title = "Couldn't Enable Cloud Sync"
             message = "Passkey setup failed. Please try again."
@@ -114,6 +129,11 @@ enum PasskeyBundleRemovalError: Error, Equatable {
     case unverifiable
     case authentication
     case server
+    /// Only a device with the bundle's passkey removes it, and the passkey
+    /// that answered does not open it.
+    case passkeyNeeded
+    /// The user closed the passkey prompt.
+    case cancelled
 }
 
 enum PasskeyBundleRemovalDecision: Equatable {
@@ -146,6 +166,8 @@ final class PasskeyManager: ObservableObject {
     /// having Windows Hello on another device).
     @Published var passkeyAddDeviceAvailable: Bool = false
     @Published var showPasskeyRecoveryChoice: Bool = false
+    /// The offer to add a passkey on this device is shown.
+    @Published var showAddPasskeyOffer: Bool = false
 
     // MARK: - Callbacks
 
@@ -170,6 +192,9 @@ final class PasskeyManager: ObservableObject {
     /// captured so a "Skip for Now" can record exactly which keyId the
     /// user dismissed.
     private var pendingRecoveryKeyId: String?
+    /// The etag of the key the recovery-choice sheet is for, which a start
+    /// fresh chosen there replaces, and no key registered since.
+    private var pendingRecoveryEtag: String?
 
     /// True when the user skipped recovery for the current remote key
     /// and has not since regained a usable key. Mirrors the webapp's
@@ -236,6 +261,7 @@ final class PasskeyManager: ObservableObject {
         passkeyService.clearLocalCredential()
         UserDefaults.standard.removeObject(forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyEnclaveKeyId))
         UserDefaults.standard.removeObject(forKey: Constants.StorageKeys.Secret.passkeyEnclaveCredentialId)
+        UserDefaults.standard.removeObject(forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyOfferedKeyId))
     }
 
     /// Stops the passkey work of the workspace being left, a ceremony in
@@ -258,7 +284,9 @@ final class PasskeyManager: ObservableObject {
         passkeySetupAvailable = false
         passkeyAddDeviceAvailable = false
         showPasskeyRecoveryChoice = false
+        showAddPasskeyOffer = false
         pendingRecoveryKeyId = nil
+        pendingRecoveryEtag = nil
         onRecoveryComplete = nil
         onKeyRefreshedFromBackup = nil
     }
@@ -268,6 +296,7 @@ final class PasskeyManager: ObservableObject {
     static func forgetWorkspace(_ workspace: String) {
         UserDefaults.standard.removeObject(forKey: ChatWorkspaceStore.scoped(Constants.StorageKeys.Secret.passkeyEnclaveKeyId, workspace: workspace))
         UserDefaults.standard.removeObject(forKey: ChatWorkspaceStore.scoped(Constants.StorageKeys.Secret.passkeyRecoveryDismissedKeyId, workspace: workspace))
+        UserDefaults.standard.removeObject(forKey: ChatWorkspaceStore.scoped(Constants.StorageKeys.Secret.passkeyOfferedKeyId, workspace: workspace))
     }
 
     func resumeAccountOperations() {
@@ -323,7 +352,7 @@ final class PasskeyManager: ObservableObject {
                     detail: message
                 )
             }
-            surfaceRecoveryChoice(forKeyId: state.keyId)
+            surfaceRecoveryChoice(for: state)
             return .recoveryFailed
         }
 
@@ -415,7 +444,7 @@ final class PasskeyManager: ObservableObject {
                 try await applyRecoveredCek(cek: recoveredCek)
             } catch {
                 guard canMutateAccountKey else { return .noMismatch }
-                surfaceRecoveryChoice(forKeyId: remoteKeyId)
+                surfaceRecoveryChoice(for: state)
                 return .passkeyPromptShown
             }
             guard canMutateAccountKey else { return .noMismatch }
@@ -424,7 +453,7 @@ final class PasskeyManager: ObservableObject {
             onKeyRefreshedFromBackup?()
             return .resolvedSilently
         }
-        surfaceRecoveryChoice(forKeyId: remoteKeyId)
+        surfaceRecoveryChoice(for: state)
         return .passkeyPromptShown
     }
 
@@ -479,15 +508,20 @@ final class PasskeyManager: ObservableObject {
     @discardableResult
     private func attemptNewUserPasskeySetup(
         createdVia: KeyOrigin = .passkey,
-        registry state: KeyState? = nil
+        registry state: KeyState? = nil,
+        confirmedEtag: String? = nil
     ) async -> PasskeyBackupResult {
         guard let user = userInfo() else { return .failure(.registerFailed) }
-        guard let source = passkeySource(registry: state) else { return .failure(.unknownPasskeys) }
+        guard let read = await Self.whileCurrent({ operationContext }, { await passkeySource(registry: state) }) else {
+            return .failure(.userCancelled)
+        }
+        guard let source = read else { return .failure(.unknownPasskeys) }
 
         let result = await PasskeyKeyFlow.registerNewKeyWithPasskey(
             user: user,
             createdVia: createdVia,
-            source: source
+            source: source,
+            confirmedEtag: confirmedEtag
         )
         guard canMutateAccountKey else { return .failure(.userCancelled) }
         switch result {
@@ -517,17 +551,24 @@ final class PasskeyManager: ObservableObject {
     /// Surface the recovery-choice sheet for a given remote keyId,
     /// unless the user already skipped recovery for that same keyId.
     /// Records the keyId so a later Skip can suppress re-prompting.
-    private func surfaceRecoveryChoice(forKeyId keyId: String?) {
+    private func surfaceRecoveryChoice(for state: KeyState) {
+        let keyId = state.keyId
         if let keyId, keyId == dismissedRecoveryKeyId {
             PasskeyDiagnostics.warn(
                 "recoveryChoice: suppressed, user previously skipped keyId=\(PasskeyDiagnostics.keyIdPrefix(keyId))"
             )
             return
         }
+        // A sheet already shown stays for the key it was shown for: a start
+        // fresh chosen there replaces only that key, and is refused if
+        // another device changed it since, rather than replacing a key the
+        // user never saw.
+        guard !showPasskeyRecoveryChoice else { return }
         PasskeyDiagnostics.step(
             "recoveryChoice: presenting sheet for keyId=\(PasskeyDiagnostics.keyIdPrefix(keyId))"
         )
         pendingRecoveryKeyId = keyId
+        pendingRecoveryEtag = state.etag
         showPasskeyRecoveryChoice = true
     }
 
@@ -651,11 +692,22 @@ final class PasskeyManager: ObservableObject {
         }
     }
 
+    /// Replaces the key the recovery-choice sheet is for with a new one,
+    /// as the user confirmed there. A key another device registered since
+    /// is not replaced: the sheet is then for that key.
     func startFreshWithNewKey() async -> PasskeyBackupResult {
-        let result = await attemptNewUserPasskeySetup(createdVia: .startFresh)
-        if case .success = result {
+        let result = await attemptNewUserPasskeySetup(createdVia: .startFresh, confirmedEtag: pendingRecoveryEtag)
+        switch result {
+        case .success:
             showPasskeyRecoveryChoice = false
             Self.takeRecoveryCompletion(&onRecoveryComplete)?()
+        case .failure(.keyChangedElsewhere):
+            if let state = try? await KeyRegistry.shared.current(), canMutateAccountKey {
+                pendingRecoveryKeyId = state.keyId
+                pendingRecoveryEtag = state.etag
+            }
+        case .failure:
+            break
         }
         return result
     }
@@ -805,11 +857,14 @@ final class PasskeyManager: ObservableObject {
             }
 
             let outcome: PasskeyBundleRemovalOutcome
+            guard let bundle = currentState.bundles.values.first(where: { $0.credentialId == credentialId }) else {
+                throw PasskeyBundleRemovalError.missing
+            }
             do {
                 try await PasskeyKeyFlow.removeBundleFromCurrentKey(
                     cek: cek,
                     keyIdHex: keyIdHex,
-                    credentialId: credentialId
+                    bundle: bundle
                 )
                 outcome = .removed
             } catch {
@@ -875,7 +930,10 @@ final class PasskeyManager: ObservableObject {
         do {
             let state = try await KeyRegistry.shared.current()
             guard canMutateAccountKey else { return .failure(.userCancelled) }
-            guard let source = passkeySource(registry: state) else { return .failure(.unknownPasskeys) }
+            guard let read = await Self.whileCurrent({ operationContext }, { await passkeySource(registry: state) }) else {
+                return .failure(.userCancelled)
+            }
+            guard let source = read else { return .failure(.unknownPasskeys) }
             if state.keyId == nil {
                 let result = await PasskeyKeyFlow.registerExistingKeyWithPasskey(
                     existingCek: cek,
@@ -899,7 +957,8 @@ final class PasskeyManager: ObservableObject {
                 cek: cek,
                 keyIdHex: keyIdHex,
                 user: user,
-                source: source
+                source: source,
+                registered: state
             )
             guard canMutateAccountKey else { return .failure(.userCancelled) }
             switch result {
@@ -916,6 +975,36 @@ final class PasskeyManager: ObservableObject {
         } catch {
             return .failure(.enclaveUnavailable)
         }
+    }
+
+    /// Offers, once per key, to add a passkey on this device where it holds
+    /// the account's key but none of its passkeys wraps it while another
+    /// device's does, as after unlocking with another device's passkey or the
+    /// backup key. Adding one runs as Settings' does, reusing a passkey on
+    /// this device before making one.
+    func offerPasskeyOnThisDeviceIfNeeded() async {
+        guard await Self.whileCurrent({ operationContext }, { await refreshBundleState() }) != nil,
+              passkeyAddDeviceAvailable, let keyId = localKeyIdHex(),
+              AddPasskeyOffer.take(keyId: keyId, defaults: .standard, name: workspaceKey(Constants.StorageKeys.Secret.passkeyOfferedKeyId))
+        else { return }
+        showAddPasskeyOffer = true
+    }
+
+    /// `key`, made for a start fresh, wrapped under a passkey on this device:
+    /// one of the user's as this device answers for it, or one made for it
+    /// where every registry was read, excluding every one known. Nil where
+    /// there is none.
+    func bundleUnderThisDevicesPasskey(forKey key: String) async -> KeyBundleInput? {
+        guard let user = userInfo(),
+              let cek = try? EncryptionService.shared.getAlternativeKeyBytes(key),
+              let read = await Self.whileCurrent({ operationContext }, { await passkeySource(registry: nil) }),
+              let source = read
+        else { return nil }
+        // A bundle made for an account or workspace left meanwhile is not used.
+        let bundle = await Self.whileCurrent({ operationContext }) {
+            await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, source: source)
+        }
+        return bundle ?? nil
     }
 
     // MARK: - Private Helpers
@@ -1016,7 +1105,17 @@ final class PasskeyManager: ObservableObject {
     }
 
     static func passkeyBundleRemovalError(from error: Error) -> PasskeyBundleRemovalError {
+        if let removalError = error as? PasskeyBundleRemovalError { return removalError }
+        if case PasskeyError.userCancelled = error { return .cancelled }
+        // Any other passkey failure is this device's, not the server's.
+        if error is PasskeyError { return .passkeyNeeded }
         guard let registryError = error as? HarnessError else { return .server }
+        if registryError.code == HarnessErrorCode.bundleProofFailed {
+            return .passkeyNeeded
+        }
+        if registryError.code == HarnessErrorCode.bundleNotFound {
+            return .missing
+        }
         if registryError.code == HarnessErrorCode.unauthenticated || registryError.action == .reauthenticate {
             return .authentication
         }
@@ -1042,18 +1141,25 @@ final class PasskeyManager: ObservableObject {
 
     /// The passkey a new bundle of the bound workspace's key is wrapped
     /// under, given the registry state read for it, or nil when none may be
-    /// made and none is known.
-    private func passkeySource(registry state: KeyState?) -> PasskeySource? {
+    /// made and none is known. The personal registry and each active
+    /// workspace's are read now; one that cannot be read keeps any passkey
+    /// from being made.
+    private func passkeySource(registry state: KeyState?) async -> PasskeySource? {
         guard let userId = Clerk.shared.user?.id else { return nil }
-        let listed = listedWorkspaces ?? []
-        let required = [userId] + listed.map { ChatWorkspaceStore.scoped(userId, workspace: $0) }
-        let unlisted = ChatWorkspaceStore.opened(userId: userId).filter { !listed.contains($0) }
-        let others = unlisted.flatMap { KnownPasskeys.credentialIds(owner: ChatWorkspaceStore.scoped(userId, workspace: $0)) ?? [] }
-        return PasskeySource.choose(
+        let listed = listedWorkspaces
+        let unlisted = ChatWorkspaceStore.opened(userId: userId).filter { !(listed ?? []).contains($0) }
+        let remembered = unlisted.flatMap { KnownPasskeys.credentialIds(owner: ChatWorkspaceStore.scoped(userId, workspace: $0)) ?? [] }
+        let boundWorkspace = workspace
+        let others = try? WorkspaceKeyRegistries(userId: userId)
+        return await PasskeySource.reading(
             localCredentialId: localCredentialId,
-            requiredRegistries: required.map { KnownPasskeys.credentialIds(owner: $0) },
-            otherCredentialIds: others + (state.map { $0.bundles.values.map(\.credentialId).sorted() } ?? []),
-            workspacesListed: listedWorkspaces != nil
+            activeWorkspaces: listed,
+            bound: state.map { (boundWorkspace, $0) },
+            rememberedCredentialIds: remembered,
+            read: { readWorkspace in
+                if readWorkspace == boundWorkspace { return try? await KeyRegistry.shared.pinnedToBoundAccount().current() }
+                return try? await others?.current(workspace: readWorkspace)
+            }
         )
     }
 
@@ -1116,6 +1222,33 @@ final class PasskeyManager: ObservableObject {
             && currentState.bundles.values.contains { $0.credentialId == credentialId }
             && expectedAccount.userId == currentUserId
             && expectedAccount.generation == currentGeneration
+    }
+
+    /// The account an operation on its key runs for: who is signed in, the
+    /// workspace open, how often the account's operations stopped, as each
+    /// sign-out and workspace switch stops them, and whether they are open.
+    struct AccountOperationContext: Equatable {
+        let userId: String?
+        let workspace: String?
+        let generation: Int
+        let open: Bool
+    }
+
+    /// What `work` gives, where `context` reads the same after it as before,
+    /// with account operations open; nil where they were closed, or where
+    /// another account, another workspace or a stop of the account's
+    /// operations came while it ran, so nothing begun for the account left
+    /// goes on.
+    static func whileCurrent<T>(_ context: () -> AccountOperationContext, _ work: () async -> T) async -> T? {
+        let began = context()
+        guard began.open else { return nil }
+        let result = await work()
+        guard context() == began else { return nil }
+        return result
+    }
+
+    private var operationContext: AccountOperationContext {
+        AccountOperationContext(userId: Clerk.shared.user?.id, workspace: workspace, generation: accountGeneration, open: canMutateAccountKey)
     }
 
     private func recoveryAccountSnapshot() -> RecoveryAccountSnapshot? {
@@ -1268,7 +1401,7 @@ final class PasskeyManager: ObservableObject {
                !state.bundles.values.contains(where: { $0.credentialId == credentialId }) {
                 // Our credential is gone too — the only path forward
                 // is a fresh recovery from another device.
-                surfaceRecoveryChoice(forKeyId: remoteKeyId)
+                surfaceRecoveryChoice(for: state)
                 return
             }
 
@@ -1288,7 +1421,7 @@ final class PasskeyManager: ObservableObject {
                     onKeyRefreshedFromBackup?()
                 } catch {
                     guard canMutateAccountKey else { return }
-                    surfaceRecoveryChoice(forKeyId: remoteKeyId)
+                    surfaceRecoveryChoice(for: state)
                 }
             case .failure(.enclaveUnavailable, _):
                 // Transient enclave/network failure — the keyId is
@@ -1297,10 +1430,22 @@ final class PasskeyManager: ObservableObject {
                 // recovery / start-fresh prompt.
                 break
             case .failure:
-                surfaceRecoveryChoice(forKeyId: remoteKeyId)
+                surfaceRecoveryChoice(for: state)
             }
         } catch {
             // Non-fatal — try again on the next tick.
         }
+    }
+}
+
+/// The offer to add a passkey on this device, made once per key.
+enum AddPasskeyOffer {
+    /// Whether to offer one for the key `keyId`, recording that it was
+    /// offered under `name`: an offer declined is not made again for the
+    /// same key, which Settings still offers to add a passkey for.
+    static func take(keyId: String, defaults: UserDefaults, name: String) -> Bool {
+        guard defaults.string(forKey: name) != keyId else { return false }
+        defaults.set(keyId, forKey: name)
+        return true
     }
 }

@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 @testable import TinfoilChat
 
 /// A control plane that issues one free key.
@@ -103,9 +104,27 @@ struct HarnessAccountTests {
         let request = try #require(requests.first)
         #expect(request.route == .remoteImage)
         #expect(request.json["url"] as? String == imageURL)
+        #expect(request.json["animated"] as? Bool == true)
         #expect(request.json["key"] == nil)
         #expect(!request.headers.values.contains { $0.contains(imageURL) })
         account.dispose()
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aRemoteGIFPlaysDistinctFrames() async throws {
+        let gif = "R0lGODlhAgACAPAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAFAAAACwAAAAAAgACAAACAoRRACH5BAAUAAAALAAAAAACAAIAgP///wAAAAIChFEAOw=="
+        let (account, _) = makeAccount(userId: nil, answers: [Answers.json([
+            "image_bytes": gif, "image_content_type": "image/gif",
+        ])], cloudSync: false)
+        defer { account.dispose() }
+        let data = try await HarnessMetadata.image(account, url: "https://images.example/animation")
+        let frames = GIFPlayback.frames(in: data)
+        var iterator = frames.makeAsyncIterator()
+        let first = try #require(await iterator.next())
+        let second = try #require(await iterator.next())
+        let firstPixels = try #require(UIImage(cgImage: first).pngData())
+        let secondPixels = try #require(UIImage(cgImage: second).pngData())
+        #expect(firstPixels != secondPixels)
     }
 
     @Test func projectsListInTheHarnesssOrderEachLastActiveWhenItSays() async throws {

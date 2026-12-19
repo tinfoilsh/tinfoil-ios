@@ -37,6 +37,7 @@ struct CloudSyncSettingsView: View {
     
     @State private var copiedToClipboard: Bool = false
     @State private var showBackupKeySheet: Bool = false
+    @State private var showKeyQRCode: Bool = false
     @State private var isEnablingCloudSync = false
     @State private var cloudSyncSetupErrorTitle = "Couldn't Enable Cloud Sync"
     @State private var cloudSyncSetupError: String?
@@ -48,6 +49,9 @@ struct CloudSyncSettingsView: View {
     /// The workspace whose key the inventory shown lists.
     @State private var inventoryWorkspace: String?
     @State private var removingPasskeyId: String? = nil
+    /// The bundle of another platform's passkey the user asked to remove,
+    /// before they are told that passkey is needed.
+    @State private var otherPlatformRemoval: String? = nil
     @State private var passkeyBundleError: String? = nil
 
     private var passkeyBundles: [KeyState.Bundle] {
@@ -115,6 +119,13 @@ struct CloudSyncSettingsView: View {
                             showBackupKeySheet = true
                         }) {
                             Label("Reveal Backup Key", tinfoil: .key)
+                                .foregroundColor(.primary)
+                        }
+                    } else if viewModel.getCurrentEncryptionKey() != nil {
+                        Button(action: {
+                            showKeyQRCode = true
+                        }) {
+                            Label("Show as QR Code", tinfoil: .qrCode)
                                 .foregroundColor(.primary)
                         }
                     }
@@ -190,6 +201,11 @@ struct CloudSyncSettingsView: View {
         }
         .sheet(isPresented: $showBackupKeySheet) {
             BackupEncryptionKeySheet()
+        }
+        .sheet(isPresented: $showKeyQRCode) {
+            if let key = viewModel.getCurrentEncryptionKey() {
+                CloudKeyQRCodeSheet(key: key)
+            }
         }
     }
 
@@ -423,6 +439,21 @@ struct CloudSyncSettingsView: View {
             }
         }
         .padding(.vertical, 4)
+        .alert(
+            "Remove With That Passkey",
+            isPresented: Binding(
+                get: { otherPlatformRemoval != nil },
+                set: { if !$0 { otherPlatformRemoval = nil } }
+            ),
+            presenting: otherPlatformRemoval
+        ) { credentialId in
+            Button("Continue") {
+                Task { await removeBundle(credentialId) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Only a device with this passkey can remove it. Next, use the passkey on the device that holds it, here or nearby through a QR code.")
+        }
     }
 
     private func passkeyBundleRow(
@@ -467,7 +498,11 @@ struct CloudSyncSettingsView: View {
             }
             Spacer()
             Button(action: {
-                Task { await removeBundle(bundle.credentialId) }
+                if isCurrentPlatform {
+                    Task { await removeBundle(bundle.credentialId) }
+                } else {
+                    otherPlatformRemoval = bundle.credentialId
+                }
             }) {
                 Text(isRemoving ? "Removing…" : "Remove")
                     .font(.caption)
@@ -521,6 +556,7 @@ struct CloudSyncSettingsView: View {
             passkeyInventoryState = result.inventory
             await refreshPasskeyBundles()
         } catch {
+            if error as? PasskeyBundleRemovalError == .cancelled { return }
             if let removalError = error as? PasskeyBundleRemovalError,
                removalError == .keyMismatch || removalError == .unverifiable {
                 passkeyInventoryState = passkeyInventoryState.preservingBundlesAsUnverified()
@@ -534,7 +570,7 @@ struct CloudSyncSettingsView: View {
         case .match where bundleCount == 1:
             return "You can remove this final cloud recovery bundle. Cloud sync remains available on this device, but passkey recovery is unavailable until you add another. This does not delete the passkey stored by the platform."
         case .match:
-            return "Remove revokes a platform's cloud recovery bundle. It does not delete the passkey stored by that platform."
+            return "Remove revokes a platform's cloud recovery bundle and needs that platform's passkey to do so. It does not delete the passkey stored by that platform."
         case .mismatch:
             return "Removal is disabled because this device does not have the current cloud encryption key. Recover the current key first."
         case .unverified:
@@ -566,6 +602,10 @@ struct CloudSyncSettingsView: View {
             return "Sign in again to manage registered passkeys."
         case .server:
             return "Couldn't remove the passkey because the server is unavailable. Please try again."
+        case .passkeyNeeded:
+            return "Only a device with this passkey can remove it."
+        case .cancelled:
+            return "The passkey wasn't removed."
         }
     }
 
@@ -648,6 +688,7 @@ private struct BackupEncryptionKeySheet: View {
     @Environment(\.accent) private var accent
     @State private var isCopied: Bool = false
     @State private var showFullKey: Bool = false
+    @State private var showQRCode: Bool = false
 
     private var key: String? {
         EncryptionService.shared.getKey()
@@ -687,6 +728,7 @@ private struct BackupEncryptionKeySheet: View {
                             .cornerRadius(10)
                             .textSelection(.enabled)
                             .animation(nil, value: showFullKey)
+                            .concealedWhileCaptured()
 
                         HStack(spacing: 12) {
                             Button(action: {
@@ -713,8 +755,20 @@ private struct BackupEncryptionKeySheet: View {
                             }
                         }
                         .foregroundColor(.primary)
+
+                        Button(action: { showQRCode = true }) {
+                            Label("Show as QR Code", tinfoil: .qrCode)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(Color(UIColor.tertiarySystemBackground))
+                                .cornerRadius(10)
+                        }
+                        .foregroundColor(.primary)
                     }
                     .padding(.horizontal)
+                    .sheet(isPresented: $showQRCode) {
+                        CloudKeyQRCodeSheet(key: key)
+                    }
                 } else {
                     Text("No encryption key found on this device.")
                         .font(.subheadline)
@@ -746,6 +800,55 @@ private struct BackupEncryptionKeySheet: View {
         isCopied = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             isCopied = false
+        }
+    }
+}
+
+/// What the cloud key's QR code holds: the key as Copy gives it, `key_` and
+/// its letters, which every app's scanner takes as if typed.
+enum CloudKeyQRCode {
+    static func text(for key: String) -> String {
+        key
+    }
+}
+
+/// The current encryption key as a QR code, for another device to scan as
+/// it restores the key. Hidden while the screen is recorded or shared.
+private struct CloudKeyQRCodeSheet: View {
+    let key: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 20) {
+                Text("Scan to Restore Your Key")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                    .padding(.top, 24)
+
+                Text("On your other device, choose to restore your encryption key, then scan this code. Anyone who scans it can read your chats, so show it only to your own devices.")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+
+                QRCodeImage(
+                    value: CloudKeyQRCode.text(for: key),
+                    label: "Encryption key QR code",
+                    loadingLabel: "Generating encryption key QR code"
+                )
+                .concealedWhileCaptured()
+
+                Spacer()
+            }
+            .scrollsWhenShort()
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
         }
     }
 }

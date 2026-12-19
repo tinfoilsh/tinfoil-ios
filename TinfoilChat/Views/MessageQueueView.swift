@@ -204,7 +204,7 @@ private struct QueuedImageThumbnail: View {
     var body: some View {
         DecodedBase64ImageView(
             base64: previewBase64,
-            cacheKey: "queued-message-\(attachment.id)-\(previewBase64?.hashValue ?? 0)"
+            cacheKey: "queued-message-\(attachment.id)-\(previewBase64?.utf8.count ?? 0)"
         ) {
             RoundedRectangle(cornerRadius: 8)
                 .fill(isDarkMode ? Color.white.opacity(0.08) : Color.black.opacity(0.06))

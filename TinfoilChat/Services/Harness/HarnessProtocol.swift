@@ -50,6 +50,8 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case keysAddBundle = "/v1/keys/add-bundle"
     case keysRemoveBundle = "/v1/keys/remove-bundle"
     case keysMigrateAll = "/v1/keys/migrate-all"
+    case bunkerKeysCurrent = "/v1/bunker/keys/current"
+    case bunkerEnsure = "/v1/bunker/ensure"
     case turn = "/v1/threads/turn"
     case approve = "/v1/threads/approve"
     case browserResult = "/v1/threads/browser/result"
@@ -122,7 +124,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     /// run is left to the run's own reconnecting.
     var onlyReads: Bool {
         switch self {
-        case .session, .changes, .profileGet, .keysCurrent, .list, .search, .get, .shareStatus, .shareOpen,
+        case .session, .changes, .profileGet, .keysCurrent, .bunkerKeysCurrent, .list, .search, .get, .shareStatus, .shareOpen,
              .transcript, .attachmentGet, .attachmentGetPublic, .projectsList, .projectsGet,
              .projectDocumentDownload, .artifactsList, .artifactGet, .artifactsThread, .connectorsList, .favicon, .linkMetadata, .remoteImage,
              .importStatus:
@@ -198,6 +200,13 @@ enum HarnessErrorCode {
     static let researchLimitReached = "RESEARCH_LIMIT_REACHED"
     static let keyRequired = "KEY_REQUIRED"
     static let keyMismatch = "KEY_MISMATCH"
+    /// The key holds another bundle for the passkey, which is never replaced.
+    static let bundleExists = "BUNDLE_EXISTS"
+    /// A removal did not prove it holds the bundle's passkey.
+    static let bundleProofFailed = "BUNDLE_PROOF_FAILED"
+    /// The key no longer holds the bundle a verifier was attached to, as
+    /// when another device removed it.
+    static let bundleNotFound = "BUNDLE_NOT_FOUND"
     static let unauthenticated = "UNAUTHENTICATED"
     static let badRequest = "BAD_REQUEST"
     static let threadNotFound = "THREAD_NOT_FOUND"

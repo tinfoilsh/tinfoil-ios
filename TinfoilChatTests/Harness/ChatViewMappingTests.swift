@@ -196,6 +196,15 @@ struct ChatViewMappingTests {
         #expect(ChatViewMapping.message(wire).toolCalls.first?.answers == QuestionAnswers(picked: ["q1": ["b"], "q2": ["x", "y"]], written: ["q2": "and 5"]))
     }
 
+    @Test func aReplyKeepsTheIdOfTheModelThatWroteIt() throws {
+        let reply = ChatViewMapping.message(try Self.message([
+            "id": "m", "role": "assistant", "createdAt": "2026-01-01T00:00:00Z", "content": "Hi.",
+            "model": "gpt-oss-120b", "modelDisplayName": "GPT-OSS 120B",
+        ]))
+        #expect(reply.model == "gpt-oss-120b")
+        #expect(reply.modelDisplayName == "GPT-OSS 120B")
+    }
+
     @Test func aUserMessageKeepsItsTextAndAttachments() throws {
         let wire = try Self.message([
             "id": "u", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "Look",

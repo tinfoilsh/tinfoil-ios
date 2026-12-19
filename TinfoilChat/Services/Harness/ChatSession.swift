@@ -1597,7 +1597,8 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         let stored = cloudChat && account.keyReady
         let attachment = try await HarnessUploads.upload(account, data: data, fileName: fileName, mimeType: mimeType, forStoredChat: stored)
         if attachment.kind.value1 == .image {
-            attachments.keepOriginal(attachment.id, AttachmentOriginal(base64: data.base64EncodedString(), mimeType: mimeType.isEmpty ? attachment.mimeType : mimeType))
+            let originalType = data.starts(with: Constants.Metadata.gifHeader) ? Constants.Metadata.gifContentType : (mimeType.isEmpty ? attachment.mimeType : mimeType)
+            attachments.keepOriginal(attachment.id, AttachmentOriginal(base64: data.base64EncodedString(), mimeType: originalType))
         }
         return attachment
     }
@@ -1617,8 +1618,20 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         return try await openStore().documentText(open.id, attachmentId: attachment.id)
     }
 
+    /// Whether the open chat holds a GIF to show for an image: the chat
+    /// service keeps one, or this device holds the GIF a resized upload was
+    /// picked as. Others have only the still the model was sent.
+    func holdsGIF(_ attachment: Attachment) -> Bool {
+        guard attachment.shouldLoadGIF else { return false }
+        return attachment.mimeType == Constants.Metadata.gifContentType || open.onDevice || attachments.originals[attachment.id] != nil
+    }
+
     func image(_ attachment: Attachment) async throws -> (data: Data, mimeType: String) {
-        try await openStore().image(open.id, attachmentId: attachment.id, mimeType: attachment.mimeType)
+        if attachment.mimeType == Constants.Metadata.gifContentType, attachment.hasOriginalFile,
+           !open.onDevice, attachments.originals[attachment.id] == nil {
+            return (try await originalFile(attachment), Constants.Metadata.gifContentType)
+        }
+        return try await openStore().image(open.id, attachmentId: attachment.id, mimeType: attachment.mimeType)
     }
 
     /// The file an attachment of the open chat was uploaded as.

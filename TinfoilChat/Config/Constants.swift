@@ -317,6 +317,10 @@ enum Constants {
     enum Observability {
         static let traceSampleRate = 0.1
         static let profileSessionSampleRate: Float = 0.1
+        /// The context Sentry describes the app in, on every event.
+        static let appContextKey = "app"
+        /// The app context's hash of the device's identifier for this vendor.
+        static let deviceAppHashKey = "device_app_hash"
         /// The app Tinfoil ships, the only one whose reports Tinfoil reads.
         static let reportingBundleIdentifier = "sh.tinfoil.TinfoilChat"
         /// Whether this build sends crash and performance reports. A debug
@@ -869,6 +873,17 @@ enum Constants {
         static let imageMaxBytes = 8 << 20
         static let imageURLLengthLimit = 8192
         static let imageContentType = "image/png"
+        static let gifContentType = "image/gif"
+        static let gifExtension = ".gif"
+        static let gifHeader = Data("GIF8".utf8)
+        /// GIF canvas pixels that animate at once. ImageIO spends about
+        /// 18 bytes of memory per canvas pixel playing: this many cost about
+        /// 80 MiB and up to half a CPU core, and fit a 1080p GIF beside
+        /// smaller ones.
+        static let gifPlaybackPixelBudget = 2048 * 2048
+        /// The largest GIF a message thumbnail animates, small enough to stay
+        /// in the image cache; a larger one shows its first frame.
+        static let gifThumbnailAnimationMaxBytes = 2 << 20
     }
 
     enum Audio {
@@ -1009,6 +1024,39 @@ enum Constants {
         static let dismissLabel = "Dismiss"
     }
 
+    enum ReplyReports {
+        /// Where Tinfoil's API takes reports of replies.
+        static let url = URL(string: "\(API.baseURL)/api/chat/reports")!
+        static let requestTimeoutSeconds: TimeInterval = 15
+        static let client = "ios"
+        /// The only answer that says the report was stored.
+        static let storedStatus = 204
+        static let unauthorizedStatus = 401
+        static let tooManyRequestsStatus = 429
+        /// How long a note can be, in UTF-16 code units as the other apps
+        /// count it, which keeps it within what the API takes.
+        static let noteMaxLength = 1000
+        /// The note's least height at the default text size; it grows with
+        /// the user's text size.
+        static let noteMinHeight: CGFloat = 88
+        /// A longer reply's text is cut to this many bytes of UTF-8.
+        static let replyTextMaxBytes = 64 * 1024
+        /// The model ids the API takes: up to this many of the ASCII letters,
+        /// digits and modelPunctuation, starting with a letter or digit.
+        static let modelMaxBytes = 128
+        static let modelPunctuation = "._:/@+-"
+        static let unknownVersion = "unknown"
+        static let actionLabel = "Report this reply"
+        static let actionIcon: TinfoilIcon = .flag
+        static let sentMessage = "Thanks. Your report was sent."
+        /// How long the thanks shows above the composer before it goes.
+        static let sentShownSeconds: TimeInterval = 4
+        static let dismissLabel = "Dismiss"
+        static let offlineMessage = "You're offline. Your report wasn't sent."
+        static let rateLimitedMessage = "You've sent a lot of reports recently. Try again later."
+        static let failedMessage = "Your report couldn't be sent. Try again."
+    }
+
     enum WebApp {
         /// Chat export lives on the web app's cloud-sync settings tab.
         static let exportChatsURL = URL(string: "https://chat.tinfoil.sh/#settings/cloud-sync")!
@@ -1088,6 +1136,8 @@ enum Constants {
             static let passkeyEnclaveKeyId = "tinfoil-secret-passkey-enclave-key-id"
             static let passkeyEnclaveCredentialId = "tinfoil-secret-passkey-enclave-credential-id"
             static let passkeyRecoveryDismissedKeyId = "tinfoil-secret-passkey-recovery-dismissed-key-id"
+            /// The key this device last offered to add a passkey of its own for.
+            static let passkeyOfferedKeyId = "tinfoil-secret-passkey-offered-key-id"
             /// The passkeys each key is wrapped under, by the account whose
             /// key it is.
             static let knownPasskeyCredentialIdsPrefix = "tinfoil-secret-passkey-credential-ids-"

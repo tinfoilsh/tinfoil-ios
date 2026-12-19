@@ -1,8 +1,29 @@
 import Testing
+import UIKit
+import UniformTypeIdentifiers
 @testable import TinfoilChat
 
 @Suite("Message input content")
 struct MessageInputContentTests {
+    @MainActor @Test func pastingMixedImagesPreservesTheGIFBytesAndOrder() throws {
+        let pasteboard = UIPasteboard.withUniqueName()
+        defer { UIPasteboard.remove(withName: pasteboard.name) }
+        let gif = try #require(Data(base64Encoded: "R0lGODlhAgACAPAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAFAAAACwAAAAAAgACAAACAoRRACH5BAAUAAAALAAAAAACAAIAgP///wAAAAIChFEAOw=="))
+        let png = try #require(UIImage(data: gif)?.pngData())
+        pasteboard.items = [
+            [UTType.png.identifier: png],
+            [UTType.plainText.identifier: "An unrelated item"],
+            [UTType.gif.identifier: gif],
+        ]
+        let view = PastingTextView()
+        var files: [(Data, String)] = []
+        view.allowsImagePaste = true
+        view.onPasteImage = { files.append(($0, $1)) }
+        #expect(view.pasteImages(from: pasteboard))
+        #expect(files.map(\.1) == ["Pasted Image 1.jpg", "Pasted Image 2.gif"])
+        #expect(files.last?.0 == gif)
+    }
+
     @Test("detects visible draft content", arguments: ["hello", "  hello  ", "\nmessage"])
     func visibleContent(text: String) {
         #expect(hasNonWhitespaceContent(text))
