@@ -497,7 +497,6 @@ class ChatViewModel: ObservableObject {
         if let effort = defaults.string(forKey: Constants.StorageKeys.Settings.reasoningEffort).flatMap(ReasoningEffort.init(rawValue:)) { reasoningEffort = effort }
         if defaults.object(forKey: Constants.StorageKeys.Settings.thinkingEnabled) != nil { thinkingEnabled = defaults.bool(forKey: Constants.StorageKeys.Settings.thinkingEnabled) }
         if let level = defaults.string(forKey: Constants.StorageKeys.Settings.autoIntelligence).flatMap(AutoIntelligence.init(rawValue:)) { autoIntelligence = level }
-        if let tab = defaults.string(forKey: Constants.StorageKeys.Settings.cloudSyncActiveTab).flatMap(ChatStorageTab.init(rawValue:)) { activeStorageTab = tab }
         if let order = defaults.string(forKey: Constants.StorageKeys.Settings.chatListOrder).flatMap(ChatListOrder.init(rawValue:)) { chatListOrder = order }
     }
 
@@ -742,6 +741,7 @@ class ChatViewModel: ObservableObject {
         guard let session else { return }
         let enabled = SettingsManager.shared.isCloudSyncEnabled
         await session.account.storageModeChanged(cloudSync: enabled)
+        guard self.session === session, enabled == SettingsManager.shared.isCloudSyncEnabled else { return }
         if !session.account.cloud {
             session.list.clearCloud()
             if session.open.id == nil {
@@ -751,6 +751,7 @@ class ChatViewModel: ObservableObject {
             }
             activeStorageTab = .local
         } else {
+            restoreStorageTab()
             session.list.reload()
             if session.open.id == nil { session.newChat(local: activeStorageTab == .local) }
         }
