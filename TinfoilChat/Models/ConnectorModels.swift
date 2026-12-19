@@ -134,6 +134,7 @@ struct ConnectorCallState: Identifiable, Equatable, Sendable {
     /// The tool as its server names it.
     var tool: String
     var title: String?
+    var arguments: String = ""
     var status: Status
     var approval: Approval?
     var startedAt: Double?

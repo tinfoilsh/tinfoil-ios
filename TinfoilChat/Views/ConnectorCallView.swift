@@ -11,6 +11,7 @@ private enum ConnectorCallLayout {
     static let headerSpacing: CGFloat = 8
     static let titleSpacing: CGFloat = 2
     static let cardPadding: CGFloat = 12
+    static let maxArgumentsHeight: CGFloat = 200
     static let buttonSpacing: CGFloat = 8
     static let buttonHorizontalPadding: CGFloat = 12
     static let buttonVerticalPadding: CGFloat = 7
@@ -63,6 +64,17 @@ struct ConnectorCallView: View {
             }
             .accessibilityElement(children: .combine)
             if asks {
+                if !call.arguments.isEmpty {
+                    ScrollView {
+                        Text(verbatim: call.arguments)
+                            .font(.system(.caption, design: .monospaced))
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: ConnectorCallLayout.maxArgumentsHeight)
+                }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: ConnectorCallLayout.buttonSpacing) { answers }
                     VStack(alignment: .leading, spacing: ConnectorCallLayout.buttonSpacing) { answers }

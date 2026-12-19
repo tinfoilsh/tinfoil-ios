@@ -209,7 +209,7 @@ enum ChatViewMapping {
         }
         return ConnectorCallState(
             id: id, connectorId: call.id, connectorName: call.name, connectorURL: call.url, tool: call.tool, title: call.title,
-            status: status, approval: call.approval.map(approval), startedAt: block.startedAt, endedAt: block.endedAt
+            arguments: block.arguments ?? "", status: status, approval: call.approval.map(approval), startedAt: block.startedAt, endedAt: block.endedAt
         )
     }
 

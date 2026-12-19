@@ -210,7 +210,7 @@ struct ChatViewMappingTests {
         #expect(shown.segments == [.connectorCall(callId: "app-call"), .text("done")])
         #expect(shown.connectorCalls == [ConnectorCallState(
             id: "app-call", connectorId: "conn-1", connectorName: "Fake", connectorURL: "https://mcp.example.test/mcp", tool: "create_page",
-            title: "Create a page", status: .completed, approval: .approved, startedAt: 1000, endedAt: 2000
+            title: "Create a page", arguments: #"{"title":"Plans"}"#, status: .completed, approval: .approved, startedAt: 1000, endedAt: 2000
         )])
         // Its server names the tool, which is no widget's name.
         #expect(shown.toolCalls.isEmpty)
@@ -247,6 +247,7 @@ struct ChatViewMappingTests {
         let deadline = try #require(ChatAccessCache.date(of: "2026-01-01T00:05:00Z"))
         let waiting = try #require(ChatViewMapping.message(wire, streaming: true).connectorCalls.first)
         #expect(waiting.status == .running)
+        #expect(waiting.arguments == #"{"title":"Plans"}"#)
         #expect(waiting.pendingApprovalId(now: deadline.addingTimeInterval(-1)) == "ap-1")
         #expect(waiting.pendingApprovalId(now: deadline) == nil)
 
