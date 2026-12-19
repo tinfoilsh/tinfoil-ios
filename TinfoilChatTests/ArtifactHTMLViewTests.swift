@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 import WebKit
 @testable import TinfoilChat
 
@@ -49,9 +50,11 @@ struct ArtifactHTMLViewTests {
     /// has just booted, which takes most of a minute on a slow machine.
     @Test("An artifact's scripts cannot open peer connections, in the page or a frame", .timeLimit(.minutes(3)))
     @MainActor
-    func removesPeerConnections() async {
+    func removesPeerConnections() async throws {
         let coordinator = ArtifactHTMLView.Coordinator()
         let webView = coordinator.makeWebView()
+        let window = try Self.window(showing: webView)
+        defer { window.isHidden = true }
         let html = """
             <iframe src="https://example.invalid/"></iframe>
             <script>
@@ -73,5 +76,20 @@ struct ArtifactHTMLViewTests {
         #expect(report == "undefined undefined")
         // Nothing else holds the coordinator, which SwiftUI owns in the app.
         withExtendedLifetime(coordinator) {}
+    }
+
+    /// Shows the preview in a window, as the app does. WebKit runs the page of
+    /// a view outside any window at background priority soon after it starts,
+    /// which a busy machine can leave waiting for minutes.
+    @MainActor
+    private static func window(showing webView: WKWebView) throws -> UIWindow {
+        let scene = try #require(UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first)
+        let controller = UIViewController()
+        webView.frame = controller.view.bounds
+        controller.view.addSubview(webView)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.isHidden = false
+        return window
     }
 }
