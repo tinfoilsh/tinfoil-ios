@@ -52,10 +52,10 @@ struct AttachmentPreviewBar: View {
                                         .foregroundColor(.secondary)
                                 }
                             }
-                            ForEach(pages, id: \.page) { page in
+                            ForEach(Array(pages.enumerated()), id: \.offset) { index, page in
                                 DecodedBase64ImageView(
                                     base64: page.image,
-                                    cacheKey: "pending-page-\(file.id)-\(page.page)",
+                                    cacheKey: "pending-page-\(file.id)-\(index)",
                                     contentMode: .fit
                                 ) {
                                     ProgressView()
