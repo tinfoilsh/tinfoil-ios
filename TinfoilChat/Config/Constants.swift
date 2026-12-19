@@ -872,6 +872,11 @@ enum Constants {
         static let gifContentType = "image/gif"
         static let gifExtension = ".gif"
         static let gifHeader = Data("GIF8".utf8)
+        /// GIF canvas pixels that animate at once. ImageIO spends about
+        /// 18 bytes of memory per canvas pixel playing: this many cost about
+        /// 80 MiB and up to half a CPU core, and fit a 1080p GIF beside
+        /// smaller ones.
+        static let gifPlaybackPixelBudget = 2048 * 2048
     }
 
     enum Audio {
