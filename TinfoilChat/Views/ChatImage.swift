@@ -147,15 +147,16 @@ struct ChatImage: View {
     let poster: UIImage
     let data: Data?
     let contentMode: ContentMode
+    @Environment(\.accessibilityPlayAnimatedImages) private var playsAnimatedImages
     @State private var frame: UIImage?
 
     var body: some View {
         Image(uiImage: frame ?? poster)
             .resizable()
             .aspectRatio(contentMode: contentMode)
-            .task(id: data) {
+            .task(id: playsAnimatedImages ? data : nil) {
                 frame = nil
-                guard let data else { return }
+                guard playsAnimatedImages, let data else { return }
                 for await next in GIFPlayback.frames(in: data) {
                     guard !Task.isCancelled else { return }
                     frame = UIImage(cgImage: next)
