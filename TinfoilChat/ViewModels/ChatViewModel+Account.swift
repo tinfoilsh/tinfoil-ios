@@ -153,12 +153,19 @@ extension ChatViewModel {
 
     /// Shows the chats of the tab the bound workspace last showed, or its
     /// device chats when it does not sync.
+    ///
+    /// With sync on, Cloud is the default. The workspace's saved Local
+    /// choice applies only while local chats are enabled.
     func restoreStorageTab() {
-        if SettingsManager.shared.isCloudSyncEnabled, let saved = UserDefaults.standard.string(forKey: SettingsManager.shared.workspaceKey(Constants.StorageKeys.Settings.cloudSyncActiveTab)).flatMap(ChatStorageTab.init(rawValue:)) {
-            activeStorageTab = saved
-        } else if !SettingsManager.shared.isCloudSyncEnabled {
+        let settings = SettingsManager.shared
+        guard settings.isCloudSyncEnabled else {
             activeStorageTab = .local
+            return
         }
+        // The Local tab shown before key recovery is not a saved choice.
+        let key = settings.workspaceKey(Constants.StorageKeys.Settings.cloudSyncActiveTab)
+        let prefersLocal = UserDefaults.standard.string(forKey: key) == ChatStorageTab.local.rawValue
+        activeStorageTab = settings.isLocalOnlyModeEnabled && prefersLocal ? .local : .cloud
     }
 
     /// The content key was set, recovered or rotated: the account's chats and

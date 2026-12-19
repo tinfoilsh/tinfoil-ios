@@ -91,6 +91,45 @@ private func makeAccount(
 @Suite("Harness account")
 @MainActor
 struct HarnessAccountTests {
+    @Test func restoringCloudSyncOnlyShowsLocalChatsWhenChosenAndEnabled() {
+        let (account, _) = makeAccount(userId: "user-1", answers: [], cloudSync: false)
+        defer { account.dispose() }
+        let session = ChatSession(account: account, device: DeviceThreadStore(directory: nil), cache: ChatListCache(directory: nil), receipts: nil)
+        let model = ChatViewModel(session: session)
+        let settings = SettingsManager.shared
+        let previous = settings.workspace
+        let workspace = Constants.Workspaces.organizationIdPrefix + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        let defaults = UserDefaults.standard
+        let sync = ChatWorkspaceStore.scoped(Constants.StorageKeys.Settings.cloudSyncEnabled, workspace: workspace)
+        let local = ChatWorkspaceStore.scoped(Constants.StorageKeys.Settings.localOnlyModeEnabled, workspace: workspace)
+        let tab = ChatWorkspaceStore.scoped(Constants.StorageKeys.Settings.cloudSyncActiveTab, workspace: workspace)
+        defer {
+            settings.bindWorkspace(previous)
+            for key in [sync, local, tab] { defaults.removeObject(forKey: key) }
+        }
+
+        defaults.set(false, forKey: sync)
+        settings.bindWorkspace(workspace)
+        model.restoreStorageTab()
+        #expect(model.activeStorageTab == .local)
+
+        settings.bindWorkspace(previous)
+        defaults.set(true, forKey: sync)
+        settings.bindWorkspace(workspace)
+        model.restoreStorageTab()
+        #expect(model.activeStorageTab == .cloud)
+        #expect(defaults.object(forKey: tab) == nil)
+
+        settings.isLocalOnlyModeEnabled = true
+        defaults.set(ChatStorageTab.local.rawValue, forKey: tab)
+        model.restoreStorageTab()
+        #expect(model.activeStorageTab == .local)
+
+        settings.isLocalOnlyModeEnabled = false
+        model.restoreStorageTab()
+        #expect(model.activeStorageTab == .cloud)
+    }
+
     @Test func remoteImagesUseTheHarnessBodyAndNeedNoContentKey() async throws {
         let bytes = Data([1, 2, 3])
         let (account, transport) = makeAccount(userId: "user-1", answers: [Answers.json([
