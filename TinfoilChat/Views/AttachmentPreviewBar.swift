@@ -47,7 +47,7 @@ private struct AttachmentPreviewChip: View {
     }
 
     private var cacheKey: String {
-        "attachment-preview-\(attachment.id)-\(previewBase64?.hashValue ?? 0)"
+        "attachment-preview-\(attachment.id)-\(previewBase64?.utf8.count ?? 0)"
     }
 
     var body: some View {

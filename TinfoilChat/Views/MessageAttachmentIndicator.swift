@@ -273,7 +273,7 @@ private struct ImageThumbnail: View {
     }
 
     private var cacheKey: String {
-        "attachment-thumbnail-\(attachment.id)-\(thumbnailBase64?.hashValue ?? 0)"
+        "attachment-thumbnail-\(attachment.id)-\(thumbnailBase64?.utf8.count ?? 0)"
     }
 
     var body: some View {
@@ -465,7 +465,7 @@ struct ZoomableImagePage: View {
     }
 
     private var cacheKey: String {
-        "attachment-full-\(attachment.id)-\(fullSizeBase64?.hashValue ?? 0)"
+        "attachment-full-\(attachment.id)-\(fullSizeBase64?.utf8.count ?? 0)"
     }
 
     var body: some View {
