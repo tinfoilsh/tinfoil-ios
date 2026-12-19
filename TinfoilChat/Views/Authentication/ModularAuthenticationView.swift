@@ -27,6 +27,7 @@ struct ModularAuthenticationView: View {
   @State private var hasCompletedAuthentication = false
   @State private var notificationObservers: [NSObjectProtocol] = []
   @State private var email = ""
+  @State private var isRequestingWorkEmail = false
   @StateObject private var legalConsent = SignUpLegalConsent()
   
   var body: some View {
@@ -101,6 +102,19 @@ struct ModularAuthenticationView: View {
         setupNotifications()
       }
       .onDisappear(perform: cleanupNotifications)
+      .alert("Continue with SSO", isPresented: $isRequestingWorkEmail) {
+        TextField("Work email", text: $email)
+          .keyboardType(.emailAddress)
+          .textContentType(.emailAddress)
+          .textInputAutocapitalization(.never)
+          .autocorrectionDisabled()
+        Button("Continue") {
+          Task { await signInWithEnterpriseSSO() }
+        }
+        Button("Cancel", role: .cancel) {}
+      } message: {
+        Text("Enter your work email to sign in through your organization.")
+      }
     }
   }
   
@@ -126,6 +140,7 @@ struct ModularAuthenticationView: View {
           errorMessage: $errorMessage,
           isLoading: $isLoading,
           legalAccepted: $legalConsent.isAccepted,
+          onRequireEnterpriseSSO: { await signInWithEnterpriseSSO() },
           onDismiss: { DispatchQueue.main.async { completeAuthentication() } }
         )
         .onPreferenceChange(VerificationModePreferenceKey.self) { inVerificationMode in
@@ -152,6 +167,7 @@ struct ModularAuthenticationView: View {
             legalConsent.reset()
             isSignUp = true
           },
+          onRequireEnterpriseSSO: { await signInWithEnterpriseSSO() },
           onDismiss: { DispatchQueue.main.async { completeAuthentication() } }
         )
         .onPreferenceChange(VerificationModePreferenceKey.self) { inVerificationMode in
@@ -283,6 +299,18 @@ struct ModularAuthenticationView: View {
       action: { Task { await signInWithApple() } }
     )
     .padding(.horizontal)
+    .padding(.bottom, 8)
+    .transition(.opacity)
+
+    authButton(
+      tinfoilIcon: .building,
+      text: "Continue with SSO",
+      action: {
+        errorMessage = nil
+        isRequestingWorkEmail = true
+      }
+    )
+    .padding(.horizontal)
     .padding(.bottom)
     .transition(.opacity)
   }
@@ -290,7 +318,7 @@ struct ModularAuthenticationView: View {
   // MARK: - Authentication Components
   
   @ViewBuilder
-  private func authButton(icon: String? = nil, systemIcon: String? = nil, text: String, action: @escaping () -> Void) -> some View {
+  private func authButton(icon: String? = nil, systemIcon: String? = nil, tinfoilIcon: TinfoilIcon? = nil, text: String, action: @escaping () -> Void) -> some View {
     Button(action: action) {
       HStack(spacing: 14) {
         if let icon = icon {
@@ -298,8 +326,8 @@ struct ModularAuthenticationView: View {
             .resizable()
             .scaledToFit()
             .frame(width: 26, height: 26)
-        } else if let systemIcon = systemIcon {
-          Image(systemName: systemIcon)
+        } else if let symbol = systemIcon.map(Image.init(systemName:)) ?? tinfoilIcon.map(Image.init(tinfoil:)) {
+          symbol
             .resizable()
             .scaledToFit()
             .frame(width: 22, height: 22)
@@ -330,7 +358,7 @@ struct ModularAuthenticationView: View {
     
     do {
       let result = try await clerk.auth.signInWithOAuth(provider: provider)
-      await handleAuthResult(result)
+      await handleSocialSignInResult(result)
     } catch {
       if !isUserCancellation(error) {
         errorMessage = handleAuthError(error)
@@ -348,7 +376,7 @@ struct ModularAuthenticationView: View {
     
     do {
       let result = try await clerk.auth.signInWithApple()
-      await handleAuthResult(result)
+      await handleSocialSignInResult(result)
     } catch {
       if !isUserCancellation(error) {
         errorMessage = handleAuthError(error)
@@ -358,6 +386,68 @@ struct ModularAuthenticationView: View {
     isLoading = false
   }
   
+  @MainActor
+  private func signInWithEnterpriseSSO() async {
+    guard !isLoading else { return }
+    let workEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !workEmail.isEmpty else {
+      errorMessage = Constants.Clerk.workEmailRequiredMessage
+      return
+    }
+    errorMessage = nil
+    isLoading = true
+    
+    do {
+      let result = try await authenticateEnterpriseSSO(
+        emailAddress: workEmail,
+        signIn: { try await clerk.auth.signInWithEnterpriseSSO(emailAddress: $0) },
+        signUp: { try await clerk.auth.signUpWithEnterpriseSSO(emailAddress: $0) }
+      )
+      await handleAuthResult(result)
+    } catch {
+      errorMessage = enterpriseSSOErrorMessage(for: error)
+    }
+    
+    isLoading = false
+  }
+  
+  /// Continues a Google or Apple sign-in that the user's organization requires
+  /// to finish through its identity provider on that same attempt, keeping the
+  /// work email for "Continue with SSO" if the person backs out.
+  @MainActor
+  private func handleSocialSignInResult(_ result: TransferFlowResult) async {
+    switch socialSignInAction(for: result) {
+    case .continueSignInWithEnterpriseSSO(let signIn, let workEmail):
+      if let workEmail {
+        email = workEmail
+      }
+      legalConsent.reset()
+      do {
+        let ssoResult = try await signIn.authenticateWithEnterpriseSSO()
+        await handleAuthResult(ssoResult)
+      } catch {
+        errorMessage = enterpriseSSOErrorMessage(for: error)
+      }
+
+    case .continueSignUpWithEnterpriseSSO(let workEmail):
+      email = workEmail
+      legalConsent.reset()
+      do {
+        let ssoResult = try await clerk.auth.signUpWithEnterpriseSSO(emailAddress: workEmail)
+        await handleAuthResult(ssoResult)
+      } catch {
+        errorMessage = enterpriseSSOErrorMessage(for: error)
+      }
+
+    case .requireEnterpriseSSO:
+      legalConsent.reset()
+      errorMessage = Constants.Clerk.ssoRequiredMessage
+
+    case .handleResult:
+      await handleAuthResult(result)
+    }
+  }
+  
   /// Completes an OAuth or Apple sign-in, keeping the modal open when the
   /// account still needs a second factor so SignInView can prompt for it.
   @MainActor
@@ -365,8 +455,23 @@ struct ModularAuthenticationView: View {
     if case .signIn = result {
       legalConsent.reset()
     }
-    if case .signIn(let signIn) = result, signIn.status == .needsSecondFactor {
+    if case .signIn(let signIn) = result, needsSecondFactorStep(signIn) {
       isSignUp = false
+      return
+    }
+    if case .signIn(let signIn) = result, requiresEnterpriseSSO(signIn) {
+      if let workEmail = enterpriseSSOEmail(for: signIn) {
+        email = workEmail
+      }
+      errorMessage = Constants.Clerk.ssoRequiredMessage
+      return
+    }
+    if case .signUp(let signUp) = result, requiresEnterpriseSSO(signUp) {
+      if let workEmail = enterpriseSSOEmail(for: signUp) {
+        email = workEmail
+      }
+      legalConsent.reset()
+      errorMessage = Constants.Clerk.ssoRequiredMessage
       return
     }
     
@@ -374,6 +479,14 @@ struct ModularAuthenticationView: View {
       if case .signUp(let signUp) = result {
         let updatedSignUp = try await legalConsent.resolve(signUp)
         guard updatedSignUp.status == .complete else {
+          if requiresEnterpriseSSO(updatedSignUp) {
+            if let workEmail = enterpriseSSOEmail(for: updatedSignUp) {
+              email = workEmail
+            }
+            legalConsent.reset()
+            errorMessage = Constants.Clerk.ssoRequiredMessage
+            return
+          }
           if legalConsent.hasCollectableRequirements {
             return
           }

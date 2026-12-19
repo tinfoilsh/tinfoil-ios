@@ -27,7 +27,8 @@ private func answer(_ status: Int, _ json: String, headers: [String: String] = [
 }
 
 private final class Reported: @unchecked Sendable {
-    var limits: [HarnessRateLimit] = []
+    var quotas: [ChatQuota] = []
+    var limits: [HarnessRateLimit] { quotas.map(\.limit) }
     var credits: [ChatCredits?] = []
 }
 
@@ -60,13 +61,13 @@ struct ChatAccessTests {
         let clock = clock ?? Clock(now)
         return ChatAccessCache(
             controlPlane: controlPlane, workspace: workspace, gateStore: gateStore,
-            onRateLimit: { reported.limits.append($0) }, onCredits: { reported.credits.append($0) }, now: { clock.now }
+            onRateLimit: { reported.quotas.append($0) }, onCredits: { reported.credits.append($0) }, now: { clock.now }
         )
     }
 
     @Test func aSubscribersTokenIsMintedOnceAndReportsItsQuota() async throws {
         let plane = ScriptedControlPlane([
-            answer(200, #"{"key":"tok_1","expires_at":"\#(inAnHour)","rate_limit":{"max_input_tokens":1000,"input_tokens_used":10,"input_tokens_remaining":990}}"#),
+            answer(200, #"{"key":"tok_1","expires_at":"\#(inAnHour)","rate_limit":{"window_hours":5,"resets_at":"2027-01-15T02:30:00Z","max_input_tokens":1000,"input_tokens_used":10,"input_tokens_remaining":990}}"#),
         ])
         let reported = Reported()
         let access = cache(plane, reported: reported)
@@ -75,6 +76,42 @@ struct ChatAccessTests {
         #expect(await plane.calls == [.init(path: Constants.API.SessionToken.chatPath, identity: "jwt")])
         #expect(reported.limits.first?.kind?.value1 == .hourly)
         #expect(reported.limits.first?.inputTokens?.remaining == 990)
+        let info = try #require(reported.limits.first.flatMap(RateLimitInfo.init))
+        #expect(info.usageTitle == "5-hour usage")
+        #expect(info.resetsAt?.timeIntervalSince(now) == 9_000)
+    }
+
+    @Test func maxWindowsFollowTheCredentialIncludingRefusalsAndCredits() async throws {
+        let quota = """
+        {"plan":"max","resets_at":"\(inAnHour)","windows":[
+          {"id":"month","used_percent":15,"resets_at":"2027-02-01T00:00:00Z"},
+          {"id":"session","used_percent":100,"resets_at":"\(inAnHour)"},
+          {"id":"day","used_percent":70.5,"resets_at":"2027-01-15T02:00:00.000001Z","resets_in_full":true}
+        ]}
+        """
+        let plane = ScriptedControlPlane([
+            answer(429, #"{"code":"HOURLY_LIMIT_REACHED","rate_limit":\#(quota),"credits":{"available":true}}"#),
+            answer(200, #"{"key":"paid","expires_at":"\#(inAnHour)","billing":"credits","rate_limit":\#(quota)}"#),
+            answer(200, #"{"key":"standard","expires_at":"\#(inAnHour)","rate_limit":{"window_hours":3}}"#),
+        ])
+        let reported = Reported()
+        let access = cache(plane, reported: reported)
+        let refused = await failure { _ = try await access.get(identity: "jwt") }
+        #expect(refused?.code == HarnessErrorCode.quotaExhausted)
+        let info = try #require(reported.quotas.first.flatMap(RateLimitInfo.init))
+        #expect(info.exhausted && info.usageTitle == "Tinfoil Max")
+        #expect(info.maxWindows.map(\.id) == [.session, .day, .month])
+        #expect(info.maxWindows.map(\.usedPercent) == [100, 70.5, 15])
+        #expect(info.maxWindows.first?.resetsAt == now.addingTimeInterval(3600))
+        #expect(info.maxWindows[0].refreshAt == now.addingTimeInterval(3600))
+        #expect(info.maxWindows[0].scheduledReset == nil)
+        #expect(info.maxWindows[1].scheduledReset == ChatAccessCache.date(of: "2027-01-15T02:00:01Z"))
+        try await access.allowCredits(identity: "jwt")
+        #expect(reported.credits.last??.mode == .using)
+        #expect(reported.quotas.last?.maxWindows == info.maxWindows)
+        try await access.renew(identity: "jwt")
+        #expect(reported.quotas.last.flatMap(RateLimitInfo.init)?.usageTitle == "3-hour usage")
+        #expect(reported.quotas.last?.maxWindows == [])
     }
 
     @Test func anAccountWithoutASubscriptionFallsBackToItsFreeKey() async throws {
@@ -187,7 +224,7 @@ struct ChatAccessTests {
     @Test func anHourlyCapIsKeptUntilItResets() async throws {
         let resets = "2027-01-15T00:30:00Z"
         let plane = ScriptedControlPlane([
-            answer(429, #"{"code":"HOURLY_LIMIT_REACHED","error":"Hourly limit reached","resets_at":"\#(resets)"}"#),
+            answer(429, #"{"code":"HOURLY_LIMIT_REACHED","error":"Hourly limit reached","resets_at":"\#(resets)","rate_limit":{"window_hours":4}}"#),
             answer(200, #"{"key":"tok_2","expires_at":"\#(inAnHour)"}"#),
         ])
         let reported = Reported()
@@ -198,6 +235,8 @@ struct ChatAccessTests {
         #expect(first?.action == .wait)
         #expect(first?.detail.kind == "hourly")
         #expect(first?.detail.resetsAt == resets)
+        let detail = try #require(first?.detail)
+        #expect(StreamErrorPresentation(detail, occurredAt: now).title == "4-hour usage limit reached")
         #expect(reported.limits.first?.remaining == 0)
         // The refusal answers again without asking the control plane.
         let second = await failure { try await access.get(identity: "jwt") }

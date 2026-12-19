@@ -19,6 +19,7 @@ enum ChatViewMapping {
         let role: MessageRole = wire.role.value1 == .user ? .user : .assistant
         var message = Message(id: id ?? wire.id, role: role, content: wire.content ?? "", timestamp: ChatAccessCache.date(of: wire.createdAt) ?? .distantPast)
         message.modelDisplayName = wire.modelDisplayName
+        message.model = wire.model
         message.isError = wire.isError
         if role == .assistant, wire.isInterrupted == true { message.replyStop = .stopped }
         message.annotations = wire.annotations?.compactMap { annotation in
@@ -74,23 +75,53 @@ enum ChatViewMapping {
                 let toolCallId = block.toolCallId ?? block.id
                 let status = toolStatus(block, streaming: streaming)
                 if block.name == searchTool {
+                    let injectionSummary = promptInjectionSummary(block.display?.promptInjection)
+                    let mappedStatus: WebSearchStatus = status == .completed
+                        ? (injectionSummary?.status == .blocked ? .blocked : .completed)
+                        : status == .failed ? .failed : .searching
                     searches.append(WebSearchInstance(
-                        id: block.id, query: block.display?.query, status: status == .completed ? .completed : status == .failed ? .failed : .searching,
-                        sources: block.display?.sources.map(source), reason: nil, startedAt: block.startedAt, endedAt: block.endedAt
+                        id: block.id, query: block.display?.query, status: mappedStatus,
+                        sources: block.display?.sources.map(source), reason: nil,
+                        promptInjection: injectionSummary,
+                        startedAt: block.startedAt, endedAt: block.endedAt
                     ))
                     segments.append(.webSearch(searchId: block.id))
                 } else if block.name == fetchTool {
                     let urls = fetchedUrls(block)
                     guard !urls.isEmpty else { continue }
                     let unread = unreadUrls(block.result)
+                    let failedChecks = failedFetchChecks(block.display?.failed)
+                    let sourceChecks = sourceFetchChecks(block.display?.sources)
+                    let batchInjection = promptInjectionSummary(block.display?.promptInjection)
                     for (position, url) in urls.enumerated() {
                         let id = position == 0 ? toolCallId : "\(toolCallId)-\(position)"
-                        let fetchStatus: URLFetchStatus = status == .completed ? (unread.contains(url) ? .failed : .completed) : status == .failed ? .failed : .fetching
-                        fetches.append(URLFetchState(id: id, url: url, status: fetchStatus, sources: block.display?.sources.filter { $0.url == url }.map(source), startedAt: block.startedAt, endedAt: block.endedAt))
+                        let failedCheck: PromptInjectionCheckStatus? = failedChecks[url] ?? nil
+                        let isFailed = failedChecks.keys.contains(url) || unread.contains(url)
+                        let fetchStatus: URLFetchStatus
+                        let injectionCheck: PromptInjectionCheckStatus?
+                        if status == .running {
+                            fetchStatus = .fetching
+                            injectionCheck = nil
+                        } else if status == .failed {
+                            fetchStatus = .failed
+                            injectionCheck = batchInjection?.status == .unavailable ? .unavailable : failedCheck
+                        } else if isFailed {
+                            fetchStatus = failedCheck == .blocked ? .blocked : .failed
+                            injectionCheck = failedCheck
+                        } else {
+                            fetchStatus = .completed
+                            injectionCheck = sourceChecks[url]
+                        }
+                        fetches.append(URLFetchState(
+                            id: id, url: url, status: fetchStatus,
+                            sources: block.display?.sources.filter { $0.url == url }.map(source),
+                            injectionCheck: injectionCheck,
+                            startedAt: block.startedAt, endedAt: block.endedAt
+                        ))
                         segments.append(.urlFetch(fetchId: id))
                     }
                 } else {
-                    toolCalls.append(GenUIToolCall(id: toolCallId, name: block.name ?? "", arguments: block.arguments ?? "", answers: block.answers?.additionalProperties ?? [:]))
+                    toolCalls.append(GenUIToolCall(id: toolCallId, name: block.name ?? "", arguments: block.arguments ?? "", answers: QuestionAnswers(block)))
                     segments.append(.toolCall(toolCallId: toolCallId))
                 }
             }
@@ -197,7 +228,52 @@ enum ChatViewMapping {
     }
 
     private static func source(_ source: Components.Schemas.ToolDisplay.SourcesPayloadPayload) -> WebSearchSource {
-        WebSearchSource(id: source.url, title: source.title, url: source.url, snippet: source.snippet)
+        WebSearchSource(
+            id: source.url,
+            title: source.title,
+            url: source.url,
+            snippet: source.snippet,
+            injectionCheck: injectionStatus(source.injectionCheck)
+        )
+    }
+
+    private static func injectionStatus(_ status: Components.Schemas.PromptInjectionStatus?) -> PromptInjectionCheckStatus? {
+        guard let value = status?.value1 else { return nil }
+        switch value {
+        case .passed: return .passed
+        case .blocked: return .blocked
+        case .unavailable: return .unavailable
+        case .disabled: return .disabled
+        }
+    }
+
+    private static func promptInjectionSummary(_ display: Components.Schemas.PromptInjectionDisplay?) -> PromptInjectionSummary? {
+        guard let display, let status = injectionStatus(display.status) else { return nil }
+        return PromptInjectionSummary(
+            status: status,
+            passed: display.passed ?? 0,
+            blocked: display.blocked ?? 0
+        )
+    }
+
+    private static func sourceFetchChecks(_ sources: [Components.Schemas.ToolDisplay.SourcesPayloadPayload]?) -> [String: PromptInjectionCheckStatus] {
+        guard let sources else { return [:] }
+        var checks: [String: PromptInjectionCheckStatus] = [:]
+        for entry in sources {
+            if let status = injectionStatus(entry.injectionCheck) {
+                checks[entry.url] = status
+            }
+        }
+        return checks
+    }
+
+    private static func failedFetchChecks(_ failed: [Components.Schemas.FailedDisplayURL]?) -> [String: PromptInjectionCheckStatus?] {
+        guard let failed else { return [:] }
+        var checks: [String: PromptInjectionCheckStatus?] = [:]
+        for entry in failed {
+            checks[entry.url] = injectionStatus(entry.injectionCheck)
+        }
+        return checks
     }
 
     /// The pages a fetch reads, as its arguments name them; while they
@@ -224,6 +300,7 @@ enum ChatViewMapping {
             thumbnail: view.thumbnail, textContent: view.textContent, description: view.description
         )
         mapped.hasOriginalFile = view.hasOriginal == true
+        if view.originalMimeType == Constants.Metadata.gifContentType { mapped.mimeType = view.originalMimeType }
         mapped.originalFileName = view.originalFileName
         return mapped
     }
@@ -259,16 +336,17 @@ enum ChatViewMapping {
 
     /// A queued turn's attachments that can be shown. One the chat already
     /// holds is named by its id alone.
-    static func queuedAttachments(_ item: QueueItem) -> [Attachment] {
+    static func queuedAttachments(_ item: QueueItem, originals: Originals) -> [Attachment] {
         item.attachments.compactMap { queued in
             guard let id = queued.id, let kind = queued.kind, let fileName = queued.fileName else { return nil }
-            return attachment(Components.Schemas.AttachmentView(id: id, kind: kind, fileName: fileName, mimeType: queued.mimeType ?? "", size: queued.size, thumbnail: queued.thumbnail))
+            let gif = originals[id].flatMap { $0.mimeType == Constants.Metadata.gifContentType ? $0 : nil }
+            return attachment(Components.Schemas.AttachmentView(id: id, kind: kind, fileName: fileName, mimeType: queued.mimeType ?? "", size: queued.size, thumbnail: gif?.base64 ?? queued.thumbnail))
         }
     }
 
     /// A queued turn as the queue shows it, with the text it quotes.
-    static func queuedMessage(_ item: QueueItem) -> QueuedMessage {
-        QueuedMessage(id: item.queueId, text: item.content ?? "", quote: item.quote, attachments: queuedAttachments(item))
+    static func queuedMessage(_ item: QueueItem, originals: Originals) -> QueuedMessage {
+        QueuedMessage(id: item.queueId, text: item.content ?? "", quote: item.quote, attachments: queuedAttachments(item, originals: originals))
     }
 
     /// A chat waiting for its generated title shows the default one.

@@ -9,11 +9,13 @@ final class FakePush: PushRegistration {
     /// What the user answers when asked.
     var granted: Bool
     var denied = false
+    var currentToken: String
     private(set) var tokensIssued = 0
     private(set) var revocations = 0
 
-    init(granted: Bool = true) {
+    init(granted: Bool = true, token: String = "fcm-token") {
         self.granted = granted
+        self.currentToken = token
     }
 
     func permissionDenied() async -> Bool { denied }
@@ -25,7 +27,7 @@ final class FakePush: PushRegistration {
 
     func token() async throws -> String {
         tokensIssued += 1
-        return "fcm-token"
+        return currentToken
     }
 
     func revoke() {
@@ -36,14 +38,14 @@ final class FakePush: PushRegistration {
 /// The control plane's devices, as a test records them.
 actor RecordingDevices: NotificationDevices {
     enum Call: Equatable {
-        case register(token: String, userId: String)
+        case register(token: String, userId: String, replacing: String?)
         case unregister(token: String, userId: String)
     }
 
     private(set) var calls: [Call] = []
 
-    func register(token: String, userId: String) async throws {
-        calls.append(.register(token: token, userId: userId))
+    func register(token: String, userId: String, replacing previousToken: String?) async throws {
+        calls.append(.register(token: token, userId: userId, replacing: previousToken))
     }
 
     func unregister(token: String, userId: String) async throws {
@@ -196,7 +198,7 @@ struct ReplyNotificationsTests {
 
         // Another account signing out removes nothing of this one's.
         await notifications.unregisterDevice(userId: "user-2")
-        #expect(await devices.calls == [.register(token: "fcm-token", userId: "user-1")])
+        #expect(await devices.calls == [.register(token: "fcm-token", userId: "user-1", replacing: nil)])
         await notifications.unregisterDevice(userId: "user-1")
         #expect(await devices.calls.last == .unregister(token: "fcm-token", userId: "user-1"))
 
@@ -206,6 +208,118 @@ struct ReplyNotificationsTests {
         // The device is not removed twice.
         await notifications.unregisterDevice(userId: "user-1")
         #expect(await devices.calls.count == 2)
+    }
+
+    @Test func migratingToANewIdentifierReplacesOnlyTheSameUsersPreviousToken() async throws {
+        let (defaults, remove) = try scratchDefaults()
+        defer { remove() }
+        let push = FakePush(token: "legacy-token")
+        let devices = RecordingDevices()
+        let notifications = ReplyNotifications(push: push, devices: devices, tags: ReplyTagStore(defaults: defaults), defaults: defaults)
+
+        #expect(await notifications.notifyWhenReplyReady(target, isCurrent: { true }) { _, _ in true } == .confirmed)
+
+        push.currentToken = "new-fid"
+        #expect(await notifications.notifyWhenReplyReady(target, isCurrent: { true }) { _, _ in true } == .confirmed)
+        #expect(await notifications.notifyWhenReplyReady(target, isCurrent: { true }) { _, _ in true } == .confirmed)
+
+        let otherUserTarget = ReplyTarget(userId: "user-2", workspace: nil, threadId: "thread-2", projectId: nil)
+        push.currentToken = "user-2-fid"
+        #expect(await notifications.notifyWhenReplyReady(otherUserTarget, isCurrent: { true }) { _, _ in true } == .confirmed)
+
+        #expect(await devices.calls == [
+            .register(token: "legacy-token", userId: "user-1", replacing: nil),
+            .register(token: "new-fid", userId: "user-1", replacing: "legacy-token"),
+            .register(token: "new-fid", userId: "user-1", replacing: nil),
+            .register(token: "user-2-fid", userId: "user-2", replacing: nil),
+        ])
+    }
+
+    @Test func controlPlaneDevicesSendsFIDKindReplacementAndUnregisterPayloads() async throws {
+        let recorder = CaptureDevicesProtocol.Recorder()
+        CaptureDevicesProtocol.recorder = recorder
+        defer { CaptureDevicesProtocol.recorder = nil }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [CaptureDevicesProtocol.self]
+        let client = ControlPlaneNotificationDevices(
+            session: URLSession(configuration: config),
+            identityProvider: { userId in "jwt-\(userId)" }
+        )
+
+        try await client.register(token: "fid-1", userId: "user-1", replacing: nil)
+        try await client.register(token: "fid-2", userId: "user-1", replacing: "legacy-token")
+        try await client.unregister(token: "fid-2", userId: "user-1")
+
+        let captured = recorder.captured()
+        #expect(captured.count == 3)
+        #expect(captured[0].method == "POST")
+        #expect(captured[0].authorization == "Bearer jwt-user-1")
+        #expect(captured[0].body == ["token": "fid-1", "kind": "fid"])
+        #expect(captured[1].method == "POST")
+        #expect(captured[1].body == ["token": "fid-2", "kind": "fid", "replaces_token": "legacy-token"])
+        #expect(captured[2].method == "DELETE")
+        #expect(captured[2].body == ["token": "fid-2"])
+    }
+}
+
+private final class CaptureDevicesProtocol: URLProtocol {
+    struct Captured: Sendable {
+        let method: String?
+        let authorization: String?
+        let body: [String: String]?
+    }
+
+    final class Recorder: @unchecked Sendable {
+        private let lock = NSLock()
+        private var items: [Captured] = []
+
+        func append(_ item: Captured) {
+            lock.withLock { items.append(item) }
+        }
+
+        func captured() -> [Captured] {
+            lock.withLock { items }
+        }
+    }
+
+    nonisolated(unsafe) static var recorder: Recorder?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let rawBody: Data? = if let body = request.httpBody {
+            body
+        } else if let stream = request.httpBodyStream {
+            Self.readAll(from: stream)
+        } else {
+            nil
+        }
+        let decoded = rawBody.flatMap { try? JSONDecoder().decode([String: String].self, from: $0) }
+        Self.recorder?.append(Captured(
+            method: request.httpMethod,
+            authorization: request.value(forHTTPHeaderField: "Authorization"),
+            body: decoded
+        ))
+        let response = HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+
+    private static func readAll(from stream: InputStream) -> Data {
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 1024)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            guard count > 0 else { break }
+            data.append(buffer, count: count)
+        }
+        return data
     }
 }
 

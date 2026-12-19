@@ -4,6 +4,16 @@ import UIKit
 import UniformTypeIdentifiers
 import VisionKit
 
+struct PendingFilePreview: Identifiable {
+    enum Content {
+        case images([Attachment], index: Int)
+        case document(name: String, text: String, truncated: Bool, pages: [Components.Schemas.DocumentPage])
+    }
+
+    let id: String
+    let content: Content
+}
+
 extension ChatViewModel {
     // MARK: - Attachments
 
@@ -61,12 +71,13 @@ extension ChatViewModel {
                 guard publication.isCurrent else { return }
                 uploadedAttachments[attachmentId] = uploaded
                 attachment.mimeType = uploaded.mimeType
-                attachment.thumbnailBase64 = uploaded.thumbnail
+                let gif = file.data.starts(with: Constants.Metadata.gifHeader) ? session.attachments.originals[uploaded.id] : nil
+                attachment.thumbnailBase64 = gif?.base64 ?? uploaded.thumbnail
                 attachment.textContent = uploaded.textContent
                 attachment.description = uploaded.description
                 attachment.fileSize = Int64(uploaded.size ?? file.data.count)
                 attachment.processingState = .completed
-                if let thumbnail = uploaded.thumbnail { pendingImageThumbnails[attachmentId] = thumbnail }
+                if let thumbnail = attachment.thumbnailBase64 { pendingImageThumbnails[attachmentId] = thumbnail }
                 updateProcessedAttachment(attachment)
             } catch {
                 // A row the user removed is gone; one whose upload the
@@ -299,6 +310,33 @@ extension ChatViewModel {
         downloadingAttachmentId = nil
         sharedAttachmentFile?.remove()
         sharedAttachmentFile = nil
+    }
+
+    func pendingFilePreview(id: String) -> PendingFilePreview? {
+        guard let selected = pendingAttachments.first(where: { $0.id == id }),
+              selected.processingState == .completed, let uploaded = uploadedAttachments[id] else { return nil }
+        if uploaded.kind.value1 == .image {
+            let images = pendingAttachments.compactMap { row -> Attachment? in
+                guard row.processingState == .completed, let file = uploadedAttachments[row.id],
+                      file.kind.value1 == .image else { return nil }
+                var image = row
+                image.base64 = session?.attachments.originals[file.id]?.base64 ?? file.base64
+                return image
+            }
+            guard let index = images.firstIndex(where: { $0.id == id }) else { return nil }
+            return PendingFilePreview(id: id, content: .images(images, index: index))
+        }
+        let pages = uploaded.pages ?? []
+        let text = uploaded.textContent ?? ""
+        let fullText = text.isEmpty ? pages.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n") : text
+        let shownText = fullText.prefix(Constants.Attachments.previewTextMaxCharacters)
+        let content = PendingFilePreview.Content.document(
+            name: selected.fileName,
+            text: String(shownText),
+            truncated: shownText.endIndex < fullText.endIndex,
+            pages: pages.filter { !$0.image.isEmpty }
+        )
+        return PendingFilePreview(id: id, content: content)
     }
 
     func removePendingAttachment(id: String) {

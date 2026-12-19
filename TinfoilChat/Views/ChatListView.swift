@@ -21,7 +21,6 @@ struct ChatListView: View {
 
     @State private var isAtBottom = true
     @State private var isInputExpanded = false
-    @State private var showPromptLibrary = false
     @State private var showSafeguardsSettings = false
     @State private var isKeyboardVisible = false
     @State private var keyboardHeight: CGFloat = 0
@@ -164,28 +163,24 @@ struct ChatListView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
                 // A chat that is opening, or failed to, is not a new chat.
-                if messages.isEmpty && !isShowingChatLoading && viewModel.chatHydrationError == nil
+                if !authManager.isAuthenticated && messages.isEmpty && !isShowingChatLoading && viewModel.chatHydrationError == nil
                     && !isInputExpanded && !isKeyboardVisible && !isCurrentChatReadOnly {
-                    if !authManager.isAuthenticated {
-                        BalancedTextLayout {
-                            Text("By using this chat, you agree to our [Terms of Service](\(Constants.Legal.termsOfServiceURL.absoluteString)) and [Privacy Policy](\(Constants.Legal.privacyPolicyURL.absoluteString)).")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .tint(accent.highlight)
-                                .multilineTextAlignment(.center)
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal)
-                        .padding(.bottom)
+                    BalancedTextLayout {
+                        Text("By using this chat, you agree to our [Terms of Service](\(Constants.Legal.termsOfServiceURL.absoluteString)) and [Privacy Policy](\(Constants.Legal.privacyPolicyURL.absoluteString)).")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .tint(accent.highlight)
+                            .multilineTextAlignment(.center)
                     }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal)
+                    .padding(.bottom)
 
-                    PromptSuggestionsBar(
-                        viewModel: viewModel,
-                        // None is sent while a message waits for its files.
-                        questions: composerHasDraft || viewModel.heldMessage != nil ? [] : suggestedQuestions,
-                        onOpenLibrary: { showPromptLibrary = true }
-                    )
-                    .transition(.opacity)
+                    // None is sent while a message waits for its files.
+                    if !composerHasDraft && viewModel.heldMessage == nil {
+                        PromptSuggestionsBar(viewModel: viewModel, questions: suggestedQuestions)
+                            .transition(.opacity)
+                    }
                 }
                 if authManager.isAuthenticated, let chatId = viewModel.currentChat?.id {
                     SafeguardFlagBanner(
@@ -194,6 +189,10 @@ struct ChatListView: View {
                         onOpenSettings: { showSafeguardsSettings = true }
                     )
                     .id(chatId)
+                }
+                if viewModel.isReplyReportSentShown {
+                    ReplyReportSentNotice(isDarkMode: isDarkMode, onDismiss: viewModel.dismissReplyReportSent)
+                        .transition(.opacity)
                 }
                 if !isCurrentChatReadOnly {
                     if viewModel.isCompactionRunning {
@@ -228,19 +227,6 @@ struct ChatListView: View {
             }
             .frame(maxWidth: Constants.UI.composerMaxWidth)
             .frame(maxWidth: .infinity)
-        }
-        .sheet(isPresented: $showPromptLibrary) {
-            NavigationStack {
-                PromptLibraryView(
-                    activePresetId: viewModel.currentChat?.promptPresetId,
-                    onSelectPreset: { viewModel.setPromptPreset($0) }
-                )
-                .toolbar {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button("Done") { showPromptLibrary = false }
-                    }
-                }
-            }
         }
         .sheet(isPresented: $showSafeguardsSettings) {
             NavigationStack {
@@ -279,7 +265,6 @@ struct ChatListView: View {
             isInputExpanded = false
             isKeyboardVisible = false
             keyboardHeight = 0
-            showPromptLibrary = false
             viewModel.shouldFocusInput = false
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }

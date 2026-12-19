@@ -50,7 +50,10 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case keysAddBundle = "/v1/keys/add-bundle"
     case keysRemoveBundle = "/v1/keys/remove-bundle"
     case keysMigrateAll = "/v1/keys/migrate-all"
+    case bunkerKeysCurrent = "/v1/bunker/keys/current"
+    case bunkerEnsure = "/v1/bunker/ensure"
     case turn = "/v1/threads/turn"
+    case approve = "/v1/threads/approve"
     case browserResult = "/v1/threads/browser/result"
     case follow = "/v1/threads/follow"
     case cancel = "/v1/threads/cancel"
@@ -67,7 +70,6 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case messageDelete = "/v1/threads/messages/delete"
     case messageUpdate = "/v1/threads/messages/update"
     case messageAnswer = "/v1/threads/messages/answer"
-    case approve = "/v1/threads/approve"
     case share = "/v1/threads/share"
     case shareStatus = "/v1/threads/share/status"
     case shareRevoke = "/v1/threads/share/revoke"
@@ -92,11 +94,11 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case artifactsThread = "/v1/artifacts/thread"
     case connectorsList = "/v1/connectors/list"
     case connectorsAdd = "/v1/connectors/add"
+    case connectorsUpdate = "/v1/connectors/update"
+    case connectorsDelete = "/v1/connectors/delete"
     case connectorsAuthorize = "/v1/connectors/authorize"
     case connectorsComplete = "/v1/connectors/complete"
-    case connectorsUpdate = "/v1/connectors/update"
     case connectorsRefresh = "/v1/connectors/refresh"
-    case connectorsDelete = "/v1/connectors/delete"
     case favicon = "/v1/metadata/favicon"
     case remoteImage = "/v1/metadata/image"
     case linkMetadata = "/v1/metadata/link"
@@ -112,7 +114,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     /// The routes about a chat's run, which go to the instance holding it.
     var aboutRun: Bool {
         switch self {
-        case .browserResult, .follow, .cancel, .notify, .queueSend, .queueRemove, .approve: return true
+        case .approve, .browserResult, .follow, .cancel, .notify, .queueSend, .queueRemove: return true
         default: return false
         }
     }
@@ -122,10 +124,10 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     /// run is left to the run's own reconnecting.
     var onlyReads: Bool {
         switch self {
-        case .session, .changes, .profileGet, .keysCurrent, .list, .search, .get, .shareStatus, .shareOpen,
+        case .session, .changes, .profileGet, .keysCurrent, .bunkerKeysCurrent, .list, .search, .get, .shareStatus, .shareOpen,
              .transcript, .attachmentGet, .attachmentGetPublic, .projectsList, .projectsGet,
-             .projectDocumentDownload, .artifactsList, .artifactGet, .artifactsThread, .favicon, .linkMetadata, .remoteImage,
-             .connectorsList, .importStatus:
+             .projectDocumentDownload, .artifactsList, .artifactGet, .artifactsThread, .connectorsList, .favicon, .linkMetadata, .remoteImage,
+             .importStatus:
             return true
         default:
             return false
@@ -172,6 +174,9 @@ enum HarnessHeader {
     /// Names the organization whose workspace a signed-in caller acts in.
     /// Without it the caller acts in their personal workspace.
     static let workspace = "X-Tinfoil-Workspace"
+    /// Names the app that opens a session and its version, as name/version,
+    /// which the harness counts sessions by.
+    static let app = "X-Tinfoil-App"
 }
 
 /// Every widget the harness declares is named with this prefix.
@@ -195,6 +200,13 @@ enum HarnessErrorCode {
     static let researchLimitReached = "RESEARCH_LIMIT_REACHED"
     static let keyRequired = "KEY_REQUIRED"
     static let keyMismatch = "KEY_MISMATCH"
+    /// The key holds another bundle for the passkey, which is never replaced.
+    static let bundleExists = "BUNDLE_EXISTS"
+    /// A removal did not prove it holds the bundle's passkey.
+    static let bundleProofFailed = "BUNDLE_PROOF_FAILED"
+    /// The key no longer holds the bundle a verifier was attached to, as
+    /// when another device removed it.
+    static let bundleNotFound = "BUNDLE_NOT_FOUND"
     static let unauthenticated = "UNAUTHENTICATED"
     static let badRequest = "BAD_REQUEST"
     static let threadNotFound = "THREAD_NOT_FOUND"

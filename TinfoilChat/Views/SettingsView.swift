@@ -528,13 +528,45 @@ struct SettingsView: View {
                 )) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Automatic PII Blocking")
-                        Text("Block web search queries containing personal information.")
+                        Text("Remove personal information from web search queries. Web search fails if the check can't run.")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
                     .padding(.leading)
                 }
                 .tint(accent.controlTrack)
+                if chatViewModel.offersPromptInjectionCheck {
+                    Toggle(isOn: Binding(
+                        get: { profileManager.promptInjectionCheckEnabled },
+                        set: { profileManager.setPromptInjectionCheckEnabled($0) }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Prompt Injection Protection")
+                            Text("Screen web results for instructions aimed at the assistant. Web search fails if screening can't run.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.leading)
+                    }
+                    .tint(accent.controlTrack)
+                }
+                if chatViewModel.offersWebFetchMaxChars {
+                    NavigationLink(destination: PageTruncationLimitPickerView()) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Page truncation limit")
+                                Text("Maximum text read from each fetched web page.")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            .padding(.leading)
+                            Spacer()
+                            Text(Constants.WebSearch.fetchMaxCharsLabel(for: profileManager.webFetchMaxChars))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
             }
         } header: {
             Text("Preferences")
@@ -862,6 +894,11 @@ struct SettingsView: View {
                 }
                 .listRowBackground(accent.primary)
             }
+            if chatViewModel.hasPremiumAccess, let limit = chatViewModel.rateLimit, limit.hasTokenBudget || !limit.maxWindows.isEmpty {
+                RateLimitUsageView(limit: limit) {
+                    await chatViewModel.account?.credentials.renewChatAccess(creditsRanOut: false)
+                }
+            }
         } header: {
             Text("Subscription")
         }
@@ -931,6 +968,10 @@ struct SettingsView: View {
                 accountSection
                 if authManager.isAuthenticated {
                     subscriptionSection
+                        .task(id: chatViewModel.account.map(ObjectIdentifier.init)) {
+                            guard chatViewModel.workspace == nil, authManager.hasActiveSubscription else { return }
+                            await chatViewModel.account?.credentials.renewChatAccess(creditsRanOut: false)
+                        }
                 }
                 chatSettingsSection
                 if authManager.isAuthenticated {
@@ -1035,6 +1076,40 @@ struct SettingsView: View {
         }
         
         isUpdatingProfile = false
+    }
+}
+
+// Page Truncation Limit Picker View
+struct PageTruncationLimitPickerView: View {
+    @ObservedObject private var profileManager = ProfileManager.shared
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accent) private var accent
+
+    var body: some View {
+        let options = Constants.WebSearch.fetchMaxCharOptions(including: profileManager.webFetchMaxChars)
+        List(options, id: \.self) { limit in
+            Button(action: {
+                profileManager.setWebFetchMaxChars(limit)
+                dismiss()
+            }) {
+                HStack {
+                    Text(Constants.WebSearch.fetchMaxCharsLabel(for: limit))
+                    Spacer()
+                    if profileManager.webFetchMaxChars == limit {
+                        Image(tinfoil: .checkmark)
+                            .foregroundColor(accent.highlight)
+                    }
+                }
+            }
+            .foregroundColor(.primary)
+            .accessibilityAddTraits(profileManager.webFetchMaxChars == limit ? .isSelected : [])
+            .listRowBackground(Color.cardSurface(for: colorScheme))
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.settingsBackground(for: colorScheme))
+        .navigationTitle("Page truncation limit")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

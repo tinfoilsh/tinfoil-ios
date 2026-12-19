@@ -85,18 +85,41 @@ enum MessageRole: String {
 
 // MARK: - Web Search Types
 
+/// Outcome of prompt-injection screening for a search or fetched page.
+enum PromptInjectionCheckStatus: String, Equatable {
+    case passed
+    case blocked
+    case unavailable
+    case disabled
+}
+
+/// Summary of prompt-injection screening for a web search step.
+struct PromptInjectionSummary: Equatable {
+    var status: PromptInjectionCheckStatus
+    var passed: Int = 0
+    var blocked: Int = 0
+}
+
 /// Represents a source from web search results
 struct WebSearchSource: Equatable, Identifiable {
     let id: String
     let title: String
     let url: String
     let snippet: String?
+    var injectionCheck: PromptInjectionCheckStatus?
 
-    init(id: String = UUID().uuidString.lowercased(), title: String, url: String, snippet: String? = nil) {
+    init(
+        id: String = UUID().uuidString.lowercased(),
+        title: String,
+        url: String,
+        snippet: String? = nil,
+        injectionCheck: PromptInjectionCheckStatus? = nil
+    ) {
         self.id = id
         self.title = title
         self.url = url
         self.snippet = snippet
+        self.injectionCheck = injectionCheck
     }
 }
 
@@ -144,6 +167,7 @@ struct URLFetchState: Equatable, Identifiable {
     let url: String
     var status: URLFetchStatus
     var sources: [WebSearchSource]?
+    var injectionCheck: PromptInjectionCheckStatus?
     /// When the read started, in epoch ms, from which its header counts
     /// while it runs.
     var startedAt: Double?
@@ -155,6 +179,7 @@ struct URLFetchState: Equatable, Identifiable {
         url: String,
         status: URLFetchStatus = .fetching,
         sources: [WebSearchSource]? = nil,
+        injectionCheck: PromptInjectionCheckStatus? = nil,
         startedAt: Double? = nil,
         endedAt: Double? = nil
     ) {
@@ -162,6 +187,7 @@ struct URLFetchState: Equatable, Identifiable {
         self.url = url
         self.status = status
         self.sources = sources
+        self.injectionCheck = injectionCheck
         self.startedAt = startedAt
         self.endedAt = endedAt
     }
@@ -174,6 +200,7 @@ struct WebSearchInstance: Equatable, Identifiable {
     var status: WebSearchStatus
     var sources: [WebSearchSource]?
     var reason: String?
+    var promptInjection: PromptInjectionSummary?
     /// When the search started, in epoch ms, from which its header counts
     /// while it runs.
     var startedAt: Double? = nil
@@ -325,7 +352,7 @@ struct GenUIToolCall: Equatable, Identifiable {
     let name: String
     let arguments: String
     /// The answers the chat saved of a widget the user answers in place.
-    var answers: QuestionAnswers = [:]
+    var answers = QuestionAnswers()
 }
 
 /// A user message submitted while the assistant was busy, held until the
@@ -366,6 +393,8 @@ struct Message: Identifiable, Equatable {
     let role: MessageRole
     var content: String
     var modelDisplayName: String? = nil
+    /// The id of the model that wrote the reply, as the chat service names it.
+    var model: String? = nil
     var thoughts: String? = nil
     var isThinking: Bool = false
     var timestamp: Date
@@ -597,11 +626,25 @@ struct RateLimitInfo: Equatable {
     /// The requests left, when the quota counts requests. An hourly plan
     /// budgets tokens and reports no count until its limit is reached.
     var remaining: Int?
-    var resetsAt: String
-    var maxTokens: Int? = nil
-    var tokensUsed: Int? = nil
-    var tokensRemaining: Int? = nil
+    let usageWindow: String?
+    let resetsAt: Date?
+    let inputTokens: Components.Schemas.TokenBudget?
+    let outputTokens: Components.Schemas.TokenBudget?
+    private(set) var maxWindows: [MaxUsageWindow] = []
     var kind: Kind = .freeDaily
+
+    var hasTokenBudget: Bool { inputTokens != nil || outputTokens != nil }
+
+    var usageTitle: String {
+        if !maxWindows.isEmpty { return Constants.RateLimit.maxPlanName }
+        if kind == .freeDaily { return "Daily usage" }
+        return usageWindow.map { "\($0) usage" } ?? "Usage"
+    }
+
+    init?(_ quota: ChatQuota) {
+        self.init(quota.limit)
+        maxWindows = quota.maxWindows
+    }
 
     /// The quota the chat service reports, when it reports one of a kind
     /// this client knows.
@@ -613,12 +656,10 @@ struct RateLimitInfo: Equatable {
         }
         maxRequests = limit.maxRequests ?? 0
         remaining = limit.remaining
-        resetsAt = limit.resetsAt ?? ""
-        if let input = limit.inputTokens {
-            maxTokens = input.max
-            tokensUsed = input.used
-            tokensRemaining = input.remaining
-        }
+        usageWindow = Constants.RateLimit.usageWindow(limit.windowHours)
+        resetsAt = limit.resetsAt.flatMap(ChatAccessCache.date(of:))
+        inputTokens = limit.inputTokens
+        outputTokens = limit.outputTokens
     }
 
     /// Whether the quota is used up: it counts requests and none are left.

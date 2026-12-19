@@ -122,6 +122,39 @@ struct ChatViewMappingTests {
         #expect(shown.segments == [.webSearch(searchId: "s"), .urlFetch(fetchId: "f"), .urlFetch(fetchId: "f-1"), .text("Found it.")])
     }
 
+    @Test func searchesAndPageReadsMapPromptInjectionStatus() throws {
+        let wire = try Self.reply([
+            ["id": "s", "type": "tool_call", "toolCallId": "s", "name": "web_search", "arguments": #"{"query":"cats"}"#, "complete": true,
+             "display": [
+                "query": "cats", "status": "completed",
+                "promptInjection": ["status": "passed", "passed": 1],
+                "sources": [["url": "https://cats.test", "title": "Cats", "injectionCheck": "passed"]],
+             ]],
+            ["id": "f", "type": "tool_call", "toolCallId": "f", "name": "web_fetch", "arguments": #"{"urls":["https://a.test","https://u.test","https://b.test"]}"#, "complete": true,
+             "display": [
+                "status": "completed",
+                "promptInjection": ["status": "passed", "passed": 1, "blocked": 1],
+                "sources": [
+                    ["url": "https://a.test", "title": "A", "injectionCheck": "passed"],
+                    ["url": "https://u.test", "title": "U", "injectionCheck": "unchecked"],
+                ],
+                "failed": [["url": "https://b.test", "injectionCheck": "blocked"]],
+             ]],
+            ["id": "f2", "type": "tool_call", "toolCallId": "f2", "name": "web_fetch", "arguments": #"{"urls":["https://c.test"]}"#, "complete": true,
+             "display": [
+                "status": "failed",
+                "promptInjection": ["status": "unavailable"],
+                "sources": [],
+             ]],
+        ])
+        let shown = ChatViewMapping.message(wire)
+        let search = try #require(shown.webSearches?.first)
+        #expect(search.promptInjection == PromptInjectionSummary(status: .passed, passed: 1))
+        #expect(search.sources?.first?.injectionCheck == .passed)
+        #expect(shown.urlFetches.map(\.status) == [.completed, .completed, .blocked, .failed])
+        #expect(shown.urlFetches.map(\.injectionCheck) == [.passed, nil, .blocked, .unavailable])
+    }
+
     @Test func aResearchListsEachSourceItFoundReadOrCitedOnceAndAReplyThoseOfItsLastSearch() throws {
         func search(_ id: String, _ urls: [String]) -> [String: Any] {
             ["id": id, "type": "tool_call", "toolCallId": id, "name": "web_search", "arguments": "{}", "complete": true, "startedAt": 1000, "endedAt": 2000,
@@ -234,9 +267,18 @@ struct ChatViewMappingTests {
 
     @Test func aQuestionsWidgetCarriesTheAnswersTheChatSaved() throws {
         let wire = try Self.reply([
-            ["id": "q", "type": "tool_call", "toolCallId": "q", "name": QuestionSet.widgetName, "arguments": "{}", "complete": true, "answers": ["q1": ["b"], "q2": ["x", "y"]]],
+            ["id": "q", "type": "tool_call", "toolCallId": "q", "name": QuestionSet.widgetName, "arguments": "{}", "complete": true, "answers": ["q1": ["b"], "q2": ["x", "y"]], "written": ["q2": "and 5"]],
         ])
-        #expect(ChatViewMapping.message(wire).toolCalls.first?.answers == ["q1": ["b"], "q2": ["x", "y"]])
+        #expect(ChatViewMapping.message(wire).toolCalls.first?.answers == QuestionAnswers(picked: ["q1": ["b"], "q2": ["x", "y"]], written: ["q2": "and 5"]))
+    }
+
+    @Test func aReplyKeepsTheIdOfTheModelThatWroteIt() throws {
+        let reply = ChatViewMapping.message(try Self.message([
+            "id": "m", "role": "assistant", "createdAt": "2026-01-01T00:00:00Z", "content": "Hi.",
+            "model": "gpt-oss-120b", "modelDisplayName": "GPT-OSS 120B",
+        ]))
+        #expect(reply.model == "gpt-oss-120b")
+        #expect(reply.modelDisplayName == "GPT-OSS 120B")
     }
 
     @Test func aUserMessageKeepsItsTextAndAttachments() throws {
@@ -270,13 +312,15 @@ struct ChatViewMappingTests {
             "answers": [["toolCallId": "q", "title": "Quiz", "questions": [
                 ["id": "q1", "prompt": "Capital of France?", "answered": true, "selected": [["id": "b", "label": "Paris"]]],
                 ["id": "q2", "prompt": "Pick the primes", "answered": false, "selected": []],
+                ["id": "q3", "prompt": "Anything else?", "answered": true, "selected": [], "written": "No"],
             ]]],
         ])
         let shown = ChatViewMapping.message(wire)
         #expect(shown.content.isEmpty)
         #expect(shown.answers.map(\.toolCallId) == ["q"])
-        #expect(shown.answers.first?.questions.map(\.answered) == [true, false])
+        #expect(shown.answers.first?.questions.map(\.answered) == [true, false, true])
         #expect(shown.answers.first?.questions.first?.selected.map(\.label) == ["Paris"])
+        #expect(shown.answers.first?.questions.map(\.written) == [nil, nil, "No"])
     }
 
     @Test func aUserMessageKeepsTheTextItQuotes() throws {

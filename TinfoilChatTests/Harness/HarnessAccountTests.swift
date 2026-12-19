@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 @testable import TinfoilChat
 
 /// A control plane that issues one free key.
@@ -90,6 +91,45 @@ private func makeAccount(
 @Suite("Harness account")
 @MainActor
 struct HarnessAccountTests {
+    @Test func restoringCloudSyncOnlyShowsLocalChatsWhenChosenAndEnabled() {
+        let (account, _) = makeAccount(userId: "user-1", answers: [], cloudSync: false)
+        defer { account.dispose() }
+        let session = ChatSession(account: account, device: DeviceThreadStore(directory: nil), cache: ChatListCache(directory: nil), receipts: nil)
+        let model = ChatViewModel(session: session)
+        let settings = SettingsManager.shared
+        let previous = settings.workspace
+        let workspace = Constants.Workspaces.organizationIdPrefix + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        let defaults = UserDefaults.standard
+        let sync = ChatWorkspaceStore.scoped(Constants.StorageKeys.Settings.cloudSyncEnabled, workspace: workspace)
+        let local = ChatWorkspaceStore.scoped(Constants.StorageKeys.Settings.localOnlyModeEnabled, workspace: workspace)
+        let tab = ChatWorkspaceStore.scoped(Constants.StorageKeys.Settings.cloudSyncActiveTab, workspace: workspace)
+        defer {
+            settings.bindWorkspace(previous)
+            for key in [sync, local, tab] { defaults.removeObject(forKey: key) }
+        }
+
+        defaults.set(false, forKey: sync)
+        settings.bindWorkspace(workspace)
+        model.restoreStorageTab()
+        #expect(model.activeStorageTab == .local)
+
+        settings.bindWorkspace(previous)
+        defaults.set(true, forKey: sync)
+        settings.bindWorkspace(workspace)
+        model.restoreStorageTab()
+        #expect(model.activeStorageTab == .cloud)
+        #expect(defaults.object(forKey: tab) == nil)
+
+        settings.isLocalOnlyModeEnabled = true
+        defaults.set(ChatStorageTab.local.rawValue, forKey: tab)
+        model.restoreStorageTab()
+        #expect(model.activeStorageTab == .local)
+
+        settings.isLocalOnlyModeEnabled = false
+        model.restoreStorageTab()
+        #expect(model.activeStorageTab == .cloud)
+    }
+
     @Test func remoteImagesUseTheHarnessBodyAndNeedNoContentKey() async throws {
         let bytes = Data([1, 2, 3])
         let (account, transport) = makeAccount(userId: "user-1", answers: [Answers.json([
@@ -103,9 +143,27 @@ struct HarnessAccountTests {
         let request = try #require(requests.first)
         #expect(request.route == .remoteImage)
         #expect(request.json["url"] as? String == imageURL)
+        #expect(request.json["animated"] as? Bool == true)
         #expect(request.json["key"] == nil)
         #expect(!request.headers.values.contains { $0.contains(imageURL) })
         account.dispose()
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aRemoteGIFPlaysDistinctFrames() async throws {
+        let gif = "R0lGODlhAgACAPAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAFAAAACwAAAAAAgACAAACAoRRACH5BAAUAAAALAAAAAACAAIAgP///wAAAAIChFEAOw=="
+        let (account, _) = makeAccount(userId: nil, answers: [Answers.json([
+            "image_bytes": gif, "image_content_type": "image/gif",
+        ])], cloudSync: false)
+        defer { account.dispose() }
+        let data = try await HarnessMetadata.image(account, url: "https://images.example/animation")
+        let frames = GIFPlayback.frames(in: data)
+        var iterator = frames.makeAsyncIterator()
+        let first = try #require(await iterator.next())
+        let second = try #require(await iterator.next())
+        let firstPixels = try #require(UIImage(cgImage: first).pngData())
+        let secondPixels = try #require(UIImage(cgImage: second).pngData())
+        #expect(firstPixels != secondPixels)
     }
 
     @Test func projectsListInTheHarnesssOrderEachLastActiveWhenItSays() async throws {
@@ -525,9 +583,22 @@ struct HarnessAccountTests {
         #expect(account.rateLimit.flatMap(RateLimitInfo.init) == nil)
 
         let hourly = HarnessRateLimit(kind: .named(.hourly), inputTokens: .init(max: 2_000_000, used: 500_000, remaining: 1_500_000))
-        account.reportMintedRateLimit(hourly)
+        account.reportMintedRateLimit(ChatQuota(hourly))
         account.reportRateLimit(monthly)
         #expect(account.rateLimit == hourly)
+    }
+
+    @Test func onlyTheControlPlaneCanReplaceSharedMaxUsage() throws {
+        let (account, _) = makeAccount(userId: "user-1", answers: [])
+        let hourly = HarnessRateLimit(kind: .named(.hourly))
+        let windows = MaxUsageWindow.ID.allCases.map { MaxUsageWindow(id: $0, usedPercent: 50, resetsAt: .distantFuture, resetsInFull: true) }
+        account.reportMintedRateLimit(ChatQuota(hourly, maxWindows: windows))
+        account.reportRateLimit(HarnessRateLimit(kind: .named(.hourly), inputTokens: .init(max: 100, used: 30, remaining: 70)))
+        account.reportUsage(.init(promptTokens: 5, completionTokens: 3, totalTokens: 8))
+        #expect(account.quota?.maxWindows == windows)
+        #expect(account.rateLimit == hourly)
+        account.reportMintedRateLimit(ChatQuota(hourly))
+        #expect(account.quota?.maxWindows == [])
     }
 
     @Test func aThemeOrFontThisClientDoesNotKnowLeavesTheOtherSettingsShown() async throws {

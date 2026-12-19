@@ -12,11 +12,18 @@ import TinfoilIcons
 struct URLFetchRow: View {
     let fetch: URLFetchState
     let isDarkMode: Bool
+    var hidePassedStatus: Bool = false
 
     private var displayHost: String {
         guard let urlObj = URL(string: fetch.url),
               let host = urlObj.host else { return fetch.url }
         return host.replacingOccurrences(of: "www.", with: "")
+    }
+
+    private var injectionStatus: PromptInjectionNoticeStatus? {
+        let status = fetchInjectionStatus(for: fetch)
+        if hidePassedStatus && status == .passed { return nil }
+        return status
     }
 
     var body: some View {
@@ -31,9 +38,15 @@ struct URLFetchRow: View {
                         .foregroundColor(isDarkMode ? .white : .black.opacity(0.85))
                         .lineLimit(1)
 
-                    Text(statusLabel)
-                        .font(.system(size: 12))
-                        .foregroundColor(statusColor)
+                    if let injectionStatus {
+                        PromptInjectionNoticeView(status: injectionStatus, isDarkMode: isDarkMode)
+                    } else {
+                        Text(statusLabel)
+                            .font(.caption)
+                            .foregroundColor(statusColor)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
 
                 Spacer()

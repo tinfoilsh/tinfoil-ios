@@ -40,7 +40,6 @@ struct PromptSuggestionsBar: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @ScaledMetric(relativeTo: .footnote) private var symbolWidth = Constants.SuggestedQuestions.symbolWidth
     let questions: [SuggestedQuestion]
-    var onOpenLibrary: () -> Void
 
     var body: some View {
         // A short window, as an iPhone's in landscape, keeps the questions
@@ -49,7 +48,6 @@ struct PromptSuggestionsBar: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     questionButtons
-                    promptsButton
                 }
                 .padding(.horizontal, 12)
             }
@@ -59,7 +57,6 @@ struct PromptSuggestionsBar: View {
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 questionButtons
-                promptsButton
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
@@ -81,18 +78,6 @@ struct PromptSuggestionsBar: View {
             .disabled(!viewModel.canSendInCurrentContext)
             .accessibilityHint(Constants.SuggestedQuestions.askHint)
         }
-    }
-
-    private var promptsButton: some View {
-        Button {
-            onOpenLibrary()
-        } label: {
-            pill(
-                icon: Constants.SuggestedQuestions.promptsIcon,
-                title: Constants.PromptLibrary.title
-            )
-        }
-        .buttonStyle(.plain)
     }
 
     private func pill(icon: TinfoilIcon, title: String) -> some View {

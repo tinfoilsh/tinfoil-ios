@@ -548,7 +548,7 @@ struct MessageInputView: View {
         } else if let rl = viewModel.rateLimit, rl.kind == .hourly, rl.exhausted {
             VStack(spacing: 2) {
                 HStack {
-                    Text("\(Constants.RateLimit.usageWindow) limit reached")
+                    Text("\(rl.usageWindow ?? "Usage") limit reached")
                     if viewModel.offersCredits {
                         Button(Constants.RateLimit.Credits.useLabel) { isConfirmingCredits = true }
                             .buttonStyle(.plain)
@@ -777,6 +777,7 @@ struct MessageInputView: View {
                     AttachmentPreviewBar(
                         attachments: viewModel.pendingAttachments,
                         thumbnails: viewModel.pendingImageThumbnails,
+                        preview: viewModel.pendingFilePreview,
                         onRemove: { id in viewModel.removePendingAttachment(id: id) }
                     )
                     .padding(.horizontal, 12)
@@ -816,6 +817,7 @@ struct MessageInputView: View {
                     AttachmentPreviewBar(
                         attachments: viewModel.pendingAttachments,
                         thumbnails: viewModel.pendingImageThumbnails,
+                        preview: viewModel.pendingFilePreview,
                         onRemove: { id in viewModel.removePendingAttachment(id: id) }
                     )
                     .padding(.horizontal, 12)
@@ -1816,7 +1818,8 @@ struct AddToSheetView: View {
                     )
                 } label: {
                     HStack {
-                        Label("Prompt", tinfoil: promptDisplay.icon)
+                        Label(Constants.PromptLibrary.title, tinfoil: promptDisplay.icon)
+                            .layoutPriority(1)
                         Spacer()
                         Text(promptDisplay.name)
                             .foregroundColor(.secondary)
@@ -2456,17 +2459,7 @@ final class PastingTextView: UITextView {
             return
         }
 
-        if acceptsImagePaste, pasteboard.hasImages,
-           let onPasteImage, let images = pasteboard.images, !images.isEmpty {
-            for (index, image) in images.enumerated() {
-                guard let data = image.jpegData(
-                    compressionQuality: CGFloat(Constants.Attachments.imageCompressionQuality)
-                ) else { continue }
-                let fileName = images.count > 1 ? "Pasted Image \(index + 1).jpg" : "Pasted Image.jpg"
-                onPasteImage(data, fileName)
-            }
-            return
-        }
+        if pasteImages(from: pasteboard) { return }
 
         if let onPasteFile {
             let fileURLs = pasteboardFileURLs
@@ -2479,6 +2472,27 @@ final class PastingTextView: UITextView {
         }
 
         super.paste(sender)
+    }
+
+    func pasteImages(from pasteboard: UIPasteboard) -> Bool {
+        guard acceptsImagePaste, pasteboard.hasImages, let onPasteImage,
+              let images = pasteboard.images, !images.isEmpty else { return false }
+        // UIKit's images collection skips non-image items and loses GIF animation.
+        let items = pasteboard.itemProviders.enumerated().filter {
+            $0.element.hasItemConformingToTypeIdentifier(UTType.image.identifier)
+        }
+        for (index, image) in images.enumerated() {
+            let name = images.count > 1 ? "Pasted Image \(index + 1)" : "Pasted Image"
+            if items.count == images.count,
+               items[index].element.hasItemConformingToTypeIdentifier(UTType.gif.identifier),
+               let data = pasteboard.data(forPasteboardType: UTType.gif.identifier, inItemSet: IndexSet(integer: items[index].offset))?.first,
+               data.starts(with: Constants.Metadata.gifHeader) {
+                onPasteImage(data, name + Constants.Metadata.gifExtension)
+            } else if let data = image.jpegData(compressionQuality: CGFloat(Constants.Attachments.imageCompressionQuality)) {
+                onPasteImage(data, "\(name).jpg")
+            }
+        }
+        return true
     }
 
     /// Copies a pasted file into the app's managed staging directory so the attachment

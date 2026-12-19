@@ -57,9 +57,10 @@ struct HarnessClientTests {
         _ transport: ScriptedTransport,
         _ credentials: ScriptedCredentials,
         workspace: String? = nil,
+        app: String? = nil,
         languages: [String] = ["fr-CA", "en"]
     ) -> HarnessClient {
-        HarnessClient(credentials: credentials, transport: transport, workspace: workspace, languages: { languages })
+        HarnessClient(credentials: credentials, transport: transport, workspace: workspace, app: app, languages: { languages })
     }
 
     private static func failure(_ body: () async throws -> Void) async -> HarnessError? {
@@ -87,6 +88,22 @@ struct HarnessClientTests {
         #expect(request.headers[HarnessHeader.workspace] == nil)
         #expect(String(decoding: request.body, as: UTF8.self) == #"{"threadId":"t"}"#)
         #expect(await credentials.calls == [.identity(refresh: false), .chatAccess(identity: "clerk-jwt", refresh: false)])
+    }
+
+    @Test func theAppAndItsVersionAreNamedAsASessionOpensAndWithNoOtherRequest() async throws {
+        let transport = ScriptedTransport(Array(repeating: Self.json(200, #"{"ok":true}"#), count: 3))
+        let credentials = ScriptedCredentials(
+            identities: Array(repeating: "clerk-jwt", count: 3),
+            access: Array(repeating: .success("inference-key"), count: 3)
+        )
+        let client = Self.client(transport, credentials, app: "ios/2.14.7")
+        let _: Ok = try await client.post(.session, Input(threadId: "t"))
+        let _: Ok = try await client.post(.profileGet, Input(threadId: "t"))
+        // A client that names no app sends no such header.
+        let _: Ok = try await Self.client(transport, credentials).post(.session, Input(threadId: "t"))
+        let requests = await transport.requests
+        #expect(requests.map(\.route) == [.session, .profileGet, .session])
+        #expect(requests.map { $0.headers[HarnessHeader.app] } == ["ios/2.14.7", nil, nil])
     }
 
     @Test func aWorkspaceRequestNamesItsOrganizationAndCarriesItsChatAccess() async throws {

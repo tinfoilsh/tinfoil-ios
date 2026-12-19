@@ -32,6 +32,27 @@ enum AssistantMessageActionPolicy {
             && (!isRateLimitError || isHourlyLimitError)
     }
 
+    enum MenuAction: Equatable {
+        case share
+        case fork
+        case report
+        case delete
+    }
+
+    /// What a reply's More actions menu offers, in order. In a chat a
+    /// safeguard flagged, the reply can only be reported.
+    static func menuActions(
+        canShare: Bool,
+        canFork: Bool,
+        canReport: Bool,
+        canDelete: Bool,
+        isSafeguardFlagged: Bool
+    ) -> [MenuAction] {
+        if isSafeguardFlagged { return canReport ? [.report] : [] }
+        let offered: [(MenuAction, Bool)] = [(.share, canShare), (.fork, canFork), (.report, canReport), (.delete, canDelete)]
+        return offered.filter(\.1).map(\.0)
+    }
+
     enum StreamErrorRetry: Equatable {
         case continueResponse
         case regenerate
@@ -88,6 +109,7 @@ struct MessageRowContext: Equatable {
     var isSafeguardFlagged = false
     var canDelete = false
     var canFork = false
+    var canReport = false
     var canQuote = false
     var canUseReadAloud = false
     var chatId: String?
@@ -114,6 +136,7 @@ struct MessageRowContext: Equatable {
         isSafeguardFlagged = viewModel.isCurrentChatSafeguardFlagged
         canDelete = viewModel.canDeleteMessage(id: message.id)
         canFork = viewModel.canForkMessage(at: messageIndex)
+        canReport = viewModel.canReportReply(message)
         canQuote = viewModel.canQuote
         canUseReadAloud = viewModel.canUseReadAloud
         chatId = viewModel.currentChat?.id
@@ -158,6 +181,8 @@ struct MessageView: View, Equatable {
     @State private var showShareSheet = false
     @State private var showDeleteConfirmation = false
     @State private var messagePendingDeletion: (chatId: String, messageId: String)?
+    @State private var reportForm: ReplyReportForm?
+    @State private var reportWasSent = false
 
     static func == (lhs: MessageView, rhs: MessageView) -> Bool {
         lhs.message == rhs.message
@@ -171,7 +196,7 @@ struct MessageView: View, Equatable {
     }
 
     private var isAnyMessageSheetPresented: Bool {
-        showLongMessageSheet || showRawContentModal || showSourcesSheet || showShareSheet
+        showLongMessageSheet || showRawContentModal || showSourcesSheet || showShareSheet || reportForm != nil
     }
 
     private var inlineAssistantTextSelectionEnabled: Bool {
@@ -218,8 +243,18 @@ struct MessageView: View, Equatable {
         context.canDelete
     }
 
+    private var assistantMenuActions: [AssistantMessageActionPolicy.MenuAction] {
+        AssistantMessageActionPolicy.menuActions(
+            canShare: canShareAssistantMessage,
+            canFork: context.canFork,
+            canReport: context.canReport,
+            canDelete: canDeleteMessage,
+            isSafeguardFlagged: context.isSafeguardFlagged
+        )
+    }
+
     private var showsAssistantMoreMenu: Bool {
-        canShareAssistantMessage || context.canFork || canDeleteMessage
+        !assistantMenuActions.isEmpty
     }
 
     private var canRegenerateAssistantResponse: Bool {
@@ -307,27 +342,37 @@ struct MessageView: View, Equatable {
     /// inline row stays short enough for narrow screens.
     private var assistantMoreMenu: some View {
         Menu {
-            if canShareAssistantMessage {
-                Button {
-                    showShareSheet = true
-                } label: {
-                    Label(
-                        Constants.MessageActions.shareLabel,
-                        tinfoil: Constants.MessageActions.shareIcon
-                    )
+            ForEach(assistantMenuActions, id: \.self) { action in
+                switch action {
+                case .share:
+                    Button {
+                        showShareSheet = true
+                    } label: {
+                        Label(
+                            Constants.MessageActions.shareLabel,
+                            tinfoil: Constants.MessageActions.shareIcon
+                        )
+                    }
+                case .fork:
+                    Button(action: forkFromHere) {
+                        Label(
+                            Constants.ChatFork.actionLabel,
+                            tinfoil: Constants.ChatFork.actionIcon
+                        )
+                    }
+                case .report:
+                    Button {
+                        reportForm = viewModel.replyReportForm(for: message)
+                    } label: {
+                        Label(
+                            Constants.ReplyReports.actionLabel,
+                            tinfoil: Constants.ReplyReports.actionIcon
+                        )
+                    }
+                case .delete:
+                    deleteMessageButton
                 }
             }
-
-            if context.canFork {
-                Button(action: forkFromHere) {
-                    Label(
-                        Constants.ChatFork.actionLabel,
-                        tinfoil: Constants.ChatFork.actionIcon
-                    )
-                }
-            }
-
-            deleteMessageButton
         } label: {
             Image(tinfoil: Constants.MessageActions.moreIcon)
                 .font(.system(size: Constants.MessageActions.iconSize))
@@ -602,6 +647,7 @@ struct MessageView: View, Equatable {
             answering: context.answers[toolCall.id].map { state in
                 GenUIAnswering(
                     state: state,
+                    writing: state.canWrite ? viewModel.answerWriting(of: toolCall, isRenderingStream: isRenderingStream) : nil,
                     answer: { questionId, optionIds in
                         viewModel.answerQuestion(toolCallId: toolCall.id, questionId: questionId, optionIds: optionIds)
                     },
@@ -985,6 +1031,11 @@ struct MessageView: View, Equatable {
 
                                 Spacer()
                             }
+                        } else if showsAssistantMoreMenu {
+                            HStack(spacing: 16) {
+                                assistantMoreMenu
+                                Spacer()
+                            }
                         }
 
                         // Sources button - only show if we have web search sources
@@ -1122,6 +1173,18 @@ struct MessageView: View, Equatable {
                 .presentationDetents([.medium, .large])
                 .pageSheetSizing(in: horizontalSizeClass)
             }
+        }
+        .sheet(item: $reportForm, onDismiss: {
+            if reportWasSent {
+                reportWasSent = false
+                viewModel.confirmReplyReportSent()
+            }
+        }) { form in
+            ReportReplySheet(form: form) {
+                reportWasSent = true
+            }
+            .presentationDetents([.medium, .large])
+            .pageSheetSizing(in: horizontalSizeClass)
         }
         .onChange(of: isAnyMessageSheetPresented) { _, value in
             viewModel.showMessageSheet = value

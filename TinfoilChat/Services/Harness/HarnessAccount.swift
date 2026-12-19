@@ -15,6 +15,9 @@ typealias ProfileFields = [String: Any]
 @MainActor
 final class HarnessAccount: ObservableObject {
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TinfoilChat", category: "Harness")
+    /// The session feature under which the profile keeps the prompt cache
+    /// secret; a harness without it refuses a change to it.
+    private static let promptCacheSecretFeature = "promptCacheSecret"
 
     /// Who this device keeps the account's data for: the signed-in user, or
     /// in an organization's workspace, the user in that workspace.
@@ -43,7 +46,8 @@ final class HarnessAccount: ObservableObject {
     @Published private(set) var cloud: Bool
     @Published private(set) var error: String?
     /// The account's quota as the session and its runs last reported it.
-    @Published private(set) var rateLimit: HarnessRateLimit?
+    @Published private(set) var quota: ChatQuota?
+    var rateLimit: HarnessRateLimit? { quota?.limit }
     /// Paying for chat with API credits past the hourly limit, as the
     /// account's chat access last said of it; nil while it says nothing,
     /// as under the limit or where the control plane offers no credits.
@@ -62,6 +66,9 @@ final class HarnessAccount: ObservableObject {
     private var keyGeneration = 0
     private var profileVersion = 0
     private var profileWrites: Task<Void, Never>?
+    /// The save of this device's prompt cache secret to the stored profile
+    /// under way, or the last one.
+    private(set) var promptCacheSecretSave: Task<Void, Never>?
     private var profileSource: ProfileSource?
     /// A digest of the content key the account was opened with, or its
     /// settings last loaded or were asked for with, empty for no key; nil
@@ -254,6 +261,9 @@ final class HarnessAccount: ObservableObject {
 
     // MARK: - Quota
 
+    // Session and run reports only see this app's activity. Max includes
+    // coding agents, so only reportMintedRateLimit can replace its windows.
+
     /// Shows the quota a session, a run, a refusal or the account's chat
     /// access reported. The harness reports none for a subscriber, whose
     /// quota came with its chat access. A quota of a kind this client does
@@ -261,29 +271,31 @@ final class HarnessAccount: ObservableObject {
     /// reported, which the account's runs still spend.
     func reportRateLimit(_ limit: HarnessRateLimit?) {
         guard !disposed, let limit, limit.kind != nil, limit != rateLimit else { return }
+        if let quota, !quota.maxWindows.isEmpty { return }
         if !limit.isShown, rateLimit?.kind?.value1 == .hourly { return }
-        rateLimit = limit
+        quota = ChatQuota(limit)
     }
 
     /// A successful mint may clear the previous quota; a keyless harness
     /// report carries no such authority.
-    func reportMintedRateLimit(_ limit: HarnessRateLimit) {
+    func reportMintedRateLimit(_ minted: ChatQuota) {
         guard !disposed else { return }
-        rateLimit = limit
+        quota = minted
     }
 
     /// A run's spend comes off the hourly budget the account's chat access
     /// reported, until the access is minted again with the control plane's
     /// count.
     func reportUsage(_ usage: Components.Schemas.RunMetadata.UsagePayload?) {
-        guard !disposed, var limit = rateLimit, limit.kind?.value1 == .hourly, let usage else { return }
+        guard !disposed, let quota, quota.maxWindows.isEmpty, quota.limit.kind?.value1 == .hourly, let usage else { return }
+        var limit = quota.limit
         func spend(_ budget: Components.Schemas.TokenBudget?, _ tokens: Int) -> Components.Schemas.TokenBudget? {
             guard let budget, tokens > 0 else { return budget }
             return Components.Schemas.TokenBudget(max: budget.max, used: budget.used + tokens, remaining: max(0, budget.remaining - tokens))
         }
         limit.inputTokens = spend(limit.inputTokens, usage.promptTokens)
         limit.outputTokens = spend(limit.outputTokens, usage.completionTokens)
-        rateLimit = limit
+        self.quota = ChatQuota(limit)
     }
 
     // MARK: - API credits
@@ -423,6 +435,7 @@ final class HarnessAccount: ObservableObject {
             error = nil
             showProfile(fields)
             settings.saveCloudProfileCache(fields, userId: userId)
+            sharePromptCacheSecret()
             return true
         } catch {
             guard !disposed, version == profileVersion else { return false }
@@ -589,6 +602,58 @@ final class HarnessAccount: ObservableObject {
             throw HarnessError.invalidResponse
         }
         return object
+    }
+
+    // MARK: - Prompt cache
+
+    /// The secret a turn scopes its prompt cache with, read as the turn is
+    /// sent: the one the account's devices share, or this device's own while
+    /// the stored profile holds none or is not the profile read.
+    var promptCacheSecret: String? {
+        sharedPromptCacheSecret ?? PromptCacheSecret.secret(userId: userId)
+    }
+
+    /// The profile is the one the harness stores for the account, as read
+    /// from it with a key it has not refused since; not the settings this
+    /// device holds, nor those it kept of an earlier read.
+    private var readsStoredProfile: Bool {
+        cloud && keyReady && profileReady && profileSource == .cloud
+    }
+
+    /// The secret the account's devices share, which only the stored profile
+    /// names. A value that has not the form of a secret names none.
+    private var sharedPromptCacheSecret: String? {
+        guard readsStoredProfile, let secret = profile[PromptCacheSecret.profileField] as? String, PromptCacheSecret.isSecret(secret) else { return nil }
+        return secret
+    }
+
+    /// The stored profile holds no secret for the account's devices to
+    /// share, and the harness that answered it keeps one.
+    private var lacksSharedPromptCacheSecret: Bool {
+        !disposed && readsStoredProfile && sharedPromptCacheSecret == nil
+            && session?.features.additionalProperties[Self.promptCacheSecretFeature] == true
+    }
+
+    /// Saves this device's own secret to a stored profile read without one,
+    /// so the account's other devices send it too. Turns sent meanwhile
+    /// carry the same secret. A save that fails shows the user nothing, and
+    /// is made again when the profile is next read without a secret.
+    private func sharePromptCacheSecret() {
+        guard lacksSharedPromptCacheSecret else { return }
+        promptCacheSecretSave = Task { [weak self] in
+            // The account may have left the stored profile since it was
+            // read, and the settings this device holds never take the secret.
+            guard let self, lacksSharedPromptCacheSecret, let secret = PromptCacheSecret.secret(userId: userId) else { return }
+            do {
+                try await updateProfile([PromptCacheSecret.profileField: secret])
+            } catch {
+                guard !disposed, !(error is CancellationError) else { return }
+                // Only the refusal's code is logged, as an error may quote
+                // the value it refused.
+                let code = (error as? HarnessError)?.code ?? String(describing: type(of: error))
+                Self.logger.error("Failed to share the prompt cache secret: \(code, privacy: .public)")
+            }
+        }
     }
 
     // MARK: - Changes

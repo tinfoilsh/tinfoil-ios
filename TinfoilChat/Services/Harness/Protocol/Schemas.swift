@@ -111,23 +111,100 @@ extension Components {
                 case url
             }
         }
+        /// - Remark: Generated from `#/components/schemas/RemoteImageRequest`.
+        internal struct RemoteImageRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RemoteImageRequest/url`.
+            internal var url: Swift.String
+            /// Accept GIF animation. Omit for a PNG of the first frame.
+            ///
+            /// - Remark: Generated from `#/components/schemas/RemoteImageRequest/animated`.
+            internal var animated: Swift.Bool?
+            /// Creates a new `RemoteImageRequest`.
+            ///
+            /// - Parameters:
+            ///   - url:
+            ///   - animated: Accept GIF animation. Omit for a PNG of the first frame.
+            internal init(
+                url: Swift.String,
+                animated: Swift.Bool? = nil
+            ) {
+                self.url = url
+                self.animated = animated
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case url
+                case animated
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/RemoteImage`.
         internal struct RemoteImage: Codable, Hashable, Sendable {
-            /// Base64-encoded PNG, no more than 8 MiB before base64 encoding.
+            /// Base64-encoded image, no more than 8 MiB before base64 encoding.
             ///
             /// - Remark: Generated from `#/components/schemas/RemoteImage/image_bytes`.
             internal var imageBytes: Swift.String
+            /// Clients display only recognized image types and discard other responses.
+            ///
             /// - Remark: Generated from `#/components/schemas/RemoteImage/image_content_type`.
-            internal enum ImageContentTypePayload: String, Codable, Hashable, Sendable, CaseIterable {
-                case imagePng = "image/png"
+            internal struct ImageContentTypePayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/RemoteImage/image_content_type/value1`.
+                internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case imagePng = "image/png"
+                    case imageGif = "image/gif"
+                }
+                /// - Remark: Generated from `#/components/schemas/RemoteImage/image_content_type/value1`.
+                internal var value1: Components.Schemas.RemoteImage.ImageContentTypePayload.Value1Payload?
+                /// - Remark: Generated from `#/components/schemas/RemoteImage/image_content_type/value2`.
+                internal var value2: Swift.String?
+                /// Creates a new `ImageContentTypePayload`.
+                ///
+                /// - Parameters:
+                ///   - value1:
+                ///   - value2:
+                internal init(
+                    value1: Components.Schemas.RemoteImage.ImageContentTypePayload.Value1Payload? = nil,
+                    value2: Swift.String? = nil
+                ) {
+                    self.value1 = value1
+                    self.value2 = value2
+                }
+                internal init(from decoder: any Swift.Decoder) throws {
+                    var errors: [any Swift.Error] = []
+                    do {
+                        self.value1 = try decoder.decodeFromSingleValueContainer()
+                    } catch {
+                        errors.append(error)
+                    }
+                    do {
+                        self.value2 = try decoder.decodeFromSingleValueContainer()
+                    } catch {
+                        errors.append(error)
+                    }
+                    try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                        [
+                            self.value1,
+                            self.value2
+                        ],
+                        type: Self.self,
+                        codingPath: decoder.codingPath,
+                        errors: errors
+                    )
+                }
+                internal func encode(to encoder: any Swift.Encoder) throws {
+                    try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                        self.value1,
+                        self.value2
+                    ])
+                }
             }
+            /// Clients display only recognized image types and discard other responses.
+            ///
             /// - Remark: Generated from `#/components/schemas/RemoteImage/image_content_type`.
             internal var imageContentType: Components.Schemas.RemoteImage.ImageContentTypePayload
             /// Creates a new `RemoteImage`.
             ///
             /// - Parameters:
-            ///   - imageBytes: Base64-encoded PNG, no more than 8 MiB before base64 encoding.
-            ///   - imageContentType:
+            ///   - imageBytes: Base64-encoded image, no more than 8 MiB before base64 encoding.
+            ///   - imageContentType: Clients display only recognized image types and discard other responses.
             internal init(
                 imageBytes: Swift.String,
                 imageContentType: Components.Schemas.RemoteImage.ImageContentTypePayload
@@ -338,6 +415,12 @@ extension Components {
                 case attachmentsUnavailable = "ATTACHMENTS_UNAVAILABLE"
                 case badRequest = "BAD_REQUEST"
                 case browserTimeout = "BROWSER_TIMEOUT"
+                case bundleExists = "BUNDLE_EXISTS"
+                case bundleNotFound = "BUNDLE_NOT_FOUND"
+                case bundleProofFailed = "BUNDLE_PROOF_FAILED"
+                case bunkerKeyMismatch = "BUNKER_KEY_MISMATCH"
+                case bunkerStarting = "BUNKER_STARTING"
+                case bunkerUnavailable = "BUNKER_UNAVAILABLE"
                 case chatFlagged = "CHAT_FLAGGED"
                 case compactionFailed = "COMPACTION_FAILED"
                 case connectorLimit = "CONNECTOR_LIMIT"
@@ -574,7 +657,7 @@ extension Components {
             internal var composer: Components.Schemas.Composer
             /// - Remark: Generated from `#/components/schemas/Session/presets`.
             internal var presets: [Components.Schemas.Preset]
-            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. connectors is true while this caller may connect servers, whose tools a stored chat's replies call.
+            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker is true while this signed-in caller's turns of stored chats, and its deletes of them, may send bunkerKeys, which offer the replies the account's Bunker and remove the deleted chats' directories from it, as the bunker tag describes.
             ///
             /// - Remark: Generated from `#/components/schemas/Session/features`.
             internal struct FeaturesPayload: Codable, Hashable, Sendable {
@@ -594,7 +677,7 @@ extension Components {
                     try encoder.encodeAdditionalProperties(additionalProperties)
                 }
             }
-            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. connectors is true while this caller may connect servers, whose tools a stored chat's replies call.
+            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker is true while this signed-in caller's turns of stored chats, and its deletes of them, may send bunkerKeys, which offer the replies the account's Bunker and remove the deleted chats' directories from it, as the bunker tag describes.
             ///
             /// - Remark: Generated from `#/components/schemas/Session/features`.
             internal var features: Components.Schemas.Session.FeaturesPayload
@@ -611,7 +694,7 @@ extension Components {
             ///   - profileDefaults:
             ///   - composer:
             ///   - presets:
-            ///   - features: Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. connectors is true while this caller may connect servers, whose tools a stored chat's replies call.
+            ///   - features: Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker is true while this signed-in caller's turns of stored chats, and its deletes of them, may send bunkerKeys, which offer the replies the account's Bunker and remove the deleted chats' directories from it, as the bunker tag describes.
             internal init(
                 _protocol: Components.Schemas.Session._ProtocolPayload,
                 user: Components.Schemas.Session.UserPayload,
@@ -987,6 +1070,10 @@ extension Components {
             internal var maxRequests: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/RateLimit/remaining`.
             internal var remaining: Swift.Int?
+            /// The number of clock hours in the rolling token budget, independent of how soon usage leaves it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/RateLimit/windowHours`.
+            internal var windowHours: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/RateLimit/resetsAt`.
             internal var resetsAt: Components.Schemas.Timestamp?
             /// - Remark: Generated from `#/components/schemas/RateLimit/inputTokens`.
@@ -999,6 +1086,7 @@ extension Components {
             ///   - kind: Null for a quota of no kind the harness names.
             ///   - maxRequests:
             ///   - remaining:
+            ///   - windowHours: The number of clock hours in the rolling token budget, independent of how soon usage leaves it.
             ///   - resetsAt:
             ///   - inputTokens:
             ///   - outputTokens:
@@ -1006,6 +1094,7 @@ extension Components {
                 kind: Components.Schemas.RateLimitKind? = nil,
                 maxRequests: Swift.Int? = nil,
                 remaining: Swift.Int? = nil,
+                windowHours: Swift.Int? = nil,
                 resetsAt: Components.Schemas.Timestamp? = nil,
                 inputTokens: Components.Schemas.TokenBudget? = nil,
                 outputTokens: Components.Schemas.TokenBudget? = nil
@@ -1013,6 +1102,7 @@ extension Components {
                 self.kind = kind
                 self.maxRequests = maxRequests
                 self.remaining = remaining
+                self.windowHours = windowHours
                 self.resetsAt = resetsAt
                 self.inputTokens = inputTokens
                 self.outputTokens = outputTokens
@@ -1021,6 +1111,7 @@ extension Components {
                 case kind
                 case maxRequests
                 case remaining
+                case windowHours
                 case resetsAt
                 case inputTokens
                 case outputTokens
@@ -1117,6 +1208,8 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Turn/key`.
             internal var key: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/Turn/bunkerKeys`.
+            internal var bunkerKeys: Components.Schemas.BunkerKeys?
             /// A nonce. A turn sent again with it is answered with the run it started.
             ///
             /// - Remark: Generated from `#/components/schemas/Turn/clientRequestId`.
@@ -1212,6 +1305,7 @@ extension Components {
             ///
             /// - Parameters:
             ///   - key: The account's content key, base64. Absent for device chats and signed-out callers.
+            ///   - bunkerKeys:
             ///   - clientRequestId: A nonce. A turn sent again with it is answered with the run it started.
             ///   - threadId:
             ///   - kind: send when absent.
@@ -1232,6 +1326,7 @@ extension Components {
             ///   - options:
             internal init(
                 key: Swift.String? = nil,
+                bunkerKeys: Components.Schemas.BunkerKeys? = nil,
                 clientRequestId: Swift.String,
                 threadId: Components.Schemas.Identifier,
                 kind: Components.Schemas.Turn.KindPayload? = nil,
@@ -1252,6 +1347,7 @@ extension Components {
                 options: Components.Schemas.TurnOptions? = nil
             ) {
                 self.key = key
+                self.bunkerKeys = bunkerKeys
                 self.clientRequestId = clientRequestId
                 self.threadId = threadId
                 self.kind = kind
@@ -1273,6 +1369,7 @@ extension Components {
             }
             internal enum CodingKeys: String, CodingKey {
                 case key
+                case bunkerKeys
                 case clientRequestId
                 case threadId
                 case kind
@@ -1305,6 +1402,11 @@ extension Components {
         /// most five minutes for its executor; a timeout ends the run with
         /// BROWSER_TIMEOUT and leaves later actions unexecuted. Clients cancel a run when they
         /// relinquish browser control, and stop local dispatch immediately.
+        /// A response that shows the user questions with the questions widget,
+        /// when the turn's widgets name it, ends the run once they are shown, and
+        /// the harness drops a browser action the response calls after them, as
+        /// it drops those after the first: the answers reach the model with the
+        /// next send.
         ///
         ///
         /// - Remark: Generated from `#/components/schemas/BrowserAccess`.
@@ -1360,6 +1462,8 @@ extension Components {
             internal var tabId: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/BrowserAction/ref`.
             internal var ref: Swift.String?
+            /// Required for fill. An empty string explicitly clears the field.
+            ///
             /// - Remark: Generated from `#/components/schemas/BrowserAction/text`.
             internal var text: Swift.String?
             /// - Remark: Generated from `#/components/schemas/BrowserAction/url`.
@@ -1412,7 +1516,7 @@ extension Components {
             ///   - action:
             ///   - tabId:
             ///   - ref:
-            ///   - text:
+            ///   - text: Required for fill. An empty string explicitly clears the field.
             ///   - url:
             ///   - key:
             ///   - direction:
@@ -1636,6 +1740,12 @@ extension Components {
             internal var webSearch: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/TurnOptions/piiCheck`.
             internal var piiCheck: Swift.Bool?
+            /// Whether the turn's web searches and page reads are screened for prompt injection, over the profile's promptInjectionCheckEnabled. Screening that cannot run fails the search or read. Sent only while the session's features.promptInjectionCheck is true.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TurnOptions/promptInjectionCheck`.
+            internal var promptInjectionCheck: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/TurnOptions/webFetchMaxChars`.
+            internal var webFetchMaxChars: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/TurnOptions/genUI`.
             internal var genUI: Swift.Bool?
             /// The turn researches its question on the web at length, for up to
@@ -1681,7 +1791,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/TurnOptions/connectors`.
             internal var connectors: Swift.Bool?
-            /// 256 random bits the client keeps, hex encoded, which scope the model enclaves' prompt cache to the client. Turns without one share a cache only within their chat.
+            /// 256 random bits the client keeps, hex encoded, which scope the model enclaves' prompt cache to the client. Turns without one share a cache only within their chat. A signed-in client that reads the account's profile sends the profile's promptCacheSecret, which the account's other clients send too.
             ///
             /// - Remark: Generated from `#/components/schemas/TurnOptions/cacheSecret`.
             internal var cacheSecret: Swift.String?
@@ -1696,10 +1806,12 @@ extension Components {
             ///   - thinking:
             ///   - webSearch:
             ///   - piiCheck:
+            ///   - promptInjectionCheck: Whether the turn's web searches and page reads are screened for prompt injection, over the profile's promptInjectionCheckEnabled. Screening that cannot run fails the search or read. Sent only while the session's features.promptInjectionCheck is true.
+            ///   - webFetchMaxChars:
             ///   - genUI:
             ///   - research: The turn researches its question on the web at length, for up to
             ///   - connectors: The turn offers the model the tools of the account's enabled,
-            ///   - cacheSecret: 256 random bits the client keeps, hex encoded, which scope the model enclaves' prompt cache to the client. Turns without one share a cache only within their chat.
+            ///   - cacheSecret: 256 random bits the client keeps, hex encoded, which scope the model enclaves' prompt cache to the client. Turns without one share a cache only within their chat. A signed-in client that reads the account's profile sends the profile's promptCacheSecret, which the account's other clients send too.
             internal init(
                 model: Swift.String? = nil,
                 autoIntelligence: Swift.String? = nil,
@@ -1709,6 +1821,8 @@ extension Components {
                 thinking: Swift.Bool? = nil,
                 webSearch: Swift.Bool? = nil,
                 piiCheck: Swift.Bool? = nil,
+                promptInjectionCheck: Swift.Bool? = nil,
+                webFetchMaxChars: Swift.Int? = nil,
                 genUI: Swift.Bool? = nil,
                 research: Swift.Bool? = nil,
                 connectors: Swift.Bool? = nil,
@@ -1722,6 +1836,8 @@ extension Components {
                 self.thinking = thinking
                 self.webSearch = webSearch
                 self.piiCheck = piiCheck
+                self.promptInjectionCheck = promptInjectionCheck
+                self.webFetchMaxChars = webFetchMaxChars
                 self.genUI = genUI
                 self.research = research
                 self.connectors = connectors
@@ -1736,6 +1852,8 @@ extension Components {
                 case thinking
                 case webSearch
                 case piiCheck
+                case promptInjectionCheck
+                case webFetchMaxChars
                 case genUI
                 case research
                 case connectors
@@ -3544,6 +3662,10 @@ extension Components {
             internal var annotations: [Components.Schemas.Annotation]?
             /// - Remark: Generated from `#/components/schemas/CommittedReply/research`.
             internal var research: Components.Schemas.Research?
+            /// The files the reply's calls gave the user, as bunker_export calls do, as the reply's view lists them. Absent when there are none.
+            ///
+            /// - Remark: Generated from `#/components/schemas/CommittedReply/attachments`.
+            internal var attachments: [Components.Schemas.AttachmentView]?
             /// Creates a new `CommittedReply`.
             ///
             /// - Parameters:
@@ -3555,6 +3677,7 @@ extension Components {
             ///   - isInterrupted:
             ///   - annotations:
             ///   - research:
+            ///   - attachments: The files the reply's calls gave the user, as bunker_export calls do, as the reply's view lists them. Absent when there are none.
             internal init(
                 id: Swift.String,
                 model: Swift.String? = nil,
@@ -3563,7 +3686,8 @@ extension Components {
                 isError: Swift.Bool? = nil,
                 isInterrupted: Swift.Bool? = nil,
                 annotations: [Components.Schemas.Annotation]? = nil,
-                research: Components.Schemas.Research? = nil
+                research: Components.Schemas.Research? = nil,
+                attachments: [Components.Schemas.AttachmentView]? = nil
             ) {
                 self.id = id
                 self.model = model
@@ -3573,6 +3697,7 @@ extension Components {
                 self.isInterrupted = isInterrupted
                 self.annotations = annotations
                 self.research = research
+                self.attachments = attachments
             }
             internal enum CodingKeys: String, CodingKey {
                 case id
@@ -3583,6 +3708,7 @@ extension Components {
                 case isInterrupted
                 case annotations
                 case research
+                case attachments
             }
         }
         /// How a chat came by its title. A client shows the title of a state it does not know as it is.
@@ -4033,7 +4159,7 @@ extension Components {
                 case hasOlder
             }
         }
-        /// A message as a client shows it, a question's text or a reply's timeline, with its attachments' metadata.
+        /// A message as a client shows it, a question's text or a reply's timeline, with its attachments' metadata. A reply may have attachments too, the files its bunker_export calls gave the user.
         ///
         /// - Remark: Generated from `#/components/schemas/MessageView`.
         internal struct MessageView: Codable, Hashable, Sendable {
@@ -4281,6 +4407,10 @@ extension Components {
             internal var answered: Swift.Bool
             /// - Remark: Generated from `#/components/schemas/AnsweredQuestion/selected`.
             internal var selected: [Components.Schemas.QuestionOption]
+            /// What the user wrote in answer, where they wrote something.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AnsweredQuestion/written`.
+            internal var written: Swift.String?
             /// Creates a new `AnsweredQuestion`.
             ///
             /// - Parameters:
@@ -4288,22 +4418,26 @@ extension Components {
             ///   - prompt:
             ///   - answered: False for a question left unanswered. An answered question may have nothing selected, as a checklist with nothing ticked.
             ///   - selected:
+            ///   - written: What the user wrote in answer, where they wrote something.
             internal init(
                 id: Swift.String,
                 prompt: Swift.String,
                 answered: Swift.Bool,
-                selected: [Components.Schemas.QuestionOption]
+                selected: [Components.Schemas.QuestionOption],
+                written: Swift.String? = nil
             ) {
                 self.id = id
                 self.prompt = prompt
                 self.answered = answered
                 self.selected = selected
+                self.written = written
             }
             internal enum CodingKeys: String, CodingKey {
                 case id
                 case prompt
                 case answered
                 case selected
+                case written
             }
         }
         /// - Remark: Generated from `#/components/schemas/QuestionOption`.
@@ -4407,7 +4541,7 @@ extension Components {
                 case completionTokens
             }
         }
-        /// One step of a reply, text, reasoning, or a tool call. What a tool returned is kept as it came.
+        /// One step of a reply, text, reasoning, or a tool call. What a tool returned is kept as it came. A remote_bash call's arguments are RemoteBashArguments, and its result RemoteBashResult, and a bunker_export call's BunkerExportArguments and BunkerExportResult; either that did not run has a BunkerToolFailure as its result. A Bunker call's metadata is BunkerCallMetadata.
         ///
         /// - Remark: Generated from `#/components/schemas/Block`.
         internal struct Block: Codable, Hashable, Sendable {
@@ -4504,7 +4638,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Block/duration`.
             internal var duration: Swift.Double?
-            /// Of a questions widget's call, the ids of the options the user picked, by question id. A question absent from it is unanswered.
+            /// Of a questions widget's call, the ids of the options the user picked, by question id. A question absent from it and from written is unanswered.
             ///
             /// - Remark: Generated from `#/components/schemas/Block/answers`.
             internal struct AnswersPayload: Codable, Hashable, Sendable {
@@ -4524,10 +4658,34 @@ extension Components {
                     try encoder.encodeAdditionalProperties(additionalProperties)
                 }
             }
-            /// Of a questions widget's call, the ids of the options the user picked, by question id. A question absent from it is unanswered.
+            /// Of a questions widget's call, the ids of the options the user picked, by question id. A question absent from it and from written is unanswered.
             ///
             /// - Remark: Generated from `#/components/schemas/Block/answers`.
             internal var answers: Components.Schemas.Block.AnswersPayload?
+            /// Of a questions widget's call, what the user wrote in answer to the questions whose freeText argument is true, by question id.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Block/written`.
+            internal struct WrittenPayload: Codable, Hashable, Sendable {
+                /// A container of undocumented properties.
+                internal var additionalProperties: [String: Swift.String]
+                /// Creates a new `WrittenPayload`.
+                ///
+                /// - Parameters:
+                ///   - additionalProperties: A container of undocumented properties.
+                internal init(additionalProperties: [String: Swift.String] = .init()) {
+                    self.additionalProperties = additionalProperties
+                }
+                internal init(from decoder: any Swift.Decoder) throws {
+                    additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                }
+                internal func encode(to encoder: any Swift.Encoder) throws {
+                    try encoder.encodeAdditionalProperties(additionalProperties)
+                }
+            }
+            /// Of a questions widget's call, what the user wrote in answer to the questions whose freeText argument is true, by question id.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Block/written`.
+            internal var written: Components.Schemas.Block.WrittenPayload?
             /// The widget's current declaration refuses the call's arguments, so the client offers to regenerate them.
             ///
             /// - Remark: Generated from `#/components/schemas/Block/invalidArguments`.
@@ -4550,7 +4708,8 @@ extension Components {
             ///   - startedAt: Epoch milliseconds.
             ///   - endedAt: Epoch milliseconds.
             ///   - duration: How long a reasoning step thought, in seconds.
-            ///   - answers: Of a questions widget's call, the ids of the options the user picked, by question id. A question absent from it is unanswered.
+            ///   - answers: Of a questions widget's call, the ids of the options the user picked, by question id. A question absent from it and from written is unanswered.
+            ///   - written: Of a questions widget's call, what the user wrote in answer to the questions whose freeText argument is true, by question id.
             ///   - invalidArguments: The widget's current declaration refuses the call's arguments, so the client offers to regenerate them.
             internal init(
                 id: Swift.String,
@@ -4569,6 +4728,7 @@ extension Components {
                 endedAt: Swift.Double? = nil,
                 duration: Swift.Double? = nil,
                 answers: Components.Schemas.Block.AnswersPayload? = nil,
+                written: Components.Schemas.Block.WrittenPayload? = nil,
                 invalidArguments: Swift.Bool? = nil
             ) {
                 self.id = id
@@ -4587,6 +4747,7 @@ extension Components {
                 self.endedAt = endedAt
                 self.duration = duration
                 self.answers = answers
+                self.written = written
                 self.invalidArguments = invalidArguments
             }
             internal enum CodingKeys: String, CodingKey {
@@ -4606,7 +4767,120 @@ extension Components {
                 case endedAt
                 case duration
                 case answers
+                case written
                 case invalidArguments
+            }
+        }
+        /// Outcome of prompt-injection screening for a search or fetched page. A client ignores a value it does not know.
+        ///
+        /// - Remark: Generated from `#/components/schemas/PromptInjectionStatus`.
+        internal struct PromptInjectionStatus: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PromptInjectionStatus/value1`.
+            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                case passed = "passed"
+                case blocked = "blocked"
+                case unavailable = "unavailable"
+                case disabled = "disabled"
+            }
+            /// - Remark: Generated from `#/components/schemas/PromptInjectionStatus/value1`.
+            internal var value1: Components.Schemas.PromptInjectionStatus.Value1Payload?
+            /// - Remark: Generated from `#/components/schemas/PromptInjectionStatus/value2`.
+            internal var value2: Swift.String?
+            /// Creates a new `PromptInjectionStatus`.
+            ///
+            /// - Parameters:
+            ///   - value1:
+            ///   - value2:
+            internal init(
+                value1: Components.Schemas.PromptInjectionStatus.Value1Payload? = nil,
+                value2: Swift.String? = nil
+            ) {
+                self.value1 = value1
+                self.value2 = value2
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self.value1 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self.value2 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                    [
+                        self.value1,
+                        self.value2
+                    ],
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                    self.value1,
+                    self.value2
+                ])
+            }
+        }
+        /// Summary of prompt-injection screening for a web search or page fetch.
+        ///
+        /// - Remark: Generated from `#/components/schemas/PromptInjectionDisplay`.
+        internal struct PromptInjectionDisplay: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PromptInjectionDisplay/status`.
+            internal var status: Components.Schemas.PromptInjectionStatus
+            /// - Remark: Generated from `#/components/schemas/PromptInjectionDisplay/passed`.
+            internal var passed: Swift.Int?
+            /// - Remark: Generated from `#/components/schemas/PromptInjectionDisplay/blocked`.
+            internal var blocked: Swift.Int?
+            /// Creates a new `PromptInjectionDisplay`.
+            ///
+            /// - Parameters:
+            ///   - status:
+            ///   - passed:
+            ///   - blocked:
+            internal init(
+                status: Components.Schemas.PromptInjectionStatus,
+                passed: Swift.Int? = nil,
+                blocked: Swift.Int? = nil
+            ) {
+                self.status = status
+                self.passed = passed
+                self.blocked = blocked
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case status
+                case passed
+                case blocked
+            }
+        }
+        /// A fetched URL that did not succeed, with its prompt-injection screening status when screening rejected or could not check it.
+        ///
+        /// - Remark: Generated from `#/components/schemas/FailedDisplayURL`.
+        internal struct FailedDisplayURL: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/FailedDisplayURL/url`.
+            internal var url: Swift.String
+            /// - Remark: Generated from `#/components/schemas/FailedDisplayURL/injectionCheck`.
+            internal var injectionCheck: Components.Schemas.PromptInjectionStatus?
+            /// Creates a new `FailedDisplayURL`.
+            ///
+            /// - Parameters:
+            ///   - url:
+            ///   - injectionCheck:
+            internal init(
+                url: Swift.String,
+                injectionCheck: Components.Schemas.PromptInjectionStatus? = nil
+            ) {
+                self.url = url
+                self.injectionCheck = injectionCheck
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case url
+                case injectionCheck
             }
         }
         /// What a web search, page fetch or call to a connector's tool shows, kept current while it runs. An ACTIVITY_DELTA's display replaces the call's.
@@ -4627,31 +4901,41 @@ extension Components {
                 internal var title: Swift.String
                 /// - Remark: Generated from `#/components/schemas/ToolDisplay/SourcesPayload/snippet`.
                 internal var snippet: Swift.String?
+                /// - Remark: Generated from `#/components/schemas/ToolDisplay/SourcesPayload/injectionCheck`.
+                internal var injectionCheck: Components.Schemas.PromptInjectionStatus?
                 /// Creates a new `SourcesPayloadPayload`.
                 ///
                 /// - Parameters:
                 ///   - url:
                 ///   - title:
                 ///   - snippet:
+                ///   - injectionCheck:
                 internal init(
                     url: Swift.String,
                     title: Swift.String,
-                    snippet: Swift.String? = nil
+                    snippet: Swift.String? = nil,
+                    injectionCheck: Components.Schemas.PromptInjectionStatus? = nil
                 ) {
                     self.url = url
                     self.title = title
                     self.snippet = snippet
+                    self.injectionCheck = injectionCheck
                 }
                 internal enum CodingKeys: String, CodingKey {
                     case url
                     case title
                     case snippet
+                    case injectionCheck
                 }
             }
             /// - Remark: Generated from `#/components/schemas/ToolDisplay/sources`.
             internal typealias SourcesPayload = [Components.Schemas.ToolDisplay.SourcesPayloadPayload]
             /// - Remark: Generated from `#/components/schemas/ToolDisplay/sources`.
             internal var sources: Components.Schemas.ToolDisplay.SourcesPayload
+            /// - Remark: Generated from `#/components/schemas/ToolDisplay/failed`.
+            internal var failed: [Components.Schemas.FailedDisplayURL]?
+            /// - Remark: Generated from `#/components/schemas/ToolDisplay/promptInjection`.
+            internal var promptInjection: Components.Schemas.PromptInjectionDisplay?
             /// - Remark: Generated from `#/components/schemas/ToolDisplay/connector`.
             internal var connector: Components.Schemas.ConnectorCall?
             /// Creates a new `ToolDisplay`.
@@ -4661,18 +4945,24 @@ extension Components {
             ///   - url:
             ///   - status:
             ///   - sources:
+            ///   - failed:
+            ///   - promptInjection:
             ///   - connector:
             internal init(
                 query: Swift.String? = nil,
                 url: Swift.String? = nil,
                 status: Components.Schemas.ToolStatus,
                 sources: Components.Schemas.ToolDisplay.SourcesPayload,
+                failed: [Components.Schemas.FailedDisplayURL]? = nil,
+                promptInjection: Components.Schemas.PromptInjectionDisplay? = nil,
                 connector: Components.Schemas.ConnectorCall? = nil
             ) {
                 self.query = query
                 self.url = url
                 self.status = status
                 self.sources = sources
+                self.failed = failed
+                self.promptInjection = promptInjection
                 self.connector = connector
             }
             internal enum CodingKeys: String, CodingKey {
@@ -4680,6 +4970,8 @@ extension Components {
                 case url
                 case status
                 case sources
+                case failed
+                case promptInjection
                 case connector
             }
         }
@@ -4738,77 +5030,19 @@ extension Components {
         internal struct ToolApproval: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/ToolApproval/id`.
             internal var id: Swift.String?
-            /// A client shows a status it does not know as declined.
-            ///
             /// - Remark: Generated from `#/components/schemas/ToolApproval/status`.
-            internal struct StatusPayload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/ToolApproval/status/value1`.
-                internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case pending = "pending"
-                    case approved = "approved"
-                    case declined = "declined"
-                    case expired = "expired"
-                }
-                /// - Remark: Generated from `#/components/schemas/ToolApproval/status/value1`.
-                internal var value1: Components.Schemas.ToolApproval.StatusPayload.Value1Payload?
-                /// - Remark: Generated from `#/components/schemas/ToolApproval/status/value2`.
-                internal var value2: Swift.String?
-                /// Creates a new `StatusPayload`.
-                ///
-                /// - Parameters:
-                ///   - value1:
-                ///   - value2:
-                internal init(
-                    value1: Components.Schemas.ToolApproval.StatusPayload.Value1Payload? = nil,
-                    value2: Swift.String? = nil
-                ) {
-                    self.value1 = value1
-                    self.value2 = value2
-                }
-                internal init(from decoder: any Swift.Decoder) throws {
-                    var errors: [any Swift.Error] = []
-                    do {
-                        self.value1 = try decoder.decodeFromSingleValueContainer()
-                    } catch {
-                        errors.append(error)
-                    }
-                    do {
-                        self.value2 = try decoder.decodeFromSingleValueContainer()
-                    } catch {
-                        errors.append(error)
-                    }
-                    try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
-                        [
-                            self.value1,
-                            self.value2
-                        ],
-                        type: Self.self,
-                        codingPath: decoder.codingPath,
-                        errors: errors
-                    )
-                }
-                internal func encode(to encoder: any Swift.Encoder) throws {
-                    try encoder.encodeFirstNonNilValueToSingleValueContainer([
-                        self.value1,
-                        self.value2
-                    ])
-                }
-            }
-            /// A client shows a status it does not know as declined.
-            ///
-            /// - Remark: Generated from `#/components/schemas/ToolApproval/status`.
-            internal var status: Components.Schemas.ToolApproval.StatusPayload
+            internal var status: Components.Schemas.ToolApprovalStatus
             /// - Remark: Generated from `#/components/schemas/ToolApproval/expiresAt`.
             internal var expiresAt: Components.Schemas.Timestamp?
             /// Creates a new `ToolApproval`.
             ///
             /// - Parameters:
             ///   - id:
-            ///   - status: A client shows a status it does not know as declined.
+            ///   - status:
             ///   - expiresAt:
             internal init(
                 id: Swift.String? = nil,
-                status: Components.Schemas.ToolApproval.StatusPayload,
+                status: Components.Schemas.ToolApprovalStatus,
                 expiresAt: Components.Schemas.Timestamp? = nil
             ) {
                 self.id = id
@@ -4819,6 +5053,62 @@ extension Components {
                 case id
                 case status
                 case expiresAt
+            }
+        }
+        /// Where the user's answer to a call stands. A client shows a status it does not know as declined.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ToolApprovalStatus`.
+        internal struct ToolApprovalStatus: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ToolApprovalStatus/value1`.
+            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                case pending = "pending"
+                case approved = "approved"
+                case declined = "declined"
+                case expired = "expired"
+            }
+            /// - Remark: Generated from `#/components/schemas/ToolApprovalStatus/value1`.
+            internal var value1: Components.Schemas.ToolApprovalStatus.Value1Payload?
+            /// - Remark: Generated from `#/components/schemas/ToolApprovalStatus/value2`.
+            internal var value2: Swift.String?
+            /// Creates a new `ToolApprovalStatus`.
+            ///
+            /// - Parameters:
+            ///   - value1:
+            ///   - value2:
+            internal init(
+                value1: Components.Schemas.ToolApprovalStatus.Value1Payload? = nil,
+                value2: Swift.String? = nil
+            ) {
+                self.value1 = value1
+                self.value2 = value2
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self.value1 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self.value2 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                    [
+                        self.value1,
+                        self.value2
+                    ],
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                    self.value1,
+                    self.value2
+                ])
             }
         }
         /// What a connector's tool may do in a chat. A reply reads it as each call is made. When a server offers a reply a tool its connector does not list, the reply lists the tool as ask. A tool allowed while its server said it only reads becomes ask once the server no longer says so. A client shows a permission it does not know as ask.
@@ -4876,6 +5166,60 @@ extension Components {
                 ])
             }
         }
+        /// Whether a connector's tools can be called, or the user must sign in first. A client shows a status it does not know as signedOut.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ConnectorStatus`.
+        internal struct ConnectorStatus: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ConnectorStatus/value1`.
+            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                case connected = "connected"
+                case signedOut = "signedOut"
+            }
+            /// - Remark: Generated from `#/components/schemas/ConnectorStatus/value1`.
+            internal var value1: Components.Schemas.ConnectorStatus.Value1Payload?
+            /// - Remark: Generated from `#/components/schemas/ConnectorStatus/value2`.
+            internal var value2: Swift.String?
+            /// Creates a new `ConnectorStatus`.
+            ///
+            /// - Parameters:
+            ///   - value1:
+            ///   - value2:
+            internal init(
+                value1: Components.Schemas.ConnectorStatus.Value1Payload? = nil,
+                value2: Swift.String? = nil
+            ) {
+                self.value1 = value1
+                self.value2 = value2
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self.value1 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self.value2 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                    [
+                        self.value1,
+                        self.value2
+                    ],
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                    self.value1,
+                    self.value2
+                ])
+            }
+        }
         /// A server the account connected, without anything it signs in with, which never leaves the enclave.
         ///
         /// - Remark: Generated from `#/components/schemas/Connector`.
@@ -4890,64 +5234,8 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Connector/enabled`.
             internal var enabled: Swift.Bool
-            /// Whether its tools can be called, or the user must sign in first. A client shows a status it does not know as signedOut.
-            ///
             /// - Remark: Generated from `#/components/schemas/Connector/status`.
-            internal struct StatusPayload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/Connector/status/value1`.
-                internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case connected = "connected"
-                    case signedOut = "signedOut"
-                }
-                /// - Remark: Generated from `#/components/schemas/Connector/status/value1`.
-                internal var value1: Components.Schemas.Connector.StatusPayload.Value1Payload?
-                /// - Remark: Generated from `#/components/schemas/Connector/status/value2`.
-                internal var value2: Swift.String?
-                /// Creates a new `StatusPayload`.
-                ///
-                /// - Parameters:
-                ///   - value1:
-                ///   - value2:
-                internal init(
-                    value1: Components.Schemas.Connector.StatusPayload.Value1Payload? = nil,
-                    value2: Swift.String? = nil
-                ) {
-                    self.value1 = value1
-                    self.value2 = value2
-                }
-                internal init(from decoder: any Swift.Decoder) throws {
-                    var errors: [any Swift.Error] = []
-                    do {
-                        self.value1 = try decoder.decodeFromSingleValueContainer()
-                    } catch {
-                        errors.append(error)
-                    }
-                    do {
-                        self.value2 = try decoder.decodeFromSingleValueContainer()
-                    } catch {
-                        errors.append(error)
-                    }
-                    try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
-                        [
-                            self.value1,
-                            self.value2
-                        ],
-                        type: Self.self,
-                        codingPath: decoder.codingPath,
-                        errors: errors
-                    )
-                }
-                internal func encode(to encoder: any Swift.Encoder) throws {
-                    try encoder.encodeFirstNonNilValueToSingleValueContainer([
-                        self.value1,
-                        self.value2
-                    ])
-                }
-            }
-            /// Whether its tools can be called, or the user must sign in first. A client shows a status it does not know as signedOut.
-            ///
-            /// - Remark: Generated from `#/components/schemas/Connector/status`.
-            internal var status: Components.Schemas.Connector.StatusPayload
+            internal var status: Components.Schemas.ConnectorStatus
             /// Whether the server asks the user to sign in.
             ///
             /// - Remark: Generated from `#/components/schemas/Connector/signIn`.
@@ -5010,7 +5298,7 @@ extension Components {
             ///   - name:
             ///   - url:
             ///   - enabled: Whether chats call its tools.
-            ///   - status: Whether its tools can be called, or the user must sign in first. A client shows a status it does not know as signedOut.
+            ///   - status:
             ///   - signIn: Whether the server asks the user to sign in.
             ///   - createdAt:
             ///   - updatedAt:
@@ -5020,7 +5308,7 @@ extension Components {
                 name: Swift.String,
                 url: Swift.String,
                 enabled: Swift.Bool,
-                status: Components.Schemas.Connector.StatusPayload,
+                status: Components.Schemas.ConnectorStatus,
                 signIn: Swift.Bool,
                 createdAt: Swift.String,
                 updatedAt: Swift.String,
@@ -6478,6 +6766,308 @@ extension Components {
                 case original
             }
         }
+        /// A chat account's Bunker keys, which the client that first creates its Bunker generates, and which last until the account starts fresh. owner seeds the Ed25519 key the harness signs in to the Bunker with; workspace unlocks the Bunker's volume. The harness uses them for the request, or the run, that sends them, and keeps none.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerKeys`.
+        internal struct BunkerKeys: Codable, Hashable, Sendable {
+            /// 32 random bytes, base64.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerKeys/owner`.
+            internal var owner: Swift.String
+            /// 32 random bytes, base64.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerKeys/workspace`.
+            internal var workspace: Swift.String
+            /// Creates a new `BunkerKeys`.
+            ///
+            /// - Parameters:
+            ///   - owner: 32 random bytes, base64.
+            ///   - workspace: 32 random bytes, base64.
+            internal init(
+                owner: Swift.String,
+                workspace: Swift.String
+            ) {
+                self.owner = owner
+                self.workspace = workspace
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case owner
+                case workspace
+            }
+        }
+        /// Where a Bunker is. A client treats a value it does not know as starting.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerStatus`.
+        internal struct BunkerStatus: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/BunkerStatus/value1`.
+            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                case starting = "starting"
+                case running = "running"
+                case stopped = "stopped"
+                case failed = "failed"
+            }
+            /// - Remark: Generated from `#/components/schemas/BunkerStatus/value1`.
+            internal var value1: Components.Schemas.BunkerStatus.Value1Payload?
+            /// - Remark: Generated from `#/components/schemas/BunkerStatus/value2`.
+            internal var value2: Swift.String?
+            /// Creates a new `BunkerStatus`.
+            ///
+            /// - Parameters:
+            ///   - value1:
+            ///   - value2:
+            internal init(
+                value1: Components.Schemas.BunkerStatus.Value1Payload? = nil,
+                value2: Swift.String? = nil
+            ) {
+                self.value1 = value1
+                self.value2 = value2
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self.value1 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self.value2 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                    [
+                        self.value1,
+                        self.value2
+                    ],
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                    self.value1,
+                    self.value2
+                ])
+            }
+        }
+        /// The arguments of a remote_bash call, which a reply offered the Bunker makes to run a command in the chat's directory in the Bunker. A client shows the call as a step that reads summary, running until the call's result and then done, or failed when the result is a BunkerToolFailure. A command that exits with a code other than 0 ran, and is done. A client may show the script and its output to the chat's owner, and never renders them in a shared chat.
+        ///
+        /// - Remark: Generated from `#/components/schemas/RemoteBashArguments`.
+        internal struct RemoteBashArguments: Codable, Hashable, Sendable {
+            /// The bash script the command runs.
+            ///
+            /// - Remark: Generated from `#/components/schemas/RemoteBashArguments/script`.
+            internal var script: Swift.String
+            /// What the command does, in a few plain words for the user.
+            ///
+            /// - Remark: Generated from `#/components/schemas/RemoteBashArguments/summary`.
+            internal var summary: Swift.String
+            /// Creates a new `RemoteBashArguments`.
+            ///
+            /// - Parameters:
+            ///   - script: The bash script the command runs.
+            ///   - summary: What the command does, in a few plain words for the user.
+            internal init(
+                script: Swift.String,
+                summary: Swift.String
+            ) {
+                self.script = script
+                self.summary = summary
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case script
+                case summary
+            }
+        }
+        /// The result of a remote_bash call that ran, as the model reads it.
+        ///
+        /// - Remark: Generated from `#/components/schemas/RemoteBashResult`.
+        internal struct RemoteBashResult: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RemoteBashResult/exitCode`.
+            internal var exitCode: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/RemoteBashResult/stdout`.
+            internal var stdout: Swift.String
+            /// - Remark: Generated from `#/components/schemas/RemoteBashResult/stderr`.
+            internal var stderr: Swift.String
+            /// Part of stdout or stderr was cut.
+            ///
+            /// - Remark: Generated from `#/components/schemas/RemoteBashResult/truncated`.
+            internal var truncated: Swift.Bool
+            /// The names of the chat's files the run could not copy into the chat's directory: one that could not be read from storage, one too large to copy, or one whose name holds a different file. Present once, on the first result after the run tried to copy them.
+            ///
+            /// - Remark: Generated from `#/components/schemas/RemoteBashResult/notCopied`.
+            internal var notCopied: [Swift.String]?
+            /// Creates a new `RemoteBashResult`.
+            ///
+            /// - Parameters:
+            ///   - exitCode:
+            ///   - stdout:
+            ///   - stderr:
+            ///   - truncated: Part of stdout or stderr was cut.
+            ///   - notCopied: The names of the chat's files the run could not copy into the chat's directory: one that could not be read from storage, one too large to copy, or one whose name holds a different file. Present once, on the first result after the run tried to copy them.
+            internal init(
+                exitCode: Swift.Int,
+                stdout: Swift.String,
+                stderr: Swift.String,
+                truncated: Swift.Bool,
+                notCopied: [Swift.String]? = nil
+            ) {
+                self.exitCode = exitCode
+                self.stdout = stdout
+                self.stderr = stderr
+                self.truncated = truncated
+                self.notCopied = notCopied
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case exitCode
+                case stdout
+                case stderr
+                case truncated
+                case notCopied
+            }
+        }
+        /// The metadata of a remote_bash or bunker_export call's TOOL_CALL_RESULT, kept as the block's metadata, which the model never reads. bunker is present once the call's run reached a Bunker it verified: configDigest is the lowercase hex SHA-256 of the Bunker's whole configuration, which the harness verified as a sandbox release's and its attestation proved, release the tag of that sandbox release, and verifiedAt when the run's connection verified it. An export's also carries its attachment, as BunkerExportResult describes.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata`.
+        internal struct BunkerCallMetadata: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata/bunker`.
+            internal struct BunkerPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata/bunker/configDigest`.
+                internal var configDigest: Swift.String
+                /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata/bunker/release`.
+                internal var release: Swift.String
+                /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata/bunker/verifiedAt`.
+                internal var verifiedAt: Foundation.Date
+                /// Creates a new `BunkerPayload`.
+                ///
+                /// - Parameters:
+                ///   - configDigest:
+                ///   - release:
+                ///   - verifiedAt:
+                internal init(
+                    configDigest: Swift.String,
+                    release: Swift.String,
+                    verifiedAt: Foundation.Date
+                ) {
+                    self.configDigest = configDigest
+                    self.release = release
+                    self.verifiedAt = verifiedAt
+                }
+                internal enum CodingKeys: String, CodingKey {
+                    case configDigest
+                    case release
+                    case verifiedAt
+                }
+            }
+            /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata/bunker`.
+            internal var bunker: Components.Schemas.BunkerCallMetadata.BunkerPayload?
+            /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata/attachment`.
+            internal var attachment: Components.Schemas.AttachmentView?
+            /// Creates a new `BunkerCallMetadata`.
+            ///
+            /// - Parameters:
+            ///   - bunker:
+            ///   - attachment:
+            internal init(
+                bunker: Components.Schemas.BunkerCallMetadata.BunkerPayload? = nil,
+                attachment: Components.Schemas.AttachmentView? = nil
+            ) {
+                self.bunker = bunker
+                self.attachment = attachment
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case bunker
+                case attachment
+            }
+        }
+        /// The result of a remote_bash or bunker_export call that did not run or did not finish, as the model reads it: its arguments were missing, the Bunker was starting or could not be reached, the command ran out of time, the reply was stopped, or the file could not be read, found or stored. code is BUNKER_STARTING or BUNKER_UNAVAILABLE when that is why; BUNKER_CALL_INTERRUPTED for a command whose connection was lost while it ran, which may have partly run and is not run again; BUNKER_CALL_STOPPED for a call abandoned because the user stopped the reply; BUNKER_KEY_MISMATCH when the turn's Bunker keys are not the ones the Bunker was created with, so the client fetches /v1/bunker/keys/current before its next turn; and absent otherwise. A client shows the call as failed, or as stopped for BUNKER_CALL_STOPPED, and treats a code it does not know as absent.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerToolFailure`.
+        internal struct BunkerToolFailure: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/BunkerToolFailure/error`.
+            internal var error: Swift.String
+            /// - Remark: Generated from `#/components/schemas/BunkerToolFailure/code`.
+            internal var code: Swift.String?
+            /// Creates a new `BunkerToolFailure`.
+            ///
+            /// - Parameters:
+            ///   - error:
+            ///   - code:
+            internal init(
+                error: Swift.String,
+                code: Swift.String? = nil
+            ) {
+                self.error = error
+                self.code = code
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case error
+                case code
+            }
+        }
+        /// The arguments of a bunker_export call, which stores a file of the chat's directory in the Bunker as an attachment of the reply that made the call. A client shows it as remote_bash's, by its summary.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerExportArguments`.
+        internal struct BunkerExportArguments: Codable, Hashable, Sendable {
+            /// The file's path within the chat's directory.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerExportArguments/path`.
+            internal var path: Swift.String
+            /// What is given to the user, in a few plain words.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerExportArguments/summary`.
+            internal var summary: Swift.String
+            /// Creates a new `BunkerExportArguments`.
+            ///
+            /// - Parameters:
+            ///   - path: The file's path within the chat's directory.
+            ///   - summary: What is given to the user, in a few plain words.
+            internal init(
+                path: Swift.String,
+                summary: Swift.String
+            ) {
+                self.path = path
+                self.summary = summary
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case path
+                case summary
+            }
+        }
+        /// The result of a bunker_export call that ran, as the model reads it. The file is an attachment of the reply that made the call, among the reply's attachments once the run has stored it, whose original is the file. Its content is, as an upload's, an image's copy for display (kind image, with a thumbnail), or a file's text, or for a file that is not text a note saying to download the original; it downloads through /v1/attachments/get by the chat's id and attachmentId. The call's TOOL_CALL_RESULT carries the attachment as the reply will list it in its metadata, as {attachment: AttachmentView}, which a client adds to the reply's attachments as it arrives; the run's RUN_FINISHED lists it in its metadata's messages, and the reply's view lists it from then on.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerExportResult`.
+        internal struct BunkerExportResult: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/BunkerExportResult/attachmentId`.
+            internal var attachmentId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/BunkerExportResult/fileName`.
+            internal var fileName: Swift.String
+            /// The file's size in bytes.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerExportResult/size`.
+            internal var size: Swift.Int
+            /// Creates a new `BunkerExportResult`.
+            ///
+            /// - Parameters:
+            ///   - attachmentId:
+            ///   - fileName:
+            ///   - size: The file's size in bytes.
+            internal init(
+                attachmentId: Swift.String,
+                fileName: Swift.String,
+                size: Swift.Int
+            ) {
+                self.attachmentId = attachmentId
+                self.fileName = fileName
+                self.size = size
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case attachmentId
+                case fileName
+                case size
+            }
+        }
         /// The account's settings. A field a profile leaves out takes its value from the session's profileDefaults.
         ///
         /// - Remark: Generated from `#/components/schemas/Profile`.
@@ -6701,6 +7291,14 @@ extension Components {
             internal var webSearchAvailable: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/Profile/piiCheckEnabled`.
             internal var piiCheckEnabled: Swift.Bool?
+            /// Whether web searches and page reads are screened for prompt injection. Screening that cannot run fails the search or read. On when absent. A client offers the setting only while the session's features.promptInjectionCheck is true.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Profile/promptInjectionCheckEnabled`.
+            internal var promptInjectionCheckEnabled: Swift.Bool?
+            /// Maximum Unicode code points returned per fetched web page, or -1 for no truncation limit. A client offers the setting only while the session's features.webFetchMaxChars is true.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Profile/webFetchMaxChars`.
+            internal var webFetchMaxChars: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/Profile/genUIEnabled`.
             internal var genUIEnabled: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/Profile/pixelateSidebarChatTitlesEnabled`.
@@ -6717,6 +7315,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Profile/readAloudSpeed`.
             internal var readAloudSpeed: Swift.Double?
+            /// The secret the account's clients send as a turn's options.cacheSecret, so that they share one prompt cache: 256 random bits, hex encoded. Only a client draws it, and the harness never sets one: a client that finds none saves its own, and the account's other clients read it. A client saves one only while the session's features.promptCacheSecret is true.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Profile/promptCacheSecret`.
+            internal var promptCacheSecret: Swift.String?
             /// - Remark: Generated from `#/components/schemas/Profile/hasSeenOnboarding`.
             internal var hasSeenOnboarding: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/Profile/hasSeenWebSearchIntro`.
@@ -6765,12 +7367,15 @@ extension Components {
             ///   - webSearchEnabled:
             ///   - webSearchAvailable:
             ///   - piiCheckEnabled:
+            ///   - promptInjectionCheckEnabled: Whether web searches and page reads are screened for prompt injection. Screening that cannot run fails the search or read. On when absent. A client offers the setting only while the session's features.promptInjectionCheck is true.
+            ///   - webFetchMaxChars: Maximum Unicode code points returned per fetched web page, or -1 for no truncation limit. A client offers the setting only while the session's features.webFetchMaxChars is true.
             ///   - genUIEnabled:
             ///   - pixelateSidebarChatTitlesEnabled:
             ///   - browserTabChatTitleEnabled:
             ///   - enterToNewlineEnabled:
             ///   - alwaysNotifyEnabled: Whether a client asks to be notified of every reply still running after a short wait, instead of offering to each time. A client asks only on a device that may show notifications, and offers the setting only while the session's features.alwaysNotify is true.
             ///   - readAloudSpeed: How fast replies are read aloud, as the speed a speech request sends.
+            ///   - promptCacheSecret: The secret the account's clients send as a turn's options.cacheSecret, so that they share one prompt cache: 256 random bits, hex encoded. Only a client draws it, and the harness never sets one: a client that finds none saves its own, and the account's other clients read it. A client saves one only while the session's features.promptCacheSecret is true.
             ///   - hasSeenOnboarding:
             ///   - hasSeenWebSearchIntro:
             ///   - dismissed:
@@ -6796,12 +7401,15 @@ extension Components {
                 webSearchEnabled: Swift.Bool? = nil,
                 webSearchAvailable: Swift.Bool? = nil,
                 piiCheckEnabled: Swift.Bool? = nil,
+                promptInjectionCheckEnabled: Swift.Bool? = nil,
+                webFetchMaxChars: Swift.Int? = nil,
                 genUIEnabled: Swift.Bool? = nil,
                 pixelateSidebarChatTitlesEnabled: Swift.Bool? = nil,
                 browserTabChatTitleEnabled: Swift.Bool? = nil,
                 enterToNewlineEnabled: Swift.Bool? = nil,
                 alwaysNotifyEnabled: Swift.Bool? = nil,
                 readAloudSpeed: Swift.Double? = nil,
+                promptCacheSecret: Swift.String? = nil,
                 hasSeenOnboarding: Swift.Bool? = nil,
                 hasSeenWebSearchIntro: Swift.Bool? = nil,
                 dismissed: Components.Schemas.Profile.DismissedPayload? = nil
@@ -6827,12 +7435,15 @@ extension Components {
                 self.webSearchEnabled = webSearchEnabled
                 self.webSearchAvailable = webSearchAvailable
                 self.piiCheckEnabled = piiCheckEnabled
+                self.promptInjectionCheckEnabled = promptInjectionCheckEnabled
+                self.webFetchMaxChars = webFetchMaxChars
                 self.genUIEnabled = genUIEnabled
                 self.pixelateSidebarChatTitlesEnabled = pixelateSidebarChatTitlesEnabled
                 self.browserTabChatTitleEnabled = browserTabChatTitleEnabled
                 self.enterToNewlineEnabled = enterToNewlineEnabled
                 self.alwaysNotifyEnabled = alwaysNotifyEnabled
                 self.readAloudSpeed = readAloudSpeed
+                self.promptCacheSecret = promptCacheSecret
                 self.hasSeenOnboarding = hasSeenOnboarding
                 self.hasSeenWebSearchIntro = hasSeenWebSearchIntro
                 self.dismissed = dismissed
@@ -6859,12 +7470,15 @@ extension Components {
                 case webSearchEnabled
                 case webSearchAvailable
                 case piiCheckEnabled
+                case promptInjectionCheckEnabled
+                case webFetchMaxChars
                 case genUIEnabled
                 case pixelateSidebarChatTitlesEnabled
                 case browserTabChatTitleEnabled
                 case enterToNewlineEnabled
                 case alwaysNotifyEnabled
                 case readAloudSpeed
+                case promptCacheSecret
                 case hasSeenOnboarding
                 case hasSeenWebSearchIntro
                 case dismissed
@@ -7091,6 +7705,14 @@ extension Components {
             internal var webSearchAvailable: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ProfileView/piiCheckEnabled`.
             internal var piiCheckEnabled: Swift.Bool?
+            /// Whether web searches and page reads are screened for prompt injection. Screening that cannot run fails the search or read. On when absent. A client offers the setting only while the session's features.promptInjectionCheck is true.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProfileView/promptInjectionCheckEnabled`.
+            internal var promptInjectionCheckEnabled: Swift.Bool?
+            /// Maximum Unicode code points returned per fetched web page, or -1 for no truncation limit. A client offers the setting only while the session's features.webFetchMaxChars is true.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProfileView/webFetchMaxChars`.
+            internal var webFetchMaxChars: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/ProfileView/genUIEnabled`.
             internal var genUIEnabled: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ProfileView/pixelateSidebarChatTitlesEnabled`.
@@ -7107,6 +7729,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ProfileView/readAloudSpeed`.
             internal var readAloudSpeed: Swift.Double?
+            /// The secret the account's clients send as a turn's options.cacheSecret, so that they share one prompt cache: 256 random bits, hex encoded. Only a client draws it, and the harness never sets one: a client that finds none saves its own, and the account's other clients read it. A client saves one only while the session's features.promptCacheSecret is true.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProfileView/promptCacheSecret`.
+            internal var promptCacheSecret: Swift.String?
             /// - Remark: Generated from `#/components/schemas/ProfileView/hasSeenOnboarding`.
             internal var hasSeenOnboarding: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ProfileView/hasSeenWebSearchIntro`.
@@ -7157,12 +7783,15 @@ extension Components {
             ///   - webSearchEnabled:
             ///   - webSearchAvailable:
             ///   - piiCheckEnabled:
+            ///   - promptInjectionCheckEnabled: Whether web searches and page reads are screened for prompt injection. Screening that cannot run fails the search or read. On when absent. A client offers the setting only while the session's features.promptInjectionCheck is true.
+            ///   - webFetchMaxChars: Maximum Unicode code points returned per fetched web page, or -1 for no truncation limit. A client offers the setting only while the session's features.webFetchMaxChars is true.
             ///   - genUIEnabled:
             ///   - pixelateSidebarChatTitlesEnabled:
             ///   - browserTabChatTitleEnabled:
             ///   - enterToNewlineEnabled:
             ///   - alwaysNotifyEnabled: Whether a client asks to be notified of every reply still running after a short wait, instead of offering to each time. A client asks only on a device that may show notifications, and offers the setting only while the session's features.alwaysNotify is true.
             ///   - readAloudSpeed: How fast replies are read aloud, as the speed a speech request sends.
+            ///   - promptCacheSecret: The secret the account's clients send as a turn's options.cacheSecret, so that they share one prompt cache: 256 random bits, hex encoded. Only a client draws it, and the harness never sets one: a client that finds none saves its own, and the account's other clients read it. A client saves one only while the session's features.promptCacheSecret is true.
             ///   - hasSeenOnboarding:
             ///   - hasSeenWebSearchIntro:
             ///   - dismissed:
@@ -7189,12 +7818,15 @@ extension Components {
                 webSearchEnabled: Swift.Bool? = nil,
                 webSearchAvailable: Swift.Bool? = nil,
                 piiCheckEnabled: Swift.Bool? = nil,
+                promptInjectionCheckEnabled: Swift.Bool? = nil,
+                webFetchMaxChars: Swift.Int? = nil,
                 genUIEnabled: Swift.Bool? = nil,
                 pixelateSidebarChatTitlesEnabled: Swift.Bool? = nil,
                 browserTabChatTitleEnabled: Swift.Bool? = nil,
                 enterToNewlineEnabled: Swift.Bool? = nil,
                 alwaysNotifyEnabled: Swift.Bool? = nil,
                 readAloudSpeed: Swift.Double? = nil,
+                promptCacheSecret: Swift.String? = nil,
                 hasSeenOnboarding: Swift.Bool? = nil,
                 hasSeenWebSearchIntro: Swift.Bool? = nil,
                 dismissed: Components.Schemas.ProfileView.DismissedPayload? = nil,
@@ -7221,12 +7853,15 @@ extension Components {
                 self.webSearchEnabled = webSearchEnabled
                 self.webSearchAvailable = webSearchAvailable
                 self.piiCheckEnabled = piiCheckEnabled
+                self.promptInjectionCheckEnabled = promptInjectionCheckEnabled
+                self.webFetchMaxChars = webFetchMaxChars
                 self.genUIEnabled = genUIEnabled
                 self.pixelateSidebarChatTitlesEnabled = pixelateSidebarChatTitlesEnabled
                 self.browserTabChatTitleEnabled = browserTabChatTitleEnabled
                 self.enterToNewlineEnabled = enterToNewlineEnabled
                 self.alwaysNotifyEnabled = alwaysNotifyEnabled
                 self.readAloudSpeed = readAloudSpeed
+                self.promptCacheSecret = promptCacheSecret
                 self.hasSeenOnboarding = hasSeenOnboarding
                 self.hasSeenWebSearchIntro = hasSeenWebSearchIntro
                 self.dismissed = dismissed
@@ -7254,12 +7889,15 @@ extension Components {
                 case webSearchEnabled
                 case webSearchAvailable
                 case piiCheckEnabled
+                case promptInjectionCheckEnabled
+                case webFetchMaxChars
                 case genUIEnabled
                 case pixelateSidebarChatTitlesEnabled
                 case browserTabChatTitleEnabled
                 case enterToNewlineEnabled
                 case alwaysNotifyEnabled
                 case readAloudSpeed
+                case promptCacheSecret
                 case hasSeenOnboarding
                 case hasSeenWebSearchIntro
                 case dismissed
@@ -7634,6 +8272,9 @@ extension Components {
                     case url = "url"
                     case html = "html"
                     case markdown = "markdown"
+                    case svg = "svg"
+                    case mermaid = "mermaid"
+                    case code = "code"
                 }
                 /// - Remark: Generated from `#/components/schemas/Artifact/sourceType/value1`.
                 internal var value1: Components.Schemas.Artifact.SourceTypePayload.Value1Payload?
@@ -7808,6 +8449,8 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/KeyBundleInput`.
         internal struct KeyBundleInput: Codable, Hashable, Sendable {
+            /// The passkey's credential id, canonical unpadded base64url of at most 1023 bytes.
+            ///
             /// - Remark: Generated from `#/components/schemas/KeyBundleInput/credential_id`.
             internal var credentialId: Swift.String
             /// The AES-GCM IV, hex.
@@ -7818,25 +8461,173 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/KeyBundleInput/encrypted_keys`.
             internal var encryptedKeys: Swift.String
+            /// - Remark: Generated from `#/components/schemas/KeyBundleInput/removal_verifier`.
+            internal var removalVerifier: Components.Schemas.RemovalVerifier?
+            /// - Remark: Generated from `#/components/schemas/KeyBundleInput/aaguid`.
+            internal var aaguid: Components.Schemas.Aaguid?
+            /// - Remark: Generated from `#/components/schemas/KeyBundleInput/authenticator_attachment`.
+            internal var authenticatorAttachment: Components.Schemas.AuthenticatorAttachment?
+            /// - Remark: Generated from `#/components/schemas/KeyBundleInput/transports`.
+            internal var transports: Components.Schemas.PasskeyTransports?
             /// Creates a new `KeyBundleInput`.
             ///
             /// - Parameters:
-            ///   - credentialId:
+            ///   - credentialId: The passkey's credential id, canonical unpadded base64url of at most 1023 bytes.
             ///   - kekIv: The AES-GCM IV, hex.
             ///   - encryptedKeys: The wrapped content key, hex.
+            ///   - removalVerifier:
+            ///   - aaguid:
+            ///   - authenticatorAttachment:
+            ///   - transports:
             internal init(
                 credentialId: Swift.String,
                 kekIv: Swift.String,
-                encryptedKeys: Swift.String
+                encryptedKeys: Swift.String,
+                removalVerifier: Components.Schemas.RemovalVerifier? = nil,
+                aaguid: Components.Schemas.Aaguid? = nil,
+                authenticatorAttachment: Components.Schemas.AuthenticatorAttachment? = nil,
+                transports: Components.Schemas.PasskeyTransports? = nil
             ) {
                 self.credentialId = credentialId
                 self.kekIv = kekIv
                 self.encryptedKeys = encryptedKeys
+                self.removalVerifier = removalVerifier
+                self.aaguid = aaguid
+                self.authenticatorAttachment = authenticatorAttachment
+                self.transports = transports
             }
             internal enum CodingKeys: String, CodingKey {
                 case credentialId = "credential_id"
                 case kekIv = "kek_iv"
                 case encryptedKeys = "encrypted_keys"
+                case removalVerifier = "removal_verifier"
+                case aaguid
+                case authenticatorAttachment = "authenticator_attachment"
+                case transports
+            }
+        }
+        /// The SHA-256 of the bundle's removal secret, 64 lowercase hex. Removing the bundle takes the secret it checks.
+        ///
+        /// - Remark: Generated from `#/components/schemas/RemovalVerifier`.
+        internal typealias RemovalVerifier = Swift.String
+        /// The AAGUID of the authenticator holding the passkey, a lowercase UUID, which names the password manager. Reported by the authenticator and unverified: for display only. One of zeros is kept as none.
+        ///
+        /// - Remark: Generated from `#/components/schemas/Aaguid`.
+        internal typealias Aaguid = Swift.String
+        /// How the passkey's authenticator was attached when it was created: platform, built into the device, or cross-platform, a security key or a phone used across devices. For display only. A client treats one it does not know as unknown.
+        ///
+        /// - Remark: Generated from `#/components/schemas/AuthenticatorAttachment`.
+        internal struct AuthenticatorAttachment: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AuthenticatorAttachment/value1`.
+            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                case platform = "platform"
+                case crossPlatform = "cross-platform"
+            }
+            /// - Remark: Generated from `#/components/schemas/AuthenticatorAttachment/value1`.
+            internal var value1: Components.Schemas.AuthenticatorAttachment.Value1Payload?
+            /// - Remark: Generated from `#/components/schemas/AuthenticatorAttachment/value2`.
+            internal var value2: Swift.String?
+            /// Creates a new `AuthenticatorAttachment`.
+            ///
+            /// - Parameters:
+            ///   - value1:
+            ///   - value2:
+            internal init(
+                value1: Components.Schemas.AuthenticatorAttachment.Value1Payload? = nil,
+                value2: Swift.String? = nil
+            ) {
+                self.value1 = value1
+                self.value2 = value2
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self.value1 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self.value2 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                    [
+                        self.value1,
+                        self.value2
+                    ],
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                    self.value1,
+                    self.value2
+                ])
+            }
+        }
+        /// The WebAuthn transports the passkey reported when it was created, distinct. Kept only with a new bundle, so a bundle sent again adds none. Clients tell a security key by transports that are not empty and include neither hybrid nor internal. A bundle sent with a name WebAuthn does not define is refused.
+        ///
+        /// - Remark: Generated from `#/components/schemas/PasskeyTransports`.
+        internal typealias PasskeyTransports = [Components.Schemas.AuthenticatorTransport]
+        /// A WebAuthn transport. A client treats one it does not know as unknown.
+        ///
+        /// - Remark: Generated from `#/components/schemas/AuthenticatorTransport`.
+        internal struct AuthenticatorTransport: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AuthenticatorTransport/value1`.
+            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
+                case usb = "usb"
+                case nfc = "nfc"
+                case ble = "ble"
+                case smartCard = "smart-card"
+                case hybrid = "hybrid"
+                case _internal = "internal"
+            }
+            /// - Remark: Generated from `#/components/schemas/AuthenticatorTransport/value1`.
+            internal var value1: Components.Schemas.AuthenticatorTransport.Value1Payload?
+            /// - Remark: Generated from `#/components/schemas/AuthenticatorTransport/value2`.
+            internal var value2: Swift.String?
+            /// Creates a new `AuthenticatorTransport`.
+            ///
+            /// - Parameters:
+            ///   - value1:
+            ///   - value2:
+            internal init(
+                value1: Components.Schemas.AuthenticatorTransport.Value1Payload? = nil,
+                value2: Swift.String? = nil
+            ) {
+                self.value1 = value1
+                self.value2 = value2
+            }
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self.value1 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self.value2 = try decoder.decodeFromSingleValueContainer()
+                } catch {
+                    errors.append(error)
+                }
+                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                    [
+                        self.value1,
+                        self.value2
+                    ],
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                try encoder.encodeFirstNonNilValueToSingleValueContainer([
+                    self.value1,
+                    self.value2
+                ])
             }
         }
         /// - Remark: Generated from `#/components/schemas/KeyCurrent`.
@@ -7865,6 +8656,16 @@ extension Components {
                     internal var createdAt: Swift.String?
                     /// - Remark: Generated from `#/components/schemas/KeyCurrent/bundles/additionalProperties/updated_at`.
                     internal var updatedAt: Swift.String?
+                    /// The bundle has a removal verifier, so its passkey's holder can remove it. One without is removable only once a client that opens it sends its verifier.
+                    ///
+                    /// - Remark: Generated from `#/components/schemas/KeyCurrent/bundles/additionalProperties/has_removal_verifier`.
+                    internal var hasRemovalVerifier: Swift.Bool?
+                    /// - Remark: Generated from `#/components/schemas/KeyCurrent/bundles/additionalProperties/aaguid`.
+                    internal var aaguid: Components.Schemas.Aaguid?
+                    /// - Remark: Generated from `#/components/schemas/KeyCurrent/bundles/additionalProperties/authenticator_attachment`.
+                    internal var authenticatorAttachment: Components.Schemas.AuthenticatorAttachment?
+                    /// - Remark: Generated from `#/components/schemas/KeyCurrent/bundles/additionalProperties/transports`.
+                    internal var transports: Components.Schemas.PasskeyTransports?
                     /// Creates a new `AdditionalPropertiesPayload`.
                     ///
                     /// - Parameters:
@@ -7874,13 +8675,21 @@ extension Components {
                     ///   - bundleVersion:
                     ///   - createdAt:
                     ///   - updatedAt:
+                    ///   - hasRemovalVerifier: The bundle has a removal verifier, so its passkey's holder can remove it. One without is removable only once a client that opens it sends its verifier.
+                    ///   - aaguid:
+                    ///   - authenticatorAttachment:
+                    ///   - transports:
                     internal init(
                         credentialId: Swift.String,
                         kekIv: Swift.String,
                         encryptedKeys: Swift.String,
                         bundleVersion: Swift.Int? = nil,
                         createdAt: Swift.String? = nil,
-                        updatedAt: Swift.String? = nil
+                        updatedAt: Swift.String? = nil,
+                        hasRemovalVerifier: Swift.Bool? = nil,
+                        aaguid: Components.Schemas.Aaguid? = nil,
+                        authenticatorAttachment: Components.Schemas.AuthenticatorAttachment? = nil,
+                        transports: Components.Schemas.PasskeyTransports? = nil
                     ) {
                         self.credentialId = credentialId
                         self.kekIv = kekIv
@@ -7888,6 +8697,10 @@ extension Components {
                         self.bundleVersion = bundleVersion
                         self.createdAt = createdAt
                         self.updatedAt = updatedAt
+                        self.hasRemovalVerifier = hasRemovalVerifier
+                        self.aaguid = aaguid
+                        self.authenticatorAttachment = authenticatorAttachment
+                        self.transports = transports
                     }
                     internal enum CodingKeys: String, CodingKey {
                         case credentialId = "credential_id"
@@ -7896,6 +8709,10 @@ extension Components {
                         case bundleVersion = "bundle_version"
                         case createdAt = "created_at"
                         case updatedAt = "updated_at"
+                        case hasRemovalVerifier = "has_removal_verifier"
+                        case aaguid
+                        case authenticatorAttachment = "authenticator_attachment"
+                        case transports
                     }
                 }
                 /// A container of undocumented properties.

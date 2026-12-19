@@ -1243,7 +1243,7 @@ struct ChatSidebar: View, Equatable {
                 if activeTab == .local {
                     Text("Local chats are stored only on this device and won't sync across devices.")
                 } else {
-                    Text("Your chats are encrypted and synced to the cloud. The encryption key is only stored on this device and never sent to Tinfoil.")
+                    Text("Your chats are synced to the cloud, encrypted with a key stored only on this device. Tinfoil cannot decrypt them.")
                 }
             }
             .font(.caption)

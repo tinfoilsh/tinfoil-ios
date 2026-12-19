@@ -25,6 +25,8 @@ enum ProfileDefaults {
     static let defaultPromptPresetId = ""
     static let webSearchAvailable = true
     static let piiCheckEnabled = true
+    static let promptInjectionCheckEnabled = true
+    static let webFetchMaxChars = Constants.WebSearch.defaultFetchMaxChars
     static let genUIEnabled = true
     static let alwaysNotifyEnabled = false
     static let chatFont = ChatFont.system
@@ -117,6 +119,8 @@ class ProfileManager: ObservableObject {
     @Published private(set) var defaultPromptPresetId: String = ProfileDefaults.defaultPromptPresetId
     @Published private(set) var webSearchAvailable: Bool = ProfileDefaults.webSearchAvailable
     @Published private(set) var piiCheckEnabled: Bool = ProfileDefaults.piiCheckEnabled
+    @Published private(set) var promptInjectionCheckEnabled: Bool = ProfileDefaults.promptInjectionCheckEnabled
+    @Published private(set) var webFetchMaxChars: Int = ProfileDefaults.webFetchMaxChars
     @Published private(set) var genUIEnabled: Bool = ProfileDefaults.genUIEnabled
     /// Whether each reply that runs a while is notified without an offer, on
     /// every device of the account that lets the app show notifications.
@@ -163,6 +167,8 @@ class ProfileManager: ObservableObject {
         defaultPromptPresetId = profile.defaultPromptPresetId ?? ProfileDefaults.defaultPromptPresetId
         webSearchAvailable = profile.webSearchAvailable ?? ProfileDefaults.webSearchAvailable
         piiCheckEnabled = profile.piiCheckEnabled ?? ProfileDefaults.piiCheckEnabled
+        promptInjectionCheckEnabled = profile.promptInjectionCheckEnabled ?? ProfileDefaults.promptInjectionCheckEnabled
+        webFetchMaxChars = profile.webFetchMaxChars ?? ProfileDefaults.webFetchMaxChars
         genUIEnabled = profile.genUIEnabled ?? ProfileDefaults.genUIEnabled
         alwaysNotifyEnabled = profile.alwaysNotifyEnabled ?? ProfileDefaults.alwaysNotifyEnabled
         readAloudSpeed = ReadAloudSpeed.offered(profile.readAloudSpeed)
@@ -222,6 +228,18 @@ class ProfileManager: ObservableObject {
         guard enabled != piiCheckEnabled else { return }
         piiCheckEnabled = enabled
         save(["piiCheckEnabled": enabled])
+    }
+
+    func setPromptInjectionCheckEnabled(_ enabled: Bool) {
+        guard enabled != promptInjectionCheckEnabled else { return }
+        promptInjectionCheckEnabled = enabled
+        save(["promptInjectionCheckEnabled": enabled])
+    }
+
+    func setWebFetchMaxChars(_ limit: Int) {
+        guard limit != webFetchMaxChars else { return }
+        webFetchMaxChars = limit
+        save(["webFetchMaxChars": limit])
     }
 
     func setGenUIEnabled(_ enabled: Bool) {

@@ -141,16 +141,28 @@ struct SignUpLegalConsentTests {
         signUp.missingFields = [.phoneNumber]
         let incomplete = try await model.resolve(signUp)
         #expect(incomplete == signUp)
-        #expect(model.pendingSignUp == signUp)
+        #expect(model.pendingSignUp == nil)
+
+        signUp.missingFields = [.enterpriseSSO]
+        let enterpriseOnly = try await model.resolve(signUp)
+        #expect(enterpriseOnly == signUp)
+        #expect(model.pendingSignUp == nil)
+
+        signUp.missingFields = [.legalAccepted, .enterpriseSSO]
+        let enterpriseAndLegal = try await model.resolve(signUp)
+        #expect(enterpriseAndLegal == signUp)
+        #expect(model.pendingSignUp == nil)
 
         signUp.missingFields = [.legalAccepted]
         signUp.status = .abandoned
         let abandoned = try await model.resolve(signUp)
         #expect(abandoned == signUp)
+        #expect(model.pendingSignUp == nil)
 
         signUp.status = .unknown("future_status")
         let unknown = try await model.resolve(signUp)
         #expect(unknown == signUp)
+        #expect(model.pendingSignUp == nil)
 
         signUp.status = .complete
         signUp.missingFields = []
@@ -158,6 +170,24 @@ struct SignUpLegalConsentTests {
         let completed = try await model.resolve(signUp)
         #expect(completed == signUp)
         #expect(model.pendingSignUp == nil)
+    }
+
+    @Test
+    func nonCollectableRequirementsClearPendingSignUpAfterUpdate() async throws {
+        let signUp = Self.pendingSignUp()
+        var needsVerificationOnly = signUp
+        needsVerificationOnly.missingFields = []
+        needsVerificationOnly.unverifiedFields = [.emailAddress]
+        let model = SignUpLegalConsent(updateSignUp: { _, _ in needsVerificationOnly })
+
+        _ = try await model.resolve(signUp)
+        #expect(model.pendingSignUp == signUp)
+
+        model.isAccepted = true
+        let updated = try await model.resolve(signUp)
+        #expect(updated == needsVerificationOnly)
+        #expect(model.pendingSignUp == nil)
+        #expect(!model.hasCollectableRequirements)
     }
 
     @Test

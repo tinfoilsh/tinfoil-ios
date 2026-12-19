@@ -8,6 +8,8 @@
 	<false/>
 	<key>FirebaseMessagingAutoInitEnabled</key>
 	<false/>
+	<key>FirebaseMessagingInstallationIdEnabled</key>
+	<true/>
 	<key>UIAppFonts</key>
 	<array>
 		<string>AeonikFono-Bold.otf</string>

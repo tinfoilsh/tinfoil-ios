@@ -206,8 +206,8 @@ class ChatViewModel: ObservableObject {
         /// failed.
         mutating func follow(_ result: EnclaveVerificationResult, sessionOpen: Bool) {
             switch result {
-            case .success:
-                if sessionOpen { self = VerificationInfo(isVerified: true) }
+            case .success(let report):
+                if sessionOpen { self = VerificationInfo(isVerified: report.verifiedFacts != nil) }
             case .failure(let error):
                 self = VerificationInfo(error: Self.failure(error))
             }
@@ -221,7 +221,7 @@ class ChatViewModel: ObservableObject {
             case .configurationError:
                 return "The app could not set up the enclave's verification."
             case .attestationError(let details):
-                switch details.layer {
+                switch details.verificationError?.layer {
                 case .envelope?: return "The enclave's attestation could not be read."
                 case .provenance?: return "The enclave's published code could not be authenticated."
                 case .quote?: return "The enclave's hardware evidence could not be authenticated."
@@ -232,7 +232,7 @@ class ChatViewModel: ObservableObject {
         }
     }
     @Published var verification = VerificationInfo()
-    @Published var enclaveVerification: Verification? = nil
+    @Published var enclaveVerification: VerifiedFacts? = nil
     /// The latest verification of the session's enclave, or nil before the
     /// first.
     private var latestVerification: EnclaveVerificationResult?
@@ -279,6 +279,10 @@ class ChatViewModel: ObservableObject {
         set { rateLimitPaywallRequested = newValue && offersUpgrade }
     }
     @Published var actionFailure: ChatActionFailure?
+    /// Tinfoil stored the user's report of a reply, which the chat thanks
+    /// them for above the composer for a while.
+    @Published private(set) var isReplyReportSentShown = false
+    private var replyReportSentShown: Task<Void, Never>?
     /// The offer above the composer to notify the user once the reply
     /// streaming is ready.
     let replyNotificationOffer = ReplyNotificationOffer()
@@ -498,7 +502,6 @@ class ChatViewModel: ObservableObject {
         if let effort = defaults.string(forKey: Constants.StorageKeys.Settings.reasoningEffort).flatMap(ReasoningEffort.init(rawValue:)) { reasoningEffort = effort }
         if defaults.object(forKey: Constants.StorageKeys.Settings.thinkingEnabled) != nil { thinkingEnabled = defaults.bool(forKey: Constants.StorageKeys.Settings.thinkingEnabled) }
         if let level = defaults.string(forKey: Constants.StorageKeys.Settings.autoIntelligence).flatMap(AutoIntelligence.init(rawValue:)) { autoIntelligence = level }
-        if let tab = defaults.string(forKey: Constants.StorageKeys.Settings.cloudSyncActiveTab).flatMap(ChatStorageTab.init(rawValue:)) { activeStorageTab = tab }
         if let order = defaults.string(forKey: Constants.StorageKeys.Settings.chatListOrder).flatMap(ChatListOrder.init(rawValue:)) { chatListOrder = order }
     }
 
@@ -557,6 +560,7 @@ class ChatViewModel: ObservableObject {
         session = nil
         connectors.bind(nil)
         connectorApprovals = [:]
+        rateLimit = nil
         credits = nil
         dictation.reset()
         showsKeptModels = true
@@ -598,7 +602,7 @@ class ChatViewModel: ObservableObject {
             self?.cancelFileDownload()
         }.store(in: &sessionCancellables)
         session.controller.$view.dropFirst().sink { [weak self] _ in self?.unpublishedStateChanges += 1 }.store(in: &sessionCancellables)
-        account.$rateLimit.receive(on: RunLoop.main).sink { [weak self] limit in self?.rateLimit = limit.flatMap(RateLimitInfo.init) }.store(in: &sessionCancellables)
+        account.$quota.receive(on: RunLoop.main).sink { [weak self] quota in self?.rateLimit = quota.flatMap(RateLimitInfo.init) }.store(in: &sessionCancellables)
         account.$credits.receive(on: RunLoop.main).sink { [weak self] credits in self?.credits = credits }.store(in: &sessionCancellables)
         account.$profile.receive(on: RunLoop.main).sink { [weak self] _ in self?.applyProfileSettings() }.store(in: &sessionCancellables)
         account.$session.receive(on: RunLoop.main).sink { [weak self] loaded in
@@ -745,6 +749,7 @@ class ChatViewModel: ObservableObject {
         guard let session else { return }
         let enabled = SettingsManager.shared.isCloudSyncEnabled
         await session.account.storageModeChanged(cloudSync: enabled)
+        guard self.session === session, enabled == SettingsManager.shared.isCloudSyncEnabled else { return }
         if !session.account.cloud {
             session.list.clearCloud()
             if session.open.id == nil {
@@ -754,6 +759,7 @@ class ChatViewModel: ObservableObject {
             }
             activeStorageTab = .local
         } else {
+            restoreStorageTab()
             session.list.reload()
             if session.open.id == nil { session.newChat(local: activeStorageTab == .local) }
         }
@@ -1222,6 +1228,10 @@ class ChatViewModel: ObservableObject {
         }
     }
 
+    func holdsGIF(_ attachment: Attachment) -> Bool {
+        session?.holdsGIF(attachment) == true
+    }
+
     /// The harness's id of the message a row of the open chat shows.
     func messageId(ofRow rowId: String) -> String {
         rows.messageId(ofRow: rowId)
@@ -1313,7 +1323,10 @@ class ChatViewModel: ObservableObject {
     /// The messages waiting to be sent: one held for its files first, as it
     /// goes first, then those queued behind the running reply.
     var queuedMessages: [QueuedMessage] {
-        heldQueuedMessages + (session?.state.snapshot.queue ?? []).map(ChatViewMapping.queuedMessage)
+        guard let session else { return heldQueuedMessages }
+        return heldQueuedMessages + session.state.snapshot.queue.map {
+            ChatViewMapping.queuedMessage($0, originals: session.attachments.originals)
+        }
     }
 
     var isMessageQueueFull: Bool {
@@ -1843,6 +1856,14 @@ class ChatViewModel: ObservableObject {
     var canKeepFavoritesOnDeleteAll: Bool { session?.canKeepFavorites == true }
     var offersAlwaysNotify: Bool { session?.offersAlwaysNotify == true }
 
+    var offersPromptInjectionCheck: Bool {
+        account?.session?.features.additionalProperties[Constants.WebSearch.promptInjectionCheckFeature] == true
+    }
+
+    var offersWebFetchMaxChars: Bool {
+        account?.session?.features.additionalProperties[Constants.WebSearch.webFetchMaxCharsFeature] == true
+    }
+
     func deleteAllChats(keepingFavorites: Bool) async throws {
         guard let session else { return }
         try await session.removeAll(keepingFavorites: keepingFavorites)
@@ -1980,6 +2001,8 @@ class ChatViewModel: ObservableObject {
             thinking: thinkingEnabled,
             webSearch: webSearchAvailable && isWebSearchEnabled,
             piiCheck: account?.effectiveProfile.piiCheckEnabled ?? true,
+            promptInjectionCheck: offersPromptInjectionCheck ? (account?.effectiveProfile.promptInjectionCheckEnabled ?? ProfileDefaults.promptInjectionCheckEnabled) : nil,
+            webFetchMaxChars: offersWebFetchMaxChars ? (account?.effectiveProfile.webFetchMaxChars ?? ProfileDefaults.webFetchMaxChars) : nil,
             genUI: account?.effectiveProfile.genUIEnabled ?? true
         )
     }
@@ -2129,6 +2152,53 @@ class ChatViewModel: ObservableObject {
               messageEditSession == nil, session.state.messages.count > 1 || session.state.hasOlder else { return false }
         let messageId = messageId(ofRow: id)
         return session.state.messages.contains { $0.id == messageId }
+    }
+
+    /// Whether the row's reply can be reported: a reply the chat stores that
+    /// is finished and shows something, signed in or not, and in a chat a
+    /// safeguard flagged too. A reply the chat service failed to write is
+    /// not the model's.
+    func canReportReply(_ row: Message) -> Bool {
+        guard let session, row.role == .assistant, row.isError != true, row.hasVisibleAssistantContent else { return false }
+        let messageId = messageId(ofRow: row.id)
+        guard let index = session.state.messages.lastIndex(where: { $0.id == messageId }) else { return false }
+        return !(session.running && index == session.state.messages.count - 1)
+    }
+
+    /// A report of the row's reply, sent as the account the session is for.
+    /// It closes unsent once the session is another account's.
+    func replyReportForm(for row: Message) -> ReplyReportForm? {
+        guard let account, canReportReply(row) else { return nil }
+        let signedIn = account.userId != nil
+        let reportedUnder = ObjectIdentifier(account)
+        let accountChanges = $session
+            .map { $0.map { ObjectIdentifier($0.account) } }
+            .filter { $0 != reportedUnder }
+            .map { _ in () }
+        return ReplyReportForm(
+            reply: row,
+            signedIn: signedIn,
+            sender: ReplyReportSender(
+                credentials: AccountReplyReportCredentials(credentials: account.credentials, signedIn: signedIn),
+                transport: URLSessionReplyReportTransport()
+            ),
+            accountChanges: accountChanges
+        )
+    }
+
+    func confirmReplyReportSent() {
+        replyReportSentShown?.cancel()
+        isReplyReportSentShown = true
+        replyReportSentShown = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(Constants.ReplyReports.sentShownSeconds)) } catch { return }
+            self?.isReplyReportSentShown = false
+        }
+    }
+
+    func dismissReplyReportSent() {
+        replyReportSentShown?.cancel()
+        replyReportSentShown = nil
+        isReplyReportSentShown = false
     }
 
     func deleteMessage(id: String, in chatId: String) {
@@ -2284,17 +2354,30 @@ class ChatViewModel: ObservableObject {
     /// What a questions widget of the open chat shows: the answers the chat
     /// saved, under those not saved yet, and what the user can do now. A
     /// widget takes no answers while its reply streams, the chat runs, or
-    /// the chat cannot take a turn.
+    /// the chat cannot take a turn, and written ones only where the chat
+    /// service takes them.
     func answersState(of toolCall: GenUIToolCall, isRenderingStream: Bool) -> GenUIAnswersState {
         guard let session else { return GenUIAnswersState(answers: toolCall.answers) }
-        let answers = session.answers(toolCallId: toolCall.id, saved: toolCall.answers)
         let canAnswer = !isRenderingStream && canGenerateInCurrentChat && session.acceptsAnswers
         return GenUIAnswersState(
-            answers: answers,
+            answers: session.answers(toolCallId: toolCall.id) ?? toolCall.answers,
+            sent: session.sentAnswers(toolCallId: toolCall.id),
             canAnswer: canAnswer,
+            canWrite: canAnswer && session.takesWrittenAnswers,
             saveStatus: session.answerSaveStatus(toolCallId: toolCall.id),
-            canSubmit: canAnswer && canSendInCurrentContext && session.acceptsTurn
-                && session.hasUnsentAnswers(toolCallId: toolCall.id, answers: answers)
+            canSend: canAnswer && canSendInCurrentContext && session.acceptsTurn
+        )
+    }
+
+    /// The fields a questions widget of the open chat takes written answers
+    /// in.
+    func answerWriting(of toolCall: GenUIToolCall, isRenderingStream: Bool) -> GenUIWriting? {
+        guard let session, let threadId = session.open.id else { return nil }
+        return GenUIWriting(
+            typed: session.typedAnswers,
+            widget: TypedAnswers.Widget(threadId: threadId, toolCallId: toolCall.id),
+            state: { [weak self] in self?.answersState(of: toolCall, isRenderingStream: isRenderingStream) ?? GenUIAnswersState(answers: toolCall.answers) },
+            save: { [weak self] questionId in self?.writeTypedAnswer(toolCallId: toolCall.id, questionId: questionId) }
         )
     }
 
@@ -2303,6 +2386,13 @@ class ChatViewModel: ObservableObject {
     func answerQuestion(toolCallId: String, questionId: String, optionIds: [String]?) {
         guard let session, canGenerateInCurrentChat else { return }
         session.answer(toolCallId: toolCallId, questionId: questionId, optionIds: optionIds)
+    }
+
+    /// Saves what the user typed in answer to a question in a questions
+    /// widget of the open chat.
+    func writeTypedAnswer(toolCallId: String, questionId: String) {
+        guard let session, canGenerateInCurrentChat else { return }
+        session.writeTyped(toolCallId: toolCallId, questionId: questionId)
     }
 
     /// Saves again the open chat's answers that could not be saved.
@@ -2378,7 +2468,7 @@ class ChatViewModel: ObservableObject {
     private func showVerification(_ result: EnclaveVerificationResult, of account: HarnessAccount) {
         guard self.account === account else { return }
         latestVerification = result
-        if case .success(let verified) = result { enclaveVerification = verified }
+        enclaveVerification = (try? result.get())?.verifiedFacts
         verification.follow(result, sessionOpen: account.session != nil)
     }
 

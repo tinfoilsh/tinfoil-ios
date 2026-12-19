@@ -19,6 +19,18 @@ enum Constants {
     enum Clerk {
         static let publishableKey = "pk_live_Y2xlcmsudGluZm9pbC5zaCQ"
         static let identifierNotFoundErrorCode = "form_identifier_not_found"
+        static let invalidStrategyErrorCode = "strategy_for_user_invalid"
+        static let enterpriseSSOSignUpConnectionMissingErrorCode = "enterprise_sso_sign_up_connection_missing"
+        static let ssoUnavailableErrorCodes: Set<String> = [
+            identifierNotFoundErrorCode,
+            invalidStrategyErrorCode,
+            enterpriseSSOSignUpConnectionMissingErrorCode,
+        ]
+        static let ssoUnavailableMessage = "Single sign-on is not set up for this email address."
+        static let ssoRequiredMessage = "Your organization requires single sign-on. Choose Continue with SSO."
+        static let ssoPasswordResetMessage = "Your organization requires single sign-on, so this account has no password to reset. Choose Continue with SSO."
+        static let workEmailRequiredMessage = "Enter your work email to continue with SSO."
+        static let passwordUnavailableMessage = "This account does not sign in with a password. Continue with Google, Apple or SSO instead."
     }
 
     enum Security {
@@ -48,6 +60,9 @@ enum Constants {
         static let scrollToBottomButtonSize: CGFloat = 27
         /// The row above a chat's messages that loads those before them.
         static let earlierMessagesHeaderHeight: CGFloat = 44
+        /// The space kept between the line typed in a field of a message and
+        /// the edge of the messages, as they scroll to show it.
+        static let typedLineScrollMargin: CGFloat = 20
         static let tableMaximumColumnWidthRatio: CGFloat = 0.5
         static let tableCellHorizontalPadding: CGFloat = 12
         static let tableDividerThickness: CGFloat = 1
@@ -138,6 +153,9 @@ enum Constants {
             /// The space above and below each search and each link read.
             static let searchRowPadding: CGFloat = 6
             static let linkRowPadding: CGFloat = 4
+            static let screeningNoticeSpacing: CGFloat = 5
+            static let screeningIconLineHeight: CGFloat = 15
+            static let screeningFooterVerticalPadding: CGFloat = 8
         }
 
         /// The marker above a message, before which the chat's earlier
@@ -299,6 +317,10 @@ enum Constants {
     enum Observability {
         static let traceSampleRate = 0.1
         static let profileSessionSampleRate: Float = 0.1
+        /// The context Sentry describes the app in, on every event.
+        static let appContextKey = "app"
+        /// The app context's hash of the device's identifier for this vendor.
+        static let deviceAppHashKey = "device_app_hash"
         /// The app Tinfoil ships, the only one whose reports Tinfoil reads.
         static let reportingBundleIdentifier = "sh.tinfoil.TinfoilChat"
         /// Whether this build sends crash and performance reports. A debug
@@ -435,6 +457,15 @@ enum Constants {
     enum Harness {
         static let url = "https://chat-api.tinfoil.sh"
         static let configRepo = "tinfoilsh/confidential-tinfoil-harness"
+        /// The chat service's config registry project, under which its
+        /// enclave attests once its releases are published there.
+        static let configProject = "tinfoil/chat-harness"
+        /// What the app names itself to the chat service as it opens a
+        /// session: the app and its version.
+        static var app: String? {
+            (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).map { "ios/\($0)" }
+        }
+        static let keyPreviewEndLength = 32
 
         enum Keys {
             /// The registry answers an account without a key with this.
@@ -473,7 +504,8 @@ enum Constants {
         /// The most chats whose device runs keep a receipt; the receipts of
         /// the runs that started longest ago are dropped first.
         static let runReceiptLimit = 20
-        /// Where an account's prompt cache secret is kept in the keychain.
+        /// Where this device's own prompt cache secret for an account is kept
+        /// in the keychain.
         static let promptCacheSecretKeyPrefix = "tinfoil-harness-prompt-cache-secret-"
         /// Where the models the last session offered are kept, which the
         /// model picker offers until the next session loads.
@@ -662,7 +694,6 @@ enum Constants {
         /// How many of the questions a new chat shows.
         static let shownCount = 3
         static let askHint = "Sends this question"
-        static let promptsIcon: TinfoilIcon = .tools
         /// The width each question's symbol sits in at the default text
         /// size, so the questions beside them line up.
         static let symbolWidth: CGFloat = 20
@@ -776,7 +807,7 @@ enum Constants {
 
     /// The note on the welcome screen that opens the privacy explainer.
     enum WelcomePrivacy {
-        static let label = "Your chats are private"
+        static let label = "Your chats are end-to-end encrypted"
         static let horizontalPadding: CGFloat = 12
         static let verticalPadding: CGFloat = 6
         static let cornerRadius: CGFloat = 8
@@ -860,6 +891,17 @@ enum Constants {
         static let imageMaxBytes = 8 << 20
         static let imageURLLengthLimit = 8192
         static let imageContentType = "image/png"
+        static let gifContentType = "image/gif"
+        static let gifExtension = ".gif"
+        static let gifHeader = Data("GIF8".utf8)
+        /// GIF canvas pixels that animate at once. ImageIO spends about
+        /// 18 bytes of memory per canvas pixel playing: this many cost about
+        /// 80 MiB and up to half a CPU core, and fit a 1080p GIF beside
+        /// smaller ones.
+        static let gifPlaybackPixelBudget = 2048 * 2048
+        /// The largest GIF a message thumbnail animates, small enough to stay
+        /// in the image cache; a larger one shows its first frame.
+        static let gifThumbnailAnimationMaxBytes = 2 << 20
     }
 
     enum Audio {
@@ -942,6 +984,27 @@ enum Constants {
         static let actionIconSize: CGFloat = 16
     }
 
+    enum WebSearch {
+        static let defaultFetchMaxChars = 50_000
+        static let noFetchCharLimit = -1
+        static let fetchMaxCharOptions: [Int] = [5_000, 10_000, 20_000, 50_000, 100_000, noFetchCharLimit]
+        static let promptInjectionCheckFeature = "promptInjectionCheck"
+        static let webFetchMaxCharsFeature = "webFetchMaxChars"
+
+        static func fetchMaxCharOptions(including current: Int) -> [Int] {
+            if fetchMaxCharOptions.contains(current) { return fetchMaxCharOptions }
+            return ([current] + fetchMaxCharOptions.filter { $0 != noFetchCharLimit }).sorted() + [noFetchCharLimit]
+        }
+
+        static func fetchMaxCharsLabel(for limit: Int) -> String {
+            if limit == noFetchCharLimit { return "No limit" }
+            if limit >= 1_000 && limit % 1_000 == 0 {
+                return "\(limit / 1_000)k characters"
+            }
+            return "\(limit.formatted()) characters"
+        }
+    }
+
     /// The offer above the composer to notify the user once a reply that
     /// streams for a while is ready, and the push notifications it sets up.
     /// Mirrors the web app's StreamNotifyBanner.
@@ -949,6 +1012,10 @@ enum Constants {
         /// Where the control plane keeps the devices it notifies for an
         /// account.
         static let devicesURL = URL(string: "\(API.baseURL)/api/notifications/devices")!
+        static let tokenField = "token"
+        static let kindField = "kind"
+        static let fidKind = "fid"
+        static let replacesTokenField = "replaces_token"
         static let requestTimeoutSeconds: TimeInterval = 30
         /// How long signing out waits for the control plane to forget this
         /// device before it goes on without it.
@@ -973,6 +1040,39 @@ enum Constants {
         static let notifyAlwaysLabel = "Notify always"
         static let enablingLabel = "Enabling…"
         static let dismissLabel = "Dismiss"
+    }
+
+    enum ReplyReports {
+        /// Where Tinfoil's API takes reports of replies.
+        static let url = URL(string: "\(API.baseURL)/api/chat/reports")!
+        static let requestTimeoutSeconds: TimeInterval = 15
+        static let client = "ios"
+        /// The only answer that says the report was stored.
+        static let storedStatus = 204
+        static let unauthorizedStatus = 401
+        static let tooManyRequestsStatus = 429
+        /// How long a note can be, in UTF-16 code units as the other apps
+        /// count it, which keeps it within what the API takes.
+        static let noteMaxLength = 1000
+        /// The note's least height at the default text size; it grows with
+        /// the user's text size.
+        static let noteMinHeight: CGFloat = 88
+        /// A longer reply's text is cut to this many bytes of UTF-8.
+        static let replyTextMaxBytes = 64 * 1024
+        /// The model ids the API takes: up to this many of the ASCII letters,
+        /// digits and modelPunctuation, starting with a letter or digit.
+        static let modelMaxBytes = 128
+        static let modelPunctuation = "._:/@+-"
+        static let unknownVersion = "unknown"
+        static let actionLabel = "Report this reply"
+        static let actionIcon: TinfoilIcon = .flag
+        static let sentMessage = "Thanks. Your report was sent."
+        /// How long the thanks shows above the composer before it goes.
+        static let sentShownSeconds: TimeInterval = 4
+        static let dismissLabel = "Dismiss"
+        static let offlineMessage = "You're offline. Your report wasn't sent."
+        static let rateLimitedMessage = "You've sent a lot of reports recently. Try again later."
+        static let failedMessage = "Your report couldn't be sent. Try again."
     }
 
     enum WebApp {
@@ -1054,6 +1154,8 @@ enum Constants {
             static let passkeyEnclaveKeyId = "tinfoil-secret-passkey-enclave-key-id"
             static let passkeyEnclaveCredentialId = "tinfoil-secret-passkey-enclave-credential-id"
             static let passkeyRecoveryDismissedKeyId = "tinfoil-secret-passkey-recovery-dismissed-key-id"
+            /// The key this device last offered to add a passkey of its own for.
+            static let passkeyOfferedKeyId = "tinfoil-secret-passkey-offered-key-id"
             /// The passkeys each key is wrapped under, by the account whose
             /// key it is.
             static let knownPasskeyCredentialIdsPrefix = "tinfoil-secret-passkey-credential-ids-"
@@ -1101,9 +1203,19 @@ enum Constants {
     }
 
     enum RateLimit {
+        static let maxPlan = "max"
+        static let maxPlanName = "Tinfoil Max"
+        static let fullPercent = 100.0
+
         /// The window of a subscriber's rolling usage limit, as its copy
         /// names it: "3-hour limit reached".
-        static let usageWindow = "3-hour"
+        static func usageWindow(_ hours: Int?) -> String? {
+            guard let hours, hours > 0 else { return nil }
+            return "\(hours)-hour"
+        }
+
+        static let usageWarningFraction = 0.8
+        static let countdownMinute: TimeInterval = 60
         static let warningThreshold = 3
         static let checkAgainLabel = "Check again"
         static let checkingLabel = "Checking…"
@@ -1159,6 +1271,13 @@ enum Constants {
         static let expansionRowId = "quote"
     }
 
+    /// The questions widget, whose questions the user answers in place.
+    enum Questions {
+        /// The Unicode code points an answer the user writes has at most,
+        /// as the chat service takes it.
+        static let writtenAnswerMaxScalars = 2000
+    }
+
     enum Attachments {
         static let imageCompressionQuality: CGFloat = 0.85
         static let maxFileSizeBytes = SharedImportConfiguration.maximumDocumentSizeBytes
@@ -1173,6 +1292,11 @@ enum Constants {
         static let defaultImageMimeType = "image/jpeg"
         /// Why the composer will not send while it holds a file that failed.
         static let failedNotice = "Remove failed files to send your message"
+        /// The text a document's preview shows before sending, which one text
+        /// view lays out at once: enough to recognize the file, where a whole
+        /// upload could hang the app.
+        static let previewTextMaxCharacters = 20_000
+        static let previewTextTruncatedNotice = "The preview shows only the beginning of this file."
     }
 
     /// Tiles that stand in for a file: an image thumbnail, a miniature
@@ -1204,6 +1328,31 @@ enum Constants {
         static let contentRuleListIdentifier = "tinfoil-artifact-sandbox"
         static let imageScheme = "tinfoil-image"
         static let imageRequestLimit = 64
+
+        /// Mermaid, which draws diagram artifacts, as
+        /// `scripts/update-mermaid.sh` bundles it.
+        static let mermaidScriptName = "mermaid.min"
+        static let mermaidScriptExtension = "js"
+        /// The script world the pictures of SVG and Mermaid artifacts are
+        /// drawn in, apart from any script a page holds.
+        static let pictureWorldName = "tinfoil-artifact-picture"
+        /// The picture a card shows fits in this size, in points, and is
+        /// drawn at the largest screen scale so it stays sharp on any.
+        static let pictureMaxWidth: CGFloat = 480
+        static let pictureMaxHeight: CGFloat = 320
+        static let pictureScale: CGFloat = 3
+        /// The space a card keeps for its picture while it is drawn.
+        static let picturePlaceholderHeight: CGFloat = 120
+        static let pictureCornerRadius: CGFloat = 8
+        static let pictureCacheCostLimitBytes = 32 * 1024 * 1024
+        static let pictureBytesPerPixel = 4
+        /// The full view of a picture leaves this much space around it,
+        /// in CSS pixels.
+        static let picturePagePadding = 16
+        /// SVG pictures are drawn on white, as most are drawn to be seen.
+        /// Mermaid draws in the app's theme, on its card's surface.
+        static let pictureLightBackground = "#FFFFFF"
+        static let pictureDarkBackground = "#1C1C1E"
     }
 }
 

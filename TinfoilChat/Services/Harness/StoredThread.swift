@@ -314,7 +314,9 @@ extension StoredThread {
     /// message the marker covers, which sends the chat whole. To answer a
     /// question it also reads the exchange before that question, so a turn
     /// sends the chat whole unless an earlier question follows the marker
-    /// too.
+    /// too. A question also sends the answers the user gave to questions
+    /// widgets since a message last sent them, so a turn sends the chat whole
+    /// while the marker covers a widget with such answers.
     func fromLatestCompaction(about messageId: String? = nil, answering: Bool = false) -> StoredThread {
         let messages = messages
         let roles = messages.map(Self.roleOf)
@@ -333,13 +335,21 @@ extension StoredThread {
                 guard let asked = roles[..<subject].lastIndex(of: user) else { return self }
                 question = asked
             }
-            guard question > marker, roles[(marker + 1)..<question].contains(user) else { return self }
+            guard question > marker, roles[(marker + 1)..<question].contains(user), !coversUnsentAnswers(marker) else { return self }
         } else {
             guard subject > marker else { return self }
         }
         var sent = self
         sent.messages = Array(messages[marker...])
         return sent
+    }
+
+    /// Whether the messages before a compaction marker hold a questions
+    /// widget whose answers the chat's next question sends.
+    private func coversUnsentAnswers(_ marker: Int) -> Bool {
+        let covered = Set(messages[..<marker].compactMap(Self.idOf))
+        return QuestionAnswering.unsent(in: messages.compactMap(Self.shownMessage), changes: [:])
+            .contains { widget in messageId(holding: widget.toolCallId).map(covered.contains) ?? false }
     }
 
     /// Puts the messages this device holds before the chat's own once the

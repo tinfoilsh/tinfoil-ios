@@ -67,21 +67,44 @@ actor ScriptedTransport: HarnessTransport {
     }
 }
 
-extension Verification {
-    /// A verification as the SDK reports one that succeeded.
-    static let succeeded = Verification(
-        configRepo: Constants.Harness.configRepo,
-        codeDigest: "digest",
-        codeTag: "v1.0.0",
-        codeMeasurement: nil,
-        enclaveMeasurement: nil,
-        tlsPublicKeyFingerprint: "fingerprint",
-        hpkePublicKey: nil,
-        cryptoMaterial: [],
-        freshnessExpiresAt: .distantFuture,
-        verifiedAt: Date(),
-        verifier: SoftwareIdentity(name: "tinfoil-swift", version: "test")
+extension VerificationReport {
+    private static let testMetadata = VerificationMetadata(
+        verifier: SoftwareIdentity(name: "tinfoil-swift", version: "test"),
+        verifiedAt: Date()
     )
+
+    /// A verification as the SDK reports one that succeeded.
+    static let succeeded = VerificationReport(
+        steps: [],
+        verifiedFacts: VerifiedFacts(
+            configRepo: Constants.Harness.configRepo,
+            codeDigest: "digest",
+            codeTag: "v1.0.0",
+            codeMeasurement: nil,
+            enclaveMeasurement: nil,
+            config: nil,
+            runtime: nil,
+            platform: nil,
+            tlsPublicKeyFingerprint: "fingerprint",
+            hpkePublicKey: "",
+            hpkePublicKeyFormat: "",
+            hpkePQPublicKey: "",
+            cryptoMaterial: [],
+            freshnessExpiresAt: .distantFuture
+        ),
+        partialFacts: nil,
+        metadata: testMetadata
+    )
+
+    static func rejection(_ message: String, layer: VerificationLayer) -> TinfoilError {
+        let report = VerificationReport(
+            steps: [Step(layer: layer, status: .failed, message: message)],
+            verifiedFacts: nil,
+            partialFacts: PartialFacts(expected: nil, measured: nil),
+            metadata: testMetadata
+        )
+        return .attestation(message, verificationError: VerificationError(layer: layer, message: message, report: report))
+    }
 }
 
 actor ScriptedCredentials: HarnessCredentials {

@@ -18,7 +18,7 @@ private struct FreeKeyControlPlane: ControlPlaneTransport {
 private let composerSession: [String: Any] = [
     "protocol": ["version": 1, "minimum": 1], "user": ["id": "", "anonymous": true], "rateLimit": ["kind": NSNull()],
     "models": [], "auto": ["default": "", "levels": []], "defaultModel": "gpt-oss-120b", "widgets": [], "profileDefaults": [:],
-    "composer": ["attachments": [["accept": [".txt"], "maxBytes": 1000]], "projectDocuments": [], "pasteAsFileChars": 1000, "dictationMaxSeconds": 60, "dictationSegmentSeconds": 30],
+    "composer": ["attachments": [["accept": [".txt"], "maxBytes": 1000], ["accept": [".gif"], "maxBytes": 1000, "imageMaxSide": 100]], "projectDocuments": [], "pasteAsFileChars": 1000, "dictationMaxSeconds": 60, "dictationSegmentSeconds": 30],
     "presets": [], "features": [:],
 ]
 
@@ -155,6 +155,90 @@ private struct Fixture {
 @Suite("Messages sent while their files upload")
 @MainActor
 struct HeldMessageTests {
+    @Test(.timeLimit(.minutes(1)))
+    func previewsOpenByRowAndLeaveTheTurnWithOnlyTheFilesKept() async throws {
+        let fixture = try await Fixture()
+        let viewModel = fixture.viewModel
+        let name = "notes.txt"
+        try await fixture.attachUploaded(name, id: "att_first")
+        let first = try #require(viewModel.pendingAttachments.first?.id)
+        let upload = gated(["attachment": [
+            "id": "att_second", "kind": "document", "fileName": name, "mimeType": "text/plain",
+            "pages": [
+                ["page": 1, "text": "Final draft", "is_scanned": false, "image": ""],
+                ["page": 2, "text": "", "is_scanned": true, "image": "c2Nhbg=="],
+            ],
+        ]])
+        await fixture.transport.push(upload.answer)
+        try fixture.attach(name)
+        let second = try #require(viewModel.pendingAttachments.last?.id)
+        #expect(viewModel.pendingFilePreview(id: second) == nil)
+        upload.open()
+        await fixture.composer { $0.last?.processingState == .completed }
+
+        guard case .document(_, let initial, _, _) = viewModel.pendingFilePreview(id: first)?.content,
+              case .document(_, let text, let truncated, let pages) = viewModel.pendingFilePreview(id: second)?.content else {
+            Issue.record("Expected two document previews")
+            return
+        }
+        #expect(initial == name)
+        #expect(text == "Final draft")
+        #expect(!truncated)
+        #expect(pages.map(\.image) == ["c2Nhbg=="])
+        viewModel.removePendingAttachment(id: first)
+        #expect(viewModel.pendingFilePreview(id: first) == nil)
+        #expect(await fixture.sentTurns().isEmpty)
+        let turn = try await fixture.nextTurn { _ = viewModel.sendMessage(text: "Review the final draft") }
+        #expect(sentAttachmentIds(turn) == ["att_second"])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aLongDocumentPreviewsOnlyItsBeginning() async throws {
+        let fixture = try await Fixture()
+        let limit = Constants.Attachments.previewTextMaxCharacters
+        let log = String(repeating: "request served\n", count: limit)
+        await fixture.transport.push(Answers.json(["attachment": [
+            "id": "att_log", "kind": "document", "fileName": "server.log", "mimeType": "text/plain", "textContent": log,
+        ]]))
+        try fixture.attach("server.log")
+        await fixture.composer { $0.last?.processingState == .completed }
+        let id = try #require(fixture.viewModel.pendingAttachments.last?.id)
+        guard case .document(_, let text, let truncated, _) = fixture.viewModel.pendingFilePreview(id: id)?.content else {
+            Issue.record("Expected a document preview")
+            return
+        }
+        #expect(text == String(log.prefix(limit)))
+        #expect(truncated)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func theDraftGalleryOpensTheSelectedOriginalAndSendsTheProcessedCopies() async throws {
+        let fixture = try await Fixture()
+        let viewModel = fixture.viewModel
+        let original = "R0lGODlhAgACAPAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAFAAAACwAAAAAAgACAAACAoRRACH5BAAUAAAALAAAAAACAAIAgP///wAAAAIChFEAOw=="
+        let picked = try #require(Data(base64Encoded: original))
+        let processed = Data("model copy".utf8).base64EncodedString()
+        for id in ["att_a", "att_b"] {
+            await fixture.transport.push(Answers.json(["attachment": [
+                "id": id, "kind": "image", "fileName": "blink.gif", "mimeType": "image/gif",
+                "base64": processed, "thumbnail": "dGh1bWI=",
+            ]]))
+            viewModel.addImageAttachment(data: picked, fileName: "blink.gif")
+            await fixture.composer { $0.last?.processingState == .completed }
+        }
+        let selected = try #require(viewModel.pendingAttachments.last?.id)
+        guard case .images(let images, let index) = viewModel.pendingFilePreview(id: selected)?.content else {
+            Issue.record("Expected an image gallery")
+            return
+        }
+        #expect(images.map(\.id) == viewModel.pendingAttachments.map(\.id))
+        #expect(index == 1)
+        #expect(images.map(\.base64) == [original, original])
+        let turn = try await fixture.nextTurn { _ = viewModel.sendMessage(text: "") }
+        let sent = try #require(turn.json["attachments"] as? [[String: Any]])
+        #expect(sent.compactMap { $0["base64"] as? String } == [processed, processed])
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func aMessageWaitsForItsFilesThenGoesOnceWithAllOfThemInOrder() async throws {
         let fixture = try await Fixture()

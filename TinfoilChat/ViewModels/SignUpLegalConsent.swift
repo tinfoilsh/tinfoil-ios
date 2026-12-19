@@ -30,8 +30,12 @@ final class SignUpLegalConsent: ObservableObject {
     }
 
     var hasCollectableRequirements: Bool {
-        guard let signUp = pendingSignUp,
-              signUp.status == .missingRequirements,
+        guard let signUp = pendingSignUp else { return false }
+        return Self.hasCollectableRequirements(for: signUp)
+    }
+
+    private static func hasCollectableRequirements(for signUp: SignUp) -> Bool {
+        guard signUp.status == .missingRequirements,
               !signUp.missingFields.isEmpty else { return false }
         return signUp.missingFields.allSatisfy { field in
             switch field {
@@ -53,7 +57,7 @@ final class SignUpLegalConsent: ObservableObject {
     /// Social authentication can return a verified identity whose sign-up still
     /// needs legal acceptance. Update that attempt, not a new email sign-up.
     func resolve(_ signUp: SignUp) async throws -> SignUp {
-        pendingSignUp = signUp.status == .complete ? nil : signUp
+        pendingSignUp = Self.hasCollectableRequirements(for: signUp) ? signUp : nil
         guard canSubmit else { return signUp }
 
         let details = Details(
@@ -64,7 +68,7 @@ final class SignUpLegalConsent: ObservableObject {
             legalAccepted: signUp.missingFields.contains(.legalAccepted) ? isAccepted : nil
         )
         let updatedSignUp = try await updateSignUp(signUp, details)
-        pendingSignUp = updatedSignUp.status == .complete ? nil : updatedSignUp
+        pendingSignUp = Self.hasCollectableRequirements(for: updatedSignUp) ? updatedSignUp : nil
         return updatedSignUp
     }
 

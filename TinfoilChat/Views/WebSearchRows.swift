@@ -138,6 +138,7 @@ struct SourceRowView: View {
 struct WebSearchQueryRow: View {
     let instance: WebSearchInstance
     let isDarkMode: Bool
+    var hidePassedStatus: Bool = false
 
     private var sources: [WebSearchSource] {
         instance.sources ?? []
@@ -148,6 +149,12 @@ struct WebSearchQueryRow: View {
             return query
         }
         return "Web search"
+    }
+
+    private var injectionStatus: PromptInjectionNoticeStatus? {
+        let status = searchInjectionStatus(for: instance)
+        if hidePassedStatus && status == .passed { return nil }
+        return status
     }
 
     var body: some View {
@@ -162,8 +169,13 @@ struct WebSearchQueryRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                     if let subtitle = statusSubtitle {
                         Text(subtitle)
-                            .font(.system(size: 12))
+                            .font(.caption)
                             .foregroundColor(statusColor)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let injectionStatus {
+                        PromptInjectionNoticeView(status: injectionStatus, isDarkMode: isDarkMode)
                     }
                 }
                 Spacer(minLength: 0)
@@ -212,8 +224,10 @@ struct WebSearchQueryRow: View {
         case .completed:
             let count = sources.count
             return count > 0 ? "\(count) source\(count == 1 ? "" : "s")" : nil
-        case .failed: return "Failed"
-        case .blocked: return instance.reason ?? "Blocked"
+        case .failed:
+            return instance.promptInjection?.status == .unavailable ? nil : "Failed"
+        case .blocked:
+            return instance.promptInjection?.status == .blocked ? nil : (instance.reason ?? "Blocked")
         }
     }
 

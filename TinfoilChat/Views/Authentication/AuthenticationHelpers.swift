@@ -60,6 +60,108 @@ func isUserCancellation(_ error: Error) -> Bool {
   return false
 }
 
+func isIdentifierNotFoundError(_ error: Error) -> Bool {
+  (error as? ClerkAPIError)?.code == Constants.Clerk.identifierNotFoundErrorCode
+}
+
+func isInvalidStrategyError(_ error: Error) -> Bool {
+  (error as? ClerkAPIError)?.code == Constants.Clerk.invalidStrategyErrorCode
+}
+
+/// Whether the sign-in waits for a second factor, including the code Clerk
+/// asks a device it does not trust yet for.
+func needsSecondFactorStep(_ signIn: SignIn) -> Bool {
+  signIn.status == .needsSecondFactor || signIn.status == .needsClientTrust
+}
+
+/// Whether the sign-in can only be finished through the identity provider of
+/// the user's organization.
+func requiresEnterpriseSSO(_ signIn: SignIn) -> Bool {
+  signIn.status == .needsFirstFactor
+    && signIn.supportedFirstFactors?.contains { $0.strategy == .enterpriseSSO } == true
+}
+
+func requiresEnterpriseSSO(_ signUp: SignUp) -> Bool {
+  signUp.status == .missingRequirements && signUp.missingFields.contains(.enterpriseSSO)
+}
+
+/// The work email a sign-in that requires enterprise SSO was matched to the
+/// user's organization with, or nil when it does not require SSO or carries
+/// no email to continue with.
+func enterpriseSSOEmail(for signIn: SignIn) -> String? {
+  guard requiresEnterpriseSSO(signIn) else {
+    return nil
+  }
+  let ssoIdentifiers = signIn.supportedFirstFactors?
+    .filter { $0.strategy == .enterpriseSSO }
+    .map(\.safeIdentifier) ?? []
+  return ([signIn.identifier] + ssoIdentifiers)
+    .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+    .first { !$0.isEmpty }
+}
+
+func enterpriseSSOEmail(for signUp: SignUp) -> String? {
+  guard requiresEnterpriseSSO(signUp),
+        let trimmedEmail = signUp.emailAddress?.trimmingCharacters(in: .whitespacesAndNewlines),
+        !trimmedEmail.isEmpty else {
+    return nil
+  }
+  return trimmedEmail
+}
+
+enum SocialSignInAction: Equatable {
+  case continueSignInWithEnterpriseSSO(SignIn, email: String?)
+  case continueSignUpWithEnterpriseSSO(email: String)
+  case requireEnterpriseSSO
+  case handleResult
+}
+
+func socialSignInAction(for result: TransferFlowResult) -> SocialSignInAction {
+  switch result {
+  case .signIn(let signIn):
+    guard requiresEnterpriseSSO(signIn) else {
+      return .handleResult
+    }
+    return .continueSignInWithEnterpriseSSO(signIn, email: enterpriseSSOEmail(for: signIn))
+  case .signUp(let signUp):
+    guard requiresEnterpriseSSO(signUp) else {
+      return .handleResult
+    }
+    guard let workEmail = enterpriseSSOEmail(for: signUp) else {
+      return .requireEnterpriseSSO
+    }
+    return .continueSignUpWithEnterpriseSSO(email: workEmail)
+  }
+}
+
+func authenticateEnterpriseSSO(
+  emailAddress: String,
+  signIn: (String) async throws -> TransferFlowResult,
+  signUp: (String) async throws -> TransferFlowResult
+) async throws -> TransferFlowResult {
+  do {
+    return try await signIn(emailAddress)
+  } catch {
+    guard isIdentifierNotFoundError(error) else {
+      throw error
+    }
+    return try await signUp(emailAddress)
+  }
+}
+
+/// The message for a failed enterprise SSO attempt, or nil when the user
+/// backed out of it.
+func enterpriseSSOErrorMessage(for error: Error) -> String? {
+  if isUserCancellation(error) {
+    return nil
+  }
+  if let clerkError = error as? ClerkAPIError,
+     Constants.Clerk.ssoUnavailableErrorCodes.contains(clerkError.code) {
+    return Constants.Clerk.ssoUnavailableMessage
+  }
+  return handleAuthError(error)
+}
+
 /// Handle authentication errors and provide user-friendly messages
 func handleAuthError(_ error: Error) -> String {
   let nsError = error as NSError

@@ -22,6 +22,8 @@ struct ContentView: View {
     @State private var showKeyInputModal = false
     /// The workspace whose key the key import shown sets.
     @State private var keyImportWorkspace: String?
+    /// Why adding a passkey on this device, as offered, did not.
+    @State private var addPasskeyFailure: PasskeyFlowFailure?
 
     private struct SafeguardsRefreshID: Equatable {
         let userId: String?
@@ -87,7 +89,7 @@ struct ContentView: View {
                 }
             }
         }
-        .sheet(isPresented: $showKeyInputModal) {
+        .sheet(isPresented: $showKeyInputModal, onDismiss: offerPasskeyOnThisDevice) {
             EncryptionKeyInputView(isPresented: $showKeyInputModal) { importedKey in
                 do {
                     try await chatViewModel.setEncryptionKey(importedKey, mode: .recoverExisting, workspace: keyImportWorkspace)
@@ -102,7 +104,10 @@ struct ContentView: View {
         }
         .sheet(
             isPresented: $passkeyManager.showPasskeyRecoveryChoice,
-            onDismiss: { passkeyManager.recoveryChoiceDidDismiss() }
+            onDismiss: {
+                passkeyManager.recoveryChoiceDidDismiss()
+                offerPasskeyOnThisDevice()
+            }
         ) {
             PasskeyRecoveryChoiceView(
                 onTryAgain: {
@@ -131,20 +136,20 @@ struct ContentView: View {
         )) {
             WorkspaceChoiceView(viewModel: chatViewModel)
         }
-        .sheet(isPresented: $chatViewModel.showCloudSyncOnboarding) {
+        .sheet(isPresented: $chatViewModel.showCloudSyncOnboarding, onDismiss: offerPasskeyOnThisDevice) {
             CloudSyncOnboardingView(
                 mode: chatViewModel.cloudSyncOnboardingMode,
                 onSetupComplete: { key, activationMode in
                     do {
                         try await chatViewModel.setEncryptionKey(key, mode: activationMode, workspace: chatViewModel.cloudSyncOnboardingWorkspace)
-                        await MainActor.run {
-                            chatViewModel.showCloudSyncOnboarding = false
-                        }
-                        chatViewModel.resumeAfterManualKeySetup()
                         return nil
                     } catch {
                         return error.localizedDescription
                     }
+                },
+                onFinish: {
+                    chatViewModel.showCloudSyncOnboarding = false
+                    chatViewModel.resumeAfterManualKeySetup()
                 },
                 onDismissWithoutSetup: {
                     chatViewModel.showCloudSyncOnboarding = false
@@ -172,6 +177,29 @@ struct ContentView: View {
             Text(PasskeySetupFailurePresentation(
                 chatViewModel.passkeySetupFailure ?? .registerFailed
             ).message)
+        }
+        .alert("Add a Passkey on This Device", isPresented: $passkeyManager.showAddPasskeyOffer) {
+            Button("Add Passkey") {
+                Task {
+                    if case .failure(let failure) = await chatViewModel.createPasskeyBackup(), failure != .userCancelled {
+                        addPasskeyFailure = failure
+                    }
+                }
+            }
+            Button("Not Now", role: .cancel) {}
+        } message: {
+            Text("Your chats were unlocked with another device or your backup key. A passkey saved in iCloud Keychain lets this device unlock them on its own. Your other passkeys keep working.")
+        }
+        .alert(
+            PasskeySetupFailurePresentation(addPasskeyFailure ?? .registerFailed).title,
+            isPresented: Binding(
+                get: { addPasskeyFailure != nil },
+                set: { if !$0 { addPasskeyFailure = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(PasskeySetupFailurePresentation(addPasskeyFailure ?? .registerFailed).message)
         }
         // Relay view model's request to show key import view
         .onChange(of: chatViewModel.shouldShowKeyImport) { _, shouldShow in
@@ -254,6 +282,16 @@ struct ContentView: View {
                 hasActiveSubscription: hasSubscription
             )
         }
+    }
+
+    /// Offers to add a passkey on this device once a sheet that may have
+    /// unlocked the key with another device's passkey or the backup key is
+    /// gone, so that the offer is not shown over it. While another such
+    /// sheet is shown, as key entry chosen from the recovery choice, that
+    /// one offers it as it goes.
+    private func offerPasskeyOnThisDevice() {
+        guard !showKeyInputModal, !passkeyManager.showPasskeyRecoveryChoice, !chatViewModel.showCloudSyncOnboarding else { return }
+        Task { await passkeyManager.offerPasskeyOnThisDeviceIfNeeded() }
     }
 
     private func requestAppReviewIfEligible() {

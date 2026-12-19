@@ -17,6 +17,8 @@ enum PasskeyError: LocalizedError {
     case randomGenerationFailed
     case invalidBase64url
     case presentationAnchorUnavailable
+    /// This device holds one of the passkeys a creation excluded.
+    case alreadyRegistered
 
     var errorDescription: String? {
         switch self {
@@ -36,6 +38,8 @@ enum PasskeyError: LocalizedError {
             return "Invalid base64url-encoded credential ID"
         case .presentationAnchorUnavailable:
             return "Passkey authorization requires an active app window"
+        case .alreadyRegistered:
+            return "This device already has a passkey for this account"
         }
     }
 
@@ -76,7 +80,8 @@ final class PasskeyService {
         userId: String,
         userEmail: String,
         displayName: String,
-        key: Data
+        key: Data,
+        excludeCredentialIds: [String]
     ) async throws -> CreatedWrappedKey {
         do {
             try presentationAnchorProvider.requirePresentationAnchor()
@@ -87,7 +92,8 @@ final class PasskeyService {
                     name: userEmail,
                     displayName: displayName
                 ),
-                key: key
+                key: key,
+                excludeCredentialIds: excludeCredentialIds
             )
         } catch {
             throw Self.mapError(error)
@@ -203,6 +209,8 @@ final class PasskeyService {
             return .userCancelled
         case .timeout:
             return .timedOut
+        case .alreadyRegistered:
+            return .alreadyRegistered
         case .operationInProgress, .invalidInput, .operationFailed:
             return .authorizationFailed(passkeyError)
         }

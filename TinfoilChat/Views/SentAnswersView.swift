@@ -23,7 +23,8 @@ private enum SentAnswersSymbol {
 }
 
 /// The answers a message sent to questions widgets: a card that counts the
-/// questions answered, and lists each with the options picked once opened.
+/// questions answered, and lists each with the options picked and what the
+/// user wrote once opened.
 struct SentAnswersView: View {
     let answers: [WidgetAnswers]
     let isDarkMode: Bool
@@ -108,10 +109,13 @@ struct SentAnswersView: View {
         .researchLip(showsResearchLip, isDarkMode: isDarkMode)
     }
 
-    /// What a question was answered with, as the model read it.
-    private static func answer(_ question: Components.Schemas.AnsweredQuestion) -> String {
+    /// What a question was answered with, as the model read it: the options
+    /// picked, then what the user wrote, in quotes.
+    static func answer(_ question: Components.Schemas.AnsweredQuestion) -> String {
         guard question.answered else { return "Not answered" }
-        guard !question.selected.isEmpty else { return "None selected" }
-        return question.selected.map(\.label).joined(separator: ", ")
+        var given = question.selected.map(\.label)
+        if let written = question.written, !written.isEmpty { given.append("“\(written)”") }
+        guard !given.isEmpty else { return "None selected" }
+        return given.joined(separator: ", ")
     }
 }

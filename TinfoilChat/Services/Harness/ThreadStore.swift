@@ -78,7 +78,8 @@ protocol ThreadStore: AnyObject {
     func fork(_ threadId: String, messageId: String) async throws -> String?
     func deleteMessage(_ threadId: String, messageId: String) async throws -> ThreadResult?
     func editReply(_ threadId: String, messageId: String, content: String) async throws -> ThreadResult?
-    /// Saves the options picked in a questions widget of a reply.
+    /// Saves the options picked, and what the user wrote, in a questions
+    /// widget of a reply.
     func answer(_ threadId: String, messageId: String, toolCallId: String, answers: AnswerChanges) async throws -> ThreadResult?
     func share(_ threadId: String) async throws -> String
     /// The audio of a message read aloud, as one stream.
@@ -277,7 +278,7 @@ final class CloudThreads: ThreadStore {
     }
 
     func answer(_ threadId: String, messageId: String, toolCallId: String, answers: AnswerChanges) async throws -> ThreadResult? {
-        try await change(.messageAnswer, AnswerRequest(threadId: threadId, messageId: messageId, toolCallId: toolCallId, answers: answers))
+        try await change(.messageAnswer, AnswerRequest(threadId: threadId, messageId: messageId, toolCallId: toolCallId, answers: answers.picked, written: answers.written))
     }
 
     func share(_ threadId: String) async throws -> String {
@@ -515,7 +516,7 @@ final class DeviceThreads: ThreadStore {
         let profile = account.profile
         let changed = try await change(threadId, .messageAnswer) { sent in
             AnswerRequest(
-                threadId: threadId, messageId: messageId, toolCallId: toolCallId, answers: answers,
+                threadId: threadId, messageId: messageId, toolCallId: toolCallId, answers: answers.picked, written: answers.written,
                 local: true, thread: sendable(sent, about: messageId), profile: ProfileFieldsInput(profile)
             )
         }

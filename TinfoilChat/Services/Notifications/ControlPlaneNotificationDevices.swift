@@ -10,24 +10,43 @@ struct ControlPlaneNotificationDevices: NotificationDevices {
         case refused(status: Int?)
     }
 
-    private static let session = URLSession.ephemeralRefusingRedirects(timeout: Constants.ReplyNotifications.requestTimeoutSeconds)
+    private static let defaultSession = URLSession.ephemeralRefusingRedirects(timeout: Constants.ReplyNotifications.requestTimeoutSeconds)
 
-    func register(token: String, userId: String) async throws {
-        try await send("POST", token: token, userId: userId, timeout: Constants.ReplyNotifications.requestTimeoutSeconds)
+    private let session: URLSession
+    private let identityProvider: @MainActor @Sendable (String) async throws -> String
+
+    init(
+        session: URLSession = Self.defaultSession,
+        identityProvider: @escaping @MainActor @Sendable (String) async throws -> String = Self.identity(of:)
+    ) {
+        self.session = session
+        self.identityProvider = identityProvider
+    }
+
+    func register(token: String, userId: String, replacing previousToken: String?) async throws {
+        var payload = [
+            Constants.ReplyNotifications.tokenField: token,
+            Constants.ReplyNotifications.kindField: Constants.ReplyNotifications.fidKind,
+        ]
+        if let previousToken, !previousToken.isEmpty, previousToken != token {
+            payload[Constants.ReplyNotifications.replacesTokenField] = previousToken
+        }
+        try await send("POST", payload: payload, userId: userId, timeout: Constants.ReplyNotifications.requestTimeoutSeconds)
     }
 
     func unregister(token: String, userId: String) async throws {
-        try await send("DELETE", token: token, userId: userId, timeout: Constants.ReplyNotifications.unregisterTimeoutSeconds)
+        let payload = [Constants.ReplyNotifications.tokenField: token]
+        try await send("DELETE", payload: payload, userId: userId, timeout: Constants.ReplyNotifications.unregisterTimeoutSeconds)
     }
 
-    private func send(_ method: String, token: String, userId: String, timeout: TimeInterval) async throws {
-        let identity = try await Self.identity(of: userId)
+    private func send(_ method: String, payload: [String: String], userId: String, timeout: TimeInterval) async throws {
+        let identity = try await identityProvider(userId)
         var request = URLRequest(url: Constants.ReplyNotifications.devicesURL, timeoutInterval: timeout)
         request.httpMethod = method
         request.setValue("Bearer \(identity)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(["token": token])
-        let (_, response) = try await Self.session.data(for: request)
+        request.httpBody = try JSONEncoder().encode(payload)
+        let (_, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode
         guard let status, (200..<300).contains(status) else { throw DevicesError.refused(status: status) }
     }
