@@ -430,6 +430,10 @@ struct PasskeyCompositionTests {
         let timeout = PasskeyService.mapError(PasskeyKeyError.timeout())
         let invalid = PasskeyService.mapError(PasskeyKeyError.invalidInput())
         let missingAnchor = PasskeyError.presentationAnchorUnavailable
+        guard case .alreadyRegistered = PasskeyService.mapError(PasskeyKeyError.alreadyRegistered()) else {
+            Issue.record("A creation the authenticator refused for an excluded passkey should say so")
+            return
+        }
 
         #expect(PasskeyKeyFlow.failureFromPasskeyError(unsupported) == .prfUnsupported)
         #expect(PasskeyKeyFlow.failureFromPasskeyError(cancelled) == .userCancelled)
@@ -462,21 +466,95 @@ struct PasskeyCompositionTests {
 
     /// A passkey made for the user replaces the one they have, stranding
     /// every key wrapped under it: any workspace's key is wrapped under a
-    /// passkey the user has, once one is known.
+    /// passkey the user has, once one is known, and one is made only
+    /// excluding every one known, once every registry was read.
     @Test func aKeyIsWrappedUnderAPasskeyTheUserHasWheneverOneIsKnown() {
         #expect(PasskeySource.choose(
             localCredentialId: "AQ", requiredRegistries: [["Ag", "AQ"], nil],
             otherCredentialIds: ["Aw"], workspacesListed: false
         ) == .existing(["AQ", "Ag", "Aw"]))
         #expect(PasskeySource.choose(
-            localCredentialId: nil, requiredRegistries: [[], ["Ag"]],
-            otherCredentialIds: [], workspacesListed: true
+            localCredentialId: nil, requiredRegistries: [["Ag"]],
+            otherCredentialIds: [], workspacesListed: false
         ) == .existing(["Ag"]))
+        #expect(PasskeySource.choose(
+            localCredentialId: "AQ", requiredRegistries: [[], ["Ag"]],
+            otherCredentialIds: [], workspacesListed: true
+        ) == .existingOrNew(["AQ", "Ag"]))
         // A key of a workspace no longer listed, whose bundles stay.
         #expect(PasskeySource.choose(
             localCredentialId: nil, requiredRegistries: [[]],
             otherCredentialIds: ["Aw"], workspacesListed: true
-        ) == .existing(["Aw"]))
+        ) == .existingOrNew(["Aw"]))
+    }
+
+    /// Each active workspace's registry is read before a passkey is made: a
+    /// passkey another device added to one since this device last read it
+    /// is excluded, and a registry that cannot be read keeps one from being
+    /// made.
+    @Test func everyActiveRegistryIsReadBeforeAPasskeyIsMade() async {
+        let personal = currentKeyState(keyId: "k", credentialIds: ["AQ"])
+        let addedSince = currentKeyState(keyId: "k2", credentialIds: ["Ag"])
+        var reads: [String?] = []
+
+        let source = await PasskeySource.reading(
+            localCredentialId: nil,
+            activeWorkspaces: ["org_b"],
+            bound: (workspace: nil, state: personal),
+            rememberedCredentialIds: ["Aw"],
+            read: { workspace in
+                reads.append(workspace)
+                return workspace == "org_b" ? addedSince : nil
+            }
+        )
+        let unreadable = await PasskeySource.reading(
+            localCredentialId: nil,
+            activeWorkspaces: ["org_b"],
+            bound: (workspace: nil, state: personal),
+            rememberedCredentialIds: [],
+            read: { _ in nil }
+        )
+
+        #expect(source == .existingOrNew(["AQ", "Ag", "Aw"]))
+        #expect(reads == ["org_b"])
+        #expect(unreadable == .existing(["AQ"]))
+    }
+
+    /// An operation on the account's key gives nothing where another
+    /// account, another workspace or a stop of the account's operations came
+    /// while it waited, and doesn't run while they are closed.
+    @Test func anAccountOperationGivesNothingOnceItsAccountChanged() async {
+        typealias Context = PasskeyManager.AccountOperationContext
+        let open = Context(userId: "user_1", workspace: nil, generation: 1, open: true)
+        var context = open
+        func run(becoming next: Context) async -> String? {
+            context = open
+            return await PasskeyManager.whileCurrent({ context }) {
+                context = next
+                return "read"
+            }
+        }
+        var ran = false
+        let closed = Context(userId: "user_1", workspace: nil, generation: 1, open: false)
+
+        let unchanged = await run(becoming: open)
+        let otherWorkspace = await run(becoming: Context(userId: "user_1", workspace: "org_b", generation: 1, open: true))
+        let stoppedAndReopened = await run(becoming: Context(userId: "user_1", workspace: nil, generation: 2, open: true))
+        let otherAccount = await run(becoming: Context(userId: "user_2", workspace: nil, generation: 1, open: true))
+        let nowClosed = await run(becoming: closed)
+        context = closed
+        let whileClosed = await PasskeyManager.whileCurrent({ context }) { () -> String in
+            ran = true
+            return "read"
+        }
+
+        #expect(unchanged == "read")
+        #expect(otherWorkspace == nil)
+        #expect(stoppedAndReopened == nil)
+        #expect(otherAccount == nil)
+        #expect(nowClosed == nil)
+        #expect(whileClosed == nil)
+        #expect(!ran)
     }
 
     @Test func aPasskeyIsMadeOnlyForAUserKnownToHaveNone() {

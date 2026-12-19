@@ -98,12 +98,17 @@ struct PasskeyUserInfo {
 enum PasskeySource: Equatable {
     case create
     case existing([String])
+    /// One of these passkeys where one answers on this device, and
+    /// otherwise one made for the key that the authenticator refuses to
+    /// make while it holds any of them.
+    case existingOrNew([String])
 
     /// A key is wrapped under a passkey the user has whenever one is known,
-    /// in any workspace. A passkey is made only for a user known to have
-    /// none: nil when that cannot be told, as when the workspaces could not
-    /// be listed, or a registry that may wrap a key under a passkey this
-    /// device does not know was never read here.
+    /// in any workspace. A passkey is made only where every registry that
+    /// may wrap a key under one this device does not know was read here:
+    /// for a user known to have none, or excluding every one known. Where
+    /// that cannot be told, as when the workspaces could not be listed, a
+    /// known passkey is the only source, and with none known there is none.
     /// - Parameters:
     ///   - requiredRegistries: The passkeys of the personal key and of each
     ///     listed workspace's key, nil for a registry never read here.
@@ -120,9 +125,51 @@ enum PasskeySource: Equatable {
         for id in known where !credentialIds.contains(id) {
             credentialIds.append(id)
         }
-        if !credentialIds.isEmpty { return .existing(credentialIds) }
-        guard workspacesListed, !requiredRegistries.contains(where: { $0 == nil }) else { return nil }
-        return .create
+        let everyRegistryRead = workspacesListed && !requiredRegistries.contains(where: { $0 == nil })
+        if !credentialIds.isEmpty { return everyRegistryRead ? .existingOrNew(credentialIds) : .existing(credentialIds) }
+        return everyRegistryRead ? .create : nil
+    }
+
+    /// `choose`, with the personal registry and each active workspace's read
+    /// now: a passkey another device added since this one last read a
+    /// registry is known too, and one that cannot be read keeps any passkey
+    /// from being made. Workspaces no longer active count with the passkeys
+    /// remembered from their last read.
+    /// - Parameters:
+    ///   - activeWorkspaces: The workspaces the user has a seat in, nil
+    ///     when they could not be listed.
+    ///   - bound: The open workspace's registry as just read, which is not
+    ///     read again.
+    ///   - read: The registry of a workspace, nil for the personal one, or
+    ///     nil where it could not be read.
+    static func reading(
+        localCredentialId: String?,
+        activeWorkspaces: [String]?,
+        bound: (workspace: String?, state: KeyState)?,
+        rememberedCredentialIds: [String],
+        read: (String?) async -> KeyState?
+    ) async -> PasskeySource? {
+        let workspaces: [String?] = [nil] + (activeWorkspaces ?? [])
+        var required: [[String]?] = []
+        for workspace in workspaces {
+            let state: KeyState?
+            if let bound, bound.workspace == workspace {
+                state = bound.state
+            } else {
+                state = await read(workspace)
+            }
+            required.append(state.map { $0.bundles.values.map(\.credentialId).sorted() })
+        }
+        var others = rememberedCredentialIds
+        if let bound, !workspaces.contains(bound.workspace) {
+            others += bound.state.bundles.values.map(\.credentialId).sorted()
+        }
+        return choose(
+            localCredentialId: localCredentialId,
+            requiredRegistries: required,
+            otherCredentialIds: others,
+            workspacesListed: activeWorkspaces != nil
+        )
     }
 }
 
@@ -148,7 +195,13 @@ enum KnownPasskeys {
 /// The passkey ceremonies a key's flows run, which tests stand in for.
 @MainActor
 protocol PasskeyCeremonies: AnyObject {
-    func createAndWrapKey(userId: String, userEmail: String, displayName: String, key: Data) async throws -> CreatedWrappedKey
+    func createAndWrapKey(
+        userId: String,
+        userEmail: String,
+        displayName: String,
+        key: Data,
+        excludeCredentialIds: [String]
+    ) async throws -> CreatedWrappedKey
     func evaluateCredential(
         credentialIds: [String],
         preferredCredentialId: String?,
@@ -610,17 +663,15 @@ enum PasskeyKeyFlow {
         return .success(cek: cek, keyIdHex: keyIdHex, credentialId: credentialId, createdVia: nil)
     }
 
-    /// `cek` wrapped under one of `credentialIds`, as a passkey on this
-    /// device answers for it, for a start fresh to register the key with,
-    /// or nil where none answers. No passkey is made for it.
+    /// `cek` wrapped under a passkey on this device from `source`, for a
+    /// start fresh to register the key with, or nil where there is none.
     static func bundleUnderLocalPasskey(
         cek: Data,
         user: PasskeyUserInfo,
-        credentialIds: [String],
+        source: PasskeySource,
         ceremonies: PasskeyCeremonies = PasskeyService.shared
     ) async -> KeyBundleInput? {
-        guard !credentialIds.isEmpty,
-              let passkey = try? await localPasskey(for: cek, user: user, source: .existing(credentialIds), ceremonies: ceremonies),
+        guard let passkey = try? await localPasskey(for: cek, user: user, source: source, ceremonies: ceremonies),
               let created = try? wrapped(cek, under: passkey, ceremonies: ceremonies)
         else { return nil }
         let bundle = TinfoilWrappedKeyAdapter.bundleBody(created.wrappedKey)
@@ -652,28 +703,67 @@ enum PasskeyKeyFlow {
     ) async throws -> LocalPasskey {
         switch source {
         case .create:
-            let created = try await ceremonies.createAndWrapKey(
+            return try await newPasskey(for: cek, user: user, excluding: [], ceremonies: ceremonies)
+        case .existing(let credentialIds):
+            return try await onThisDevice(credentialIds, ceremonies: ceremonies)
+        case .existingOrNew(let credentialIds):
+            do {
+                return try await onThisDevice(credentialIds, ceremonies: ceremonies)
+            } catch LocalPasskeyRefusal.noneOnThisDevice {
+                return try await newPasskey(for: cek, user: user, excluding: credentialIds, ceremonies: ceremonies)
+            }
+        }
+    }
+
+    /// One of `credentialIds` as this device alone answers for it.
+    private static func onThisDevice(_ credentialIds: [String], ceremonies: PasskeyCeremonies) async throws -> LocalPasskey {
+        let evaluated: EvaluatedCredential
+        do {
+            evaluated = try await ceremonies.evaluateCredential(
+                credentialIds: credentialIds,
+                preferredCredentialId: nil,
+                immediatelyAvailable: true
+            )
+        } catch PasskeyError.userCancelled {
+            throw LocalPasskeyRefusal.noneOnThisDevice
+        }
+        guard evaluated.authenticatorAttachment == .platform else { throw LocalPasskeyRefusal.noneOnThisDevice }
+        return .asserted(evaluated)
+    }
+
+    /// A passkey made on this device for `cek`, unless the authenticator
+    /// holds one of `excluded`: a passkey made for the user replaces any
+    /// other of theirs it holds, and every key wrapped under that one. The
+    /// one it holds is used instead, as this device answers for it.
+    private static func newPasskey(
+        for cek: Data,
+        user: PasskeyUserInfo,
+        excluding excluded: [String],
+        ceremonies: PasskeyCeremonies
+    ) async throws -> LocalPasskey {
+        let created: CreatedWrappedKey
+        do {
+            created = try await ceremonies.createAndWrapKey(
                 userId: user.userId,
                 userEmail: user.userEmail,
                 displayName: user.displayName,
-                key: cek
+                key: cek,
+                excludeCredentialIds: excluded
             )
-            guard created.authenticatorAttachment == .platform else { throw LocalPasskeyRefusal.savedElsewhere }
-            return .created(created)
-        case .existing(let credentialIds):
-            let evaluated: EvaluatedCredential
-            do {
-                evaluated = try await ceremonies.evaluateCredential(
-                    credentialIds: credentialIds,
-                    preferredCredentialId: nil,
-                    immediatelyAvailable: true
-                )
-            } catch PasskeyError.userCancelled {
-                throw LocalPasskeyRefusal.noneOnThisDevice
-            }
+        } catch PasskeyError.alreadyRegistered {
+            // The authenticator holds one of them, so asked again it answers
+            // on this device unless the user closes the prompt, which stays
+            // a cancellation rather than "none here".
+            let evaluated = try await ceremonies.evaluateCredential(
+                credentialIds: excluded,
+                preferredCredentialId: nil,
+                immediatelyAvailable: true
+            )
             guard evaluated.authenticatorAttachment == .platform else { throw LocalPasskeyRefusal.noneOnThisDevice }
             return .asserted(evaluated)
         }
+        guard created.authenticatorAttachment == .platform else { throw LocalPasskeyRefusal.savedElsewhere }
+        return .created(created)
     }
 
     /// The key wrapped under this device's `passkey`.
@@ -687,10 +777,16 @@ enum PasskeyKeyFlow {
                 credentialId: evaluated.credentialId,
                 prfResult: evaluated.prfResult
             )
+            let removalSecret = try deriveRemovalSecret(
+                profile: TinfoilPasskeyProfile.current,
+                prfOutput: evaluated.prfResult.output,
+                wrapped: wrappedKey
+            )
             return CreatedWrappedKey(
                 credentialId: evaluated.credentialId,
                 wrappedKey: wrappedKey,
-                authenticatorAttachment: evaluated.authenticatorAttachment
+                authenticatorAttachment: evaluated.authenticatorAttachment,
+                removalVerifierHex: try TinfoilPasskeyKit.removalVerifierHex(removalSecret: removalSecret)
             )
         }
     }
@@ -727,7 +823,7 @@ enum PasskeyKeyFlow {
                 return .userCancelled
             case .timedOut:
                 return .timedOut
-            case .authorizationFailed, .randomGenerationFailed, .invalidBase64url:
+            case .authorizationFailed, .randomGenerationFailed, .invalidBase64url, .alreadyRegistered:
                 return .registerFailed
             case .presentationAnchorUnavailable:
                 return .presentationUnavailable

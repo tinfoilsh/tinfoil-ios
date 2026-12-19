@@ -285,8 +285,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/tinfoilsh/tinfoil-passkey-kit",
       "state" : {
-        "revision" : "db3a2080ecde57d27666caf6f0fed33713982fb8",
-        "version" : "0.3.0"
+        "revision" : "523c8f63996533ab7282a23bd7ac008a93c5429f",
+        "version" : "0.4.0"
       }
     },
     {

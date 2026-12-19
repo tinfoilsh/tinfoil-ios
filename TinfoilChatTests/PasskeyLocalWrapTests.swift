@@ -62,13 +62,86 @@ struct PasskeyLocalWrapTests {
     }
 
     @Test func aPasskeySavedOnAnotherDeviceIsNotUsed() async throws {
-        let ceremonies = try FakeCeremonies(answer: .creation(attachment: .crossPlatform))
+        let ceremonies = try FakeCeremonies(answer: .nothingOnThisDevice, creation: .made(.crossPlatform))
         let registry = FakeRegistry(state: unregistered())
 
         let result = await PasskeyKeyFlow.registerNewKeyWithPasskey(user: user, source: .create, ceremonies: ceremonies, registry: registry)
 
         #expect(result.failure == .passkeySavedElsewhere)
         #expect(registry.registrations.isEmpty)
+    }
+
+    @Test func aKnownPasskeyAnsweringOnThisIPhoneIsUsedBeforeOneIsMade() async throws {
+        let ceremonies = try FakeCeremonies(
+            answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform),
+            creation: .made(.platform)
+        )
+        let registry = FakeRegistry(state: try registered())
+
+        let result = await addBundle(source: .existingOrNew(["AQ"]), ceremonies: ceremonies, registry: registry)
+
+        #expect(result.succeeded)
+        #expect(ceremonies.creations == 0)
+        #expect(registry.added.map(\.credentialId) == ["AQ"])
+    }
+
+    @Test func aPasskeyIsMadeExcludingEveryKnownOneWhereNoneAnswersOnThisIPhone() async throws {
+        let nothing = try FakeCeremonies(answer: .nothingOnThisDevice, creation: .made(.platform))
+        let elsewhere = try FakeCeremonies(
+            answer: .assertion(credentialId: "AQ", output: overQR, attachment: .crossPlatform),
+            creation: .made(.platform)
+        )
+
+        for ceremonies in [nothing, elsewhere] {
+            let registry = FakeRegistry(state: try registered())
+
+            let result = await addBundle(source: .existingOrNew(["AQ", "Ag"]), ceremonies: ceremonies, registry: registry)
+
+            #expect(result.succeeded)
+            #expect(ceremonies.exclusions == [["AQ", "Ag"]])
+            let added = try #require(registry.added.first)
+            #expect(added.credentialId == FakeCeremonies.madeId)
+            #expect(try ceremonies.unwrap(added, with: FakeCeremonies.madeOutput) == cek)
+        }
+    }
+
+    @Test func aPasskeyThisIPhoneHoldsIsUsedWhenTheAuthenticatorWillNotMakeAnother() async throws {
+        let ceremonies = try FakeCeremonies(
+            answers: [.nothingOnThisDevice, .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform)],
+            creation: .alreadyRegistered
+        )
+        let registry = FakeRegistry(state: try registered())
+
+        let result = await addBundle(source: .existingOrNew(["AQ"]), ceremonies: ceremonies, registry: registry)
+
+        #expect(result.succeeded)
+        #expect(ceremonies.askedOnThisDeviceOnly == [true, true])
+        let added = try #require(registry.added.first)
+        #expect(added.credentialId == "AQ")
+        #expect(try ceremonies.unwrap(added, with: thisIPhone) == cek)
+    }
+
+    @Test func closingThePromptForAPasskeyThisIPhoneHoldsIsACancellation() async throws {
+        let ceremonies = try FakeCeremonies(answer: .nothingOnThisDevice, creation: .alreadyRegistered)
+        let registry = FakeRegistry(state: try registered())
+
+        let result = await addBundle(source: .existingOrNew(["AQ"]), ceremonies: ceremonies, registry: registry)
+
+        #expect(result.failure == .userCancelled)
+        #expect(registry.added.isEmpty)
+    }
+
+    @Test func anotherDevicesAnswerWhenThisIPhoneHoldsAPasskeyIsNotACancellation() async throws {
+        let ceremonies = try FakeCeremonies(
+            answers: [.nothingOnThisDevice, .assertion(credentialId: "AQ", output: overQR, attachment: .crossPlatform)],
+            creation: .alreadyRegistered
+        )
+        let registry = FakeRegistry(state: try registered())
+
+        let result = await addBundle(source: .existingOrNew(["AQ"]), ceremonies: ceremonies, registry: registry)
+
+        #expect(result.failure == .noPasskeyOnThisDevice)
+        #expect(registry.added.isEmpty)
     }
 
     @Test func aPasskeyWhoseBundleTheRegistryHoldsIsNotSentAgain() async throws {
@@ -252,7 +325,7 @@ struct PasskeyLocalWrapTests {
     @Test func aNewKeyIsWrappedUnderAPasskeyThatAnswersOnThisIPhone() async throws {
         let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
 
-        let bundle = await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, credentialIds: ["AQ"], ceremonies: ceremonies)
+        let bundle = await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, source: .existing(["AQ"]), ceremonies: ceremonies)
 
         let held = try #require(bundle)
         #expect(ceremonies.askedOnThisDeviceOnly == [true])
@@ -263,9 +336,19 @@ struct PasskeyLocalWrapTests {
         let nothing = try FakeCeremonies(answer: .nothingOnThisDevice)
         let elsewhere = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: overQR, attachment: .crossPlatform))
 
-        #expect(await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, credentialIds: ["AQ"], ceremonies: nothing) == nil)
-        #expect(await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, credentialIds: ["AQ"], ceremonies: elsewhere) == nil)
+        #expect(await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, source: .existing(["AQ"]), ceremonies: nothing) == nil)
+        #expect(await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, source: .existing(["AQ"]), ceremonies: elsewhere) == nil)
         #expect(nothing.creations == 0)
+    }
+
+    @Test func aNewKeyIsWrappedUnderAPasskeyMadeExcludingTheKnownOnesWhereNoneAnswers() async throws {
+        let ceremonies = try FakeCeremonies(answer: .nothingOnThisDevice, creation: .made(.platform))
+
+        let bundle = await PasskeyKeyFlow.bundleUnderLocalPasskey(cek: cek, user: user, source: .existingOrNew(["AQ"]), ceremonies: ceremonies)
+
+        let made = try #require(bundle)
+        #expect(ceremonies.exclusions == [["AQ"]])
+        #expect(try ceremonies.unwrap(made, with: FakeCeremonies.madeOutput) == cek)
     }
 
     /// Adds a bundle where the registry was read as `registered`, by
@@ -321,18 +404,33 @@ private extension PasskeyFlowResult {
 private final class FakeCeremonies: PasskeyCeremonies {
     enum Answer {
         case assertion(credentialId: String, output: PRFResult, attachment: PasskeyAttachment)
-        case creation(attachment: PasskeyAttachment)
         /// What Apple answers both when no passkey is on the device and when the user closes the prompt.
         case nothingOnThisDevice
     }
 
-    private let answer: Answer
+    enum Creation {
+        /// A passkey `made` is saved with `attachment`, with `madeOutput` as its output.
+        case made(PasskeyAttachment)
+        /// The authenticator holds one of the passkeys excluded.
+        case alreadyRegistered
+        case closed
+    }
+
+    /// The output of the passkey a creation makes, whose id is `madeId`.
+    static let madeOutput = PRFResult(output: Data(repeating: 3, count: 32))
+    static let madeId = "Aw"
+
+    private var answers: [Answer]
+    private let creation: Creation
     private let manager: PasskeyKeyManager
     private(set) var askedOnThisDeviceOnly: [Bool] = []
-    private(set) var creations = 0
+    private(set) var exclusions: [[String]] = []
+    var creations: Int { exclusions.count }
 
-    init(answer: Answer) throws {
-        self.answer = answer
+    /// Assertions answer as `answers` do in turn, the last one again once all were given.
+    init(answers: [Answer], creation: Creation = .closed) throws {
+        self.answers = answers
+        self.creation = creation
         manager = try PasskeyKeyManager(
             profile: TinfoilPasskeyProfile.current,
             relyingPartyName: Constants.Passkey.rpName,
@@ -340,12 +438,33 @@ private final class FakeCeremonies: PasskeyCeremonies {
         )
     }
 
-    func createAndWrapKey(userId: String, userEmail: String, displayName: String, key: Data) async throws -> CreatedWrappedKey {
-        creations += 1
-        guard case .creation(let attachment) = answer else { throw PasskeyError.userCancelled }
-        let output = PRFResult(output: Data(repeating: 3, count: 32))
-        let wrapped = try manager.wrapKeyWithPRFResult(keyMaterial: key, credentialId: "Aw", prfResult: output)
-        return CreatedWrappedKey(credentialId: "Aw", wrappedKey: wrapped, authenticatorAttachment: attachment)
+    convenience init(answer: Answer, creation: Creation = .closed) throws {
+        try self.init(answers: [answer], creation: creation)
+    }
+
+    func createAndWrapKey(
+        userId: String,
+        userEmail: String,
+        displayName: String,
+        key: Data,
+        excludeCredentialIds: [String]
+    ) async throws -> CreatedWrappedKey {
+        exclusions.append(excludeCredentialIds)
+        switch creation {
+        case .made(let attachment):
+            let wrapped = try manager.wrapKeyWithPRFResult(keyMaterial: key, credentialId: Self.madeId, prfResult: Self.madeOutput)
+            let removalSecret = try deriveRemovalSecret(profile: TinfoilPasskeyProfile.current, prfOutput: Self.madeOutput.output, wrapped: wrapped)
+            return CreatedWrappedKey(
+                credentialId: Self.madeId,
+                wrappedKey: wrapped,
+                authenticatorAttachment: attachment,
+                removalVerifierHex: try removalVerifierHex(removalSecret: removalSecret)
+            )
+        case .alreadyRegistered:
+            throw PasskeyError.alreadyRegistered
+        case .closed:
+            throw PasskeyError.userCancelled
+        }
     }
 
     func evaluateCredential(
@@ -354,6 +473,7 @@ private final class FakeCeremonies: PasskeyCeremonies {
         immediatelyAvailable: Bool
     ) async throws -> EvaluatedCredential {
         askedOnThisDeviceOnly.append(immediatelyAvailable)
+        let answer = answers.count > 1 ? answers.removeFirst() : answers[0]
         guard case .assertion(let credentialId, let output, let attachment) = answer else { throw PasskeyError.userCancelled }
         return EvaluatedCredential(credentialId: credentialId, prfResult: output, authenticatorAttachment: attachment)
     }
