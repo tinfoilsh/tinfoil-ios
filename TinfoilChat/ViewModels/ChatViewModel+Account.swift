@@ -355,7 +355,8 @@ extension ChatViewModel {
     // MARK: - Legacy rows
 
     /// A held key the registry does not know becomes the account's, and
-    /// rows older keys sealed are resealed under it by the harness.
+    /// rows older keys sealed are resealed under it by the harness. One the
+    /// registry refuses is no longer used, and the user is asked for a key.
     func registerHeldKey(token: AccountOperationFence.Token, userId: String) {
         let previousTask = heldKeyRegistrationTask
         previousTask?.cancel()
@@ -364,6 +365,13 @@ extension ChatViewModel {
             guard let self, isCurrentSignIn(token, userId: userId) else { return }
             do {
                 try await CloudKeyAuthorizationStore.shared.registerHeldKeyIfNeeded()
+            } catch CloudKeyAuthorizationError.heldKeyRefused {
+                guard isCurrentSignIn(token, userId: userId) else { return }
+                await keyChanged()
+                guard isCurrentSignIn(token, userId: userId) else { return }
+                cloudSyncOnboardingMode = .recovery
+                showCloudSyncOnboarding = true
+                return
             } catch {
                 guard !(error is CancellationError) else { return }
                 Self.logger.error("Failed to register the held key: \(error, privacy: .public)")
@@ -423,31 +431,44 @@ extension ChatViewModel {
             case .recoverExisting:
                 try await CloudKeyAuthorizationStore.shared.applyPrimaryKeyWithValidation(key)
                 try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)
-            case .explicitStartFresh:
-                // Stage the key in memory so the enclave handshake runs
-                // against it without writing it to the Keychain first. Only
-                // after the enclave registers the start-fresh key do we
-                // persist it, so a new key is never stranded locally while
-                // the enclave keeps the old one.
-                var remoteRegistrationCommitted = false
-                do {
-                    try await EncryptionService.shared.setKey(key, persist: false)
-                    try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)
-                    try await CloudKeyAuthorizationStore.shared.registerStartFreshKeyIfNeeded()
-                    remoteRegistrationCommitted = true
-                    try EncryptionService.shared.persistCurrentKeyState(discardingHistory: true)
-                } catch {
-                    if !remoteRegistrationCommitted { EncryptionService.shared.discardStagedKeyState() }
-                    throw error
+            case .newKey:
+                try await registerStagedKey(key, discardingHistory: false, operationUserId: operationUserId, operationWorkspace: operationWorkspace) {
+                    try await CloudKeyAuthorizationStore.shared.registerNewKey()
+                }
+            case .explicitStartFresh(let confirmedEtag, let initialBundle):
+                try await registerStagedKey(key, discardingHistory: true, operationUserId: operationUserId, operationWorkspace: operationWorkspace) {
+                    try await CloudKeyAuthorizationStore.shared.registerStartFreshKeyIfNeeded(
+                        confirmedEtag: confirmedEtag,
+                        initialBundle: initialBundle
+                    )
                 }
             }
             try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)
             await keyChanged()
             try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)
+            // A key registered here holds this device's passkey bundle or
+            // none, which the passkey state follows.
+            if mode != .recoverExisting { await passkeyManager.refreshBundleState() }
         } catch {
             guard isCurrentOperation(operationUserId, workspace: operationWorkspace) else { throw CancellationError() }
             throw error
         }
+    }
+
+    private func registerStagedKey(
+        _ key: String,
+        discardingHistory: Bool,
+        operationUserId: String,
+        operationWorkspace: String?,
+        register: () async throws -> Void
+    ) async throws {
+        try await CloudKeyAuthorizationStore.registerStaged(
+            key,
+            discardingHistory: discardingHistory,
+            keys: EncryptionService.shared,
+            checkAccount: { try ensureCurrentAccount(operationUserId, workspace: operationWorkspace) },
+            register: register
+        )
     }
 
     func retryPasskeyRecovery() async -> Bool {
