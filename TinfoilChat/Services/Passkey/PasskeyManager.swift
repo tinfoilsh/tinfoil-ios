@@ -129,6 +129,11 @@ enum PasskeyBundleRemovalError: Error, Equatable {
     case unverifiable
     case authentication
     case server
+    /// Only a device with the bundle's passkey removes it, and the passkey
+    /// that answered does not open it.
+    case passkeyNeeded
+    /// The user closed the passkey prompt.
+    case cancelled
 }
 
 enum PasskeyBundleRemovalDecision: Equatable {
@@ -852,11 +857,14 @@ final class PasskeyManager: ObservableObject {
             }
 
             let outcome: PasskeyBundleRemovalOutcome
+            guard let bundle = currentState.bundles.values.first(where: { $0.credentialId == credentialId }) else {
+                throw PasskeyBundleRemovalError.missing
+            }
             do {
                 try await PasskeyKeyFlow.removeBundleFromCurrentKey(
                     cek: cek,
                     keyIdHex: keyIdHex,
-                    credentialId: credentialId
+                    bundle: bundle
                 )
                 outcome = .removed
             } catch {
@@ -1097,7 +1105,17 @@ final class PasskeyManager: ObservableObject {
     }
 
     static func passkeyBundleRemovalError(from error: Error) -> PasskeyBundleRemovalError {
+        if let removalError = error as? PasskeyBundleRemovalError { return removalError }
+        if case PasskeyError.userCancelled = error { return .cancelled }
+        // Any other passkey failure is this device's, not the server's.
+        if error is PasskeyError { return .passkeyNeeded }
         guard let registryError = error as? HarnessError else { return .server }
+        if registryError.code == HarnessErrorCode.bundleProofFailed {
+            return .passkeyNeeded
+        }
+        if registryError.code == HarnessErrorCode.bundleNotFound {
+            return .missing
+        }
         if registryError.code == HarnessErrorCode.unauthenticated || registryError.action == .reauthenticate {
             return .authentication
         }

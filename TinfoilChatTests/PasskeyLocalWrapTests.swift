@@ -144,6 +144,176 @@ struct PasskeyLocalWrapTests {
         #expect(registry.added.isEmpty)
     }
 
+    @Test func aNewBundleCarriesItsRemovalVerifierAndHowItsPasskeyIsAttached() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let registry = FakeRegistry(state: try registered())
+
+        _ = await addBundle(source: .existing(["AQ"]), ceremonies: ceremonies, registry: registry)
+
+        let added = try #require(registry.added.first)
+        let stored = KeyState.Bundle(
+            credentialId: added.credentialId, kekIv: added.kekIv, encryptedKeys: added.encryptedKeys,
+            bundleVersion: nil, createdAt: nil, updatedAt: nil
+        )
+        #expect(added.removalVerifier == (try ceremonies.removal(of: stored, with: thisIPhone).verifierHex))
+        #expect(added.authenticatorAttachment?.value1 == .platform)
+    }
+
+    @Test func anUnlockGivesTheBundleItOpenedTheRemovalVerifierItLacks() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let lacking = try ceremonies.bundle(of: cek, credentialId: "AQ", under: thisIPhone)
+        var having = lacking
+        having.hasRemovalVerifier = true
+        let withoutVerifier = FakeRegistry(state: try registered(held: lacking))
+        let withVerifier = FakeRegistry(state: try registered(held: having))
+        let throughTheServer = FakeRegistry(state: try registered(held: lacking))
+
+        let unlocked = await PasskeyKeyFlow.recoverFromRegistry(
+            state: withoutVerifier.state, prefer: nil, immediatelyAvailable: false, ceremonies: ceremonies, registry: withoutVerifier
+        )
+        let unlockedWithVerifier = await PasskeyKeyFlow.recoverFromRegistry(
+            state: withVerifier.state, prefer: nil, immediatelyAvailable: false, ceremonies: ceremonies, registry: withVerifier
+        )
+        let unlockedThroughTheServer = await PasskeyKeyFlow.unlockFromServer(ceremonies: ceremonies, registry: throughTheServer)
+
+        let backfill = KeyBundleInput(
+            credentialId: "AQ", kekIv: lacking.kekIv, encryptedKeys: lacking.encryptedKeys,
+            removalVerifier: try ceremonies.removal(of: lacking, with: thisIPhone).verifierHex
+        )
+        #expect(unlocked.succeeded)
+        #expect(unlockedWithVerifier.succeeded)
+        #expect(unlockedThroughTheServer.succeeded)
+        #expect(withoutVerifier.log == ["attach"])
+        #expect(withoutVerifier.attached == [backfill])
+        #expect(throughTheServer.log == ["attach"])
+        #expect(throughTheServer.attached == [backfill])
+        #expect(withVerifier.log.isEmpty)
+    }
+
+    /// A bundle removed while the passkey prompt was open, which the
+    /// registry would store again with the verifier, is left removed; the
+    /// unlock still succeeds with what it opened.
+    @Test func aBundleRemovedWhileThePromptWasOpenIsNotStoredAgain() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let lacking = try ceremonies.bundle(of: cek, credentialId: "AQ", under: thisIPhone)
+        let beforeThePrompt = try registered(held: lacking)
+        let removedMeanwhile = FakeRegistry(state: try registered())
+
+        let unlocked = await PasskeyKeyFlow.recoverFromRegistry(
+            state: beforeThePrompt, prefer: nil, immediatelyAvailable: false, ceremonies: ceremonies, registry: removedMeanwhile
+        )
+
+        #expect(unlocked.succeeded)
+        #expect(removedMeanwhile.log.isEmpty)
+    }
+
+    /// A bundle removed after the backfill read it is refused, and the
+    /// backfill is dropped: the bundle is not added again.
+    @Test func aBackfillForABundleRemovedSinceItWasReadIsDropped() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let lacking = try ceremonies.bundle(of: cek, credentialId: "AQ", under: thisIPhone)
+        let registry = FakeRegistry(state: try registered(held: lacking))
+        registry.attachRefusal = HarnessError(code: HarnessErrorCode.bundleNotFound, message: "gone", action: .stop, status: 404)
+
+        let unlocked = await PasskeyKeyFlow.recoverFromRegistry(
+            state: registry.state, prefer: nil, immediatelyAvailable: false, ceremonies: ceremonies, registry: registry
+        )
+
+        #expect(unlocked.succeeded)
+        #expect(registry.log == ["attach"])
+    }
+
+    @Test func aBundleIsRemovedWithTheSecretItsPasskeyGivesWhereverThePasskeyIs() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: overQR, attachment: .crossPlatform))
+        var bundle = try ceremonies.bundle(of: cek, credentialId: "AQ", under: overQR)
+        bundle.hasRemovalVerifier = true
+        let registry = FakeRegistry(state: try registered(held: bundle))
+
+        try await removeBundle(bundle, ceremonies: ceremonies, registry: registry)
+
+        #expect(ceremonies.askedOnThisDeviceOnly == [false])
+        #expect(registry.removals.map(\.credentialId) == ["AQ"])
+        #expect(registry.removals.map(\.removalSecret) == [try ceremonies.removal(of: bundle, with: overQR).secretHex])
+        #expect(registry.log == ["remove"])
+    }
+
+    @Test func aBundleWithoutARemovalVerifierGetsItBeforeItIsRemoved() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let bundle = try ceremonies.bundle(of: cek, credentialId: "AQ", under: thisIPhone)
+        let registry = FakeRegistry(state: try registered(held: bundle))
+
+        try await removeBundle(bundle, ceremonies: ceremonies, registry: registry)
+
+        #expect(registry.log == ["attach", "remove"])
+        #expect(registry.attached.map(\.removalVerifier) == [try ceremonies.removal(of: bundle, with: thisIPhone).verifierHex])
+        #expect(registry.attached.map(\.encryptedKeys) == [bundle.encryptedKeys])
+    }
+
+    /// A bundle without a verifier that another device removed meanwhile
+    /// refuses the verifier: the removal ends there, as one already done,
+    /// and its secret is never sent.
+    @Test func aBundleGoneBeforeItsVerifierIsClaimedEndsItsRemoval() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let bundle = try ceremonies.bundle(of: cek, credentialId: "AQ", under: thisIPhone)
+        let registry = FakeRegistry(state: try registered(held: bundle))
+        let gone = HarnessError(code: HarnessErrorCode.bundleNotFound, message: "gone", action: .stop, status: 404)
+        registry.attachRefusal = gone
+
+        await #expect(throws: gone) {
+            try await removeBundle(bundle, ceremonies: ceremonies, registry: registry)
+        }
+
+        #expect(registry.log == ["attach"])
+        #expect(registry.removals.isEmpty)
+    }
+
+    @Test func aBundleOpeningToAnotherKeyIsNotRemovedWithIt() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let bundle = try ceremonies.bundle(of: Data(repeating: 42, count: 32), credentialId: "AQ", under: thisIPhone)
+        let registry = FakeRegistry(state: try registered(held: bundle))
+
+        await #expect(throws: PasskeyBundleRemovalError.passkeyNeeded) {
+            try await removeBundle(bundle, ceremonies: ceremonies, registry: registry)
+        }
+        #expect(registry.log.isEmpty)
+    }
+
+    @Test func aPasskeyThatDoesNotOpenTheBundleRemovesNothing() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let bundle = try ceremonies.bundle(of: cek, credentialId: "AQ", under: overQR)
+        let registry = FakeRegistry(state: try registered(held: bundle))
+
+        await #expect(throws: PasskeyBundleRemovalError.passkeyNeeded) {
+            try await removeBundle(bundle, ceremonies: ceremonies, registry: registry)
+        }
+        #expect(registry.log.isEmpty)
+    }
+
+    @Test func aBundleAnotherRequestStoredMeanwhileIsDoneOnlyWhereThisPasskeyOpensIt() async throws {
+        let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
+        let exists = HarnessError(code: HarnessErrorCode.bundleExists, message: "The key holds a bundle for this passkey", action: .stop)
+        let opening = FakeRegistry(state: try registered())
+        opening.addRefusal = exists
+        opening.stateAfterAdding = try registered(held: ceremonies.bundle(of: cek, credentialId: "AQ", under: thisIPhone))
+        let broken = FakeRegistry(state: try registered())
+        broken.addRefusal = exists
+        broken.stateAfterAdding = try registered(held: ceremonies.bundle(of: cek, credentialId: "AQ", under: overQR))
+
+        let done = await addBundle(source: .existing(["AQ"]), registered: try registered(), ceremonies: ceremonies, registry: opening)
+        let notDone = await addBundle(source: .existing(["AQ"]), registered: try registered(), ceremonies: ceremonies, registry: broken)
+
+        let unreachable = FakeRegistry(state: try registered())
+        unreachable.addRefusal = exists
+        unreachable.readFailure = URLError(.notConnectedToInternet)
+        let unknown = await addBundle(source: .existing(["AQ"]), registered: try registered(), ceremonies: ceremonies, registry: unreachable)
+
+        #expect(done.succeeded)
+        #expect(notDone.failure == .bundleBroken)
+        #expect(unknown.failure == .enclaveUnavailable)
+        #expect(opening.log == ["add"])
+        #expect(broken.log == ["add"])
+    }
+
     @Test func aPasskeyWhoseBundleTheRegistryHoldsIsNotSentAgain() async throws {
         let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: thisIPhone, attachment: .platform))
         let registry = FakeRegistry(state: try registered(held: ceremonies.bundle(of: cek, credentialId: "AQ", under: thisIPhone)))
@@ -198,7 +368,9 @@ struct PasskeyLocalWrapTests {
         let ceremonies = try FakeCeremonies(answer: .assertion(credentialId: "AQ", output: overQR, attachment: .crossPlatform))
         let state = try registered(held: ceremonies.bundle(of: cek, credentialId: "AQ", under: overQR))
 
-        let result = await PasskeyKeyFlow.recoverFromRegistry(state: state, prefer: nil, immediatelyAvailable: false, ceremonies: ceremonies)
+        let result = await PasskeyKeyFlow.recoverFromRegistry(
+            state: state, prefer: nil, immediatelyAvailable: false, ceremonies: ceremonies, registry: FakeRegistry(state: state)
+        )
 
         guard case .success(let recovered, _, _, _) = result else {
             Issue.record("A passkey answering over the cross-device flow should unlock the key")
@@ -351,6 +523,13 @@ struct PasskeyLocalWrapTests {
         #expect(try ceremonies.unwrap(made, with: FakeCeremonies.madeOutput) == cek)
     }
 
+    /// Removes `bundle` from `cek`, the key the registry holds.
+    private func removeBundle(_ bundle: KeyState.Bundle, ceremonies: FakeCeremonies, registry: FakeRegistry) async throws {
+        try await PasskeyKeyFlow.removeBundleFromCurrentKey(
+            cek: cek, keyIdHex: try ContentKeyBundle.deriveKeyIdHex(cek: cek), bundle: bundle, ceremonies: ceremonies, registry: registry
+        )
+    }
+
     /// Adds a bundle where the registry was read as `registered`, by
     /// default as it holds now.
     private func addBundle(
@@ -453,12 +632,11 @@ private final class FakeCeremonies: PasskeyCeremonies {
         switch creation {
         case .made(let attachment):
             let wrapped = try manager.wrapKeyWithPRFResult(keyMaterial: key, credentialId: Self.madeId, prfResult: Self.madeOutput)
-            let removalSecret = try deriveRemovalSecret(profile: TinfoilPasskeyProfile.current, prfOutput: Self.madeOutput.output, wrapped: wrapped)
             return CreatedWrappedKey(
                 credentialId: Self.madeId,
                 wrappedKey: wrapped,
                 authenticatorAttachment: attachment,
-                removalVerifierHex: try removalVerifierHex(removalSecret: removalSecret)
+                removalVerifierHex: try removal(of: wrapped, with: Self.madeOutput).verifierHex
             )
         case .alreadyRegistered:
             throw PasskeyError.alreadyRegistered
@@ -476,6 +654,26 @@ private final class FakeCeremonies: PasskeyCeremonies {
         let answer = answers.count > 1 ? answers.removeFirst() : answers[0]
         guard case .assertion(let credentialId, let output, let attachment) = answer else { throw PasskeyError.userCancelled }
         return EvaluatedCredential(credentialId: credentialId, prfResult: output, authenticatorAttachment: attachment)
+    }
+
+    /// The first of `wrappedKeys` the passkey that answers opens, as the kit recovers one.
+    func recoverKey(wrappedKeys: [WrappedKey], preferredCredentialId: String?, immediatelyAvailable: Bool) async throws -> RecoveredKey {
+        let evaluated = try await evaluateCredential(
+            credentialIds: wrappedKeys.map(\.credentialId),
+            preferredCredentialId: preferredCredentialId,
+            immediatelyAvailable: immediatelyAvailable
+        )
+        for wrapped in wrappedKeys where wrapped.credentialId == evaluated.credentialId {
+            guard let key = try? unwrapKeyWithPRFResult(wrappedKey: wrapped, prfResult: evaluated.prfResult) else { continue }
+            return RecoveredKey(
+                credentialId: evaluated.credentialId,
+                key: key,
+                wrappedKey: wrapped,
+                authenticatorAttachment: evaluated.authenticatorAttachment,
+                removalVerifierHex: try removal(of: wrapped, with: evaluated.prfResult).verifierHex
+            )
+        }
+        throw PasskeyError.userCancelled
     }
 
     func wrapKeyWithPRFResult(key: Data, credentialId: String, prfResult: PRFResult) throws -> WrappedKey {
@@ -499,13 +697,27 @@ private final class FakeCeremonies: PasskeyCeremonies {
         )
     }
 
+    /// The removal secret `output` gives `bundle`, and its verifier.
+    func removal(of bundle: KeyState.Bundle, with output: PRFResult) throws -> (secretHex: String, verifierHex: String) {
+        try removal(of: wrappedKey(credentialId: bundle.credentialId, kekIv: bundle.kekIv, encryptedKeys: bundle.encryptedKeys), with: output)
+    }
+
     func unwrap(_ bundle: KeyBundleInput, with output: PRFResult) throws -> Data {
-        let wrapped = TinfoilWrappedKeyAdapter.wrappedKey(.init(
-            credentialId: bundle.credentialId,
-            kekIvHex: bundle.kekIv,
-            wrappedKeyHex: bundle.encryptedKeys
-        ))
-        return try unwrapKeyWithPRFResult(wrappedKey: wrapped, prfResult: output)
+        try unwrapKeyWithPRFResult(
+            wrappedKey: wrappedKey(credentialId: bundle.credentialId, kekIv: bundle.kekIv, encryptedKeys: bundle.encryptedKeys),
+            prfResult: output
+        )
+    }
+
+    /// The removal secret `output` gives `wrapped`, and its verifier, as the kit derives them.
+    private func removal(of wrapped: WrappedKey, with output: PRFResult) throws -> (secretHex: String, verifierHex: String) {
+        let secret = try deriveRemovalSecret(profile: TinfoilPasskeyProfile.current, prfOutput: output.output, wrapped: wrapped)
+        return (try removalSecretHex(removalSecret: secret), try removalVerifierHex(removalSecret: secret))
+    }
+
+    /// The wrapped key a registry bundle's fields describe.
+    private func wrappedKey(credentialId: String, kekIv: String, encryptedKeys: String) -> WrappedKey {
+        TinfoilWrappedKeyAdapter.wrappedKey(.init(credentialId: credentialId, kekIvHex: kekIv, wrappedKeyHex: encryptedKeys))
     }
 }
 
@@ -527,6 +739,15 @@ final class FakeRegistry: KeyRegistryCalls {
     private(set) var registrations: [Registration] = []
     private(set) var added: [KeyBundleInput] = []
     private(set) var migrations: [[String]] = []
+    private(set) var removals: [(credentialId: String, removalSecret: String)] = []
+    /// The registry's bundle calls in the order they came.
+    private(set) var log: [String] = []
+    var addRefusal: Error?
+    private(set) var attached: [KeyBundleInput] = []
+    var attachRefusal: Error?
+    var readFailure: Error?
+    /// What the registry holds once an added bundle reaches it.
+    var stateAfterAdding: KeyState?
 
     init(state: KeyState) {
         self.state = state
@@ -534,6 +755,7 @@ final class FakeRegistry: KeyRegistryCalls {
 
     func current() async throws -> KeyState {
         reads += 1
+        if let readFailure { throw readFailure }
         return state
     }
 
@@ -545,7 +767,21 @@ final class FakeRegistry: KeyRegistryCalls {
     }
 
     func addBundle(keyId: String, key: String, _ bundle: KeyBundleInput) async throws {
+        log.append("add")
+        if let stateAfterAdding { state = stateAfterAdding }
+        if let addRefusal { throw addRefusal }
         added.append(bundle)
+    }
+
+    func attachVerifier(keyId: String, key: String, _ bundle: KeyBundleInput) async throws {
+        log.append("attach")
+        if let attachRefusal { throw attachRefusal }
+        attached.append(bundle)
+    }
+
+    func removeBundle(keyId: String, key: String, credentialId: String, removalSecret: String) async throws {
+        log.append("remove")
+        removals.append((credentialId, removalSecret))
     }
 
     func migrateAll(keys: [String], target: String) async throws {
