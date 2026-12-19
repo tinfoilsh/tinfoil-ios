@@ -10,7 +10,9 @@ import TinfoilIcons
 struct AttachmentPreviewBar: View {
     let attachments: [Attachment]
     let thumbnails: [String: String]
+    let preview: (String) -> PendingFilePreview?
     let onRemove: (String) -> Void
+    @State private var selected: PendingFilePreview?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -20,6 +22,7 @@ struct AttachmentPreviewBar: View {
                         AttachmentPreviewChip(
                             attachment: attachment,
                             thumbnailBase64: thumbnails[attachment.id],
+                            onPreview: { selected = preview(attachment.id) },
                             onRemove: { onRemove(attachment.id) }
                         )
                     }
@@ -31,12 +34,54 @@ struct AttachmentPreviewBar: View {
                     .foregroundColor(.red)
             }
         }
+        .fullScreenCover(item: $selected) { file in
+            switch file.content {
+            case .images(let images, let index):
+                ImageViewerOverlay(images: images, initialIndex: index, onDismiss: { selected = nil })
+            case .document(let name, let text, let truncated, let pages):
+                NavigationStack {
+                    ScrollView {
+                        LazyVStack(alignment: .leading) {
+                            if text.isEmpty && pages.isEmpty {
+                                Text("No preview available for this file.")
+                            } else if !text.isEmpty {
+                                Text(verbatim: text).textSelection(.enabled)
+                                if truncated {
+                                    Text(Constants.Attachments.previewTextTruncatedNotice)
+                                        .font(.footnote)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                            ForEach(Array(pages.enumerated()), id: \.offset) { index, page in
+                                DecodedBase64ImageView(
+                                    base64: page.image,
+                                    cacheKey: "pending-page-\(file.id)-\(index)",
+                                    contentMode: .fit
+                                ) {
+                                    ProgressView()
+                                }
+                                .accessibilityLabel("Page \(page.page)")
+                            }
+                        }
+                        .padding()
+                    }
+                    .navigationTitle(name)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { selected = nil }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
 private struct AttachmentPreviewChip: View {
     let attachment: Attachment
     let thumbnailBase64: String?
+    let onPreview: () -> Void
     let onRemove: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -50,7 +95,7 @@ private struct AttachmentPreviewChip: View {
         "attachment-preview-\(attachment.id)-\(previewBase64?.utf8.count ?? 0)"
     }
 
-    var body: some View {
+    private var label: some View {
         HStack(spacing: 8) {
             thumbnailOrIcon
                 .frame(width: Constants.Attachments.previewThumbnailSize,
@@ -94,6 +139,13 @@ private struct AttachmentPreviewChip: View {
         .frame(maxWidth: Constants.Attachments.previewMaxWidth)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Attachment, \(attachment.fileName), \(accessibilityStatus)")
+    }
+
+    var body: some View {
+        Button(action: onPreview) { label }
+        .buttonStyle(.plain)
+        .disabled(attachment.processingState != .completed)
+        .accessibilityHint("Opens a preview")
         .padding(.top, 6)
         .padding(.trailing, 6)
         .overlay(alignment: .topTrailing) {

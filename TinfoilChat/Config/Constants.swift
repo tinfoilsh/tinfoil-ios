@@ -1274,6 +1274,11 @@ enum Constants {
         static let defaultImageMimeType = "image/jpeg"
         /// Why the composer will not send while it holds a file that failed.
         static let failedNotice = "Remove failed files to send your message"
+        /// The text a document's preview shows before sending, which one text
+        /// view lays out at once: enough to recognize the file, where a whole
+        /// upload could hang the app.
+        static let previewTextMaxCharacters = 20_000
+        static let previewTextTruncatedNotice = "The preview shows only the beginning of this file."
     }
 
     /// Tiles that stand in for a file: an image thumbnail, a miniature
