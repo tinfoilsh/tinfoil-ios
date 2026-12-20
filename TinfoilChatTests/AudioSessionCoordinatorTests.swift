@@ -4,6 +4,19 @@ import Testing
 
 @MainActor
 struct AudioSessionCoordinatorTests {
+    @Test func voiceAndDictationCannotTakeOverEachOthersMicrophone() throws {
+        var configured: [AudioSessionCoordinator.Activity?] = []
+        let coordinator = AudioSessionCoordinator { configured.append($0) }
+        let voice = try coordinator.acquire(.conversation)
+        #expect(throws: SpeechError.audioBusy) { try coordinator.acquire(.recording) }
+        #expect(throws: SpeechError.audioBusy) { try coordinator.acquire(.speech) }
+        coordinator.release(voice)
+        let dictation = try coordinator.acquire(.recording)
+        #expect(throws: SpeechError.audioBusy) { try coordinator.acquire(.conversation) }
+        coordinator.release(dictation)
+        #expect(configured == [.conversation, nil, .recording, nil])
+    }
+
     @Test
     func recordingStopsNarrationBeforeTakingOwnership() throws {
         var configured: [AudioSessionCoordinator.Activity?] = []

@@ -1,0 +1,162 @@
+import AVFoundation
+
+/// The tap runs on the audio thread. Only the converted samples cross to the voice client.
+private final class VoiceCapture: @unchecked Sendable {
+    private let converter: AVAudioConverter
+    private let format: AVAudioFormat
+
+    init(input: AVAudioFormat) throws {
+        guard input.channelCount > 0, input.sampleRate > 0,
+              let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: Constants.Voice.inputRate, channels: 1, interleaved: true),
+              let converter = AVAudioConverter(from: input, to: format) else { throw SpeechError.unavailable }
+        self.format = format
+        self.converter = converter
+    }
+
+    func install(on node: AVAudioInputNode, send: @escaping @MainActor @Sendable (Data) -> Void) {
+        node.installTap(onBus: 0, bufferSize: Constants.Voice.tapFrames, format: nil) { [self] buffer, _ in
+            let capacity = ceil(Double(buffer.frameLength) * format.sampleRate / buffer.format.sampleRate)
+            guard capacity > 0, let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(capacity)) else { return }
+            var supplied = false
+            var error: NSError?
+            let status = converter.convert(to: output, error: &error) { _, state in
+                if supplied {
+                    state.pointee = .noDataNow
+                    return nil
+                }
+                supplied = true
+                state.pointee = .haveData
+                return buffer
+            }
+            guard status != .error, output.frameLength > 0, let samples = output.int16ChannelData?.pointee else { return }
+            let bytes = Data(bytes: samples, count: Int(output.frameLength) * MemoryLayout<Int16>.stride)
+            Task { @MainActor in send(bytes) }
+        }
+    }
+}
+
+@MainActor
+final class VoiceAudio {
+    private let engine = AVAudioEngine()
+    private let player = AVAudioPlayerNode()
+    private var lease: UUID?
+    private var observers: [NSObjectProtocol] = []
+    private var tapping = false
+    private var generation = 0
+    private var scheduled: AVAudioFramePosition = 0
+    private var played: AVAudioFramePosition = 0
+    private var complete = false
+    private var progress: Task<Void, Never>?
+    var report: ((String, Int) -> Void)?
+
+    func start(send: @escaping @MainActor @Sendable (Data) -> Void, interrupted: @escaping @MainActor @Sendable () -> Void) throws {
+        lease = try AudioSessionCoordinator.shared.acquire(.conversation, onInterruption: interrupted)
+        do {
+            let input = engine.inputNode
+            try input.setVoiceProcessingEnabled(true)
+            let capture = try VoiceCapture(input: input.outputFormat(forBus: 0))
+            guard let format = AVAudioFormat(standardFormatWithSampleRate: Constants.Voice.outputRate, channels: 1) else {
+                throw SpeechError.unavailable
+            }
+            engine.attach(player)
+            engine.connect(player, to: engine.mainMixerNode, format: format)
+            capture.install(on: input, send: send)
+            tapping = true
+            engine.prepare()
+            try engine.start()
+            for name in [AVAudioSession.interruptionNotification, AVAudioSession.mediaServicesWereResetNotification, .AVAudioEngineConfigurationChange] {
+                let object = name == .AVAudioEngineConfigurationChange ? engine : nil
+                observers.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { _ in
+                    Task { @MainActor in interrupted() }
+                })
+            }
+        } catch {
+            close()
+            throw error
+        }
+    }
+
+    func play(_ data: Data) throws {
+        var decoder = PCMStreamDecoder()
+        let blocks = try decoder.decode(data)
+        let samples = try blocks.flatMap { $0 } + decoder.finish()
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: Constants.Voice.outputRate, channels: 1),
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
+              let output = buffer.floatChannelData?.pointee else { throw SpeechError.invalidAudio }
+        buffer.frameLength = buffer.frameCapacity
+        samples.withUnsafeBufferPointer { source in
+            if let address = source.baseAddress { output.update(from: address, count: source.count) }
+        }
+        scheduled += AVAudioFramePosition(samples.count)
+        let end = scheduled
+        let current = generation
+        player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.generation == current else { return }
+                self.played = max(self.played, end)
+                self.finishIfDrained()
+            }
+        }
+        if !player.isPlaying {
+            player.play()
+            report?("started", 0)
+            progress = Task { [weak self] in
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: Constants.Voice.playheadInterval) } catch { return }
+                    guard let self else { return }
+                    report?("progress", milliseconds)
+                }
+            }
+        }
+    }
+
+    private var milliseconds: Int {
+        var position = played
+        if let clock = player.lastRenderTime, let time = player.playerTime(forNodeTime: clock) {
+            position = max(position, min(scheduled, time.sampleTime))
+        }
+        return Int((Double(position) * 1000 / Constants.Voice.outputRate).rounded())
+    }
+
+    func duck(_ lower: Bool) {
+        player.volume = lower ? Constants.Voice.duckedVolume : 1
+    }
+
+    func drain() {
+        complete = true
+        finishIfDrained()
+    }
+
+    private func finishIfDrained() {
+        guard complete, scheduled > 0, played == scheduled else { return }
+        report?("stopped", milliseconds)
+        reset()
+    }
+
+    func clear() {
+        report?("cleared", milliseconds)
+        reset()
+    }
+
+    func reset() {
+        generation += 1
+        progress?.cancel()
+        progress = nil
+        if player.engine != nil { player.stop() }
+        player.volume = 1
+        scheduled = 0
+        played = 0
+        complete = false
+    }
+
+    func close() {
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers.removeAll()
+        reset()
+        if tapping { engine.inputNode.removeTap(onBus: 0) }
+        tapping = false
+        engine.stop()
+        if let lease { AudioSessionCoordinator.shared.release(lease) }
+        lease = nil
+    }
+}

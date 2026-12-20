@@ -104,6 +104,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     let device: LocalThreadStore
     private var temporaryStore: LocalThreadStore
     @Published private(set) var open: OpenChat
+    @Published private(set) var voice: VoiceConversation?
     /// Chats moving between the cloud and this device, and their moves.
     private var moving: [String: Task<Void, Error>] = [:]
     /// The chat opened last, so updates of the open chat do not reopen it.
@@ -275,6 +276,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     }
 
     func reset() {
+        stopVoice()
         controller.reset()
         attachments.clear()
         artifactsRead?.cancel()
@@ -431,7 +433,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// deleted there, which leaves the list and the view.
     @discardableResult
     func refreshIfChanged() async -> Bool {
-        guard let revision = account.chatRevision, account.keyReady, !open.onDevice, let id = open.id,
+        guard voice == nil, let revision = account.chatRevision, account.keyReady, !open.onDevice, let id = open.id,
               open.loadingId == nil, open.unsaved != id, state.status == .idle else { return false }
         if let refreshed = refreshedRevision, refreshed.id == id, refreshed.revision == revision { return false }
         let shown = controller.track()
@@ -454,7 +456,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
                     result.window.hasOlder = true
                 }
             }
-            guard shown(), state.status == .idle else { return false }
+            guard shown(), voice == nil, state.status == .idle else { return false }
             // The compaction the chat points out outlives the chat read
             // again, as the compaction itself changes the chat's revision.
             var reread = ChatState(thread: result.window)
@@ -588,6 +590,72 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         return left
     }
 
+    var offersVoice: Bool {
+        guard let session = account.session, !account.disposed, account.userId != nil,
+              session.features.additionalProperties[Constants.Voice.feature] == true else { return false }
+        return open.onDevice || (account.keyReady && !account.keyLocked && session.features.additionalProperties[Constants.Voice.storedFeature] == true)
+    }
+
+    func startVoice(choice: VoiceChoice, options: TurnOptions, permissionDenied: @escaping () -> Void) {
+        guard voice == nil, offersVoice, acceptsTurn, !running, sendBlock == nil, open.failedId == nil else { return }
+        let call = VoiceConversation(chat: self)
+        voice = call
+        call.start(choice: choice, options: options, permissionDenied: permissionDenied)
+    }
+
+    func stopVoice() {
+        guard let call = voice else { return }
+        voice = nil
+        call.close()
+    }
+
+    func openVoiceSession(options: TurnOptions) async throws -> VoiceSession {
+        guard offersVoice, acceptsTurn, !running, sendBlock == nil else { throw CancellationError() }
+        let shown = controller.track()
+        let store = openStore()
+        patch { $0.failure = nil }
+        let settings = turnSettings()
+        let choice = presetChoice()
+        let threadId = startChat(choice)
+        let context = try await store.askContext(threadId, profile: settings.profile)
+        try Task.checkCancellation()
+        guard shown(), open.id == threadId, offersVoice else { throw CancellationError() }
+        let request = VoiceSessionRequest(
+            threadId: threadId,
+            thread: context.thread.map { JSONObject($0.fields) },
+            profile: context.profile.map(ProfileFieldsInput.init),
+            projectId: settings.first && !store.local ? settings.projectId : nil,
+            presetId: settings.first && settings.presetChosen ? Nullable(settings.presetId) : nil,
+            options: leaveToPreset(options, choice)
+        )
+        let opened: VoiceSession = try await account.post(.voiceSession, request, keyless: store.local)
+        try Task.checkCancellation()
+        guard shown(), open.id == threadId, offersVoice else { throw CancellationError() }
+        guard opened.threadId == threadId, !opened.instance.isEmpty, !opened.ticket.isEmpty else { throw HarnessError.invalidResponse }
+        return opened
+    }
+
+    func followVoice(_ opened: VoiceSession) async throws {
+        var after: String?
+        let shown = controller.track()
+        while !Task.isCancelled, shown(), open.id == opened.threadId, offersVoice {
+            let runId: String?
+            do {
+                runId = try await account.client.nextVoiceRun(in: opened, after: after)
+            } catch let error as HarnessError where error.code == HarnessErrorCode.connection {
+                try await Task.sleep(for: Constants.Voice.retry)
+                continue
+            }
+            guard let runId else { continue }
+            guard !Task.isCancelled, shown(), offersVoice else { return }
+            after = runId
+            await account.client.locate(threadId: opened.threadId, instance: opened.instance)
+            let (body, run) = try await openStore().follow(opened.threadId, runId: runId)
+            guard !Task.isCancelled, shown(), offersVoice else { return }
+            await controller.run(.follow, body, options: RunOptions(device: run, quiet: true))
+        }
+    }
+
     /// The message a turn adds, under the id the harness stores it with,
     /// with the answers it sends. A message queued behind a running reply
     /// shows in the queue instead, and a turn with nothing to send adds none.
@@ -657,6 +725,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// while the view still showed the chat.
     @discardableResult
     func send(_ fields: TurnFields) async -> Bool {
+        stopVoice()
         // A turn sent while the reply stops goes once it stopped, since the
         // harness ends the turns queued behind a reply it stops.
         if stopping {
@@ -984,10 +1053,12 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     }
 
     func setTemporary(_ temporary: Bool) {
+        stopVoice()
         patch { $0.temporary = temporary }
     }
 
     func setProject(_ projectId: String?) {
+        if projectId != open.projectId { stopVoice() }
         patch { $0.projectId = projectId }
     }
 

@@ -221,6 +221,15 @@ struct PromptEdits {
     }
 }
 
+struct VoiceSessionRequest: Encodable, Sendable {
+    let threadId: String
+    let thread: JSONObject?
+    let profile: ProfileFieldsInput?
+    let projectId: String?
+    let presetId: Nullable<String>?
+    let options: TurnOptions?
+}
+
 /// A run to follow, cancel, or send a queued turn of.
 struct RunRequest: Encodable, Equatable, Sendable {
     var key: String?
