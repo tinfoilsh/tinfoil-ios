@@ -16,10 +16,12 @@ struct RateLimitUsageView: View {
                         usageBar(window.id.label, fraction: window.usedPercent / Constants.RateLimit.fullPercent,
                                  exhausted: window.usedPercent >= Constants.RateLimit.fullPercent,
                                  value: "\(percent)% used", accessibilityValue: "\(percent)% used")
-                        let date = window.scheduledReset?.formatted(date: .abbreviated, time: .standard)
-                        Text(date.map { "Resets \($0)" } ?? (window.usedPercent == 0 ? "Starts on first use" : "Refills gradually"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        if window.refreshAt != nil {
+                            let date = window.scheduledReset?.formatted(date: .abbreviated, time: .standard)
+                            Text(date.map { "Resets \($0)" } ?? "Refills gradually")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .task(id: context.date >= reset) {
