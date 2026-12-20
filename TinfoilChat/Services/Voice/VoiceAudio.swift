@@ -37,7 +37,7 @@ private final class VoiceCapture: @unchecked Sendable {
 
 @MainActor
 final class VoiceAudio {
-    private let engine = AVAudioEngine()
+    private var engine: AVAudioEngine?
     private let player = AVAudioPlayerNode()
     private var lease: UUID?
     private var observers: [NSObjectProtocol] = []
@@ -53,28 +53,59 @@ final class VoiceAudio {
     func start(send: @escaping @MainActor @Sendable (Data) -> Void, interrupted: @escaping @MainActor @Sendable () -> Void) throws {
         lease = try AudioSessionCoordinator.shared.acquire(.conversation, onInterruption: interrupted)
         do {
-            let input = engine.inputNode
-            try input.setVoiceProcessingEnabled(true)
-            let capture = try VoiceCapture(input: input.outputFormat(forBus: 0))
-            guard let format = AVAudioFormat(standardFormatWithSampleRate: Constants.Voice.outputRate, channels: 1) else {
-                throw SpeechError.unavailable
-            }
-            engine.attach(player)
-            engine.connect(player, to: engine.mainMixerNode, format: format)
-            capture.install(on: input, send: send)
-            tapping = true
-            engine.prepare()
-            try engine.start()
-            for name in [AVAudioSession.interruptionNotification, AVAudioSession.mediaServicesWereResetNotification, .AVAudioEngineConfigurationChange] {
-                let object = name == .AVAudioEngineConfigurationChange ? engine : nil
-                observers.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { _ in
-                    Task { @MainActor in interrupted() }
-                })
-            }
+            let engine = AVAudioEngine()
+            try engine.inputNode.setVoiceProcessingEnabled(true)
+            try startEngine(engine, send: send, interrupted: interrupted)
         } catch {
             close()
             throw error
         }
+    }
+
+    func startEngine(_ engine: AVAudioEngine, send: @escaping @MainActor @Sendable (Data) -> Void, interrupted: @escaping @MainActor @Sendable () -> Void) throws {
+        self.engine = engine
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: Constants.Voice.outputRate, channels: 1) else {
+            throw SpeechError.unavailable
+        }
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: format)
+        let center = NotificationCenter.default
+        for name in [AVAudioSession.interruptionNotification, AVAudioSession.mediaServicesWereResetNotification, AVAudioSession.routeChangeNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: nil) { [weak self] notification in
+                if name == AVAudioSession.interruptionNotification,
+                   notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt != AVAudioSession.InterruptionType.began.rawValue { return }
+                if name == AVAudioSession.routeChangeNotification,
+                   notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt != AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { return }
+                Task { @MainActor in
+                    guard self?.engine != nil else { return }
+                    interrupted()
+                }
+            })
+        }
+        // Switching to voice processing can stop the engine as the input
+        // route settles. The converter must match the new hardware format.
+        observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, let engine = self.engine, !engine.isRunning else { return }
+                guard self.scheduled == 0 else { return interrupted() }
+                do { try self.startCapture(engine, send: send) }
+                catch { interrupted() }
+            }
+        })
+        try startCapture(engine, send: send)
+    }
+
+    private func startCapture(_ engine: AVAudioEngine, send: @escaping @MainActor @Sendable (Data) -> Void) throws {
+        let input = engine.inputNode
+        if tapping {
+            input.removeTap(onBus: 0)
+            tapping = false
+        }
+        let capture = try VoiceCapture(input: input.outputFormat(forBus: 0))
+        capture.install(on: input, send: send)
+        tapping = true
+        engine.prepare()
+        try engine.start()
     }
 
     func play(_ data: Data) throws {
@@ -155,9 +186,10 @@ final class VoiceAudio {
         observers.forEach(NotificationCenter.default.removeObserver)
         observers.removeAll()
         reset()
-        if tapping { engine.inputNode.removeTap(onBus: 0) }
+        if tapping { engine?.inputNode.removeTap(onBus: 0) }
         tapping = false
-        engine.stop()
+        engine?.stop()
+        engine = nil
         if let lease { AudioSessionCoordinator.shared.release(lease) }
         lease = nil
     }
