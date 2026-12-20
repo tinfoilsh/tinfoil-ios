@@ -219,14 +219,19 @@ private func answeringRun(_ request: HarnessRequest) throws -> HarnessResponse {
 @Suite("Chat session")
 @MainActor
 struct ChatSessionTests {
-    private func voiceFixture(organization: Bool) async throws -> (Fixture, ChatViewModel, AuthManager) {
+    private func voiceFixture(
+        organization: Bool,
+        opening: Bool = false,
+        recorder: AudioRecordingService? = nil,
+        features: [String: Bool] = ["voice": true, "voiceStored": true, "transcription": true]
+    ) async throws -> (Fixture, ChatViewModel, AuthManager) {
         let accountID = UUID().uuidString
         let workspace = organization ? ChatWorkspace(orgId: "org_team", name: "Team", slug: nil, active: true) : nil
         var user: [String: Any] = ["id": accountID, "anonymous": false]
         user["org"] = workspace?.orgId
         let opened = signedInSession.merging([
             "user": user,
-            "features": ["voice": true, "voiceStored": true, "transcription": true],
+            "features": features,
             "voiceCatalog": [
                 "model": "gpt-oss-120b", "defaultVoice": "lake", "defaultSpeed": 1.2,
                 "minSpeed": 0.8, "maxSpeed": 1.6, "speedStep": 0.05,
@@ -234,18 +239,117 @@ struct ChatSessionTests {
             ] as [String: Any]
         ]) { $1 }
         let fixture = Fixture(userId: accountID, workspace: workspace?.orgId, answers: [Answers.json(opened), Answers.json([:])])
-        try await fixture.account.refresh()
-        let viewModel = ChatViewModel(session: fixture.session)
+        if !opening { try await fixture.account.refresh() }
+        let viewModel = ChatViewModel(session: fixture.session, audioRecorder: recorder)
         viewModel.workspace = workspace
         let auth = AuthManager()
         auth.localUserData = ["id": accountID]
         auth.isAuthenticated = true
         auth.hasActiveSubscription = !organization
         auth.safeguards.setUsesExamples(true)
-        await auth.safeguards.refresh()
         viewModel.authManager = auth
-        for await ready in viewModel.$safeguardsHaveLoaded.values where ready { break }
+        if !opening {
+            await auth.safeguards.refresh()
+            for await ready in viewModel.$safeguardsHaveLoaded.values where ready { break }
+        }
         return (fixture, viewModel, auth)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func voiceWaitsForTheOpenChatWithoutAnotherTap(organization: Bool) async throws {
+        let (fixture, model, auth) = try await voiceFixture(organization: organization, opening: true)
+        #expect(model.canRequestVoice && model.canUseAudioInput)
+        #expect(!model.canSendInCurrentContext)
+        model.requestVoice()
+        #expect(model.voiceStatus == .connecting)
+        #expect(!model.canUseAudioInput && !model.canRequestVoice)
+        _ = try await fixture.account.loadedSession()
+        #expect(model.voiceStatus == .connecting)
+        #expect(!model.canStartVoice)
+        await fixture.account.refreshProfile()
+        #expect(model.voiceSetup == nil)
+        #expect(fixture.session.voice == nil)
+        await auth.safeguards.refresh()
+        for await setup in model.$voiceSetup.values where setup != nil { break }
+        #expect(model.voiceSetup?.choice.voice == "lake")
+        #expect(model.voiceStatus == nil)
+        #expect(await fixture.transport.requests.map(\.route) == [.session, .profileGet])
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func anEarlyVoiceRequestDoesNotSurviveStopOrChangingChats(changeChat: Bool) async throws {
+        let (fixture, model, auth) = try await voiceFixture(organization: false, opening: true)
+        model.requestVoice()
+        #expect(model.voiceStatus == .connecting)
+        if changeChat { fixture.session.newChat() } else { model.stopVoice() }
+        await auth.safeguards.refresh()
+        try await fixture.account.refresh()
+        while model.voiceStatus != nil { await Task.yield() }
+        #expect(model.voiceSetup == nil)
+        #expect(fixture.session.voice == nil)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func earlyAudioRespectsTheAccountAndTheServicesFeatureFlags() async throws {
+        let (fixture, model, auth) = try await voiceFixture(organization: false, opening: true, features: [:])
+        auth.hasActiveSubscription = false
+        #expect(!model.canUseAudioInput && !model.offersVoice)
+        auth.hasActiveSubscription = true
+        model.requestVoice()
+        #expect(model.voiceStatus == .connecting)
+        await auth.safeguards.refresh()
+        try await fixture.account.refresh()
+        for await error in model.$actionFailure.values where error != nil { break }
+        #expect(model.voiceStatus == nil && model.voiceSetup == nil)
+        #expect(!model.canUseAudioInput && !model.offersVoice)
+        #expect(await fixture.transport.requests.map(\.route) == [.session, .profileGet])
+    }
+
+    private final class Recorder: AudioRecordingService {
+        var seconds: TimeInterval?
+        private var finish: (() -> Void)?
+        override var hasPermission: Bool { true }
+
+        override func startRecording(segmentSeconds: TimeInterval, handOver: @escaping HandOver) throws {
+            seconds = segmentSeconds
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try Data("dictated audio".utf8).write(to: file)
+            finish = { handOver(file, 0) }
+        }
+
+        override func stopRecording() {
+            finish?()
+            finish = nil
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func dictationCanFinishBeforeTheChatConnects(transcription: Bool) async throws {
+        let recorder = Recorder()
+        let (fixture, model, auth) = try await voiceFixture(
+            organization: false, opening: true, recorder: recorder, features: ["transcription": transcription]
+        )
+        model.openDictation(for: fixture.account, store: nil)
+        await model.startAudioRecording()
+        #expect(model.isRecording && !model.canRequestVoice)
+        #expect(recorder.seconds == TimeInterval(Constants.Audio.Dictation.initialSegmentSeconds))
+        model.stopAudioRecording()
+        #expect(!model.isRecording && model.isTranscribing)
+        #expect(!model.showRateLimitPaywall)
+        await fixture.transport.push(Answers.json(["text": "Hello."]))
+        await auth.safeguards.refresh()
+        try await fixture.account.refresh()
+        if !transcription {
+            for await failed in model.$dictationFailed.values where failed > 0 { break }
+            #expect(await fixture.transport.requests.map(\.route) == [.session, .profileGet])
+            #expect(model.takeDictatedText().isEmpty)
+            return
+        }
+        for await ids in model.$dictationReadyChatIds.values where !ids.isEmpty { break }
+        #expect(model.takeDictatedText() == ["Hello."])
+        let requests = await fixture.transport.requests
+        #expect(requests.map(\.route) == [.session, .profileGet, .transcriptions])
+        #expect(requests.last?.body.range(of: Data("dictated audio".utf8)) != nil)
     }
 
     @Test func voiceControlsFitTheNarrowComposer() async throws {
@@ -328,7 +432,7 @@ struct ChatSessionTests {
         #expect(fixture.session.voice?.status == .connecting)
         fixture.account.invalidateKey()
         #expect(fixture.session.voice == nil)
-        #expect(!viewModel.canStartVoice)
+        #expect(!viewModel.canRequestVoice && !viewModel.canRecordInCurrentChat)
         #expect(await fixture.transport.requests.allSatisfy { $0.route != .voiceSession })
     }
 

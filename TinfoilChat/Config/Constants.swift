@@ -944,6 +944,8 @@ enum Constants {
         /// Dictation is sent to be transcribed in recordings of about the
         /// length the chat service names, while the user keeps talking.
         enum Dictation {
+            static let feature = "transcription"
+            static let initialSegmentSeconds = 60
             /// How often the microphone's level is read to find a pause.
             static let levelSampleInterval: TimeInterval = 0.1
             /// A level below pauseDecibels held for pauseSeconds is a pause

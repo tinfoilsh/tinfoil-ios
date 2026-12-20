@@ -173,6 +173,10 @@ final class HarnessAccount: ObservableObject {
         !profileReady && !keyLocked && error != nil
     }
 
+    var loadingInitialProfile: Bool {
+        keyGeneration == 0 && !profileReady && !keyLocked && error == nil
+    }
+
     /// The account was opened, or its settings read, with the content key
     /// this device holds now, so nothing the key opens needs loading again.
     /// Settings this device holds read no key.

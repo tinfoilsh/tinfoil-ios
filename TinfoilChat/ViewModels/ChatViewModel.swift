@@ -160,6 +160,7 @@ class ChatViewModel: ObservableObject {
     @Published var session: ChatSession? {
         didSet {
             oldValue?.stopVoice()
+            pendingVoice = nil
             voiceSetup = nil
             sessionGeneration += 1
             // A message held for the session before is not sent through another.
@@ -301,6 +302,7 @@ class ChatViewModel: ObservableObject {
 
     let speechPlayer = SpeechPlayer()
     let dictation = Dictation()
+    let audioRecorder: AudioRecordingService
     @Published var isRecording: Bool = false
     @Published var isTranscribing: Bool = false
     /// Dictated recordings being transcribed again, and ones that could not
@@ -312,6 +314,7 @@ class ChatViewModel: ObservableObject {
     @Published var audioError: String? = nil
     @Published var showMicrophonePermissionAlert: Bool = false
     @Published var voiceSetup: VoiceSetup?
+    @Published private var pendingVoice: AnyCancellable?
     var audioRecordingStartId: UUID?
     /// The dictation being recorded.
     var recordingDictationId: String?
@@ -461,11 +464,11 @@ class ChatViewModel: ObservableObject {
 
     init() {
         currentModel = ModelType.auto
+        audioRecorder = .shared
         loadDeviceSettings()
         passkeyManager.$recoverySkipped
             .receive(on: DispatchQueue.main)
             .assign(to: &$isPasskeyRecoverySkipped)
-        dictation.onChange = { [weak self] _ in self?.dictationChanged() }
         Task { await openSession() }
         objectWillChange.sink { [weak self] _ in self?.sidebarChanges.changed() }.store(in: &cancellables)
         observers.append(NotificationCenter.default.addObserver(forName: .cloudSyncSettingChanged, object: nil, queue: .main) { [weak self] _ in
@@ -493,8 +496,9 @@ class ChatViewModel: ObservableObject {
     #if DEBUG
     /// A view model over a session opened for it, as a test opens one,
     /// rather than one it opens for the account.
-    init(session: ChatSession) {
+    init(session: ChatSession, audioRecorder: AudioRecordingService? = nil) {
         currentModel = ModelType.auto
+        self.audioRecorder = audioRecorder ?? .shared
         self.session = session
     }
     #endif
@@ -594,10 +598,7 @@ class ChatViewModel: ObservableObject {
         self.session = session
         // The account's dictation is transcribed through it, and what an
         // earlier launch left of it is transcribed again.
-        dictation.open(store: owner.flatMap { try? DictationStore(userId: $0) }) { [weak account] recording, fileName in
-            guard let account else { throw CancellationError() }
-            return try await HarnessSpeech.transcribe(account, recording: recording, fileName: fileName, mimeType: Constants.Audio.recordingMimeType)
-        }
+        openDictation(for: account, store: owner.flatMap { try? DictationStore(userId: $0) })
         ProfileManager.shared.bind(account)
         connectors.bind(account)
         KeyRegistry.shared.bind(account)
@@ -1330,7 +1331,7 @@ class ChatViewModel: ObservableObject {
     }
 
     var canUseReadAloud: Bool {
-        session?.voice == nil && canUseCurrentChatActions && !isCurrentChatSafeguardFlagged && !isRecording && !AudioRecordingService.shared.isRecording
+        voiceStatus == nil && canUseCurrentChatActions && !isCurrentChatSafeguardFlagged && !isRecording && !audioRecorder.isRecording
             && account?.session?.features.additionalProperties["speech"] == true && isVerified
     }
 
@@ -2013,18 +2014,56 @@ class ChatViewModel: ObservableObject {
         return catalog
     }
 
+    var voiceStatus: VoiceConversation.Status? {
+        pendingVoice == nil ? session?.voice?.status : .connecting
+    }
+
+    var offersVoice: Bool {
+        guard let session, hasAudioAccess else { return false }
+        guard let loaded = session.account.session else { return preparingAudio }
+        guard voiceCatalog != nil else { return false }
+        return session.offersVoice || (preparingAudio && loaded.features.additionalProperties[Constants.Voice.storedFeature] == true)
+    }
+
     var canStartVoice: Bool {
-        guard let session, session.voice == nil, session.offersVoice, session.acceptsTurn,
-              workspaceOwnerId == session.account.userId, voiceCatalog != nil else { return false }
-        return canSendInCurrentContext && !openChatHasLiveRun && !isAccountTeardownInProgress && !isSavingTemporaryChat &&
-            !isSwitchingWorkspace && !isRecording && audioRecordingStartId == nil && !isTranscribing &&
-            !AudioRecordingService.shared.isRecording && messageEditSession == nil && heldMessage == nil
+        canRequestVoice && !preparingAudio && session?.offersVoice == true && canSendInCurrentContext
+    }
+
+    var canRequestVoice: Bool {
+        guard voiceStatus == nil, offersVoice, session?.acceptsTurn == true else { return false }
+        return (canSendInCurrentContext || preparingAudio) && !openChatHasLiveRun && !isSavingTemporaryChat &&
+            !isRecording && audioRecordingStartId == nil && !isTranscribing &&
+            !audioRecorder.isRecording && messageEditSession == nil && heldMessage == nil
     }
 
     func requestVoice() {
+        guard canRequestVoice, let session, let authManager, voiceSetup == nil else { return }
+        dismissKeyboard()
+        guard preparingAudio else { return startVoiceOrShowSetup() }
+
+        // A tap belongs to this blank chat, even if another blank chat
+        // with the same nil thread ID replaces it before startup finishes.
+        let shown = session.controller.track()
+        pendingVoice = audioStartupChanges(session: session, authManager: authManager)
+            .sink { [weak self] in
+                guard let self, pendingVoice != nil else { return }
+                guard shown(), self.session?.open.id == nil, hasAudioAccess else {
+                    pendingVoice = nil
+                    return
+                }
+                if preparingAudio && offersVoice { return }
+                pendingVoice = nil
+                guard canStartVoice else {
+                    actionFailure = ChatActionFailure(title: "Couldn't Start Voice", message: "Voice is unavailable in this chat. Please try again.")
+                    return
+                }
+                startVoiceOrShowSetup()
+            }
+    }
+
+    private func startVoiceOrShowSetup() {
         guard canStartVoice, let session, let catalog = voiceCatalog, let choice = VoiceChoice.selected(in: catalog),
               let authManager, let currentUserId, voiceSetup == nil else { return }
-        dismissKeyboard()
         let shown = session.controller.track()
         let setup = VoiceSetup(shown: { [weak self, weak session] in
             self?.session === session && shown()
@@ -2047,6 +2086,7 @@ class ChatViewModel: ObservableObject {
     }
 
     func stopVoice() {
+        pendingVoice = nil
         voiceSetup = nil
         session?.stopVoice()
     }

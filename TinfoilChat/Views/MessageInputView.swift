@@ -229,7 +229,7 @@ struct MessageInputView: View {
     }
 
     private var offersConversation: Bool {
-        !isEditingMessage && viewModel.voiceCatalog != nil && viewModel.session?.offersVoice == true
+        !isEditingMessage && viewModel.offersVoice
     }
 
     private var voiceIsPrimary: Bool {
@@ -288,11 +288,10 @@ struct MessageInputView: View {
         if isEditingMessage && trailingAction == .send {
             return !canSaveMessageEdit || isTranscribingAudio
         }
-        guard viewModel.canSendInCurrentContext || trailingAction == .stop else { return true }
         switch trailingAction {
-        case .voice: return isTranscribingAudio
+        case .voice: return isTranscribingAudio || !viewModel.canRecordInCurrentChat
         case .send:
-            return !hasSubmittableContent || showsRecordingState || isTranscribingAudio
+            return !viewModel.canSendInCurrentContext || !hasSubmittableContent || showsRecordingState || isTranscribingAudio
         case .stop: return false
         }
     }
@@ -376,7 +375,7 @@ struct MessageInputView: View {
             .onChange(of: viewModel.canGenerateInCurrentChat) { _, _ in
                 insertDictatedText()
             }
-            .onReceive(AudioRecordingService.shared.$isRecording) { isRecording in
+            .onReceive(viewModel.audioRecorder.$isRecording) { isRecording in
                 guard !isRecording, viewModel.isRecording else { return }
                 finishRecording()
             }
@@ -727,7 +726,7 @@ struct MessageInputView: View {
                     .transition(.opacity)
             }
             if showsAudioWaveform {
-                AudioRecordingWaveformView(recordingService: .shared)
+                AudioRecordingWaveformView(recordingService: viewModel.audioRecorder)
                     .frame(height: Layout.minimumHeight)
                     .padding(.horizontal)
                     .transition(.opacity)
@@ -910,8 +909,8 @@ struct MessageInputView: View {
 
     private var composerActionRow: some View {
         HStack(spacing: Constants.UI.composerActionSpacing) {
-            if let voice = viewModel.session?.voice {
-                VoiceCallControls(status: voice.status, stop: viewModel.stopVoice)
+            if let status = viewModel.voiceStatus {
+                VoiceCallControls(status: status, stop: viewModel.stopVoice)
                 if hasSubmittableContent && !showStopAction { trailingActionButton }
             } else {
                 if !isEditingMessage {
@@ -945,7 +944,7 @@ struct MessageInputView: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .disabled(!viewModel.canStartVoice || showsRecordingState || isTranscribingAudio)
+        .disabled(!viewModel.canRequestVoice || showsRecordingState || isTranscribingAudio)
         .accessibilityLabel("Start voice conversation")
         .padding(.trailing, voiceIsPrimary ? 8 : 0)
     }
@@ -964,7 +963,7 @@ struct MessageInputView: View {
             .opacity(isFloatingRecordingBubbleVisible ? 0 : 1)
             .accessibilityHidden(true)
             HoldToRecordControl(
-                isEnabled: !isTranscribingAudio && (showsRecordingState || viewModel.canSendInCurrentContext),
+                isEnabled: !isTranscribingAudio && (showsRecordingState || viewModel.canRecordInCurrentChat),
                 allowsHoldToRecord: allowsHoldToRecord,
                 reduceMotion: reduceMotion,
                 accessibilityLabel: showsRecordingState ? "Stop recording" : "Dictate message",
@@ -1130,7 +1129,7 @@ struct MessageInputView: View {
             .disabled(shouldDisableSeparateMicrophone(
                 canUseAudioInput: viewModel.canUseAudioInput,
                 canGenerateInCurrentChat: viewModel.canGenerateInCurrentChat,
-                canSendInCurrentContext: viewModel.canSendInCurrentContext,
+                canSendInCurrentContext: viewModel.canRecordInCurrentChat,
                 isEditingMessage: isEditingMessage,
                 isRecording: viewModel.isRecording,
                 isTranscribing: isTranscribingAudio
@@ -1180,6 +1179,7 @@ struct MessageInputView: View {
 
     private var allowsHoldToRecord: Bool {
         viewModel.canUseAudioInput
+            && viewModel.canRecordInCurrentChat
             && !viewModel.isRecording
             && !isTranscribingAudio
     }
