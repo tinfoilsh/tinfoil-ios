@@ -33,7 +33,7 @@ struct MessageTableView: UIViewRepresentable {
         MessageTypography(chatFont: chatFont, textSize: chatTextSize.textSize(from: systemTextSize))
     }
 
-    func makeUIView(context: Context) -> UITableView {
+    func makeUIView(context: Context) -> MessageListTableView {
         let tableView = MessageListTableView(frame: .zero, style: .plain)
         tableView.onMagicTap = { [weak coordinator = context.coordinator] in
             guard let model = coordinator?.parent.viewModel else { return false }
@@ -78,10 +78,21 @@ struct MessageTableView: UIViewRepresentable {
         return tableView
     }
 
-    func updateUIView(_ tableView: UITableView, context: Context) {
+    func updateUIView(_ tableView: MessageListTableView, context: Context) {
         let shownRowIds = context.coordinator.parent.messages.map(\.id)
         context.coordinator.parent = self
         context.coordinator.configurePullToTalk(in: tableView)
+
+        let voiceMode = viewModel.voiceStatus != nil
+        if tableView.voiceMode != voiceMode {
+            tableView.voiceMode = voiceMode
+            tableView.clipsToBounds = voiceMode
+            if voiceMode {
+                context.coordinator.isUserMessageScrollMode = false
+                context.coordinator.preservedOffsetAfterStreaming = nil
+                context.coordinator.updateContentInset()
+            }
+        }
 
         let keyboardHeightChanged = context.coordinator.lastKeyboardHeight != keyboardHeight
         if keyboardHeightChanged {
@@ -1168,14 +1179,15 @@ struct MessageTableView: UIViewRepresentable {
             guard tableView.window != nil else { return }
 
             let contentHeight = tableView.contentSize.height
-            let bottomInset = tableView.contentInset.bottom
+            let voiceMode = parent.viewModel.voiceStatus != nil
+            let bottomInset = voiceMode ? tableView.adjustedContentInset.bottom : tableView.contentInset.bottom
             let viewHeight = tableView.bounds.height
             let currentOffset = tableView.contentOffset.y
 
             let maxOffset = contentHeight - viewHeight + bottomInset
             let distanceFromBottom = maxOffset - currentOffset
 
-            let slack: CGFloat = 150
+            let slack = voiceMode ? Constants.Voice.bottomTolerance : Constants.UI.scrollToBottomThreshold
             let isVisible = distanceFromBottom <= slack
 
             if parent.isAtBottom != isVisible {
@@ -1205,6 +1217,8 @@ private extension UIView {
 /// false when nothing is playing so Magic Tap still pauses other apps' media.
 final class MessageListTableView: UITableView {
     var onMagicTap: (@MainActor () -> Bool)?
+    var voiceMode = false
+    private var lastBottomOffset: CGFloat?
     /// Called before the rows lay out at a new width, as when the device
     /// folds or the app is resized, which wraps every message again.
     var onWidthChange: (@MainActor () -> Void)?
@@ -1219,7 +1233,17 @@ final class MessageListTableView: UITableView {
             onWidthChange?()
         }
         laidOutWidth = bounds.width
+        let offset = contentOffset.y
         super.layoutSubviews()
+
+        // A spoken reply grows inside one self-sizing row, after SwiftUI
+        // publishes the words. Follow the new bottom only from the old one.
+        let bottom = max(-adjustedContentInset.top, contentSize.height + adjustedContentInset.bottom - bounds.height)
+        defer { lastBottomOffset = bottom }
+        guard voiceMode, let lastBottomOffset, bottom != lastBottomOffset,
+              offset >= lastBottomOffset - Constants.Voice.bottomTolerance,
+              !isDragging, !isDecelerating, typedField == nil else { return }
+        contentOffset.y = bottom
     }
 
     /// The system scrolls the line being typed into view, to the edge of
