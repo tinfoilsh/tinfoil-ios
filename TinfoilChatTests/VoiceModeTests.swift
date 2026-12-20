@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Testing
 import WebKit
@@ -6,6 +7,27 @@ import WebKit
 
 @Suite("Voice conversations")
 struct VoiceModeTests {
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func voiceRestartsCaptureWhenTheAudioRouteSettles() async throws {
+        let engine = AVAudioEngine()
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: Constants.Audio.sampleRate, channels: 1))
+        try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: Constants.Voice.tapFrames)
+        try #require(engine.inputNode.setManualRenderingInputPCMFormat(format) { _ in nil })
+        let audio = VoiceAudio()
+        defer { audio.close() }
+        var interrupted = false
+        try audio.startEngine(engine, send: { _ in }, interrupted: { interrupted = true })
+        engine.stop()
+        #expect(!engine.isRunning)
+        NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: engine)
+        let maximumYields = 1_000
+        for _ in 0..<maximumYields {
+            if engine.isRunning || interrupted { break }
+            await Task.yield()
+        }
+        #expect(engine.isRunning && !interrupted)
+    }
+
     @Test func onlySpeechFromEitherSideRestartsTheTenSecondCountdown() {
         typealias Status = VoiceConversation.Status
         let start = ContinuousClock.now

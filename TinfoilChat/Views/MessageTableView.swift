@@ -37,7 +37,7 @@ struct MessageTableView: UIViewRepresentable {
         let tableView = MessageListTableView(frame: .zero, style: .plain)
         tableView.onMagicTap = { [weak coordinator = context.coordinator] in
             guard let model = coordinator?.parent.viewModel else { return false }
-            if model.session?.voice != nil {
+            if model.voiceStatus != nil {
                 model.stopVoice()
                 return true
             }
@@ -489,7 +489,7 @@ struct MessageTableView: UIViewRepresentable {
         private var bounceBeforeVoice: Bool?
 
         func configurePullToTalk(in table: UITableView) {
-            guard parent.messages.isEmpty, !parent.isLoading, parent.viewModel.canStartVoice,
+            guard parent.messages.isEmpty, !parent.isLoading, parent.viewModel.canRequestVoice,
                   parent.viewModel.voiceSetup == nil else {
                 if let bounceBeforeVoice {
                     table.refreshControl = nil
@@ -510,7 +510,7 @@ struct MessageTableView: UIViewRepresentable {
         @objc private func pulledForVoice(_ pull: UIRefreshControl) {
             pull.endRefreshing()
             guard pull === tableView?.refreshControl, parent.messages.isEmpty,
-                  parent.viewModel.messages.isEmpty, parent.viewModel.canStartVoice else { return }
+                  parent.viewModel.messages.isEmpty, parent.viewModel.canRequestVoice else { return }
             HapticFeedback.trigger(.selection)
             parent.viewModel.requestVoice()
         }

@@ -599,11 +599,11 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         return open.onDevice || (account.keyReady && !account.keyLocked && session.features.additionalProperties[Constants.Voice.storedFeature] == true)
     }
 
-    func startVoice(choice: VoiceChoice, options: TurnOptions, permissionDenied: @escaping () -> Void) {
+    func startVoice(choice: VoiceChoice, options: TurnOptions, recorder: AudioRecordingService, onFailure: @escaping (Error) -> Void) {
         guard voice == nil, offersVoice, acceptsTurn, !running, sendBlock == nil, open.failedId == nil else { return }
-        let call = VoiceConversation(chat: self)
+        let call = VoiceConversation(chat: self, onFailure: onFailure)
         voice = call
-        call.start(choice: choice, options: options, permissionDenied: permissionDenied)
+        call.start(choice: choice, options: options, recorder: recorder)
     }
 
     func stopVoice() {
