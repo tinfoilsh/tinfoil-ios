@@ -465,6 +465,8 @@ extension Components {
                 case toolUnavailable = "TOOL_UNAVAILABLE"
                 case unauthenticated = "UNAUTHENTICATED"
                 case upstreamRefused = "UPSTREAM_REFUSED"
+                case voiceSessionEnded = "VOICE_SESSION_ENDED"
+                case voiceUnavailable = "VOICE_UNAVAILABLE"
             }
             /// - Remark: Generated from `#/components/schemas/ErrorCode/value1`.
             internal var value1: Components.Schemas.ErrorCode.Value1Payload?
@@ -657,7 +659,9 @@ extension Components {
             internal var composer: Components.Schemas.Composer
             /// - Remark: Generated from `#/components/schemas/Session/presets`.
             internal var presets: [Components.Schemas.Preset]
-            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker is true while this signed-in caller's turns of stored chats, and its deletes of them, may send bunkerKeys, which offer the replies the account's Bunker and remove the deleted chats' directories from it, as the bunker tag describes.
+            /// - Remark: Generated from `#/components/schemas/Session/voiceCatalog`.
+            internal var voiceCatalog: Components.Schemas.VoiceCatalog?
+            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker is true while this signed-in caller's turns of stored chats, and its deletes of them, may send bunkerKeys, which offer the replies the account's Bunker and remove the deleted chats' directories from it, as the bunker tag describes. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key.
             ///
             /// - Remark: Generated from `#/components/schemas/Session/features`.
             internal struct FeaturesPayload: Codable, Hashable, Sendable {
@@ -677,7 +681,7 @@ extension Components {
                     try encoder.encodeAdditionalProperties(additionalProperties)
                 }
             }
-            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker is true while this signed-in caller's turns of stored chats, and its deletes of them, may send bunkerKeys, which offer the replies the account's Bunker and remove the deleted chats' directories from it, as the bunker tag describes.
+            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker is true while this signed-in caller's turns of stored chats, and its deletes of them, may send bunkerKeys, which offer the replies the account's Bunker and remove the deleted chats' directories from it, as the bunker tag describes. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key.
             ///
             /// - Remark: Generated from `#/components/schemas/Session/features`.
             internal var features: Components.Schemas.Session.FeaturesPayload
@@ -694,7 +698,8 @@ extension Components {
             ///   - profileDefaults:
             ///   - composer:
             ///   - presets:
-            ///   - features: Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker is true while this signed-in caller's turns of stored chats, and its deletes of them, may send bunkerKeys, which offer the replies the account's Bunker and remove the deleted chats' directories from it, as the bunker tag describes.
+            ///   - voiceCatalog:
+            ///   - features: Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker is true while this signed-in caller's turns of stored chats, and its deletes of them, may send bunkerKeys, which offer the replies the account's Bunker and remove the deleted chats' directories from it, as the bunker tag describes. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key.
             internal init(
                 _protocol: Components.Schemas.Session._ProtocolPayload,
                 user: Components.Schemas.Session.UserPayload,
@@ -706,6 +711,7 @@ extension Components {
                 profileDefaults: Components.Schemas.Profile,
                 composer: Components.Schemas.Composer,
                 presets: [Components.Schemas.Preset],
+                voiceCatalog: Components.Schemas.VoiceCatalog? = nil,
                 features: Components.Schemas.Session.FeaturesPayload
             ) {
                 self._protocol = _protocol
@@ -718,6 +724,7 @@ extension Components {
                 self.profileDefaults = profileDefaults
                 self.composer = composer
                 self.presets = presets
+                self.voiceCatalog = voiceCatalog
                 self.features = features
             }
             internal enum CodingKeys: String, CodingKey {
@@ -731,6 +738,7 @@ extension Components {
                 case profileDefaults
                 case composer
                 case presets
+                case voiceCatalog
                 case features
             }
         }
@@ -1200,6 +1208,354 @@ extension Components {
                 case remaining
             }
         }
+        /// The speech model and ordered voice choices for a spoken conversation.
+        /// Send the model, selected voice id and speed in audio.output. Use the
+        /// defaults if a saved choice no longer applies to this model. Without
+        /// this catalog, omit audio.output and let the voice service choose.
+        ///
+        ///
+        /// - Remark: Generated from `#/components/schemas/VoiceCatalog`.
+        internal struct VoiceCatalog: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/VoiceCatalog/model`.
+            internal var model: Swift.String
+            /// - Remark: Generated from `#/components/schemas/VoiceCatalog/defaultVoice`.
+            internal var defaultVoice: Swift.String
+            /// - Remark: Generated from `#/components/schemas/VoiceCatalog/defaultSpeed`.
+            internal var defaultSpeed: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/VoiceCatalog/minSpeed`.
+            internal var minSpeed: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/VoiceCatalog/maxSpeed`.
+            internal var maxSpeed: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/VoiceCatalog/speedStep`.
+            internal var speedStep: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/VoiceCatalog/VoicesPayload`.
+            internal struct VoicesPayloadPayload: Codable, Hashable, Sendable {
+                /// Unique within this model.
+                ///
+                /// - Remark: Generated from `#/components/schemas/VoiceCatalog/VoicesPayload/id`.
+                internal var id: Swift.String
+                /// - Remark: Generated from `#/components/schemas/VoiceCatalog/VoicesPayload/name`.
+                internal var name: Swift.String
+                /// - Remark: Generated from `#/components/schemas/VoiceCatalog/VoicesPayload/language`.
+                internal var language: Swift.String
+                /// - Remark: Generated from `#/components/schemas/VoiceCatalog/VoicesPayload/style`.
+                internal var style: Swift.String?
+                /// - Remark: Generated from `#/components/schemas/VoiceCatalog/VoicesPayload/gender`.
+                internal var gender: Swift.String?
+                /// Creates a new `VoicesPayloadPayload`.
+                ///
+                /// - Parameters:
+                ///   - id: Unique within this model.
+                ///   - name:
+                ///   - language:
+                ///   - style:
+                ///   - gender:
+                internal init(
+                    id: Swift.String,
+                    name: Swift.String,
+                    language: Swift.String,
+                    style: Swift.String? = nil,
+                    gender: Swift.String? = nil
+                ) {
+                    self.id = id
+                    self.name = name
+                    self.language = language
+                    self.style = style
+                    self.gender = gender
+                }
+                internal enum CodingKeys: String, CodingKey {
+                    case id
+                    case name
+                    case language
+                    case style
+                    case gender
+                }
+            }
+            /// - Remark: Generated from `#/components/schemas/VoiceCatalog/voices`.
+            internal typealias VoicesPayload = [Components.Schemas.VoiceCatalog.VoicesPayloadPayload]
+            /// - Remark: Generated from `#/components/schemas/VoiceCatalog/voices`.
+            internal var voices: Components.Schemas.VoiceCatalog.VoicesPayload
+            /// Creates a new `VoiceCatalog`.
+            ///
+            /// - Parameters:
+            ///   - model:
+            ///   - defaultVoice:
+            ///   - defaultSpeed:
+            ///   - minSpeed:
+            ///   - maxSpeed:
+            ///   - speedStep:
+            ///   - voices:
+            internal init(
+                model: Swift.String,
+                defaultVoice: Swift.String,
+                defaultSpeed: Swift.Double,
+                minSpeed: Swift.Double,
+                maxSpeed: Swift.Double,
+                speedStep: Swift.Double,
+                voices: Components.Schemas.VoiceCatalog.VoicesPayload
+            ) {
+                self.model = model
+                self.defaultVoice = defaultVoice
+                self.defaultSpeed = defaultSpeed
+                self.minSpeed = minSpeed
+                self.maxSpeed = maxSpeed
+                self.speedStep = speedStep
+                self.voices = voices
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case model
+                case defaultVoice
+                case defaultSpeed
+                case minSpeed
+                case maxSpeed
+                case speedStep
+                case voices
+            }
+        }
+        /// A voice session, until the voice harness has left it.
+        ///
+        /// - Remark: Generated from `#/components/schemas/VoiceSession`.
+        internal struct VoiceSession: Codable, Hashable, Sendable {
+            /// The credential of the session's client at the voice harness, which the client sends only inside its sealed channel.
+            ///
+            /// - Remark: Generated from `#/components/schemas/VoiceSession/ticket`.
+            internal var ticket: Swift.String
+            /// Names the session in the address its client connects to, as the session query parameter. It opens that connection and nothing else.
+            ///
+            /// - Remark: Generated from `#/components/schemas/VoiceSession/sessionId`.
+            internal var sessionId: Swift.String
+            /// When the session is over unless the voice harness has taken up its ticket by then.
+            ///
+            /// - Remark: Generated from `#/components/schemas/VoiceSession/expiresAt`.
+            internal var expiresAt: Foundation.Date
+            /// The chat the session's replies are runs of.
+            ///
+            /// - Remark: Generated from `#/components/schemas/VoiceSession/threadId`.
+            internal var threadId: Components.Schemas.Identifier
+            /// The instance that holds the session, which requests about it and its runs name in X-Tinfoil-Harness-Instance.
+            ///
+            /// - Remark: Generated from `#/components/schemas/VoiceSession/instance`.
+            internal var instance: Swift.String
+            /// Creates a new `VoiceSession`.
+            ///
+            /// - Parameters:
+            ///   - ticket: The credential of the session's client at the voice harness, which the client sends only inside its sealed channel.
+            ///   - sessionId: Names the session in the address its client connects to, as the session query parameter. It opens that connection and nothing else.
+            ///   - expiresAt: When the session is over unless the voice harness has taken up its ticket by then.
+            ///   - threadId: The chat the session's replies are runs of.
+            ///   - instance: The instance that holds the session, which requests about it and its runs name in X-Tinfoil-Harness-Instance.
+            internal init(
+                ticket: Swift.String,
+                sessionId: Swift.String,
+                expiresAt: Foundation.Date,
+                threadId: Components.Schemas.Identifier,
+                instance: Swift.String
+            ) {
+                self.ticket = ticket
+                self.sessionId = sessionId
+                self.expiresAt = expiresAt
+                self.threadId = threadId
+                self.instance = instance
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case ticket
+                case sessionId
+                case expiresAt
+                case threadId
+                case instance
+            }
+        }
+        /// What a voice session's ticket is traded for.
+        ///
+        /// - Remark: Generated from `#/components/schemas/VoiceCredential`.
+        internal struct VoiceCredential: Codable, Hashable, Sendable {
+            /// The Authorization header of the session's model calls.
+            ///
+            /// - Remark: Generated from `#/components/schemas/VoiceCredential/authorization`.
+            internal var authorization: Swift.String
+            /// The other headers of those calls: the session's signed usage context.
+            ///
+            /// - Remark: Generated from `#/components/schemas/VoiceCredential/headers`.
+            internal struct HeadersPayload: Codable, Hashable, Sendable {
+                /// A container of undocumented properties.
+                internal var additionalProperties: [String: Swift.String]
+                /// Creates a new `HeadersPayload`.
+                ///
+                /// - Parameters:
+                ///   - additionalProperties: A container of undocumented properties.
+                internal init(additionalProperties: [String: Swift.String] = .init()) {
+                    self.additionalProperties = additionalProperties
+                }
+                internal init(from decoder: any Swift.Decoder) throws {
+                    additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                }
+                internal func encode(to encoder: any Swift.Encoder) throws {
+                    try encoder.encodeAdditionalProperties(additionalProperties)
+                }
+            }
+            /// The other headers of those calls: the session's signed usage context.
+            ///
+            /// - Remark: Generated from `#/components/schemas/VoiceCredential/headers`.
+            internal var headers: Components.Schemas.VoiceCredential.HeadersPayload
+            /// The seconds the answer is good for.
+            ///
+            /// - Remark: Generated from `#/components/schemas/VoiceCredential/expires_in`.
+            internal var expiresIn: Swift.Int
+            /// Creates a new `VoiceCredential`.
+            ///
+            /// - Parameters:
+            ///   - authorization: The Authorization header of the session's model calls.
+            ///   - headers: The other headers of those calls: the session's signed usage context.
+            ///   - expiresIn: The seconds the answer is good for.
+            internal init(
+                authorization: Swift.String,
+                headers: Components.Schemas.VoiceCredential.HeadersPayload,
+                expiresIn: Swift.Int
+            ) {
+                self.authorization = authorization
+                self.headers = headers
+                self.expiresIn = expiresIn
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case authorization
+                case headers
+                case expiresIn = "expires_in"
+            }
+        }
+        /// A piece of a spoken turn's reply, as a chat completions stream sends it. The last event of a reply names why it finished, or the error that ended it.
+        ///
+        /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent`.
+        internal enum VoiceReplyEvent: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1`.
+            internal struct Case1Payload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/ChoicesPayload`.
+                internal struct ChoicesPayloadPayload: Codable, Hashable, Sendable {
+                    /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/ChoicesPayload/delta`.
+                    internal struct DeltaPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/ChoicesPayload/delta/content`.
+                        internal var content: Swift.String?
+                        /// Creates a new `DeltaPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - content:
+                        internal init(content: Swift.String? = nil) {
+                            self.content = content
+                        }
+                        internal enum CodingKeys: String, CodingKey {
+                            case content
+                        }
+                    }
+                    /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/ChoicesPayload/delta`.
+                    internal var delta: Components.Schemas.VoiceReplyEvent.Case1Payload.ChoicesPayloadPayload.DeltaPayload
+                    /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/ChoicesPayload/finish_reason`.
+                    internal enum FinishReasonPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                        case stop = "stop"
+                    }
+                    /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/ChoicesPayload/finish_reason`.
+                    internal var finishReason: Components.Schemas.VoiceReplyEvent.Case1Payload.ChoicesPayloadPayload.FinishReasonPayload?
+                    /// Creates a new `ChoicesPayloadPayload`.
+                    ///
+                    /// - Parameters:
+                    ///   - delta:
+                    ///   - finishReason:
+                    internal init(
+                        delta: Components.Schemas.VoiceReplyEvent.Case1Payload.ChoicesPayloadPayload.DeltaPayload,
+                        finishReason: Components.Schemas.VoiceReplyEvent.Case1Payload.ChoicesPayloadPayload.FinishReasonPayload? = nil
+                    ) {
+                        self.delta = delta
+                        self.finishReason = finishReason
+                    }
+                    internal enum CodingKeys: String, CodingKey {
+                        case delta
+                        case finishReason = "finish_reason"
+                    }
+                }
+                /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/choices`.
+                internal typealias ChoicesPayload = [Components.Schemas.VoiceReplyEvent.Case1Payload.ChoicesPayloadPayload]
+                /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/choices`.
+                internal var choices: Components.Schemas.VoiceReplyEvent.Case1Payload.ChoicesPayload
+                /// Creates a new `Case1Payload`.
+                ///
+                /// - Parameters:
+                ///   - choices:
+                internal init(choices: Components.Schemas.VoiceReplyEvent.Case1Payload.ChoicesPayload) {
+                    self.choices = choices
+                }
+                internal enum CodingKeys: String, CodingKey {
+                    case choices
+                }
+            }
+            /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1`.
+            case case1(Components.Schemas.VoiceReplyEvent.Case1Payload)
+            /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case2`.
+            internal struct Case2Payload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case2/error`.
+                internal struct _ErrorPayload: Codable, Hashable, Sendable {
+                    /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case2/error/code`.
+                    internal var code: Swift.String
+                    /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case2/error/message`.
+                    internal var message: Swift.String
+                    /// Creates a new `_ErrorPayload`.
+                    ///
+                    /// - Parameters:
+                    ///   - code:
+                    ///   - message:
+                    internal init(
+                        code: Swift.String,
+                        message: Swift.String
+                    ) {
+                        self.code = code
+                        self.message = message
+                    }
+                    internal enum CodingKeys: String, CodingKey {
+                        case code
+                        case message
+                    }
+                }
+                /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case2/error`.
+                internal var error: Components.Schemas.VoiceReplyEvent.Case2Payload._ErrorPayload
+                /// Creates a new `Case2Payload`.
+                ///
+                /// - Parameters:
+                ///   - error:
+                internal init(error: Components.Schemas.VoiceReplyEvent.Case2Payload._ErrorPayload) {
+                    self.error = error
+                }
+                internal enum CodingKeys: String, CodingKey {
+                    case error
+                }
+            }
+            /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case2`.
+            case case2(Components.Schemas.VoiceReplyEvent.Case2Payload)
+            internal init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self = .case1(try .init(from: decoder))
+                    return
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self = .case2(try .init(from: decoder))
+                    return
+                } catch {
+                    errors.append(error)
+                }
+                throw Swift.DecodingError.failedToDecodeOneOfSchema(
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            internal func encode(to encoder: any Swift.Encoder) throws {
+                switch self {
+                case let .case1(value):
+                    try value.encode(to: encoder)
+                case let .case2(value):
+                    try value.encode(to: encoder)
+                }
+            }
+        }
         /// One user action on a chat, which its run carries out.
         ///
         /// - Remark: Generated from `#/components/schemas/Turn`.
@@ -1208,6 +1564,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Turn/key`.
             internal var key: Swift.String?
+            /// With features.bunkerManagedKeys, offer the Bunker tools on this stored turn. Only a tool call starts the Bunker. Omit bunkerKeys.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Turn/bunker`.
+            internal var bunker: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/Turn/bunkerKeys`.
             internal var bunkerKeys: Components.Schemas.BunkerKeys?
             /// A nonce. A turn sent again with it is answered with the run it started.
@@ -1305,6 +1665,7 @@ extension Components {
             ///
             /// - Parameters:
             ///   - key: The account's content key, base64. Absent for device chats and signed-out callers.
+            ///   - bunker: With features.bunkerManagedKeys, offer the Bunker tools on this stored turn. Only a tool call starts the Bunker. Omit bunkerKeys.
             ///   - bunkerKeys:
             ///   - clientRequestId: A nonce. A turn sent again with it is answered with the run it started.
             ///   - threadId:
@@ -1326,6 +1687,7 @@ extension Components {
             ///   - options:
             internal init(
                 key: Swift.String? = nil,
+                bunker: Swift.Bool? = nil,
                 bunkerKeys: Components.Schemas.BunkerKeys? = nil,
                 clientRequestId: Swift.String,
                 threadId: Components.Schemas.Identifier,
@@ -1347,6 +1709,7 @@ extension Components {
                 options: Components.Schemas.TurnOptions? = nil
             ) {
                 self.key = key
+                self.bunker = bunker
                 self.bunkerKeys = bunkerKeys
                 self.clientRequestId = clientRequestId
                 self.threadId = threadId
@@ -1369,6 +1732,7 @@ extension Components {
             }
             internal enum CodingKeys: String, CodingKey {
                 case key
+                case bunker
                 case bunkerKeys
                 case clientRequestId
                 case threadId
