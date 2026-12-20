@@ -20,17 +20,18 @@ private struct Fixture {
 
     /// A signed-out caller, whose chats live in memory, or an account with
     /// cloud sync whose key is held.
-    init(userId: String? = nil, answers: [ScriptedTransport.Answer], receipts: RunReceiptStore? = nil, settings: MemoryProfileStorage = MemoryProfileStorage()) {
+    init(userId: String? = nil, workspace: String? = nil, answers: [ScriptedTransport.Answer], receipts: RunReceiptStore? = nil, settings: MemoryProfileStorage = MemoryProfileStorage()) {
         transport = ScriptedTransport(answers)
         let controlPlane = FreeKeyControlPlane()
         let credentials = HarnessCredentialProvider(
             identity: { _ in userId == nil ? nil : "jwt" },
-            chatAccess: ChatAccessCache(controlPlane: controlPlane) { _ in },
+            chatAccess: ChatAccessCache(controlPlane: controlPlane, workspace: workspace) { _ in },
             anonymousAccess: AnonymousAccessCache(controlPlane: controlPlane)
         )
-        let client = HarnessClient(credentials: credentials, transport: transport, languages: { ["en"] })
+        let client = HarnessClient(credentials: credentials, transport: transport, workspace: workspace, languages: { ["en"] })
         account = HarnessAccount(
-            userId: userId,
+            userId: userId.map { ChatWorkspaceStore.scoped($0, workspace: workspace) },
+            workspace: workspace,
             client: client,
             credentials: credentials,
             keyBytes: { Data(repeating: 7, count: 32) },
@@ -213,10 +214,14 @@ private func answeringRun(_ request: HarnessRequest) throws -> HarnessResponse {
 @Suite("Chat session")
 @MainActor
 struct ChatSessionTests {
-    @Test func pullingTheWelcomeScreenUsesTheSameVoiceSetupAsTheButton() async throws {
+    @Test(arguments: [false, true])
+    func pullingTheWelcomeScreenUsesTheSameVoiceSetupAsTheButton(organization: Bool) async throws {
         let accountID = UUID().uuidString
+        let workspace = organization ? ChatWorkspace(orgId: "org_team", name: "Team", slug: nil, active: true) : nil
+        var user: [String: Any] = ["id": accountID, "anonymous": false]
+        user["org"] = workspace?.orgId
         let opened = signedInSession.merging([
-            "user": ["id": accountID, "anonymous": false],
+            "user": user,
             "features": ["voice": true, "voiceStored": true],
             "voiceCatalog": [
                 "model": "gpt-oss-120b", "defaultVoice": "lake", "defaultSpeed": 1.2,
@@ -224,13 +229,14 @@ struct ChatSessionTests {
                 "voices": [["id": "lake", "language": "English", "name": "Lake"]]
             ] as [String: Any]
         ]) { $1 }
-        let fixture = Fixture(userId: accountID, answers: [Answers.json(opened), Answers.json([:])])
+        let fixture = Fixture(userId: accountID, workspace: workspace?.orgId, answers: [Answers.json(opened), Answers.json([:])])
         try await fixture.account.refresh()
         let viewModel = ChatViewModel(session: fixture.session)
+        viewModel.workspace = workspace
         let auth = AuthManager()
         auth.localUserData = ["id": accountID]
         auth.isAuthenticated = true
-        auth.hasActiveSubscription = true
+        auth.hasActiveSubscription = !organization
         auth.safeguards.setUsesExamples(true)
         await auth.safeguards.refresh()
         viewModel.authManager = auth
@@ -244,10 +250,12 @@ struct ChatSessionTests {
             )
         }
         let table = UITableView()
+        table.alwaysBounceVertical = false
         let coordinator = MessageTableView.Coordinator(list([]))
         coordinator.tableView = table
         coordinator.configurePullToTalk(in: table)
         let pull = try #require(table.refreshControl)
+        #expect(table.alwaysBounceVertical)
         pull.sendActions(for: .valueChanged)
         let setup = try #require(viewModel.voiceSetup)
         #expect(setup.choice.voice == "lake")
@@ -260,8 +268,16 @@ struct ChatSessionTests {
         coordinator.parent = list([Message(role: .user, content: "Earlier question")])
         coordinator.configurePullToTalk(in: table)
         #expect(table.refreshControl == nil)
+        #expect(!table.alwaysBounceVertical)
         pull.sendActions(for: .valueChanged)
         #expect(viewModel.voiceSetup == nil)
+        fixture.session.newChat()
+        viewModel.beginVoice(setup, choice: setup.choice)
+        #expect(fixture.session.voice == nil)
+        auth.completeVoiceOnboarding()
+        #expect(!auth.hasCompletedVoiceOnboarding)
+        auth.localUserData = ["id": "another-user"]
+        #expect(!viewModel.canStartVoice)
         #expect(await fixture.transport.requests.allSatisfy { $0.route != .voiceSession })
     }
 

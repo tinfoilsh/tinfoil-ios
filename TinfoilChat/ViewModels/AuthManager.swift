@@ -186,7 +186,7 @@ class AuthManager: ObservableObject {
     }
 
     func completeVoiceOnboarding() {
-        guard let id = localUserId, isAuthenticated else { return }
+        guard let id = localUserId, isAuthenticated, clerk?.user?.id == id else { return }
         let key = Constants.Voice.onboardingKey
         UserDefaults.standard.set(true, forKey: "\(key).\(id)")
         let generation = accountLifecycleGeneration

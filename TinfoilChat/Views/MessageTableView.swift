@@ -486,16 +486,23 @@ struct MessageTableView: UIViewRepresentable {
     class Coordinator: NSObject, UITableViewDelegate, UITableViewDataSource, UIGestureRecognizerDelegate {
         var parent: MessageTableView
         weak var tableView: UITableView?
+        private var bounceBeforeVoice: Bool?
+
         func configurePullToTalk(in table: UITableView) {
             guard parent.messages.isEmpty, !parent.isLoading, parent.viewModel.canStartVoice,
                   parent.viewModel.voiceSetup == nil else {
-                table.refreshControl = nil
+                if let bounceBeforeVoice {
+                    table.refreshControl = nil
+                    table.alwaysBounceVertical = bounceBeforeVoice
+                    self.bounceBeforeVoice = nil
+                }
                 return
             }
             guard table.refreshControl == nil else { return }
             let pull = UIRefreshControl()
             pull.attributedTitle = NSAttributedString(string: "Pull down to start voice")
             pull.addTarget(self, action: #selector(pulledForVoice), for: .valueChanged)
+            bounceBeforeVoice = table.alwaysBounceVertical
             table.alwaysBounceVertical = true
             table.refreshControl = pull
         }

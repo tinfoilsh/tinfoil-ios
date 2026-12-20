@@ -923,7 +923,7 @@ struct MessageInputView: View {
                 if offersConversation {
                     if showAudioButton { conversationMicrophone }
                     if !showStopAction { voiceButton }
-                    if !voiceIsPrimary { trailingActionButton }
+                    if hasSubmittableContent || showStopAction { trailingActionButton }
                 } else {
                     microphoneButton
                     trailingActionButton

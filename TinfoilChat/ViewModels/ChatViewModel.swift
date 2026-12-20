@@ -615,7 +615,11 @@ class ChatViewModel: ObservableObject {
                 showVerification(result, of: account)
             }
         }
-        account.$chatRevision.receive(on: RunLoop.main).sink { [weak self] _ in Task { await self?.refreshOpenChat() } }.store(in: &sessionCancellables)
+        account.$chatRevision.combineLatest(session.$voice, session.controller.$view.map(\.status).removeDuplicates())
+            .filter { _, voice, status in voice == nil && status == .idle }
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in Task { await self?.refreshOpenChat() } }
+            .store(in: &sessionCancellables)
         account.$projectRevision.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
             Task {
                 await self?.loadProjects()
@@ -1051,6 +1055,9 @@ class ChatViewModel: ObservableObject {
     }
 
     private func publishSessionChange(force: Bool) {
+        if let setup = voiceSetup, !setup.shown() || setup.threadID != session?.open.id {
+            voiceSetup = nil
+        }
         let layout = session.map(SessionLayout.init)
         let now = Date()
         if !force, session?.state.status == .streaming, layout == publishedLayout, now < nextPublishAt {
@@ -2000,7 +2007,7 @@ class ChatViewModel: ObservableObject {
 
     var canStartVoice: Bool {
         guard let session, session.voice == nil, session.offersVoice, session.acceptsTurn,
-              currentUserId == session.account.userId, voiceCatalog != nil else { return false }
+              workspaceOwnerId == session.account.userId, voiceCatalog != nil else { return false }
         return canSendInCurrentContext && !openChatHasLiveRun && !isAccountTeardownInProgress && !isSavingTemporaryChat &&
             !isSwitchingWorkspace && !isRecording && audioRecordingStartId == nil && !isTranscribing &&
             !AudioRecordingService.shared.isRecording && messageEditSession == nil && heldMessage == nil
@@ -2010,14 +2017,17 @@ class ChatViewModel: ObservableObject {
         guard canStartVoice, let session, let catalog = voiceCatalog, let choice = VoiceChoice.selected(in: catalog),
               let authManager, let currentUserId, voiceSetup == nil else { return }
         dismissKeyboard()
-        let setup = VoiceSetup(session: ObjectIdentifier(session), threadID: session.open.id, userID: currentUserId, catalog: catalog, choice: choice)
+        let shown = session.controller.track()
+        let setup = VoiceSetup(shown: { [weak self, weak session] in
+            self?.session === session && shown()
+        }, threadID: session.open.id, userID: currentUserId, catalog: catalog, choice: choice)
         if authManager.hasCompletedVoiceOnboarding { beginVoice(setup, choice: choice) }
         else { voiceSetup = setup }
     }
 
     func beginVoice(_ setup: VoiceSetup, choice: VoiceChoice) {
         voiceSetup = nil
-        guard canStartVoice, let session, setup.session == ObjectIdentifier(session),
+        guard canStartVoice, let session, setup.shown(),
               setup.threadID == session.open.id, setup.userID == currentUserId, let catalog = voiceCatalog,
               let selected = VoiceChoice(catalog: catalog, saved: choice) else { return }
         selected.save()

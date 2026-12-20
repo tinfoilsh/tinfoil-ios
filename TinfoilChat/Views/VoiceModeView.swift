@@ -3,7 +3,7 @@ import TinfoilIcons
 
 struct VoiceSetup: Identifiable {
     let id = UUID()
-    let session: ObjectIdentifier
+    let shown: () -> Bool
     let threadID: String?
     let userID: String
     let catalog: VoiceCatalog
