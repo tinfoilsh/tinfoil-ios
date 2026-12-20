@@ -72,6 +72,31 @@ struct HarnessClientTests {
         }
     }
 
+    @Test func voiceFollowsTheSessionInstanceAndKeepsTheTicketInTheBody() async throws {
+        let transport = ScriptedTransport([
+            Self.json(200, #"{"threadId":"chat","sessionId":"voice","ticket":"ticket","instance":"voice-host","expiresAt":"2026-12-19T20:00:00Z"}"#),
+            Self.json(200, #"{"runId":null}"#),
+            Self.json(200, #"{"runId":"next"}"#),
+            Self.json(200, #"{}"#)
+        ])
+        let credentials = ScriptedCredentials(identities: Array(repeating: "jwt", count: 4), access: Array(repeating: .success("chat-token"), count: 4))
+        let client = Self.client(transport, credentials)
+        let session: VoiceSession = try await client.post(.voiceSession, Input(threadId: "chat"))
+        await client.locate(threadId: session.threadId, instance: "another-host")
+        #expect(try await client.nextVoiceRun(in: session, after: nil) == nil)
+        #expect(try await client.nextVoiceRun(in: session, after: "last") == "next")
+        let error = await Self.failure { _ = try await client.nextVoiceRun(in: session, after: "next") }
+        #expect(error?.code == HarnessErrorCode.invalidResponse)
+        let requests = await transport.requests
+        #expect(requests.map(\.route) == [.voiceSession, .voiceRuns, .voiceRuns, .voiceRuns])
+        #expect(requests[1].json as? [String: String] == ["ticket": "ticket"])
+        #expect(requests[2].json as? [String: String] == ["ticket": "ticket", "after": "last"])
+        for request in requests.dropFirst() {
+            #expect(request.headers[HarnessHeader.instance] == "voice-host")
+            #expect(!request.headers.values.contains("ticket"))
+        }
+    }
+
     @Test func aSignedInRequestCarriesItsIdentityChatAccessAndLanguages() async throws {
         let transport = ScriptedTransport([Self.json(200, #"{"ok":true}"#)])
         let credentials = ScriptedCredentials(identities: ["clerk-jwt"], access: [.success("inference-key")])

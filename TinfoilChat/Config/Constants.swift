@@ -886,6 +886,25 @@ enum Constants {
         static let gifThumbnailAnimationMaxBytes = 2 << 20
     }
 
+    enum Voice {
+        static let feature = "voice"
+        static let storedFeature = "voiceStored"
+        static let keyID = "voice-session"
+        static let keyFormat = "https://tinfoil.sh/key/spki/v1"
+        static let sessionParameter = "session"
+        static let onboardingKey = "has_completed_voice_onboarding"
+        static let selectionKey = "tinfoil-voice-selection"
+        static let silence: Duration = .seconds(10)
+        static let retry: Duration = .seconds(1)
+        static let inputRate = 16_000.0
+        static let outputRate = 24_000.0
+        static let tapFrames: UInt32 = 1_024
+        static let duckedVolume: Float = 0.25
+        static let playheadInterval: Duration = .milliseconds(50)
+        static let clientResource = "tinfoil-voice"
+        static let messageHandler = "voice"
+    }
+
     enum Audio {
         static let microphoneIcon: TinfoilIcon = .microphone
         /// Recordings are AAC in an MPEG-4 container.

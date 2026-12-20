@@ -71,6 +71,25 @@ actor HarnessClient {
         instances[threadId] = instance
     }
 
+    func voiceEndpoint(for session: VoiceSession) async throws -> VoiceEndpoint {
+        guard !disposed else { throw CancellationError() }
+        let endpoint = try await transport.voiceEndpoint(sessionId: session.sessionId)
+        guard !disposed else { throw CancellationError() }
+        return endpoint
+    }
+
+    func nextVoiceRun(in session: VoiceSession, after: String?) async throws -> String? {
+        var fields = ["ticket": session.ticket]
+        if let after { fields["after"] = after }
+        let response = try await request(.voiceRuns, json: fields, instance: session.instance)
+        let result: JSONValue = try await decode(response)
+        switch result.objectValue?["runId"] {
+        case .null: return nil
+        case .string(let id) where !id.isEmpty: return id
+        default: throw HarnessError.invalidResponse
+        }
+    }
+
     /// Sends a request and reads its JSON answer. A request about a chat's
     /// run names the chat, so it goes to the instance holding the run.
     func post<T: Decodable>(
@@ -294,7 +313,9 @@ actor HarnessClient {
     private func decode<T: Decodable>(_ response: HarnessResponse) async throws -> T {
         let data = try await response.collect()
         do {
-            return try JSONDecoder().decode(T.self, from: data)
+            let decoder = JSONDecoder()
+            if T.self == VoiceSession.self { decoder.dateDecodingStrategy = .iso8601 }
+            return try decoder.decode(T.self, from: data)
         } catch is DecodingError {
             throw HarnessError(HarnessErrorBody.invalidResponse, status: response.status)
         }

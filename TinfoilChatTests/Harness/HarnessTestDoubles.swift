@@ -32,6 +32,10 @@ actor ScriptedTransport: HarnessTransport {
         answers.append(answer)
     }
 
+    func voiceEndpoint(sessionId: String) async throws -> VoiceEndpoint {
+        throw HarnessError(HarnessErrorBody.unverified)
+    }
+
     /// Holds the requests that follow in flight until released, so a test
     /// can look at what shows while one is.
     func hold() {

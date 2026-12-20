@@ -47,9 +47,31 @@ typealias EnclaveVerificationResult = Result<VerificationReport, TinfoilError>
 /// Carries requests to the harness through an attested, sealed channel.
 protocol HarnessTransport: Sendable {
     func send(_ request: HarnessRequest) async throws -> HarnessResponse
+    func voiceEndpoint(sessionId: String) async throws -> VoiceEndpoint
     /// The result of each verification of the enclave as it finishes. Of
     /// those not read yet, only the latest is kept.
     var verifications: AsyncStream<EnclaveVerificationResult> { get }
+}
+
+struct VoiceEndpoint: Sendable {
+    let url: URL
+    let publicKey: String
+
+    init(origin: URL, sessionId: String, facts: VerifiedFacts?) throws {
+        guard let key = facts?.cryptoMaterial.first(where: {
+            $0.id == Constants.Voice.keyID && $0.format == Constants.Voice.keyFormat
+        }), !key.data.isEmpty else { throw HarnessError(HarnessErrorBody.unverified) }
+        guard !sessionId.isEmpty, var address = URLComponents(url: origin, resolvingAgainstBaseURL: false),
+              address.scheme == "https", address.host != nil, address.user == nil, address.password == nil else {
+            throw HarnessError.invalidResponse
+        }
+        address.scheme = "wss"
+        address.path = HarnessRoute.voiceRealtime.rawValue
+        address.queryItems = [URLQueryItem(name: Constants.Voice.sessionParameter, value: sessionId)]
+        guard let url = address.url else { throw HarnessError.invalidResponse }
+        self.url = url
+        publicKey = key.data
+    }
 }
 
 /// The transport to the harness enclave: each request's body is sealed to
@@ -93,6 +115,11 @@ actor SealedTransport: HarnessTransport {
 
     deinit {
         verified.finish()
+    }
+
+    func voiceEndpoint(sessionId: String) async throws -> VoiceEndpoint {
+        let report = try await client().ensureVerified()
+        return try VoiceEndpoint(origin: origin, sessionId: sessionId, facts: report.verifiedFacts)
     }
 
     /// Sends a request, failing with a harness error, or with
