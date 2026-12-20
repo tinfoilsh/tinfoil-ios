@@ -918,7 +918,6 @@ enum Constants {
         static let inputRate = 16_000.0
         static let outputRate = 24_000.0
         static let tapFrames: UInt32 = 1_024
-        static let duckedVolume: Float = 0.25
         static let playheadInterval: Duration = .milliseconds(50)
         static let clientResource = "tinfoil-voice"
         static let messageHandler = "voice"

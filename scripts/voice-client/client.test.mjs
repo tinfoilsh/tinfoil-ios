@@ -71,8 +71,11 @@ test('the bundled client opens a sealed session and follows the native playback 
   incoming({ type: 'response.output_audio_transcript.delta', ...ids, delta: 'One two three.' })
   incoming({ type: 'response.output_audio_sentence.done', ...ids, text: 'One two three.', audio_start_ms: 0, audio_end_ms: 1500 })
   client.playback('reply', 'started', 0)
+  const beforeDuck = native.length
+  incoming({ type: 'playback.duck', response_id: 'reply' })
   client.playback('reply', 'progress', 500)
-  assert.equal(native.at(-1).value, 'One two')
+  incoming({ type: 'playback.restore', response_id: 'reply' })
+  assert.deepEqual(native.slice(beforeDuck), [{ kind: 'spoken', value: 'One two', reply: 'reply' }])
   incoming({ type: 'playback.clear', response_id: 'reply' })
   assert.equal(native.at(-1).kind, 'clear')
   client.playback('reply', 'cleared', 500)
