@@ -144,7 +144,7 @@ struct VoiceCallControls: View {
                             .contentShape(Circle())
                     }
                     .accessibilityLabel(microphoneMuted ? "Unmute microphone" : "Mute microphone")
-                    .accessibilityValue(microphoneMuted && status == .listening ? "Muted" : status.rawValue)
+                    .accessibilityValue(microphoneMuted ? "Microphone muted. \(status.rawValue)" : status.rawValue)
                     .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
                 }
             }
