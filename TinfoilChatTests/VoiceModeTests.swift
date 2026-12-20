@@ -1,9 +1,64 @@
 import Foundation
 import Testing
+import WebKit
+@testable import Tinfoil
 @testable import TinfoilChat
 
 @Suite("Voice conversations")
 struct VoiceModeTests {
+    private func facts(_ keys: [VerifiedFacts.CryptoMaterial]) -> VerifiedFacts {
+        VerifiedFacts(
+            configRepo: Constants.Harness.configRepo, codeDigest: "digest", codeTag: "v1.0.0",
+            codeMeasurement: nil, enclaveMeasurement: nil, config: nil, runtime: nil, platform: nil,
+            tlsPublicKeyFingerprint: "fingerprint", hpkePublicKey: "", hpkePublicKeyFormat: "", hpkePQPublicKey: "",
+            cryptoMaterial: keys, freshnessExpiresAt: .distantFuture
+        )
+    }
+
+    @Test func onlyTheVoiceKeyWithItsAttestedFormatCanOpenTheSocket() throws {
+        let origin = try #require(URL(string: "https://chat.example:8443"))
+        let key = VerifiedFacts.CryptoMaterial(id: "voice-session", format: "https://tinfoil.sh/key/spki/v1", data: "voice-key")
+        let wrongID = VerifiedFacts.CryptoMaterial(id: "other", format: key.format, data: "other-key")
+        let wrongFormat = VerifiedFacts.CryptoMaterial(id: key.id, format: "unknown", data: "invalid")
+        #expect(throws: HarnessError.self) {
+            try VoiceEndpoint(origin: origin, sessionId: "session", facts: facts([wrongID, wrongFormat]))
+        }
+        let endpoint = try VoiceEndpoint(origin: origin, sessionId: "id&extra=value", facts: facts([wrongID, key]))
+        #expect(endpoint.publicKey == key.data)
+        #expect(endpoint.url.absoluteString == "wss://chat.example:8443/v1/voice/realtime?session=id%26extra%3Dvalue")
+    }
+
+    @Test @MainActor func theBundledClientStartsItsHandshakeInTheIsolatedWebKitWorld() async throws {
+        let file = try #require(Bundle.main.url(forResource: Constants.Voice.clientResource, withExtension: "js"))
+        let script = try String(contentsOf: file, encoding: .utf8)
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        let page = WKWebView(frame: .zero, configuration: config)
+        _ = try await page.evaluateJavaScript(script, in: nil, contentWorld: .defaultClient)
+        let result = try await page.callAsyncJavaScript("""
+            return await new Promise((resolve, reject) => {
+                globalThis.WebSocket = class {
+                    constructor(url, protocol) {
+                        this.protocol = protocol;
+                        queueMicrotask(() => this.onopen());
+                    }
+                    send(bytes) {
+                        resolve([this.protocol, bytes.length]);
+                        TinfoilVoice.close();
+                    }
+                    close() {}
+                };
+                const key = "302a300506032b656e032100" + "ab".repeat(32);
+                TinfoilVoice.open("wss://chat.example/", key, "test-ticket", {}).catch(reject);
+            });
+            """, arguments: [:], in: nil, contentWorld: .defaultClient)
+        let handshake = try #require(result as? [Any])
+        #expect(handshake.first as? String == "tinfoil-noise-v1")
+        #expect(handshake.last as? Int == 48)
+        let outside = try await page.evaluateJavaScript("typeof TinfoilVoice")
+        #expect(outside as? String == "undefined")
+    }
+
     @Test func deviceSelectionTracksTheSessionCatalog() throws {
         let name = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: name))
