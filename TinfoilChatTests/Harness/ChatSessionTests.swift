@@ -219,8 +219,7 @@ private func answeringRun(_ request: HarnessRequest) throws -> HarnessResponse {
 @Suite("Chat session")
 @MainActor
 struct ChatSessionTests {
-    @Test(arguments: [false, true])
-    func pullingTheWelcomeScreenUsesTheSameVoiceSetupAsTheButton(organization: Bool) async throws {
+    private func voiceFixture(organization: Bool) async throws -> (Fixture, ChatViewModel, AuthManager) {
         let accountID = UUID().uuidString
         let workspace = organization ? ChatWorkspace(orgId: "org_team", name: "Team", slug: nil, active: true) : nil
         var user: [String: Any] = ["id": accountID, "anonymous": false]
@@ -246,7 +245,23 @@ struct ChatSessionTests {
         await auth.safeguards.refresh()
         viewModel.authManager = auth
         for await ready in viewModel.$safeguardsHaveLoaded.values where ready { break }
+        return (fixture, viewModel, auth)
+    }
 
+    @Test func voiceControlsFitTheNarrowComposer() async throws {
+        let (_, viewModel, auth) = try await voiceFixture(organization: false)
+        #expect(viewModel.canStartVoice && viewModel.canUseAudioInput)
+        let composer = MessageInputView(messageText: .constant(""), viewModel: viewModel).environmentObject(auth)
+        let host = UIHostingController(rootView: composer)
+        let phone = CGSize(width: 320, height: CGFloat.greatestFiniteMagnitude)
+        #expect(host.sizeThatFits(in: phone).width <= phone.width)
+        let controls = UIHostingController(rootView: VoiceCallControls(status: .speaking, stop: {}))
+        #expect(controls.sizeThatFits(in: phone).width <= phone.width)
+    }
+
+    @Test(arguments: [false, true])
+    func pullingTheWelcomeScreenUsesTheSameVoiceSetupAsTheButton(organization: Bool) async throws {
+        let (fixture, viewModel, auth) = try await voiceFixture(organization: organization)
         func list(_ messages: [Message]) -> MessageTableView {
             MessageTableView(
                 messages: messages, isDarkMode: false, isLoading: false, onRequestSignIn: {}, viewModel: viewModel,
@@ -265,12 +280,6 @@ struct ChatSessionTests {
         let setup = try #require(viewModel.voiceSetup)
         #expect(setup.choice.voice == "lake")
         #expect(fixture.session.voice == nil)
-        let composer = MessageInputView(messageText: .constant(""), viewModel: viewModel).environmentObject(auth)
-        let host = UIHostingController(rootView: composer)
-        let phone = CGSize(width: 320, height: CGFloat.greatestFiniteMagnitude)
-        #expect(host.sizeThatFits(in: phone).width <= phone.width)
-        let controls = UIHostingController(rootView: VoiceCallControls(status: .speaking, stop: {}))
-        #expect(controls.sizeThatFits(in: phone).width <= phone.width)
         viewModel.voiceSetup = nil
         viewModel.requestVoice()
         #expect(viewModel.voiceSetup?.choice == setup.choice)
@@ -287,7 +296,24 @@ struct ChatSessionTests {
         #expect(fixture.session.voice == nil)
         auth.completeVoiceOnboarding()
         #expect(!auth.hasCompletedVoiceOnboarding)
+        #expect(viewModel.canStartVoice)
         auth.localUserData = ["id": "another-user"]
+        #expect(!viewModel.canStartVoice)
+        #expect(await fixture.transport.requests.allSatisfy { $0.route != .voiceSession })
+    }
+
+    @Test func stopAndKeyLossCancelPendingVoiceBeforeCapture() async throws {
+        let (fixture, viewModel, _) = try await voiceFixture(organization: false)
+        let catalog = try #require(viewModel.voiceCatalog)
+        let choice = try #require(VoiceChoice(catalog: catalog))
+        fixture.session.startVoice(choice: choice, options: TurnOptions()) { Issue.record("A canceled call reported a permission failure") }
+        #expect(fixture.session.voice?.status == .connecting)
+        viewModel.stopVoice()
+        #expect(fixture.session.voice == nil)
+        fixture.session.startVoice(choice: choice, options: TurnOptions()) { Issue.record("A locked chat requested the microphone") }
+        #expect(fixture.session.voice?.status == .connecting)
+        fixture.account.invalidateKey()
+        #expect(fixture.session.voice == nil)
         #expect(!viewModel.canStartVoice)
         #expect(await fixture.transport.requests.allSatisfy { $0.route != .voiceSession })
     }

@@ -6,6 +6,21 @@ import WebKit
 
 @Suite("Voice conversations")
 struct VoiceModeTests {
+    @Test func onlySpeechFromEitherSideRestartsTheTenSecondCountdown() {
+        typealias Status = VoiceConversation.Status
+        let start = ContinuousClock.now
+        #expect(Status.connecting.silenceDeadline(previous: nil, now: start) == nil)
+        let first = Status.listening.silenceDeadline(previous: nil, now: start)
+        #expect(first == start.advanced(by: .seconds(10)))
+        #expect(Status.thinking.silenceDeadline(previous: first, now: start.advanced(by: .seconds(7))) == first)
+        for active in [Status.hearing, .speaking] {
+            let quiet = active.silenceDeadline(previous: first, now: start.advanced(by: .seconds(9)))
+            #expect(quiet == nil)
+            let end = start.advanced(by: .seconds(21))
+            #expect(Status.listening.silenceDeadline(previous: quiet, now: end) == end.advanced(by: .seconds(10)))
+        }
+    }
+
     private func facts(_ keys: [VerifiedFacts.CryptoMaterial]) -> VerifiedFacts {
         VerifiedFacts(
             configRepo: Constants.Harness.configRepo, codeDigest: "digest", codeTag: "v1.0.0",

@@ -9,6 +9,13 @@ final class VoiceConversation {
         case hearing = "Hearing you…"
         case thinking = "Thinking…"
         case speaking = "Speaking…"
+
+        func silenceDeadline(previous: ContinuousClock.Instant?, now: ContinuousClock.Instant) -> ContinuousClock.Instant? {
+            switch self {
+            case .connecting, .hearing, .speaking: return nil
+            case .thinking, .listening: return previous ?? now.advanced(by: Constants.Voice.silence)
+            }
+        }
     }
 
     private weak var chat: ChatSession?
@@ -16,6 +23,7 @@ final class VoiceConversation {
     private let audio = VoiceAudio()
     private var task: Task<Void, Never>?
     private var timeout: Task<Void, Never>?
+    private var deadline: ContinuousClock.Instant?
     private var keyWatch: AnyCancellable?
     private var ready = false
     private var hearing = false
@@ -150,15 +158,16 @@ final class VoiceConversation {
 
     private func speechChanged() {
         chat?.objectWillChange.send()
-        if hearing || playing {
-            timeout?.cancel()
-            timeout = nil
-        } else if ready, timeout == nil {
-            timeout = Task { [weak self] in
-                do { try await Task.sleep(for: Constants.Voice.silence) } catch { return }
-                guard !Task.isCancelled, let self, !hearing, !playing, let chat, chat.voice === self else { return }
-                chat.stopVoice()
-            }
+        let next = status.silenceDeadline(previous: deadline, now: .now)
+        guard next != deadline else { return }
+        deadline = next
+        timeout?.cancel()
+        timeout = nil
+        guard let next else { return }
+        timeout = Task { [weak self] in
+            do { try await Task.sleep(until: next, clock: .continuous) } catch { return }
+            guard !Task.isCancelled, let self, deadline == next, let chat, chat.voice === self else { return }
+            chat.stopVoice()
         }
     }
 
@@ -167,6 +176,7 @@ final class VoiceConversation {
         keyWatch = nil
         task?.cancel()
         task = nil
+        deadline = nil
         timeout?.cancel()
         timeout = nil
         audio.close()
