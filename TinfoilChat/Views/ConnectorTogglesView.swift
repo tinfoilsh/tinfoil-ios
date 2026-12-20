@@ -68,7 +68,7 @@ struct ConnectorTogglesView: View {
                     Text(error)
                         .foregroundColor(.secondary)
                 } else {
-                    Text("Connect apps in Settings to use them here.")
+                    Text("Add plugins in Settings to use them here.")
                         .foregroundColor(.secondary)
                 }
             } footer: {

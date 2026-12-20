@@ -757,8 +757,8 @@ enum Constants {
     /// Connectors: the servers an account connects, whose tools its chats'
     /// replies can call.
     enum Connectors {
-        static let label = "Connectors"
-        static let icon: TinfoilIcon = .link
+        static let label = "Plugins"
+        static let icon: TinfoilIcon = .plugins
         /// The session feature the chat service offers them under.
         static let feature = "connectors"
         /// The bundled list of servers to connect, without its extension.
@@ -767,7 +767,7 @@ enum Constants {
         static let catalogPreview = 24
         /// The longest name a connector takes.
         static let maxNameLength = 64
-        static let unavailableOnDevice = "Connectors work only in chats saved to the cloud."
+        static let unavailableOnDevice = "Plugins work only in chats saved to the cloud."
     }
 
     /// Deep research: a turn that researches its question on the web at

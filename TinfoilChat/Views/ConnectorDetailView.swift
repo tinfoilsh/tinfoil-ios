@@ -53,7 +53,7 @@ struct ConnectorDetailView: View {
         .onChange(of: connector == nil, initial: true) { _, gone in
             if gone { dismiss() }
         }
-        .alert("Couldn't Update Connector", isPresented: Binding(
+        .alert("Couldn't Update Plugin", isPresented: Binding(
             get: { actionError != nil },
             set: { if !$0 { actionError = nil } }
         )) {
@@ -201,7 +201,7 @@ struct ConnectorDetailView: View {
                 confirmsRemoval = true
             } label: {
                 HStack {
-                    Text("Remove Connector")
+                    Text("Remove Plugin")
                     Spacer()
                     if isBusy(.remove) {
                         ProgressView()

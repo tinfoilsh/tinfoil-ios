@@ -233,15 +233,15 @@ final class ConnectorStore: ObservableObject {
         case HarnessErrorCode.connectorUnsupported:
             return "This server only works with apps it approved in advance, so it cannot be connected here."
         case HarnessErrorCode.connectorLimit:
-            return "You have added the most connectors you can. Remove one to add another."
+            return "You’ve reached the plugin limit. Remove one to add another."
         case HarnessErrorCode.badRequest:
             return "The chat service could not accept this request."
         case HarnessErrorCode.connectorSignInFailed:
             return error.status == nil ? error.detail.message : "Signing in did not finish. Try signing in again."
         case HarnessErrorCode.connectorSignedOut:
-            return "This connector needs you to sign in again."
+            return "Sign in again to use this plugin."
         case HarnessErrorCode.connectorNotFound:
-            return "This connector was removed."
+            return "This plugin was removed."
         case HarnessErrorCode.connection:
             return error.detail.message
         default:
@@ -250,9 +250,9 @@ final class ConnectorStore: ObservableObject {
         switch error.action {
         case .retry: return "Something went wrong. Try again."
         case .wait: return "Try again later."
-        case .unlock: return "Unlock your encryption key in Cloud Sync to manage connectors."
+        case .unlock: return "Unlock your encryption key in Cloud Sync to manage plugins."
         case .reauthenticate: return "Sign in again to continue."
-        case .reload: return "This connector changed. Try again."
+        case .reload: return "This plugin changed. Try again."
         case .revise, .stop: return error.detail.message
         }
     }

@@ -39,9 +39,9 @@ struct ConnectorsSettingsView: View {
     var body: some View {
         List {
             if viewModel.account?.cloud != true {
-                notice("Connectors work in chats saved to the cloud. Turn on Cloud Sync to use them.")
+                notice("Plugins work in chats saved to the cloud. Turn on Cloud Sync to use them.")
             } else if viewModel.account?.keyLocked == true {
-                notice("Unlock your encryption key in Cloud Sync to manage connectors.")
+                notice("Unlock your encryption key in Cloud Sync to manage plugins.")
             } else if viewModel.account?.profileFailed == true {
                 Section {
                     VStack(alignment: .leading, spacing: ConnectorsSettingsLayout.errorSpacing) {
@@ -128,13 +128,13 @@ struct ConnectorsSettingsView: View {
                 }
             }
             if store.listed && store.errorMessage == nil && store.connectors.isEmpty {
-                Text("No connectors yet.")
+                Text("No plugins yet.")
                     .foregroundColor(.secondary)
             }
         } header: {
-            Text("Your Connectors")
+            Text("Your Plugins")
         } footer: {
-            Text("Connectors let replies use tools from the apps you connect. What they sign in with stays inside the secure enclave.")
+            Text("Plugins let chats use tools from the apps you connect. Your sign-in credentials stay inside the secure enclave.")
         }
         .listRowBackground(Color.cardSurface(for: colorScheme))
     }
@@ -178,11 +178,11 @@ struct ConnectorsSettingsView: View {
                 catalogRow(entry)
             }
             if shown.isEmpty && !catalog.isEmpty {
-                Text("No matching connectors.")
+                Text("No matching plugins.")
                     .foregroundColor(.secondary)
             }
         } header: {
-            Text("Add a Connector")
+            Text("Add a Plugin")
         }
         .listRowBackground(Color.cardSurface(for: colorScheme))
     }
@@ -236,7 +236,7 @@ struct ConnectorsSettingsView: View {
             Button {
                 showCustomConnector = true
             } label: {
-                Label("Add Custom Connector", tinfoil: .plus)
+                Label("Add Custom Plugin", tinfoil: .plus)
                     .foregroundColor(.primary)
             }
         }
@@ -307,7 +307,7 @@ private struct CustomConnectorSheet: View {
                         .disabled(isAdding || addedID != nil)
                 } footer: {
                     if addedID != nil {
-                        Text("The connector was added. Sign in to finish connecting it.")
+                        Text("Plugin added. Sign in to finish connecting it.")
                     } else if nameIsTooLong {
                         Text("Use a name of \(Constants.Connectors.maxNameLength) characters or fewer.")
                     }
@@ -325,7 +325,7 @@ private struct CustomConnectorSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(Color.settingsBackground(for: colorScheme))
-            .navigationTitle("Custom Connector")
+            .navigationTitle("Custom Plugin")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
