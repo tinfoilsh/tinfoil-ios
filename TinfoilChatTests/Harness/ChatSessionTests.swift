@@ -484,13 +484,14 @@ struct ChatSessionTests {
         model.requestVoice()
         defer { model.stopVoice() }
         try #require(model.voiceStatus == .connecting)
-        let question = Message(role: .user, content: "Where should we walk?")
+        var earlier: [Message] = []
+        var question = Message(role: .user, content: "Where should we walk?")
         var reply = Message(role: .assistant, content: "Start at the waterfront.")
         let bottom = UUID()
         let user = UUID()
         func transcript() -> some View {
             MessageTableView(
-                messages: [question, reply], isDarkMode: false, isLoading: false, onRequestSignIn: {}, viewModel: model,
+                messages: earlier + [question, reply], isDarkMode: false, isLoading: false, onRequestSignIn: {}, viewModel: model,
                 isAtBottom: .constant(true), scrollTrigger: bottom, scrollToUserTrigger: user,
                 tableOpacity: .constant(1), keyboardHeight: 0
             )
@@ -512,12 +513,13 @@ struct ChatSessionTests {
         updates.requiresContinuousUpdates = true
         updates.isEnabled = true
         defer { updates.isEnabled = false }
+        let maximumFrames = 90
         let passage = String(repeating: " Follow the path along the water until you reach the bridge.", count: 15)
         func extendReply() async throws {
             let target = table.contentSize.height + table.bounds.height
             reply.content += passage
+            reply.segments = [.thinking(content: "Planning the route", isThinking: false, duration: 2), .text(reply.content)]
             host.rootView = transcript()
-            let maximumFrames = 90
             for await _ in frames.prefix(maximumFrames) where table.contentSize.height >= target { break }
             try #require(table.contentSize.height >= target)
         }
@@ -533,6 +535,24 @@ struct ChatSessionTests {
         table.scrollToRow(at: IndexPath(row: 1, section: 0), at: .bottom, animated: false)
         try await extendReply()
         #expect(atEnd())
+
+        // Insert more turns while the last row is still resizing. Each
+        // reply must stay visible as older rows leave the screen.
+        let additionalTurns = 10
+        for turn in 1...additionalTurns {
+            earlier += [question, reply]
+            question = Message(role: .user, content: "What is stop \(turn)?")
+            reply = Message(role: .assistant, content: "At the bridge.")
+            host.rootView = transcript()
+            let index = IndexPath(row: earlier.count + 1, section: 0)
+            for await _ in frames.prefix(maximumFrames) where table.indexPathsForVisibleRows?.contains(index) == true { break }
+            let cell = try #require(table.cellForRow(at: index))
+            try await extendReply()
+            try #require(atEnd())
+            let visibleHeight = try #require(cell.layer.presentation()?.bounds.height)
+            #expect(abs(visibleHeight - cell.bounds.height) < 1)
+        }
+
         model.stopVoice()
         try await extendReply()
         #expect(!atEnd())

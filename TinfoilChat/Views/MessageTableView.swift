@@ -1242,7 +1242,13 @@ final class MessageListTableView: UITableView {
         }
         laidOutWidth = bounds.width
         let offset = contentOffset.y
-        super.layoutSubviews()
+        if voiceMode {
+            // A self-sizing cell otherwise animates toward each new line's
+            // height, moving the thought header while the text already fits.
+            UIView.performWithoutAnimation { super.layoutSubviews() }
+        } else {
+            super.layoutSubviews()
+        }
 
         // A spoken reply grows inside one self-sizing row, after SwiftUI
         // publishes the words. Follow the new bottom only from the old one.

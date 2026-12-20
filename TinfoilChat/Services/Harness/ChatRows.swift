@@ -27,13 +27,14 @@ final class ChatRows {
     private var chatId: String?
     /// The ids rows were shown with, by the harness's ids of their messages.
     private var shownIds: [String: String] = [:]
+    private var messageIds: [String: String] = [:]
     private var awaited: Awaited?
     /// Messages as last shown, so a frame rebuilds only the messages it changed.
     private var mapped: [String: Mapped] = [:]
 
     /// The open chat's messages as rows. running says a turn of the chat is
     /// under way; replyModelName names the model on the row a reply waits in.
-    func rows(chatId: String?, messages: [HarnessMessage], running: Bool, replyModelName: String?) -> [Message] {
+    func rows(chatId: String?, messages: [HarnessMessage], running: Bool, replyModelName: String?, voice: VoiceTranscript? = nil) -> [Message] {
         if chatId != self.chatId {
             // A chat that keeps its messages under another id is the same
             // conversation on screen; another chat starts its rows afresh.
@@ -41,10 +42,18 @@ final class ChatRows {
             self.chatId = chatId
             if !sameConversation {
                 shownIds = [:]
+                messageIds = [:]
                 awaited = nil
                 mapped = [:]
             }
         }
+        // Either stream can arrive first. Keep the live row only when it
+        // was already on screen before the stored message arrived.
+        let messages = voice?.display(messages) { live, stored in
+            if mapped[live] != nil, mapped[stored] == nil, shownIds[stored] == nil {
+                bind(stored, to: live)
+            }
+        } ?? messages
         bindReplacedIds(messages)
         if running, let last = messages.last, last.role.value1 == .user {
             let shownId = shownIds[last.id] ?? last.id
@@ -81,7 +90,12 @@ final class ChatRows {
     /// The harness's id of the message a row shows, which requests about the
     /// message name.
     func messageId(ofRow rowId: String) -> String {
-        shownIds.first { $0.value == rowId }?.key ?? rowId
+        messageIds[rowId] ?? rowId
+    }
+
+    private func bind(_ messageId: String, to rowId: String) {
+        shownIds[messageId] = rowId
+        messageIds[rowId] = messageId
     }
 
     /// The row of a reply that has not started: the row it waits in, which
@@ -98,12 +112,12 @@ final class ChatRows {
         let user = messages[userIndex]
         if user.id != awaited.shownId, shownIds[user.id] == nil, (user.content ?? "") == awaited.content,
            !messages.contains(where: { (shownIds[$0.id] ?? $0.id) == awaited.shownId }) {
-            shownIds[user.id] = awaited.shownId
+            bind(user.id, to: awaited.shownId)
         }
         guard (shownIds[user.id] ?? user.id) == awaited.shownId, messages.indices.contains(userIndex + 1) else { return }
         let reply = messages[userIndex + 1]
         guard reply.role.value1 == .assistant else { return }
-        if shownIds[reply.id] == nil { shownIds[reply.id] = awaited.replyRowId }
+        if shownIds[reply.id] == nil { bind(reply.id, to: awaited.replyRowId) }
         self.awaited = nil
     }
 

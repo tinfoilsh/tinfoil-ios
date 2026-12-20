@@ -1377,8 +1377,10 @@ class ChatViewModel: ObservableObject {
         let summarized = state.summarizedIds
         let lastId = state.messages.last?.id
         let researchingReply = state.researchingReply
-        let displayed = session.voice?.transcript.display(state.messages) ?? state.messages
-        var messages = rows.rows(chatId: open.id, messages: displayed, running: session.voice == nil && running && !stopping && !compacting, replyModelName: replyModelName).map { message -> Message in
+        var messages = rows.rows(
+            chatId: open.id, messages: state.messages, running: session.voice == nil && running && !stopping && !compacting,
+            replyModelName: replyModelName, voice: session.voice?.transcript
+        ).map { message -> Message in
             var view = message
             // A reply the user stopped here, or the model ran out of room for,
             // says so, until a continuation finishes it.
