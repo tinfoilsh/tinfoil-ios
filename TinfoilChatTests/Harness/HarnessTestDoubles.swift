@@ -12,6 +12,7 @@ actor ScriptedTransport: HarnessTransport {
     private(set) var requests: [HarnessRequest] = []
     private var answers: [Answer]
     private var holding = false
+    private var heldRoute: HarnessRoute?
     private var held = false
     private var arrivals: [CheckedContinuation<Void, Never>] = []
     private var releases: [CheckedContinuation<Void, Never>] = []
@@ -38,7 +39,8 @@ actor ScriptedTransport: HarnessTransport {
 
     /// Holds the requests that follow in flight until released, so a test
     /// can look at what shows while one is.
-    func hold() {
+    func hold(route: HarnessRoute? = nil) {
+        heldRoute = route
         holding = true
     }
 
@@ -50,6 +52,7 @@ actor ScriptedTransport: HarnessTransport {
 
     func release() {
         holding = false
+        heldRoute = nil
         held = false
         releases.forEach { $0.resume() }
         releases = []
@@ -57,7 +60,7 @@ actor ScriptedTransport: HarnessTransport {
 
     func send(_ request: HarnessRequest) async throws -> HarnessResponse {
         requests.append(request)
-        if holding {
+        if holding && (heldRoute == nil || heldRoute == request.route) {
             held = true
             arrivals.forEach { $0.resume() }
             arrivals = []
