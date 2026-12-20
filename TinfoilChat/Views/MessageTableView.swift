@@ -36,7 +36,12 @@ struct MessageTableView: UIViewRepresentable {
     func makeUIView(context: Context) -> UITableView {
         let tableView = MessageListTableView(frame: .zero, style: .plain)
         tableView.onMagicTap = { [weak coordinator = context.coordinator] in
-            coordinator?.parent.viewModel.speechPlayer.stopIfActive() ?? false
+            guard let model = coordinator?.parent.viewModel else { return false }
+            if model.session?.voice != nil {
+                model.stopVoice()
+                return true
+            }
+            return model.speechPlayer.stopIfActive()
         }
         tableView.onWidthChange = { [weak coordinator = context.coordinator] in
             coordinator?.discardRowHeights()
@@ -76,6 +81,7 @@ struct MessageTableView: UIViewRepresentable {
     func updateUIView(_ tableView: UITableView, context: Context) {
         let shownRowIds = context.coordinator.parent.messages.map(\.id)
         context.coordinator.parent = self
+        context.coordinator.configurePullToTalk(in: tableView)
 
         let keyboardHeightChanged = context.coordinator.lastKeyboardHeight != keyboardHeight
         if keyboardHeightChanged {
@@ -480,6 +486,28 @@ struct MessageTableView: UIViewRepresentable {
     class Coordinator: NSObject, UITableViewDelegate, UITableViewDataSource, UIGestureRecognizerDelegate {
         var parent: MessageTableView
         weak var tableView: UITableView?
+        func configurePullToTalk(in table: UITableView) {
+            guard parent.messages.isEmpty, !parent.isLoading, parent.viewModel.canStartVoice,
+                  parent.viewModel.voiceSetup == nil else {
+                table.refreshControl = nil
+                return
+            }
+            guard table.refreshControl == nil else { return }
+            let pull = UIRefreshControl()
+            pull.attributedTitle = NSAttributedString(string: "Pull down to start voice")
+            pull.addTarget(self, action: #selector(pulledForVoice), for: .valueChanged)
+            table.alwaysBounceVertical = true
+            table.refreshControl = pull
+        }
+
+        @objc private func pulledForVoice(_ pull: UIRefreshControl) {
+            pull.endRefreshing()
+            guard pull === tableView?.refreshControl, parent.messages.isEmpty,
+                  parent.viewModel.messages.isEmpty, parent.viewModel.canStartVoice else { return }
+            HapticFeedback.trigger(.selection)
+            parent.viewModel.requestVoice()
+        }
+
         var lastScrollTrigger: UUID?
         var lastScrollToUserTrigger: UUID?
         var lastMessageCount: Int = 0

@@ -974,6 +974,13 @@ struct SettingsView: View {
                         }
                 }
                 chatSettingsSection
+                if let catalog = chatViewModel.voiceCatalog, let choice = VoiceChoice.selected(in: catalog) {
+                    Section("Voice conversations") {
+                        VoiceSettingsView(catalog: catalog, choice: choice)
+                            .id(catalog)
+                    }
+                    .listRowBackground(Color.cardSurface(for: colorScheme))
+                }
                 if authManager.isAuthenticated {
                     Section {
                         NavigationLink {

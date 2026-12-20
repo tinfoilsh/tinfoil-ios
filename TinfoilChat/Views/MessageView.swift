@@ -127,7 +127,7 @@ struct MessageRowContext: Equatable {
 
     @MainActor init(_ viewModel: ChatViewModel, message: Message, messageIndex: Int, isRenderingStream: Bool) {
         canGenerateInCurrentChat = viewModel.canGenerateInCurrentChat
-        isChatLoading = viewModel.isLoading
+        isChatLoading = viewModel.isLoading || viewModel.session?.voice != nil
         isEditingMessage = viewModel.messageEditSession != nil
         hasPendingAttachments = !viewModel.pendingAttachments.isEmpty || viewModel.heldMessage != nil
         isSafeguardFlagged = viewModel.isCurrentChatSafeguardFlagged

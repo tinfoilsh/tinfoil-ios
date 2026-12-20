@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import SwiftUI
 import Testing
 @testable import TinfoilChat
 
@@ -212,6 +213,114 @@ private func answeringRun(_ request: HarnessRequest) throws -> HarnessResponse {
 @Suite("Chat session")
 @MainActor
 struct ChatSessionTests {
+    @Test func pullingTheWelcomeScreenUsesTheSameVoiceSetupAsTheButton() async throws {
+        let accountID = UUID().uuidString
+        let opened = signedInSession.merging([
+            "user": ["id": accountID, "anonymous": false],
+            "features": ["voice": true, "voiceStored": true],
+            "voiceCatalog": [
+                "model": "gpt-oss-120b", "defaultVoice": "lake", "defaultSpeed": 1.2,
+                "minSpeed": 0.8, "maxSpeed": 1.6, "speedStep": 0.05,
+                "voices": [["id": "lake", "language": "English", "name": "Lake"]]
+            ] as [String: Any]
+        ]) { $1 }
+        let fixture = Fixture(userId: accountID, answers: [Answers.json(opened), Answers.json([:])])
+        try await fixture.account.refresh()
+        let viewModel = ChatViewModel(session: fixture.session)
+        let auth = AuthManager()
+        auth.localUserData = ["id": accountID]
+        auth.isAuthenticated = true
+        auth.hasActiveSubscription = true
+        auth.safeguards.setUsesExamples(true)
+        await auth.safeguards.refresh()
+        viewModel.authManager = auth
+        for await ready in viewModel.$safeguardsHaveLoaded.values where ready { break }
+
+        func list(_ messages: [Message]) -> MessageTableView {
+            MessageTableView(
+                messages: messages, isDarkMode: false, isLoading: false, onRequestSignIn: {}, viewModel: viewModel,
+                isAtBottom: .constant(true), scrollTrigger: UUID(), scrollToUserTrigger: UUID(),
+                tableOpacity: .constant(1), keyboardHeight: 0
+            )
+        }
+        let table = UITableView()
+        let coordinator = MessageTableView.Coordinator(list([]))
+        coordinator.tableView = table
+        coordinator.configurePullToTalk(in: table)
+        let pull = try #require(table.refreshControl)
+        pull.sendActions(for: .valueChanged)
+        let setup = try #require(viewModel.voiceSetup)
+        #expect(setup.choice.voice == "lake")
+        #expect(fixture.session.voice == nil)
+        viewModel.voiceSetup = nil
+        viewModel.requestVoice()
+        #expect(viewModel.voiceSetup?.choice == setup.choice)
+        viewModel.voiceSetup = nil
+
+        coordinator.parent = list([Message(role: .user, content: "Earlier question")])
+        coordinator.configurePullToTalk(in: table)
+        #expect(table.refreshControl == nil)
+        pull.sendActions(for: .valueChanged)
+        #expect(viewModel.voiceSetup == nil)
+        #expect(await fixture.transport.requests.allSatisfy { $0.route != .voiceSession })
+    }
+
+    @Test(arguments: [true, false])
+    func voiceContinuesAnExistingChatOnItsOwnStore(local: Bool) async throws {
+        let opened = signedInSession.merging(["features": ["voice": true, "voiceStored": true]]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(opened), Answers.json([:])])
+        try await fixture.account.refresh()
+        let messages = [["role": "user", "id": "first", "createdAt": "2026-01-01T00:00:00Z", "content": "Earlier"]]
+        if local {
+            let held = try #require(StoredThread(json: record(messages: messages)))
+            _ = try await fixture.session.device.add(held, originals: [:])
+        } else {
+            let window = summary().merging(["messages": messages, "hasOlder": false, "revision": "one", "flagged": false]) { $1 }
+            await fixture.transport.push(Answers.json(window))
+        }
+        #expect(try await fixture.session.openChat(threadId, local: local) == .opened)
+        await fixture.transport.push(Answers.json([
+            "threadId": threadId, "ticket": "voice-ticket", "sessionId": "session",
+            "instance": "instance-1", "expiresAt": "2026-12-19T09:00:00Z"
+        ]))
+        let voice = try await fixture.session.openVoiceSession(options: TurnOptions(model: "gpt-oss-120b", thinking: false))
+        #expect(voice.threadId == threadId)
+        let request = try #require(await fixture.transport.requests.last)
+        #expect(request.route == .voiceSession)
+        let body = request.json
+        #expect(body["threadId"] as? String == threadId)
+        #expect((body["options"] as? [String: Any])?["model"] as? String == "gpt-oss-120b")
+        if local {
+            #expect(body["key"] == nil)
+            #expect(body["profile"] != nil)
+            let copy = try #require(body["thread"] as? [String: Any])
+            #expect((copy["messages"] as? [[String: Any]])?.first?["content"] as? String == "Earlier")
+        } else {
+            #expect(body["key"] as? String == Data(repeating: 7, count: 32).base64EncodedString())
+            #expect(body["thread"] == nil)
+            #expect(body["profile"] == nil)
+        }
+    }
+
+    @Test func changingChatsWhileVoiceOpensDiscardsTheSession() async throws {
+        let opened = signedInSession.merging(["features": ["voice": true, "voiceStored": true]]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(opened), Answers.json([:])])
+        try await fixture.account.refresh()
+        await fixture.transport.push { request in
+            try Answers.json([
+                "threadId": request.json["threadId"] as! String, "ticket": "voice-ticket",
+                "sessionId": "session", "instance": "instance-1", "expiresAt": "2026-12-19T09:00:00Z"
+            ])(request)
+        }
+        await fixture.transport.hold()
+        let opening = Task { try await fixture.session.openVoiceSession(options: TurnOptions()) }
+        await fixture.transport.arrived()
+        fixture.session.newChat()
+        await fixture.transport.release()
+        await #expect(throws: CancellationError.self) { try await opening.value }
+        #expect(fixture.session.open.id == nil)
+    }
+
     @Test func aSignedOutCallersTurnCarriesTheChatAndStoresTheReply() async throws {
         let fixture = Fixture(answers: [])
         let session = fixture.session
