@@ -11,6 +11,7 @@ import TinfoilIcons
 struct ChatListView: View {
     @EnvironmentObject private var authManager: AuthManager
     @Environment(\.accent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let isDarkMode: Bool
     let isLoading: Bool
     let onRequestSignIn: () -> Void
@@ -104,11 +105,16 @@ struct ChatListView: View {
         .background {
             ZStack {
                 Color.chatBackground(isDarkMode: isDarkMode)
-                if messages.isEmpty {
+                if let status = viewModel.voiceStatus {
+                    let call = viewModel.session?.voice
+                    VoiceDither(status: status, microphoneMuted: call?.microphoneMuted == true) { call?.levels ?? .zero }
+                        .transition(VoiceTransition.rise(reduceMotion: reduceMotion))
+                } else if messages.isEmpty {
                     GridTexture(isDarkMode: isDarkMode)
                         .ignoresSafeArea(edges: .bottom)
                 }
             }
+            .animation(VoiceTransition.animation(reduceMotion: reduceMotion), value: viewModel.voiceStatus != nil)
         }
         .overlay(alignment: .bottom) {
             if !isAtBottom && !messages.isEmpty && !isKeyboardVisible {

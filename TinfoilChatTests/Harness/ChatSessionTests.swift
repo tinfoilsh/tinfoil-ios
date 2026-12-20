@@ -442,8 +442,35 @@ struct ChatSessionTests {
         let host = UIHostingController(rootView: composer)
         let phone = CGSize(width: 320, height: CGFloat.greatestFiniteMagnitude)
         #expect(host.sizeThatFits(in: phone).width <= phone.width)
-        let controls = UIHostingController(rootView: VoiceCallControls(status: .speaking, stop: {}))
+        let controls = UIHostingController(rootView: VoiceCallControls(status: .speaking, viewModel: viewModel))
         #expect(controls.sizeThatFits(in: phone).width <= phone.width)
+    }
+
+    @Test func voiceReplacesTheEditorAndReturnsItsDraftWhenCanceled() async throws {
+        let (_, model, auth) = try await voiceFixture(organization: false, opening: true)
+        let original = "Keep this draft"
+        var draft = original
+        let composer = MessageInputView(messageText: Binding(get: { draft }, set: { draft = $0 }), viewModel: model)
+            .environmentObject(auth)
+            .transaction { $0.disablesAnimations = true }
+        let host = UIHostingController(rootView: composer)
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func editor() -> UITextView? {
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+            return ChatFontTests.textView(in: host.view)
+        }
+        try #require(editor()?.text == original)
+        model.requestVoice()
+        try #require(model.voiceStatus == .connecting)
+        #expect(editor() == nil)
+        model.stopVoice()
+        #expect(editor()?.text == original)
+        #expect(draft == original)
     }
 
     @Test(arguments: [false, true])

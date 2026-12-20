@@ -40,6 +40,30 @@ final class VoiceConversation {
         return thinking ? .thinking : .listening
     }
 
+    var levels: VoiceSpectrum.Levels {
+        switch status {
+        case .speaking: return audio.playbackLevels
+        case .listening, .hearing: return audio.microphoneLevels
+        case .connecting, .thinking: return .zero
+        }
+    }
+
+    var microphoneMuted: Bool {
+        get { audio.microphoneMuted }
+        set {
+            audio.microphoneMuted = newValue
+            chat?.objectWillChange.send()
+        }
+    }
+
+    var speakerMuted: Bool {
+        get { audio.speakerMuted }
+        set {
+            audio.speakerMuted = newValue
+            chat?.objectWillChange.send()
+        }
+    }
+
     init(chat: ChatSession, onFailure: @escaping (Error) -> Void) {
         self.chat = chat
         self.onFailure = onFailure

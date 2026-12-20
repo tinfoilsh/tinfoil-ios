@@ -353,7 +353,7 @@ struct MessageInputView: View {
 
     @ViewBuilder
     var body: some View {
-        standardInputContent
+        inputContent
             .onAppear {
                 messageTextHasNonWhitespace = hasNonWhitespaceContent(messageText)
                 handleMessageEditSessionChange(viewModel.messageEditSession)
@@ -390,7 +390,7 @@ struct MessageInputView: View {
                 handleChatChange(newChatId)
                 insertDictatedText()
             }
-            .disabled(!viewModel.canUseCurrentChatActions)
+            .disabled(viewModel.voiceStatus == nil && !viewModel.canUseCurrentChatActions)
             .onChange(of: textHeight) { _, newHeight in
                 guard let isInputExpanded else { return }
                 let expanded = newHeight > Layout.minimumHeight + 1
@@ -757,6 +757,20 @@ struct MessageInputView: View {
             .padding(.horizontal)
     }
 
+    private var inputContent: some View {
+        ZStack(alignment: .bottom) {
+            if let status = viewModel.voiceStatus {
+                VoiceCallControls(status: status, viewModel: viewModel)
+                    .zIndex(1)
+                    .transition(VoiceTransition.rise(reduceMotion: reduceMotion))
+            } else {
+                standardInputContent
+                    .transition(reduceMotion ? .opacity : .scale(scale: Constants.Voice.Transition.scale, anchor: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(VoiceTransition.animation(reduceMotion: reduceMotion), value: viewModel.voiceStatus != nil)
+    }
+
     @ViewBuilder
     private var standardInputContent: some View {
         if #available(iOS 26, *) {
@@ -909,25 +923,20 @@ struct MessageInputView: View {
 
     private var composerActionRow: some View {
         HStack(spacing: Constants.UI.composerActionSpacing) {
-            if let status = viewModel.voiceStatus {
-                VoiceCallControls(status: status, stop: viewModel.stopVoice)
-                if hasSubmittableContent && !showStopAction { trailingActionButton }
+            if !isEditingMessage {
+                attachButton
+            }
+            modelSelectorButton
+            modelControlsSelector
+            researchChip
+            Spacer(minLength: 0)
+            if offersConversation {
+                if showAudioButton { conversationMicrophone }
+                if !showStopAction { voiceButton }
+                if hasSubmittableContent || showStopAction { trailingActionButton }
             } else {
-                if !isEditingMessage {
-                    attachButton
-                }
-                modelSelectorButton
-                modelControlsSelector
-                researchChip
-                Spacer(minLength: 0)
-                if offersConversation {
-                    if showAudioButton { conversationMicrophone }
-                    if !showStopAction { voiceButton }
-                    if hasSubmittableContent || showStopAction { trailingActionButton }
-                } else {
-                    microphoneButton
-                    trailingActionButton
-                }
+                microphoneButton
+                trailingActionButton
             }
         }
         .padding(.vertical, 8)

@@ -38,17 +38,32 @@ private final class VoiceCapture: @unchecked Sendable {
 @MainActor
 final class VoiceAudio {
     private var engine: AVAudioEngine?
-    private let player = AVAudioPlayerNode()
+    private lazy var player = AVAudioPlayerNode()
     private var lease: UUID?
     private var observers: [NSObjectProtocol] = []
     private var tapping = false
     private var decoder = PCMStreamDecoder()
+    private var microphone = VoiceSpectrum(sampleRate: Constants.Voice.inputRate)
+    private var playback = VoicePlaybackSpectrum()
     private var generation = 0
     private var scheduled: AVAudioFramePosition = 0
     private var played: AVAudioFramePosition = 0
     private var complete = false
     private var progress: Task<Void, Never>?
     var report: ((String, Int) -> Void)?
+
+    var microphoneMuted = false {
+        didSet {
+            microphone = VoiceSpectrum(sampleRate: Constants.Voice.inputRate)
+            if let input = engine?.inputNode, input.isVoiceProcessingEnabled {
+                input.isVoiceProcessingInputMuted = microphoneMuted
+            }
+        }
+    }
+
+    var speakerMuted = false {
+        didSet { player.volume = speakerMuted ? 0 : 1 }
+    }
 
     func start(send: @escaping @MainActor @Sendable (Data) -> Void, interrupted: @escaping @MainActor @Sendable () -> Void) throws {
         lease = try AudioSessionCoordinator.shared.acquire(.conversation, onInterruption: interrupted)
@@ -102,11 +117,26 @@ final class VoiceAudio {
             tapping = false
         }
         let capture = try VoiceCapture(input: input.outputFormat(forBus: 0))
-        capture.install(on: input, send: send)
+        if microphoneMuted && input.isVoiceProcessingEnabled { input.isVoiceProcessingInputMuted = true }
+        player.volume = speakerMuted ? 0 : 1
+        capture.install(on: input) { [weak self] bytes in
+            guard let self, tapping else { return }
+            send(microphoneInput(bytes))
+        }
         tapping = true
         engine.prepare()
         try engine.start()
     }
+
+    func microphoneInput(_ bytes: Data) -> Data {
+        // Cover buffers already in flight when mute was tapped. The
+        // service needs silence to recognize the end of a spoken turn.
+        guard !microphoneMuted else { return Data(count: bytes.count) }
+        microphone.capture(bytes)
+        return bytes
+    }
+
+    var microphoneLevels: VoiceSpectrum.Levels { microphone.levels }
 
     func play(_ data: Data) throws {
         let samples = try decoder.decode(data).flatMap { $0 } + decoder.takeSamples()
@@ -139,13 +169,22 @@ final class VoiceAudio {
                 }
             }
         }
+        playback.schedule(samples)
     }
 
-    private var milliseconds: Int {
+    private var position: AVAudioFramePosition {
         var position = played
         if let clock = player.lastRenderTime, let time = player.playerTime(forNodeTime: clock) {
             position = max(position, min(scheduled, time.sampleTime))
         }
+        return position
+    }
+
+    var playbackLevels: VoiceSpectrum.Levels {
+        playback.levels(at: position)
+    }
+
+    private var milliseconds: Int {
         return Int((Double(position) * 1000 / Constants.Voice.outputRate).rounded())
     }
 
@@ -169,9 +208,10 @@ final class VoiceAudio {
     func reset() {
         generation += 1
         decoder = PCMStreamDecoder()
+        playback = VoicePlaybackSpectrum()
         progress?.cancel()
         progress = nil
-        if player.engine != nil { player.stop() }
+        if engine != nil, player.engine != nil { player.stop() }
         scheduled = 0
         played = 0
         complete = false
@@ -185,6 +225,7 @@ final class VoiceAudio {
         tapping = false
         engine?.stop()
         engine = nil
+        microphone = VoiceSpectrum(sampleRate: Constants.Voice.inputRate)
         if let lease { AudioSessionCoordinator.shared.release(lease) }
         lease = nil
     }
