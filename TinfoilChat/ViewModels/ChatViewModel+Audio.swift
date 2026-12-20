@@ -81,17 +81,18 @@ extension ChatViewModel {
             // Transcription is keyless. A different chat's storage or lock
             // state has no bearing on this segment.
             @MainActor func waitingForAccount() -> Bool {
+                guard self.session === session, self.authManager === authManager else { return false }
                 if self.isSwitchingWorkspace { return true }
-                guard self.session === session, self.hasAudioAccess else { return false }
+                guard self.hasAudioAccess else { return false }
                 if account.session == nil { return account.error == nil && self.verificationError == nil }
-                return !self.safeguardsHaveLoaded && authManager.safeguards.errorMessage == nil
+                return (!self.safeguardsHaveLoaded || authManager.safeguards.report == nil) && authManager.safeguards.errorMessage == nil
             }
-            if waitingForAccount() {
-                for await _ in audioStartupChanges(session: session, authManager: authManager).values {
-                    if !waitingForAccount() { break }
+            @MainActor func checkAccess() async throws {
+                if waitingForAccount() {
+                    for await _ in self.audioStartupChanges(session: session, authManager: authManager).values {
+                        if !waitingForAccount() { break }
+                    }
                 }
-            }
-            @MainActor func checkAccess() throws {
                 try Task.checkCancellation()
                 guard self.session === session, self.authManager === authManager, self.hasAudioAccess,
                       self.safeguardsHaveLoaded, authManager.safeguards.report != nil,
@@ -103,10 +104,10 @@ extension ChatViewModel {
                     throw HarnessError(code: HarnessErrorCode.chatFlagged, message: "This chat is read-only.", action: .stop)
                 }
             }
-            try checkAccess()
+            try await checkAccess()
             let fileName = "\(segment.id).\(Constants.Audio.recordingFileExtension)"
             let text = try await HarnessSpeech.transcribe(account, recording: recording, fileName: fileName, mimeType: Constants.Audio.recordingMimeType)
-            try checkAccess()
+            try await checkAccess()
             return text
         }
     }

@@ -382,6 +382,24 @@ struct ChatSessionTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func refreshingSafeguardsDuringDictationKeepsTheTranscriptWithoutUploadingAgain() async throws {
+        let (fixture, model, auth) = try await voiceFixture(organization: false, recorder: Recorder())
+        model.openDictation(for: fixture.account, store: nil)
+        await fixture.transport.push(Answers.json(["text": "One recording."]))
+        await fixture.transport.hold()
+        await model.startAudioRecording()
+        model.stopAudioRecording()
+        await fixture.transport.arrived()
+        auth.safeguards.setSessionId(UUID().uuidString)
+        await fixture.transport.release()
+        for await ready in model.$safeguardsHaveLoaded.values where !ready { break }
+        await auth.safeguards.refresh()
+        for await transcribing in model.$isTranscribing.values where !transcribing { break }
+        #expect(model.takeDictatedText() == ["One recording."])
+        #expect(await fixture.transport.requests.filter { $0.route == .transcriptions }.count == 1)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func aBlockedChatDoesNotHoldUpAnotherChatsDictation() async throws {
         let (fixture, model, auth) = try await voiceFixture(organization: false)
         model.openDictation(for: fixture.account, store: nil)
