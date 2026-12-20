@@ -119,6 +119,7 @@ function receive(event: ServerEvent) {
       break
     case 'error':
       notify(event.error.code === 'session_ended' ? 'closed' : 'failure')
+      close()
       break
   }
 }
@@ -127,7 +128,7 @@ export async function open(url: string, key: string, ticket: string, output: Out
   connection = new VoiceConnection({
     url, serverKey: sessionKey(key), credential: () => ticket,
     session: { audio: { input: { turn_detection: turnDetection }, output } },
-    onEvent: receive, onClose: () => { if (connection) notify('closed') },
+    onEvent: receive, onClose: error => { if (connection) notify(error ? 'failure' : 'closed') },
   })
   await connection.open()
 }
