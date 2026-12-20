@@ -116,36 +116,114 @@ struct VoiceOnboardingView: View {
 }
 
 struct VoiceCallControls: View {
+    private typealias Layout = Constants.Voice.Controls
     let status: VoiceConversation.Status
-    let stop: () -> Void
-    @Environment(\.accent) private var accent
+    @ObservedObject var viewModel: ChatViewModel
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showingSettings = false
+
+    private var call: VoiceConversation? { viewModel.session?.voice }
+    private var microphoneMuted: Bool { call?.microphoneMuted == true }
+    private var speakerMuted: Bool { call?.speakerMuted == true }
 
     var body: some View {
-        HStack {
-            if status == .connecting {
-                ProgressView()
-            } else {
-                Image(systemName: "waveform")
-                    .symbolEffect(.variableColor.iterative, isActive: !reduceMotion && (status == .speaking || status == .hearing))
-                    .foregroundStyle(accent.highlight)
-                    .accessibilityHidden(true)
+        VStack(spacing: Layout.rowSpacing) {
+            ZStack {
+                if status == .connecting {
+                    ProgressView()
+                        .tint(.primary)
+                        .accessibilityLabel(status.rawValue)
+                } else {
+                    Button { call?.microphoneMuted.toggle() } label: {
+                        Image(systemName: microphoneMuted ? "mic.slash" : "mic")
+                            .font(.system(size: Layout.microphoneIcon))
+                            .foregroundStyle(microphoneMuted ? Color.red : .primary)
+                            .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
+                            .frame(width: Layout.microphoneDiameter, height: Layout.microphoneDiameter)
+                            .contentShape(Circle())
+                    }
+                    .accessibilityLabel(microphoneMuted ? "Unmute microphone" : "Mute microphone")
+                    .accessibilityValue(microphoneMuted && status == .listening ? "Muted" : status.rawValue)
+                    .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
+                }
             }
-            Text(status.rawValue)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            Spacer(minLength: 0)
-            Button(action: stop) {
-                Label("Stop", tinfoil: .stop)
-                    .font(.subheadline.weight(.semibold))
+            .frame(width: Layout.microphoneDiameter, height: Layout.microphoneDiameter)
+            .voiceControlSurface()
+            .animation(VoiceTransition.animation(reduceMotion: reduceMotion), value: status == .connecting)
+
+            HStack(spacing: Layout.spacing) {
+                if let catalog = viewModel.voiceCatalog, let choice = VoiceChoice.selected(in: catalog) {
+                    voicePicker(catalog: catalog, choice: choice)
+                }
+                Spacer(minLength: 0)
+                Button { call?.speakerMuted.toggle() } label: {
+                    Image(systemName: speakerMuted ? "speaker.slash" : "speaker.wave.2")
+                        .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
+                        .frame(width: Layout.diameter, height: Layout.diameter)
+                        .voiceControlSurface()
+                        .contentShape(Circle())
+                }
+                .disabled(status == .connecting)
+                .accessibilityLabel(speakerMuted ? "Unmute replies" : "Mute replies")
+                Button(action: viewModel.stopVoice) {
+                    Image(tinfoil: .xmark)
+                        .foregroundStyle(Color.chatBackground(isDarkMode: colorScheme == .dark))
+                        .frame(width: Layout.diameter, height: Layout.diameter)
+                        .background(Color.primary, in: Circle())
+                        .contentShape(Circle())
+                }
+                .accessibilityLabel("Stop voice conversation")
             }
-            .tint(accent.primary)
-            .foregroundStyle(accent.primaryForeground)
-            .buttonStyle(.borderedProminent)
-            .accessibilityLabel("Stop voice conversation")
+            .font(.system(size: Layout.icon))
         }
-        .padding(.horizontal)
-        .frame(minHeight: Constants.Audio.recordingButtonHitTargetSize)
+        .buttonStyle(.plain)
+        .padding(.horizontal, Layout.inset)
+        .padding(.vertical, Layout.verticalPadding)
+    }
+
+    private func voicePicker(catalog: VoiceCatalog, choice: VoiceChoice) -> some View {
+        let name = catalog.voices.first { $0.id == choice.voice }?.name ?? choice.voice
+        return Button { showingSettings = true } label: {
+            HStack(spacing: Layout.spacing) {
+                Image(systemName: "waveform")
+                Text(name).lineLimit(1)
+                Image(tinfoil: .chevronUpDown).font(.caption)
+            }
+            .font(.body.weight(.medium))
+            .padding(.horizontal)
+            .frame(minHeight: Layout.diameter)
+            .voiceControlSurface()
+            .contentShape(Capsule())
+        }
+        .disabled(call == nil)
+        .accessibilityLabel("Voice and speed")
+        .accessibilityValue(name)
+        .sheet(isPresented: $showingSettings) {
+            NavigationStack {
+                Form {
+                    VoiceSettingsView(catalog: catalog, choice: choice) { call?.choose($0) }
+                }
+                .navigationTitle("Voice and speed")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showingSettings = false }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func voiceControlSurface() -> some View {
+        if #available(iOS 26, *) {
+            glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            background(.regularMaterial, in: Capsule())
+        }
     }
 }

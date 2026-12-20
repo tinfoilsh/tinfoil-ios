@@ -7,6 +7,54 @@ import WebKit
 
 @Suite("Voice conversations")
 struct VoiceModeTests {
+    @Test @MainActor func mutingSilencesPendingMicrophoneAudioWithoutChangingItsDuration() {
+        let audio = VoiceAudio()
+        let samples = (0..<Constants.Voice.Spectrum.windowSamples).map { frame in
+            Int16(Double(Int16.max) * sin(2 * .pi * 220 * Double(frame) / Constants.Voice.inputRate))
+        }
+        let speech = samples.withUnsafeBytes { Data($0) }
+        #expect(audio.microphoneInput(speech) == speech)
+        #expect(audio.microphoneLevels.max() > 0)
+        audio.microphoneMuted = true
+        #expect(audio.microphoneInput(speech) == Data(count: speech.count))
+        #expect(audio.microphoneLevels == .zero)
+        audio.microphoneMuted = false
+        #expect(audio.microphoneInput(speech) == speech)
+        #expect(audio.microphoneLevels.max() > 0)
+    }
+
+    @Test @MainActor func mutedRepliesStaySilentAfterAnInterruption() throws {
+        let engine = AVAudioEngine()
+        let frames = Constants.Voice.tapFrames
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: Constants.Audio.sampleRate, channels: 1))
+        try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: frames)
+        try #require(engine.inputNode.setManualRenderingInputPCMFormat(format) { _ in nil })
+        let audio = VoiceAudio()
+        defer { audio.close() }
+        try audio.startEngine(engine, send: { _ in }, interrupted: {})
+        let output = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+        let samples = (0..<Int(frames) * 4).map { frame in
+            Int16(Double(Int16.max) * sin(2 * .pi * 220 * Double(frame) / Constants.Voice.outputRate))
+        }
+        let speech = samples.withUnsafeBytes { Data($0) }
+        func renderedPeak() throws -> Float {
+            try audio.play(speech)
+            try #require(engine.renderOffline(frames, to: output) == .success)
+            try #require(engine.renderOffline(frames, to: output) == .success)
+            let channel = try #require(output.floatChannelData?.pointee)
+            return try #require(UnsafeBufferPointer(start: channel, count: Int(output.frameLength)).max())
+        }
+        #expect(try renderedPeak() > 0)
+        audio.speakerMuted = true
+        audio.clear()
+        #expect(try renderedPeak() == 0)
+        #expect(audio.playbackLevels.max() > 0)
+        audio.reset()
+        #expect(audio.playbackLevels == .zero)
+        audio.speakerMuted = false
+        #expect(try renderedPeak() > 0)
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor
     func voiceRestartsCaptureWhenTheAudioRouteSettles() async throws {
         let engine = AVAudioEngine()

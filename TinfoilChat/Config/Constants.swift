@@ -921,6 +921,61 @@ enum Constants {
         static let playheadInterval: Duration = .milliseconds(50)
         static let clientResource = "tinfoil-voice"
         static let messageHandler = "voice"
+
+        enum Spectrum {
+            static let bandEdgesHz = [90.0, 180, 300, 480, 760, 1_200, 1_900, 3_000, 4_800]
+            static let windowSamples = 1_024
+            static let roomDB: Float = -72.8
+            static let roomFadeDB: Float = 13.2
+            static let spanDB: Float = 42
+            static let peakDecayDBPerSecond: Float = 3
+            static let releaseSeconds = 0.2
+        }
+
+        enum Dither {
+            static let cell: CGFloat = 3
+            static let height: CGFloat = 352
+            static let frameInterval = 1.0 / 30
+            static let period = 2.6
+            static let drift = 0.12
+            static let restingLevels = [0.34, 0.46, 0.4]
+            static let variation = 0.13
+            static let baseReach = 0.26
+            static let cornerReach = 0.68
+            static let waveReach = 0.36
+            static let cornerExponent = 4.0
+            static let restingInk = 0.11
+            static let cornerInk = 0.22
+            static let waveInk = 0.2
+            static let dotOpacity = 0.32
+            static let glowOpacity = 0.10
+            static let mutedOpacity = 0.35
+            static let bayer = [
+                [0, 8, 2, 10],
+                [12, 4, 14, 6],
+                [3, 11, 1, 9],
+                [15, 7, 13, 5]
+            ]
+        }
+
+        enum Transition {
+            static let duration = 0.5
+            static let bounce = 0.16
+            static let fadeDuration = 0.16
+            static let rise: CGFloat = 48
+            static let scale: CGFloat = 0.84
+        }
+
+        enum Controls {
+            static let diameter: CGFloat = 48
+            static let microphoneDiameter: CGFloat = 68
+            static let microphoneIcon: CGFloat = 32
+            static let icon: CGFloat = 21
+            static let spacing: CGFloat = 10
+            static let rowSpacing: CGFloat = 18
+            static let inset: CGFloat = 20
+            static let verticalPadding: CGFloat = 12
+        }
     }
 
     enum Audio {
