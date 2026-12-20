@@ -590,6 +590,7 @@ class ChatViewModel: ObservableObject {
         let directory = owner.flatMap { try? DeviceThreadStore.directory(userId: $0) }
         let store = DeviceThreadStore(directory: directory)
         let session = ChatSession(account: account, device: store, cache: ChatListCache(directory: directory), receipts: RunReceiptStore(userId: owner), listOrder: chatListOrder)
+        session.newChat(local: activeStorageTab == .local)
         self.session = session
         // The account's dictation is transcribed through it, and what an
         // earlier launch left of it is transcribed again.
@@ -647,7 +648,6 @@ class ChatViewModel: ObservableObject {
             await migrateMemoryChats(into: DeviceThreadStore(directory: try? DeviceThreadStore.directory(userId: userId)))
         }
         guard self.session === session else { return }
-        session.newChat(local: activeStorageTab == .local)
         session.list.reloadDevice()
         // The stored chats listed last time show while the account loads.
         session.list.reload()

@@ -302,6 +302,20 @@ struct ChatSessionTests {
         #expect(await fixture.transport.requests.allSatisfy { $0.route != .voiceSession })
     }
 
+    @Test func finishingSignInKeepsTheCallOpeningInTheBlankChat() async throws {
+        let (fixture, viewModel, _) = try await voiceFixture(organization: false)
+        viewModel.restoreStorageTab()
+        fixture.session.newChat(local: viewModel.activeStorageTab == .local)
+        let catalog = try #require(viewModel.voiceCatalog)
+        let choice = try #require(VoiceChoice(catalog: catalog))
+        fixture.session.startVoice(choice: choice, options: TurnOptions()) { Issue.record("Unexpected permission request") }
+        defer { viewModel.stopVoice() }
+        let call = try #require(fixture.session.voice)
+        #expect(call.status == .connecting)
+        viewModel.restoreChatAfterSignIn()
+        #expect(fixture.session.voice === call)
+    }
+
     @Test func stopAndKeyLossCancelPendingVoiceBeforeCapture() async throws {
         let (fixture, viewModel, _) = try await voiceFixture(organization: false)
         let catalog = try #require(viewModel.voiceCatalog)

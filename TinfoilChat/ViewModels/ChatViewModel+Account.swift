@@ -146,9 +146,16 @@ extension ChatViewModel {
         registerHeldKey(token: token, userId: userId)
         await keyChanged()
         guard isCurrentSignIn(token, userId: userId) else { return }
-        restoreStorageTab()
-        if currentChat == nil || currentChat?.id.isEmpty == true { createNewChat(focusInput: false) }
+        restoreChatAfterSignIn()
         finishSignIn(token, userId: userId)
+    }
+
+    func restoreChatAfterSignIn() {
+        restoreStorageTab()
+        // The blank chat can already have a recording or a call in progress.
+        guard let session, session.open.id == nil, !session.open.temporary, session.open.projectId == nil,
+              canUseCurrentChatActions, session.open.local != (activeStorageTab == .local) else { return }
+        createNewChat(focusInput: false)
     }
 
     /// Shows the chats of the tab the bound workspace last showed, or its
