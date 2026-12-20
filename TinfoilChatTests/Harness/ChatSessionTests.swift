@@ -284,7 +284,12 @@ struct ChatSessionTests {
         if changeChat { fixture.session.newChat() } else { model.stopVoice() }
         await auth.safeguards.refresh()
         try await fixture.account.refresh()
-        while model.voiceStatus != nil { await Task.yield() }
+        let maximumYields = 1_000
+        for _ in 0..<maximumYields {
+            if model.voiceStatus == nil { break }
+            await Task.yield()
+        }
+        #expect(model.voiceStatus == nil)
         #expect(model.voiceSetup == nil)
         #expect(fixture.session.voice == nil)
     }

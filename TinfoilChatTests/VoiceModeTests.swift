@@ -20,7 +20,11 @@ struct VoiceModeTests {
         engine.stop()
         #expect(!engine.isRunning)
         NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: engine)
-        while !engine.isRunning && !interrupted { await Task.yield() }
+        let maximumYields = 1_000
+        for _ in 0..<maximumYields {
+            if engine.isRunning || interrupted { break }
+            await Task.yield()
+        }
         #expect(engine.isRunning && !interrupted)
     }
 
