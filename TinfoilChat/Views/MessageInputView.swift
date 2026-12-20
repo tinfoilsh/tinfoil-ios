@@ -1654,6 +1654,7 @@ private struct HoldToRecordControl: UIViewRepresentable {
         }
 
         private func completeBubbleReturn() {
+            guard isReturningBubble else { return }
             bubbleView?.removeFromSuperview()
             bubbleView = nil
             sourceWindow = nil
@@ -1663,15 +1664,18 @@ private struct HoldToRecordControl: UIViewRepresentable {
         }
 
         func cancelActiveInteraction() {
-            if isHoldActive {
-                isHoldActive = false
-                onHoldEnded()
-            }
+            guard isHoldActive || isReturningBubble else { return }
+            let endsHold = isHoldActive
+            isHoldActive = false
             bubbleView?.removeFromSuperview()
             bubbleView = nil
             sourceWindow = nil
             isReturningBubble = false
-            onBubbleVisibilityChanged(false)
+            // SwiftUI owns the view's state exclusively during dismantling.
+            Task { @MainActor [onHoldEnded, onBubbleVisibilityChanged] in
+                if endsHold { onHoldEnded() }
+                onBubbleVisibilityChanged(false)
+            }
         }
 
         private func updateInteractionState() {
