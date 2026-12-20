@@ -6,6 +6,7 @@ final class AudioSessionCoordinator {
     enum Activity: Equatable, Sendable {
         case speech
         case recording
+        case conversation
         case alarm
     }
 
@@ -25,6 +26,10 @@ final class AudioSessionCoordinator {
     }
 
     func acquire(_ activity: Activity, onInterruption: @escaping @MainActor () -> Void = {}) throws -> UUID {
+        if owners.values.contains(where: { $0.activity == .conversation }) ||
+            (activity == .conversation && owners.values.contains(where: { $0.activity != .speech })) {
+            throw SpeechError.audioBusy
+        }
         if activity == .speech, owners.values.contains(where: { $0.activity != .speech }) {
             throw SpeechError.audioBusy
         }
@@ -55,7 +60,8 @@ final class AudioSessionCoordinator {
 
     private func updateConfiguration(force: Bool = false) throws {
         let activities = owners.values.map(\.activity)
-        let activity: Activity? = activities.contains(.recording) ? .recording
+        let activity: Activity? = activities.contains(.conversation) ? .conversation
+            : activities.contains(.recording) ? .recording
             : activities.contains(.alarm) ? .alarm
             : activities.contains(.speech) ? .speech : nil
         guard force || activity != configuredActivity else { return }
@@ -71,6 +77,8 @@ final class AudioSessionCoordinator {
             try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
         case .recording:
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+        case .conversation:
+            try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetoothHFP])
         case .alarm:
             try session.setCategory(.playback, mode: .default, options: [.mixWithOthers, .duckOthers])
         case nil:

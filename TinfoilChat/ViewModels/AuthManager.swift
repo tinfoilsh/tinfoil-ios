@@ -179,6 +179,30 @@ class AuthManager: ObservableObject {
         }
     }
 
+    var hasCompletedVoiceOnboarding: Bool {
+        guard let id = localUserId else { return false }
+        if clerk?.user?.id == id, clerk?.user?.unsafeMetadata?[Constants.Voice.onboardingKey]?.boolValue == true { return true }
+        return UserDefaults.standard.bool(forKey: "\(Constants.Voice.onboardingKey).\(id)")
+    }
+
+    func completeVoiceOnboarding() {
+        guard let id = localUserId, isAuthenticated, clerk?.user?.id == id else { return }
+        let key = Constants.Voice.onboardingKey
+        UserDefaults.standard.set(true, forKey: "\(key).\(id)")
+        let generation = accountLifecycleGeneration
+        Task { @MainActor [weak self] in
+            guard let self, accountLifecycleGeneration == generation, localUserId == id,
+                  let user = clerk?.user, user.id == id, user.unsafeMetadata?[key]?.boolValue != true else { return }
+            var metadata = user.unsafeMetadata?.objectValue ?? [:]
+            metadata[key] = .bool(true)
+            do {
+                try await user.updateMetadata(unsafeMetadata: .object(metadata))
+            } catch {
+                SentrySDK.capture(error: error)
+            }
+        }
+    }
+
     var localUserId: String? {
         localUserData?[Self.userIdKey] as? String
     }

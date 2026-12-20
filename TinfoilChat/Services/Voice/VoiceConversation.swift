@@ -1,0 +1,185 @@
+import Combine
+import UIKit
+
+@MainActor
+final class VoiceConversation {
+    enum Status: String {
+        case connecting = "Connecting…"
+        case listening = "Listening…"
+        case hearing = "Hearing you…"
+        case thinking = "Thinking…"
+        case speaking = "Speaking…"
+
+        func silenceDeadline(previous: ContinuousClock.Instant?, now: ContinuousClock.Instant) -> ContinuousClock.Instant? {
+            switch self {
+            case .connecting, .hearing, .speaking: return nil
+            case .thinking, .listening: return previous ?? now.advanced(by: Constants.Voice.silence)
+            }
+        }
+    }
+
+    private weak var chat: ChatSession?
+    private let channel = VoiceChannel()
+    private let audio = VoiceAudio()
+    private var task: Task<Void, Never>?
+    private var timeout: Task<Void, Never>?
+    private var deadline: ContinuousClock.Instant?
+    private var keyWatch: AnyCancellable?
+    private var ready = false
+    private var hearing = false
+    private var playing = false
+    private var thinking = false
+    private var pendingChoice: VoiceChoice?
+    private(set) var transcript: VoiceTranscript
+
+    var status: Status {
+        if !ready { return .connecting }
+        if hearing { return .hearing }
+        if playing { return .speaking }
+        return thinking ? .thinking : .listening
+    }
+
+    init(chat: ChatSession) {
+        self.chat = chat
+        transcript = VoiceTranscript(history: chat.state.messages)
+    }
+
+    func choose(_ choice: VoiceChoice) {
+        if ready { channel.choose(choice) }
+        else { pendingChoice = choice }
+    }
+
+    func start(choice: VoiceChoice, options: TurnOptions, permissionDenied: @escaping () -> Void) {
+        if let chat, !chat.open.onDevice {
+            keyWatch = chat.account.$keyReady.sink { [weak chat, weak self] available in
+                guard !available, let self, let chat, chat.voice === self else { return }
+                chat.stopVoice()
+            }
+        }
+        task = Task { [weak self] in
+            guard let self, !Task.isCancelled, chat?.voice === self else { return }
+            if !AudioRecordingService.shared.hasPermission {
+                let granted = await AudioRecordingService.shared.requestPermission()
+                guard !Task.isCancelled, chat?.voice === self else { return }
+                guard granted else {
+                    chat?.stopVoice()
+                    permissionDenied()
+                    return
+                }
+            }
+            guard let chat, chat.voice === self, !Task.isCancelled else { return }
+            do {
+                let opened = try await chat.openVoiceSession(options: options)
+                let endpoint = try await chat.account.client.voiceEndpoint(for: opened)
+                try Task.checkCancellation()
+                guard chat.voice === self else { return }
+                guard chat.offersVoice else { return chat.stopVoice() }
+                try channel.open(endpoint, ticket: opened.ticket, choice: choice) { [weak self] kind, value in
+                    self?.receive(kind, value)
+                }
+                try await chat.followVoice(opened)
+                if chat.voice === self { chat.stopVoice() }
+            } catch {
+                guard chat.voice === self else { return }
+                chat.stopVoice()
+                if let failure = error as? HarnessError { chat.report(failure) }
+                else if !(error is CancellationError) { chat.report(HarnessError(HarnessErrorBody.unreachable)) }
+            }
+        }
+    }
+
+    private func receive(_ kind: VoiceChannel.Signal, _ value: Any?) {
+        guard let chat, chat.voice === self else { return }
+        guard chat.offersVoice else { return chat.stopVoice() }
+        do {
+            switch kind {
+            case .ready:
+                guard UIApplication.shared.applicationState != .background else { return chat.stopVoice() }
+                if let pendingChoice { channel.choose(pendingChoice) }
+                pendingChoice = nil
+                audio.report = { [weak self] action, milliseconds in
+                    guard let self else { return }
+                    channel.playback(action, milliseconds: milliseconds)
+                    if action == "progress" { return }
+                    playing = action == "started"
+                    speechChanged()
+                }
+                try audio.start(send: { [weak self, weak chat] bytes in
+                    guard let self, ready, let chat, chat.voice === self else { return }
+                    guard chat.offersVoice else { return chat.stopVoice() }
+                    channel.input(bytes)
+                }, interrupted: { [weak self, weak chat] in
+                    guard let self, let chat, chat.voice === self else { return }
+                    chat.stopVoice()
+                })
+                ready = true
+                speechChanged()
+            case .hearing:
+                hearing = value as? Bool == true
+                speechChanged()
+            case .partial, .heard:
+                if let words = value as? String { transcript.hear(words, final: kind == .heard) }
+            case .reply:
+                audio.reset()
+                playing = false
+                thinking = true
+                transcript.beginReply()
+                speechChanged()
+            case .audio:
+                guard let encoded = value as? String, let bytes = Data(base64Encoded: encoded) else { throw SpeechError.invalidAudio }
+                try audio.play(bytes)
+                return
+            case .drain:
+                try audio.drain()
+                return
+            case .duck:
+                audio.duck(value as? Bool == true)
+                return
+            case .clear:
+                audio.clear()
+            case .spoken:
+                if let text = value as? String { transcript.speak(text) }
+            case .finished:
+                thinking = false
+                transcript.finish(interrupted: value as? Bool == true)
+                speechChanged()
+            case .closed:
+                chat.stopVoice()
+                return
+            case .failure:
+                throw SpeechError.requestFailed
+            }
+            chat.objectWillChange.send()
+        } catch {
+            chat.stopVoice()
+            chat.report(HarnessError(HarnessErrorBody.unreachable))
+        }
+    }
+
+    private func speechChanged() {
+        chat?.objectWillChange.send()
+        let next = status.silenceDeadline(previous: deadline, now: .now)
+        guard next != deadline else { return }
+        deadline = next
+        timeout?.cancel()
+        timeout = nil
+        guard let next else { return }
+        timeout = Task { [weak self] in
+            do { try await Task.sleep(until: next, clock: .continuous) } catch { return }
+            guard !Task.isCancelled, let self, deadline == next, let chat, chat.voice === self else { return }
+            chat.stopVoice()
+        }
+    }
+
+    func close() {
+        ready = false
+        keyWatch = nil
+        task?.cancel()
+        task = nil
+        deadline = nil
+        timeout?.cancel()
+        timeout = nil
+        audio.close()
+        channel.close()
+    }
+}

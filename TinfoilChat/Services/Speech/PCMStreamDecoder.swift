@@ -26,6 +26,10 @@ struct PCMStreamDecoder {
 
     mutating func finish() throws -> [Float] {
         guard receivedBytes > 0, lowByte == nil else { throw SpeechError.invalidAudio }
+        return takeSamples()
+    }
+
+    mutating func takeSamples() -> [Float] {
         let samples = pendingSamples
         pendingSamples = []
         return samples

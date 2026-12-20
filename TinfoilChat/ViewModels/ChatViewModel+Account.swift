@@ -347,6 +347,7 @@ extension ChatViewModel {
 
     /// Stops narration for the account that signed out or changed.
     func invalidateAccountPlayback() {
+        stopVoice()
         guard speechPlayer.snapshot.owner != nil else { return }
         speechPlayer.stop()
     }

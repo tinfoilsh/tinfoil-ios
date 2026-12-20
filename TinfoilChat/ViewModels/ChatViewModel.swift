@@ -159,6 +159,8 @@ class ChatViewModel: ObservableObject {
     /// changes: a signed-out caller has one too.
     @Published var session: ChatSession? {
         didSet {
+            oldValue?.stopVoice()
+            voiceSetup = nil
             sessionGeneration += 1
             // A message held for the session before is not sent through another.
             checkHeldMessage()
@@ -304,6 +306,7 @@ class ChatViewModel: ObservableObject {
     @Published var dictationReadyChatIds: Set<String> = []
     @Published var audioError: String? = nil
     @Published var showMicrophonePermissionAlert: Bool = false
+    @Published var voiceSetup: VoiceSetup?
     var audioRecordingStartId: UUID?
     /// The dictation being recorded.
     var recordingDictationId: String?
@@ -397,7 +400,10 @@ class ChatViewModel: ObservableObject {
 
     @Published var authManager: AuthManager? {
         didSet {
-            if authManager !== oldValue { speechPlayer.stop() }
+            if authManager !== oldValue {
+                stopVoice()
+                speechPlayer.stop()
+            }
             bindSafeguardsStore()
             cancelMessageEdit()
             if currentUserId == nil { clearProjectState() }
@@ -609,7 +615,11 @@ class ChatViewModel: ObservableObject {
                 showVerification(result, of: account)
             }
         }
-        account.$chatRevision.receive(on: RunLoop.main).sink { [weak self] _ in Task { await self?.refreshOpenChat() } }.store(in: &sessionCancellables)
+        account.$chatRevision.combineLatest(session.$voice, session.controller.$view.map(\.status).removeDuplicates())
+            .filter { _, voice, status in voice == nil && status == .idle }
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in Task { await self?.refreshOpenChat() } }
+            .store(in: &sessionCancellables)
         account.$projectRevision.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
             Task {
                 await self?.loadProjects()
@@ -959,6 +969,7 @@ class ChatViewModel: ObservableObject {
     private func enforceSafeguardReadOnlyIfNeeded(chatId: String) {
         guard authManager?.isAuthenticated == true, safeguardFlaggedChatIds.contains(chatId) else { return }
         if currentChat?.id == chatId {
+            stopVoice()
             cancelMessageEdit()
             cancelAudioRecording()
             clearPendingAttachments()
@@ -1044,6 +1055,9 @@ class ChatViewModel: ObservableObject {
     }
 
     private func publishSessionChange(force: Bool) {
+        if let setup = voiceSetup, !setup.shown() || setup.threadID != session?.open.id {
+            voiceSetup = nil
+        }
         let layout = session.map(SessionLayout.init)
         let now = Date()
         if !force, session?.state.status == .streaming, layout == publishedLayout, now < nextPublishAt {
@@ -1308,7 +1322,7 @@ class ChatViewModel: ObservableObject {
     }
 
     var canUseReadAloud: Bool {
-        canUseCurrentChatActions && !isCurrentChatSafeguardFlagged && !isRecording && !AudioRecordingService.shared.isRecording
+        session?.voice == nil && canUseCurrentChatActions && !isCurrentChatSafeguardFlagged && !isRecording && !AudioRecordingService.shared.isRecording
             && account?.session?.features.additionalProperties["speech"] == true && isVerified
     }
 
@@ -1354,7 +1368,8 @@ class ChatViewModel: ObservableObject {
         let summarized = state.summarizedIds
         let lastId = state.messages.last?.id
         let researchingReply = state.researchingReply
-        var messages = rows.rows(chatId: open.id, messages: state.messages, running: running && !stopping && !compacting, replyModelName: replyModelName).map { message -> Message in
+        let displayed = session.voice?.transcript.display(state.messages) ?? state.messages
+        var messages = rows.rows(chatId: open.id, messages: displayed, running: session.voice == nil && running && !stopping && !compacting, replyModelName: replyModelName).map { message -> Message in
             var view = message
             // A reply the user stopped here, or the model ran out of room for,
             // says so, until a continuation finishes it.
@@ -1984,6 +1999,50 @@ class ChatViewModel: ObservableObject {
 
     // MARK: - Turns
 
+    var voiceCatalog: VoiceCatalog? {
+        guard hasPremiumAccess, let loaded = account?.session, loaded.features.additionalProperties[Constants.Voice.feature] == true,
+              let catalog = loaded.voiceCatalog, VoiceChoice(catalog: catalog) != nil else { return nil }
+        return catalog
+    }
+
+    var canStartVoice: Bool {
+        guard let session, session.voice == nil, session.offersVoice, session.acceptsTurn,
+              workspaceOwnerId == session.account.userId, voiceCatalog != nil else { return false }
+        return canSendInCurrentContext && !openChatHasLiveRun && !isAccountTeardownInProgress && !isSavingTemporaryChat &&
+            !isSwitchingWorkspace && !isRecording && audioRecordingStartId == nil && !isTranscribing &&
+            !AudioRecordingService.shared.isRecording && messageEditSession == nil && heldMessage == nil
+    }
+
+    func requestVoice() {
+        guard canStartVoice, let session, let catalog = voiceCatalog, let choice = VoiceChoice.selected(in: catalog),
+              let authManager, let currentUserId, voiceSetup == nil else { return }
+        dismissKeyboard()
+        let shown = session.controller.track()
+        let setup = VoiceSetup(shown: { [weak self, weak session] in
+            self?.session === session && shown()
+        }, threadID: session.open.id, userID: currentUserId, catalog: catalog, choice: choice)
+        if authManager.hasCompletedVoiceOnboarding { beginVoice(setup, choice: choice) }
+        else { voiceSetup = setup }
+    }
+
+    func beginVoice(_ setup: VoiceSetup, choice: VoiceChoice) {
+        voiceSetup = nil
+        guard canStartVoice, let session, setup.shown(),
+              setup.threadID == session.open.id, setup.userID == currentUserId, let catalog = voiceCatalog,
+              let selected = VoiceChoice(catalog: catalog, saved: choice) else { return }
+        selected.save()
+        authManager?.completeVoiceOnboarding()
+        speechPlayer.stop()
+        session.startVoice(choice: selected, options: turnOptions) { [weak self] in
+            self?.showMicrophonePermissionAlert = true
+        }
+    }
+
+    func stopVoice() {
+        voiceSetup = nil
+        session?.stopVoice()
+    }
+
     private var turnOptions: TurnOptions {
         TurnOptions(
             model: currentModel.id,
@@ -2115,6 +2174,7 @@ class ChatViewModel: ObservableObject {
     // MARK: - Message actions
 
     func canForkMessage(at index: Int) -> Bool {
+        guard session?.voice == nil else { return false }
         guard let session, canUseCurrentChatActions, !session.open.temporary, session.open.id != nil, !session.running else { return false }
         return session.state.messages.indices.contains(index)
     }
@@ -2139,6 +2199,7 @@ class ChatViewModel: ObservableObject {
     }
 
     func canDeleteMessage(id: String) -> Bool {
+        guard session?.voice == nil else { return false }
         guard let session, canUseCurrentChatActions, session.open.id != nil,
               !isCurrentChatSafeguardFlagged, !session.running, session.acceptsTurn,
               messageEditSession == nil, session.state.messages.count > 1 || session.state.hasOlder else { return false }
@@ -2151,6 +2212,7 @@ class ChatViewModel: ObservableObject {
     /// safeguard flagged too. A reply the chat service failed to write is
     /// not the model's.
     func canReportReply(_ row: Message) -> Bool {
+        guard session?.voice == nil else { return false }
         guard let session, row.role == .assistant, row.isError != true, row.hasVisibleAssistantContent else { return false }
         let messageId = messageId(ofRow: row.id)
         guard let index = session.state.messages.lastIndex(where: { $0.id == messageId }) else { return false }
@@ -2209,11 +2271,13 @@ class ChatViewModel: ObservableObject {
     }
 
     func editReply(at index: Int, content: String) {
+        guard session?.voice == nil else { return }
         guard let session, canUseCurrentChatActions, !session.running else { return }
         Task { do { try await session.editReply(at: index, content: content) } catch { session.report(error) } }
     }
 
     func beginMessageEdit(at messageIndex: Int) {
+        guard session?.voice == nil else { return }
         // The chat is not rewound under a message waiting to be sent at its
         // end.
         guard heldMessage == nil,

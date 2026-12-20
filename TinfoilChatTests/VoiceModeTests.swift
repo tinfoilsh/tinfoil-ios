@@ -1,0 +1,186 @@
+import Foundation
+import Testing
+import WebKit
+@testable import Tinfoil
+@testable import TinfoilChat
+
+@Suite("Voice conversations")
+struct VoiceModeTests {
+    @Test func onlySpeechFromEitherSideRestartsTheTenSecondCountdown() {
+        typealias Status = VoiceConversation.Status
+        let start = ContinuousClock.now
+        #expect(Status.connecting.silenceDeadline(previous: nil, now: start) == nil)
+        let first = Status.listening.silenceDeadline(previous: nil, now: start)
+        #expect(first == start.advanced(by: .seconds(10)))
+        #expect(Status.thinking.silenceDeadline(previous: first, now: start.advanced(by: .seconds(7))) == first)
+        for active in [Status.hearing, .speaking] {
+            let quiet = active.silenceDeadline(previous: first, now: start.advanced(by: .seconds(9)))
+            #expect(quiet == nil)
+            let end = start.advanced(by: .seconds(21))
+            #expect(Status.listening.silenceDeadline(previous: quiet, now: end) == end.advanced(by: .seconds(10)))
+        }
+    }
+
+    private func facts(_ keys: [VerifiedFacts.CryptoMaterial]) -> VerifiedFacts {
+        VerifiedFacts(
+            configRepo: Constants.Harness.configRepo, codeDigest: "digest", codeTag: "v1.0.0",
+            codeMeasurement: nil, enclaveMeasurement: nil, config: nil, runtime: nil, platform: nil,
+            tlsPublicKeyFingerprint: "fingerprint", hpkePublicKey: "", hpkePublicKeyFormat: "", hpkePQPublicKey: "",
+            cryptoMaterial: keys, freshnessExpiresAt: .distantFuture
+        )
+    }
+
+    @Test func onlyTheVoiceKeyWithItsAttestedFormatCanOpenTheSocket() throws {
+        let origin = try #require(URL(string: "https://chat.example:8443"))
+        let key = VerifiedFacts.CryptoMaterial(id: "voice-session", format: "https://tinfoil.sh/key/spki/v1", data: "voice-key")
+        let wrongID = VerifiedFacts.CryptoMaterial(id: "other", format: key.format, data: "other-key")
+        let wrongFormat = VerifiedFacts.CryptoMaterial(id: key.id, format: "unknown", data: "invalid")
+        #expect(throws: HarnessError.self) {
+            try VoiceEndpoint(origin: origin, sessionId: "session", facts: facts([wrongID, wrongFormat]))
+        }
+        let endpoint = try VoiceEndpoint(origin: origin, sessionId: "id&extra=value", facts: facts([wrongID, key]))
+        #expect(endpoint.publicKey == key.data)
+        #expect(endpoint.url.absoluteString == "wss://chat.example:8443/v1/voice/realtime?session=id%26extra%3Dvalue")
+    }
+
+    @Test @MainActor func theBundledClientStartsItsHandshakeInTheIsolatedWebKitWorld() async throws {
+        let file = try #require(Bundle.main.url(forResource: Constants.Voice.clientResource, withExtension: "js"))
+        let script = try String(contentsOf: file, encoding: .utf8)
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        let page = WKWebView(frame: .zero, configuration: config)
+        _ = try await page.evaluateJavaScript(script, in: nil, contentWorld: .defaultClient)
+        let result = try await page.callAsyncJavaScript("""
+            return await new Promise((resolve, reject) => {
+                globalThis.WebSocket = class {
+                    constructor(url, protocol) {
+                        this.protocol = protocol;
+                        queueMicrotask(() => this.onopen());
+                    }
+                    send(bytes) {
+                        resolve([this.protocol, bytes.length]);
+                        TinfoilVoice.close();
+                    }
+                    close() {}
+                };
+                const key = "302a300506032b656e032100" + "ab".repeat(32);
+                TinfoilVoice.open("wss://chat.example/", key, "test-ticket", {}).catch(reject);
+            });
+            """, arguments: [:], in: nil, contentWorld: .defaultClient)
+        let handshake = try #require(result as? [Any])
+        #expect(handshake.first as? String == "tinfoil-noise-v1")
+        #expect(handshake.last as? Int == 48)
+        let outside = try await page.evaluateJavaScript("typeof TinfoilVoice")
+        #expect(outside as? String == "undefined")
+    }
+
+    @Test func deviceSelectionTracksTheSessionCatalog() throws {
+        let name = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        var catalog = try JSONDecoder().decode(VoiceCatalog.self, from: Data("""
+        {"model":"gpt-oss-120b","defaultVoice":"lake","defaultSpeed":1.2,"minSpeed":0.8,"maxSpeed":1.8,"speedStep":0.05,
+         "voices":[{"id":"lake","name":"Lake","language":"English"},{"id":"sun","name":"Soleil","language":"French"}]}
+        """.utf8))
+        var choice = try #require(VoiceChoice.selected(in: catalog, defaults: defaults))
+        #expect(choice.voice == "lake")
+        #expect(choice.speed == 1.2)
+        choice.voice = "sun"
+        choice.speed = 1.7
+        choice.save(to: defaults)
+        #expect(VoiceChoice.selected(in: catalog, defaults: defaults) == choice)
+        catalog.maxSpeed = 1.5
+        let clamped = try #require(VoiceChoice.selected(in: catalog, defaults: defaults))
+        #expect(clamped.voice == "sun")
+        #expect(clamped.speed == 1.2)
+        catalog.voices.removeLast()
+        #expect(VoiceChoice.selected(in: catalog, defaults: defaults)?.voice == "lake")
+        catalog.voices.removeAll()
+        #expect(VoiceChoice.selected(in: catalog, defaults: defaults) == nil)
+    }
+
+    private func answer(_ id: String, _ text: String) -> HarnessMessage {
+        HarnessMessage(id: id, role: .named(.assistant), createdAt: "t", timeline: [
+            TimelineBlock(id: id + "-text", _type: .named(.content), content: text)
+        ])
+    }
+
+    @Test func earlyChatTextWaitsForPlaybackAndIsCutOffOnInterruption() {
+        let old = answer("previous", "Welcome.")
+        var transcript = VoiceTranscript(history: [old])
+        transcript.hear("Which", final: false)
+        #expect(transcript.display([old]).last?.content == "Which")
+        transcript.hear("Which door?", final: true)
+        let caller = HarnessMessage(id: "u", role: .named(.user), createdAt: "t", content: "Which door?")
+        let reply = answer("a", "The second\n\ndoor on the left.")
+        let messages = [old, caller, reply]
+        #expect(transcript.display(messages).last?.timeline?.isEmpty == true)
+        transcript.beginReply()
+        transcript.speak("The second door")
+        let shown = transcript.display(messages)
+        #expect(shown.map(\.id) == ["previous", "u", "a"])
+        #expect(shown.first == old)
+        #expect(shown.last?.timeline?.first?.content?.trimmingCharacters(in: .whitespacesAndNewlines) == "The second\n\ndoor")
+        transcript.hear("Wait", final: false)
+        transcript.finish(interrupted: true)
+        #expect(transcript.display(messages).map(\.content) == [nil, "Which door?", "The second door", "Wait"])
+        #expect(reply.timeline?.first?.content == "The second\n\ndoor on the left.")
+    }
+
+    @Test func theSpokenReplyShowsWhileTheChatCatchesUpOnlyOnce() {
+        var transcript = VoiceTranscript(history: [])
+        transcript.hear("Tell me", final: true)
+        transcript.beginReply()
+        transcript.speak("Once upon")
+        #expect(transcript.display([]).map(\.content) == ["Tell me", "Once upon"])
+        let caller = HarnessMessage(id: "u", role: .named(.user), createdAt: "t", content: "Tell me")
+        let messages = [caller, answer("a", "Once up")]
+        #expect(transcript.display(messages).last?.timeline?.first?.content == "Once upon")
+        let final = [caller, answer("a", "Once upon a time.")]
+        transcript.finish(interrupted: false)
+        #expect(transcript.display(final) == final)
+    }
+
+    @Test func lateRepliesStayWithTheirQuestionAndUnheardRepliesDisappear() {
+        var transcript = VoiceTranscript(history: [])
+        transcript.hear("First", final: true)
+        transcript.beginReply()
+        transcript.finish(interrupted: true)
+        transcript.hear("Second", final: true)
+        transcript.beginReply()
+        transcript.speak("Hello")
+        let first = HarnessMessage(id: "u1", role: .named(.user), createdAt: "t", content: "First")
+        let late = [first, answer("a1", "Nobody heard this.")]
+        let shown = transcript.display(late)
+        #expect(shown.map(\.content) == ["First", "Second", "Hello"])
+        #expect(!shown.contains { $0.id == "a1" })
+        let second = HarnessMessage(id: "u2", role: .named(.user), createdAt: "t", content: "Second")
+        let updated = transcript.display(late + [second, answer("a2", "Hello there.")])
+        #expect(updated.map(\.id) == ["u1", "u2", "a2"])
+        #expect(updated.last?.timeline?.first?.content?.trimmingCharacters(in: .whitespaces) == "Hello")
+    }
+
+    @Test func aRepeatedQuestionDoesNotOverwriteThePreviousAnswerOrRevealLaterTools() {
+        var transcript = VoiceTranscript(history: [])
+        for _ in 0..<2 {
+            transcript.hear("Again", final: true)
+            transcript.beginReply()
+            transcript.speak("One")
+            transcript.finish(interrupted: false)
+        }
+        let caller = HarnessMessage(id: "u", role: .named(.user), createdAt: "t", content: "Again")
+        let history = [caller, answer("a", "One.")]
+        #expect(transcript.display(history).map(\.content) == ["Again", nil, "Again", "One"])
+
+        var next = answer("later", "Still talking.")
+        next.timeline?.append(TimelineBlock(id: "search", _type: .named(.toolCall), name: "search"))
+        transcript.hear("More", final: true)
+        transcript.beginReply()
+        transcript.speak("Still")
+        let question = HarnessMessage(id: "next", role: .named(.user), createdAt: "t", content: "More")
+        let updated = history + [question, next]
+        #expect(transcript.display(updated).last?.timeline?.map(\.id) == ["later-text"])
+        transcript.speak("Still talking.")
+        #expect(transcript.display(updated).last?.timeline?.map(\.id) == ["later-text", "search"])
+    }
+}

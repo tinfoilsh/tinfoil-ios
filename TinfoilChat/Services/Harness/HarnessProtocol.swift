@@ -18,6 +18,9 @@ typealias ErrorAction = Components.Schemas.ErrorAction.Value1Payload
 typealias ToolActivity = Components.Schemas.ToolActivity
 typealias CommittedReply = Components.Schemas.CommittedReply
 typealias HarnessSession = Components.Schemas.Session
+typealias VoiceSession = Components.Schemas.VoiceSession
+typealias VoiceCatalog = Components.Schemas.VoiceCatalog
+typealias VoicePreset = VoiceCatalog.VoicesPayloadPayload
 typealias RemoteImageReply = Components.Schemas.RemoteImage
 typealias ThreadWindow = Components.Schemas.ThreadWindow
 /// What a message sent of one questions widget's answers.
@@ -103,6 +106,8 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case remoteImage = "/v1/metadata/image"
     case linkMetadata = "/v1/metadata/link"
     case speech = "/v1/speech"
+    case voiceSession = "/v1/voice/session"
+    case voiceRuns = "/v1/voice/runs"
     case transcriptions = "/v1/transcriptions"
     case export = "/v1/export"
     case `import` = "/v1/import"
@@ -124,7 +129,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     /// run is left to the run's own reconnecting.
     var onlyReads: Bool {
         switch self {
-        case .session, .changes, .profileGet, .keysCurrent, .bunkerKeysCurrent, .list, .search, .get, .shareStatus, .shareOpen,
+        case .session, .voiceRuns, .changes, .profileGet, .keysCurrent, .bunkerKeysCurrent, .list, .search, .get, .shareStatus, .shareOpen,
              .transcript, .attachmentGet, .attachmentGetPublic, .projectsList, .projectsGet,
              .projectDocumentDownload, .artifactsList, .artifactGet, .artifactsThread, .connectorsList, .favicon, .linkMetadata, .remoteImage,
              .importStatus:
@@ -194,6 +199,7 @@ enum HarnessErrorCode {
     /// The run is not live on the instance that answered.
     static let runNotFound = "RUN_NOT_FOUND"
     static let runInFlight = "RUN_IN_FLIGHT"
+    static let voiceSessionEnded = "VOICE_SESSION_ENDED"
     static let quotaExhausted = "QUOTA_EXHAUSTED"
     static let rateLimited = "RATE_LIMITED"
     /// The caller started a deep research within the hour, which allows one.

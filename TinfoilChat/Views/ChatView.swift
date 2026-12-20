@@ -53,7 +53,7 @@ struct ChatContainer: View {
     @State private var verticalFold: CGRect?
 
     private var isAnySheetPresented: Bool {
-        viewModel.sharedAttachmentFile != nil || viewModel.showVerifierSheet || viewModel.showAddSheet || viewModel.showModelSelectorSheet || viewModel.showRateLimitPaywall || viewModel.showDocumentPicker || viewModel.showPhotoPicker || viewModel.showCamera || viewModel.showDocumentScanner || viewModel.showMessageSheet || viewModel.showImageViewer || viewModel.showSidebarSettings || showAuthView || showPremiumModal
+        viewModel.voiceSetup != nil || viewModel.sharedAttachmentFile != nil || viewModel.showVerifierSheet || viewModel.showAddSheet || viewModel.showModelSelectorSheet || viewModel.showRateLimitPaywall || viewModel.showDocumentPicker || viewModel.showPhotoPicker || viewModel.showCamera || viewModel.showDocumentScanner || viewModel.showMessageSheet || viewModel.showImageViewer || viewModel.showSidebarSettings || showAuthView || showPremiumModal
     }
     
     // Sidebar constants
@@ -210,9 +210,17 @@ struct ChatContainer: View {
         }
         .onChange(of: viewModel.hasPremiumAccess) { _, hasPremiumAccess in
             if !hasPremiumAccess {
+                viewModel.stopVoice()
                 sidebarNavigationRequest = nil
             }
         }
+        .onChange(of: viewModel.isCurrentChatSafeguardFlagged) { _, flagged in
+            if flagged { viewModel.stopVoice() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            viewModel.stopVoice()
+        }
+        .onDisappear { viewModel.stopVoice() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             // App is going to background, record the time
             lastBackgroundTime = Date()
@@ -255,6 +263,11 @@ struct ChatContainer: View {
             }
             Button(Constants.ChatTitle.renameSaveLabel) {
                 saveChatRename()
+            }
+        }
+        .sheet(item: $viewModel.voiceSetup) { setup in
+            VoiceOnboardingView(setup: setup) { choice in
+                viewModel.beginVoice(setup, choice: choice)
             }
         }
         .sheet(isPresented: $viewModel.showVerifierSheet) {
@@ -595,7 +608,7 @@ struct ChatContainer: View {
             isDarkMode: colorScheme == .dark,
             // A reply the user stopped shows as stopped at once, and a
             // compaction streams no reply.
-            isLoading: viewModel.isLoading && !viewModel.isStopping && !viewModel.isCompacting,
+            isLoading: viewModel.session?.voice == nil && viewModel.isLoading && !viewModel.isStopping && !viewModel.isCompacting,
             onRequestSignIn: showAuthenticationView,
             viewModel: viewModel,
             messageText: $messageText

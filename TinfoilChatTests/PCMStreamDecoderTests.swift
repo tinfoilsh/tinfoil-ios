@@ -3,6 +3,15 @@ import Testing
 @testable import TinfoilChat
 
 struct PCMStreamDecoderTests {
+    @Test func voiceCanPlayEachDeltaWithoutDiscardingHalfASample() throws {
+        var decoder = PCMStreamDecoder()
+        _ = try decoder.decode(Data([0x00, 0x80, 0x00]))
+        #expect(decoder.takeSamples() == [-1])
+        _ = try decoder.decode(Data([0x40]))
+        #expect(decoder.takeSamples() == [0.5])
+        #expect(try decoder.finish().isEmpty)
+    }
+
     @Test
     func decodesSignedLittleEndianSamplesAcrossEveryByteSplit() throws {
         let bytes = Data([0x00, 0x80, 0xff, 0xff, 0x00, 0x00, 0x01, 0x00, 0xff, 0x7f])

@@ -228,6 +228,14 @@ struct MessageInputView: View {
         messageTextHasNonWhitespace || viewModel.pendingQuote != nil || !viewModel.pendingAttachments.isEmpty
     }
 
+    private var offersConversation: Bool {
+        !isEditingMessage && viewModel.voiceCatalog != nil && viewModel.session?.offersVoice == true
+    }
+
+    private var voiceIsPrimary: Bool {
+        offersConversation && !hasDraftContent && viewModel.messages.isEmpty && !showStopAction
+    }
+
     /// The trailing button doubles as voice input while the draft is empty
     /// and becomes the send button once the user enters text or attaches
     /// files; while a stream with nothing submittable is in flight it turns
@@ -235,7 +243,7 @@ struct MessageInputView: View {
     /// can always be stopped, even if the draft changes.
     private var trailingAction: MessageInputTrailingAction {
         MessageInputTrailingAction.resolve(
-            showAudioButton: showAudioButton,
+            showAudioButton: showAudioButton && !offersConversation,
             showsRecordingState: showsRecordingState,
             hasDraftContent: hasDraftContent,
             showStopAction: showStopAction,
@@ -284,10 +292,7 @@ struct MessageInputView: View {
         switch trailingAction {
         case .voice: return isTranscribingAudio
         case .send:
-            return !attachmentsCanBeSent(viewModel.pendingAttachments)
-                || viewModel.heldMessage != nil
-                || showsRecordingState
-                || isTranscribingAudio
+            return !hasSubmittableContent || showsRecordingState || isTranscribingAudio
         case .stop: return false
         }
     }
@@ -904,23 +909,72 @@ struct MessageInputView: View {
 
     private var composerActionRow: some View {
         HStack(spacing: Constants.UI.composerActionSpacing) {
-            if !isEditingMessage {
-                attachButton
+            if let voice = viewModel.session?.voice {
+                VoiceCallControls(status: voice.status, stop: viewModel.stopVoice)
+                if hasSubmittableContent && !showStopAction { trailingActionButton }
+            } else {
+                if !isEditingMessage {
+                    attachButton
+                }
+                modelSelectorButton
+                modelControlsSelector
+                researchChip
+                Spacer(minLength: 0)
+                if offersConversation {
+                    if showAudioButton { conversationMicrophone }
+                    if !showStopAction { voiceButton }
+                    if hasSubmittableContent || showStopAction { trailingActionButton }
+                } else {
+                    microphoneButton
+                    trailingActionButton
+                }
             }
-
-            modelSelectorButton
-
-            modelControlsSelector
-
-            researchChip
-
-            Spacer(minLength: 0)
-
-            microphoneButton
-
-            trailingActionButton
         }
         .padding(.vertical, 8)
+    }
+
+    private var voiceButton: some View {
+        Button(action: viewModel.requestVoice) {
+            Image(systemName: "waveform")
+                .font(.body.weight(.medium))
+                .foregroundStyle(voiceIsPrimary ? accent.primaryForeground : Color.secondary)
+                .frame(width: Constants.Audio.recordingButtonDiameter, height: Constants.Audio.recordingButtonDiameter)
+                .background(voiceIsPrimary ? accent.primary : Color.clear, in: Circle())
+                .frame(width: Constants.Audio.recordingButtonHitTargetSize, height: Constants.Audio.recordingButtonHitTargetSize)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!viewModel.canStartVoice || showsRecordingState || isTranscribingAudio)
+        .accessibilityLabel("Start voice conversation")
+        .padding(.trailing, voiceIsPrimary ? 8 : 0)
+    }
+
+    private var conversationMicrophone: some View {
+        ZStack {
+            Group {
+                if isTranscribingAudio {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(tinfoil: voiceSymbol)
+                        .font(.system(size: Constants.Audio.recordingButtonIconPointSize))
+                        .foregroundStyle(showsRecordingState ? Color.red : Color.secondary)
+                }
+            }
+            .opacity(isFloatingRecordingBubbleVisible ? 0 : 1)
+            .accessibilityHidden(true)
+            HoldToRecordControl(
+                isEnabled: !isTranscribingAudio && (showsRecordingState || viewModel.canSendInCurrentContext),
+                allowsHoldToRecord: allowsHoldToRecord,
+                reduceMotion: reduceMotion,
+                accessibilityLabel: showsRecordingState ? "Stop recording" : "Dictate message",
+                accessibilityValue: isTranscribingAudio ? "Transcribing" : "",
+                onTap: handleAudioButtonTap,
+                onHoldBegan: beginHoldToRecord,
+                onHoldEnded: endHoldToRecord,
+                onBubbleVisibilityChanged: { isFloatingRecordingBubbleVisible = $0 }
+            )
+        }
+        .frame(width: Constants.Audio.recordingButtonHitTargetSize, height: Constants.Audio.recordingButtonHitTargetSize)
     }
 
     @ViewBuilder

@@ -1,0 +1,18 @@
+{
+  "name": "tinfoil-ios-voice-client",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit --strict --target es2022 --moduleResolution bundler --module esnext client.ts && node build.mjs",
+    "pretest": "npm run build",
+    "test": "node --test client.test.mjs"
+  },
+  "dependencies": {
+    "tinfoil-voice": "https://raw.githubusercontent.com/tinfoilsh/tinfoil-webapp/e39cfdd99dc1e3eba0bd76957929360009a4a59c/vendor/tinfoil-voice-0.0.0.tgz"
+  },
+  "devDependencies": {
+    "@tinfoilsh/noise": "https://github.com/tinfoilsh/noise/releases/download/v0.1.0-rc.1/tinfoilsh-noise-0.1.0-rc.1.tgz",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  }
+}

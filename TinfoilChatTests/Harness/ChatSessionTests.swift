@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import SwiftUI
 import Testing
 @testable import TinfoilChat
 
@@ -19,17 +20,23 @@ private struct Fixture {
 
     /// A signed-out caller, whose chats live in memory, or an account with
     /// cloud sync whose key is held.
-    init(userId: String? = nil, answers: [ScriptedTransport.Answer], receipts: RunReceiptStore? = nil, settings: MemoryProfileStorage = MemoryProfileStorage()) {
+    init(userId: String? = nil, workspace: String? = nil, answers: [ScriptedTransport.Answer], receipts: RunReceiptStore? = nil, settings: MemoryProfileStorage = MemoryProfileStorage()) {
         transport = ScriptedTransport(answers)
-        let controlPlane = FreeKeyControlPlane()
+        let controlPlane: ControlPlaneTransport
+        if let workspace {
+            controlPlane = WorkspaceTokenControlPlane(organization: workspace)
+        } else {
+            controlPlane = FreeKeyControlPlane()
+        }
         let credentials = HarnessCredentialProvider(
             identity: { _ in userId == nil ? nil : "jwt" },
-            chatAccess: ChatAccessCache(controlPlane: controlPlane) { _ in },
+            chatAccess: ChatAccessCache(controlPlane: controlPlane, workspace: workspace) { _ in },
             anonymousAccess: AnonymousAccessCache(controlPlane: controlPlane)
         )
-        let client = HarnessClient(credentials: credentials, transport: transport, languages: { ["en"] })
+        let client = HarnessClient(credentials: credentials, transport: transport, workspace: workspace, languages: { ["en"] })
         account = HarnessAccount(
-            userId: userId,
+            userId: userId.map { ChatWorkspaceStore.scoped($0, workspace: workspace) },
+            workspace: workspace,
             client: client,
             credentials: credentials,
             keyBytes: { Data(repeating: 7, count: 32) },
@@ -212,6 +219,166 @@ private func answeringRun(_ request: HarnessRequest) throws -> HarnessResponse {
 @Suite("Chat session")
 @MainActor
 struct ChatSessionTests {
+    private func voiceFixture(organization: Bool) async throws -> (Fixture, ChatViewModel, AuthManager) {
+        let accountID = UUID().uuidString
+        let workspace = organization ? ChatWorkspace(orgId: "org_team", name: "Team", slug: nil, active: true) : nil
+        var user: [String: Any] = ["id": accountID, "anonymous": false]
+        user["org"] = workspace?.orgId
+        let opened = signedInSession.merging([
+            "user": user,
+            "features": ["voice": true, "voiceStored": true, "transcription": true],
+            "voiceCatalog": [
+                "model": "gpt-oss-120b", "defaultVoice": "lake", "defaultSpeed": 1.2,
+                "minSpeed": 0.8, "maxSpeed": 1.6, "speedStep": 0.05,
+                "voices": [["id": "lake", "language": "English", "name": "Lake"]]
+            ] as [String: Any]
+        ]) { $1 }
+        let fixture = Fixture(userId: accountID, workspace: workspace?.orgId, answers: [Answers.json(opened), Answers.json([:])])
+        try await fixture.account.refresh()
+        let viewModel = ChatViewModel(session: fixture.session)
+        viewModel.workspace = workspace
+        let auth = AuthManager()
+        auth.localUserData = ["id": accountID]
+        auth.isAuthenticated = true
+        auth.hasActiveSubscription = !organization
+        auth.safeguards.setUsesExamples(true)
+        await auth.safeguards.refresh()
+        viewModel.authManager = auth
+        for await ready in viewModel.$safeguardsHaveLoaded.values where ready { break }
+        return (fixture, viewModel, auth)
+    }
+
+    @Test func voiceControlsFitTheNarrowComposer() async throws {
+        let (_, viewModel, auth) = try await voiceFixture(organization: false)
+        #expect(viewModel.canStartVoice && viewModel.canUseAudioInput)
+        let composer = MessageInputView(messageText: .constant(""), viewModel: viewModel).environmentObject(auth)
+        let host = UIHostingController(rootView: composer)
+        let phone = CGSize(width: 320, height: CGFloat.greatestFiniteMagnitude)
+        #expect(host.sizeThatFits(in: phone).width <= phone.width)
+        let controls = UIHostingController(rootView: VoiceCallControls(status: .speaking, stop: {}))
+        #expect(controls.sizeThatFits(in: phone).width <= phone.width)
+    }
+
+    @Test(arguments: [false, true])
+    func pullingTheWelcomeScreenUsesTheSameVoiceSetupAsTheButton(organization: Bool) async throws {
+        let (fixture, viewModel, auth) = try await voiceFixture(organization: organization)
+        func list(_ messages: [Message]) -> MessageTableView {
+            MessageTableView(
+                messages: messages, isDarkMode: false, isLoading: false, onRequestSignIn: {}, viewModel: viewModel,
+                isAtBottom: .constant(true), scrollTrigger: UUID(), scrollToUserTrigger: UUID(),
+                tableOpacity: .constant(1), keyboardHeight: 0
+            )
+        }
+        let table = UITableView()
+        table.alwaysBounceVertical = false
+        let coordinator = MessageTableView.Coordinator(list([]))
+        coordinator.tableView = table
+        coordinator.configurePullToTalk(in: table)
+        let pull = try #require(table.refreshControl)
+        #expect(table.alwaysBounceVertical)
+        pull.sendActions(for: .valueChanged)
+        let setup = try #require(viewModel.voiceSetup)
+        #expect(setup.choice.voice == "lake")
+        #expect(fixture.session.voice == nil)
+        viewModel.voiceSetup = nil
+        viewModel.requestVoice()
+        #expect(viewModel.voiceSetup?.choice == setup.choice)
+        viewModel.voiceSetup = nil
+
+        coordinator.parent = list([Message(role: .user, content: "Earlier question")])
+        coordinator.configurePullToTalk(in: table)
+        #expect(table.refreshControl == nil)
+        #expect(!table.alwaysBounceVertical)
+        pull.sendActions(for: .valueChanged)
+        #expect(viewModel.voiceSetup == nil)
+        fixture.session.newChat()
+        viewModel.beginVoice(setup, choice: setup.choice)
+        #expect(fixture.session.voice == nil)
+        auth.completeVoiceOnboarding()
+        #expect(!auth.hasCompletedVoiceOnboarding)
+        #expect(viewModel.canStartVoice)
+        auth.localUserData = ["id": "another-user"]
+        #expect(!viewModel.canStartVoice)
+        #expect(await fixture.transport.requests.allSatisfy { $0.route != .voiceSession })
+    }
+
+    @Test func stopAndKeyLossCancelPendingVoiceBeforeCapture() async throws {
+        let (fixture, viewModel, _) = try await voiceFixture(organization: false)
+        let catalog = try #require(viewModel.voiceCatalog)
+        let choice = try #require(VoiceChoice(catalog: catalog))
+        fixture.session.startVoice(choice: choice, options: TurnOptions()) { Issue.record("A canceled call reported a permission failure") }
+        #expect(fixture.session.voice?.status == .connecting)
+        viewModel.stopVoice()
+        #expect(fixture.session.voice == nil)
+        fixture.session.startVoice(choice: choice, options: TurnOptions()) { Issue.record("A locked chat requested the microphone") }
+        #expect(fixture.session.voice?.status == .connecting)
+        fixture.account.invalidateKey()
+        #expect(fixture.session.voice == nil)
+        #expect(!viewModel.canStartVoice)
+        #expect(await fixture.transport.requests.allSatisfy { $0.route != .voiceSession })
+    }
+
+    @Test(arguments: [true, false])
+    func voiceContinuesAnExistingChatOnItsOwnStore(local: Bool) async throws {
+        let opened = signedInSession.merging(["features": ["voice": true, "voiceStored": true]]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(opened), Answers.json([:])])
+        try await fixture.account.refresh()
+        let messages = [["role": "user", "id": "first", "createdAt": "2026-01-01T00:00:00Z", "content": "Earlier"]]
+        if local {
+            let held = try #require(StoredThread(json: record(messages: messages)))
+            _ = try await fixture.session.device.add(held, originals: [:])
+        } else {
+            let window = summary().merging(["messages": messages, "hasOlder": false, "revision": "one", "flagged": false]) { $1 }
+            await fixture.transport.push(Answers.json(window))
+        }
+        #expect(try await fixture.session.openChat(threadId, local: local) == .opened)
+        await fixture.transport.push(Answers.json([
+            "threadId": threadId, "ticket": "voice-ticket", "sessionId": "session",
+            "instance": "instance-1", "expiresAt": "2026-12-19T09:00:00Z"
+        ]))
+        let voice = try await fixture.session.openVoiceSession(options: TurnOptions(model: "gpt-oss-120b", thinking: false))
+        #expect(voice.threadId == threadId)
+        let request = try #require(await fixture.transport.requests.last)
+        #expect(request.route == .voiceSession)
+        let body = request.json
+        #expect(body["threadId"] as? String == threadId)
+        #expect((body["options"] as? [String: Any])?["model"] as? String == "gpt-oss-120b")
+        if local {
+            #expect(body["key"] == nil)
+            #expect(body["profile"] != nil)
+            let copy = try #require(body["thread"] as? [String: Any])
+            #expect((copy["messages"] as? [[String: Any]])?.first?["content"] as? String == "Earlier")
+        } else {
+            #expect(body["key"] as? String == Data(repeating: 7, count: 32).base64EncodedString())
+            #expect(body["thread"] == nil)
+            #expect(body["profile"] == nil)
+        }
+        await fixture.transport.push(Answers.refusal(410, code: "VOICE_SESSION_ENDED", action: "stop"))
+        try await fixture.session.followVoice(voice)
+        #expect(await fixture.transport.requests.last?.route == .voiceRuns)
+        #expect(fixture.session.open.failure == nil)
+        #expect(fixture.session.state.messages.first?.content == "Earlier")
+    }
+
+    @Test func changingChatsWhileVoiceOpensDiscardsTheSession() async throws {
+        let opened = signedInSession.merging(["features": ["voice": true, "voiceStored": true]]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(opened), Answers.json([:])])
+        try await fixture.account.refresh()
+        await fixture.transport.push { request in
+            try Answers.json([
+                "threadId": request.json["threadId"] as! String, "ticket": "voice-ticket",
+                "sessionId": "session", "instance": "instance-1", "expiresAt": "2026-12-19T09:00:00Z"
+            ])(request)
+        }
+        await fixture.transport.hold()
+        let opening = Task { try await fixture.session.openVoiceSession(options: TurnOptions()) }
+        await fixture.transport.arrived()
+        fixture.session.newChat()
+        await fixture.transport.release()
+        await #expect(throws: CancellationError.self) { try await opening.value }
+        #expect(fixture.session.open.id == nil)
+    }
+
     @Test func aSignedOutCallersTurnCarriesTheChatAndStoresTheReply() async throws {
         let fixture = Fixture(answers: [])
         let session = fixture.session

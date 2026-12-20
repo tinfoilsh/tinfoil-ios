@@ -1,0 +1,168 @@
+import {
+  VoiceConnection, SpokenText, sessionKey, OUTPUT_SAMPLE_RATE,
+  type ServerEvent, type Session,
+} from 'tinfoil-voice'
+
+declare const webkit: {
+  messageHandlers: { voice: { postMessage(message: object): void } }
+}
+
+const turnDetection = {
+  type: 'semantic_vad',
+  eagerness: 'low',
+  max_hold_ms: 20_000,
+  max_pause_ms: 8_000,
+} as const
+const initialLettersPerSecond = 17
+const millisecondsPerSecond = 1000
+const bytesPerSample = Int16Array.BYTES_PER_ELEMENT
+type Output = Pick<Session['audio']['output'], 'model' | 'voice' | 'speed'>
+
+let connection: VoiceConnection | undefined
+let speed: number
+type Reply = {
+  id: string
+  words: SpokenText
+  text: string
+  playback: 'silent' | 'queued' | 'draining' | 'clearing' | 'ended'
+  interrupted?: boolean
+}
+let reply: Reply | undefined
+const pending = new Map<string, Reply>()
+const notify = (kind: string, value?: unknown) =>
+  webkit.messageHandlers.voice.postMessage({ kind, value: value ?? null, reply: reply?.id ?? null })
+
+function clear(target: Reply) {
+  if (target.playback === 'clearing') return
+  target.playback = 'clearing'
+  pending.set(target.id, target)
+  notify('clear')
+}
+
+function drain(target: Reply) {
+  if (target.playback !== 'queued') return
+  target.playback = 'draining'
+  target.words.endAudio()
+  notify('drain')
+}
+
+// The server can finish writing while the device still has audio queued.
+function finish(target: Reply) {
+  if (target !== reply || target.interrupted === undefined || pending.has(target.id)) return
+  reply = undefined
+  notify('finished', target.interrupted)
+}
+
+function receive(event: ServerEvent) {
+  switch (event.type) {
+    case 'session.created':
+    case 'session.updated':
+      speed = event.session.audio.output.speed
+      break
+    case 'input_audio_buffer.speech_started':
+    case 'input_audio_buffer.speech_stopped':
+      notify('hearing', event.type === 'input_audio_buffer.speech_started')
+      break
+    case 'conversation.item.input_audio_transcription.delta':
+      notify('partial', event.delta)
+      break
+    case 'conversation.item.input_audio_transcription.completed':
+      notify('heard', event.transcript ?? '')
+      break
+    case 'conversation.item.input_audio_transcription.failed':
+      notify('heard', '')
+      break
+    case 'response.created':
+      if (reply && pending.has(reply.id)) clear(reply)
+      reply = {
+        id: event.response.id,
+        words: new SpokenText(initialLettersPerSecond * speed / millisecondsPerSecond),
+        text: '',
+        playback: 'silent',
+      }
+      notify('reply')
+      break
+    case 'response.output_audio_transcript.delta':
+      if (reply?.id === event.response_id) reply.words.addWords(event.item_id, event.delta)
+      break
+    case 'response.output_audio.delta':
+      if (reply?.id !== event.response_id || !event.delta) break
+      if (reply.playback !== 'silent' && reply.playback !== 'queued') break
+      reply.playback = 'queued'
+      pending.set(reply.id, reply)
+      reply.words.addAudio(atob(event.delta).length * millisecondsPerSecond / (bytesPerSample * OUTPUT_SAMPLE_RATE))
+      notify('audio', event.delta)
+      break
+    case 'response.output_audio_sentence.done':
+      if (reply?.id === event.response_id)
+        reply.words.addSegment(event.item_id, event.text, event.audio_start_ms, event.audio_end_ms)
+      break
+    case 'response.output_audio.done':
+      if (reply?.id === event.response_id) drain(reply)
+      break
+    case 'playback.duck':
+    case 'playback.restore':
+      if (reply?.id === event.response_id) notify('duck', event.type === 'playback.duck')
+      break
+    case 'playback.clear':
+      if (reply?.id === event.response_id) clear(reply)
+      else if (!pending.has(event.response_id))
+        connection?.send({ type: 'playback.cleared', response_id: event.response_id, audio_end_ms: 0 })
+      break
+    case 'response.done':
+      if (reply?.id !== event.response.id) break
+      if (event.response.status === 'failed') return notify('failure')
+      reply.interrupted = event.response.status !== 'completed'
+      if (reply.interrupted && pending.has(reply.id)) clear(reply)
+      else drain(reply)
+      finish(reply)
+      break
+    case 'error':
+      notify(event.error.code === 'session_ended' ? 'closed' : 'failure')
+      close()
+      break
+  }
+}
+
+export async function open(url: string, key: string, ticket: string, output: Output) {
+  connection = new VoiceConnection({
+    url, serverKey: sessionKey(key), credential: () => ticket,
+    session: { audio: { input: { turn_detection: turnDetection }, output } },
+    onEvent: receive, onClose: error => { if (connection) notify(error ? 'failure' : 'closed') },
+  })
+  await connection.open()
+}
+
+export function input(audio: string) {
+  connection?.send({ type: 'input_audio_buffer.append', audio })
+}
+
+export function choose(output: Output) {
+  connection?.send({ type: 'session.update', session: { audio: { output } } })
+}
+
+export function playback(id: string, action: 'started' | 'progress' | 'stopped' | 'cleared', ms: number) {
+  const target = pending.get(id)
+  if (!target) return
+  const response_id = target.id
+  if (action === 'started') connection?.send({ type: 'playback.started', response_id })
+  const text = ms > 0 && target === reply ? target.words.at(ms).map(item => item.text).join(' ') : ''
+  if (text.length > target.text.length) {
+    target.text = text
+    notify('spoken', text)
+  }
+  if (action === 'stopped' || action === 'cleared') {
+    pending.delete(id)
+    target.playback = 'ended'
+    connection?.send({ type: `playback.${action}`, response_id, audio_end_ms: ms })
+    finish(target)
+  }
+}
+
+export function close() {
+  const active = connection
+  connection = undefined
+  reply = undefined
+  pending.clear()
+  active?.close()
+}
