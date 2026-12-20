@@ -2080,8 +2080,15 @@ class ChatViewModel: ObservableObject {
         selected.save()
         authManager?.completeVoiceOnboarding()
         speechPlayer.stop()
-        session.startVoice(choice: selected, options: turnOptions) { [weak self] in
-            self?.showMicrophonePermissionAlert = true
+        session.startVoice(choice: selected, options: turnOptions, recorder: audioRecorder) { [weak self, weak session] error in
+            guard let self, let session, self.session === session else { return }
+            if case AudioRecordingError.permissionDenied = error {
+                showMicrophonePermissionAlert = true
+            } else if !session.state.messages.isEmpty, error is HarnessError {
+                session.report(error)
+            } else {
+                reportActionFailure("Voice Conversation Failed", error)
+            }
         }
     }
 

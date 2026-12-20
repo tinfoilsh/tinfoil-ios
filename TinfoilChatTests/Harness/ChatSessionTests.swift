@@ -352,6 +352,25 @@ struct ChatSessionTests {
         #expect(requests.last?.body.range(of: Data("dictated audio".utf8)) != nil)
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func aVoiceFailureInABlankChatShowsTheReason() async throws {
+        let (fixture, model, auth) = try await voiceFixture(organization: false, opening: true, recorder: Recorder())
+        let userId = try #require(auth.localUserId)
+        let key = "\(Constants.Voice.onboardingKey).\(userId)"
+        UserDefaults.standard.set(true, forKey: key)
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        await fixture.transport.push(Answers.refusal(503, code: "VOICE_UNAVAILABLE", action: "retry"))
+        model.requestVoice()
+        #expect(model.voiceStatus == .connecting)
+        await auth.safeguards.refresh()
+        try await fixture.account.refresh()
+        for await failure in model.$actionFailure.values where failure != nil { break }
+        #expect(model.actionFailure?.message == "refused")
+        #expect(model.voiceStatus == nil)
+        #expect(model.messages.isEmpty)
+        #expect(await fixture.transport.requests.last?.route == .voiceSession)
+    }
+
     @Test func voiceControlsFitTheNarrowComposer() async throws {
         let (_, viewModel, auth) = try await voiceFixture(organization: false)
         #expect(viewModel.canStartVoice && viewModel.canUseAudioInput)
@@ -412,7 +431,7 @@ struct ChatSessionTests {
         fixture.session.newChat(local: viewModel.activeStorageTab == .local)
         let catalog = try #require(viewModel.voiceCatalog)
         let choice = try #require(VoiceChoice(catalog: catalog))
-        fixture.session.startVoice(choice: choice, options: TurnOptions()) { Issue.record("Unexpected permission request") }
+        fixture.session.startVoice(choice: choice, options: TurnOptions(), recorder: .shared) { _ in Issue.record("Unexpected permission request") }
         defer { viewModel.stopVoice() }
         let call = try #require(fixture.session.voice)
         #expect(call.status == .connecting)
@@ -424,11 +443,11 @@ struct ChatSessionTests {
         let (fixture, viewModel, _) = try await voiceFixture(organization: false)
         let catalog = try #require(viewModel.voiceCatalog)
         let choice = try #require(VoiceChoice(catalog: catalog))
-        fixture.session.startVoice(choice: choice, options: TurnOptions()) { Issue.record("A canceled call reported a permission failure") }
+        fixture.session.startVoice(choice: choice, options: TurnOptions(), recorder: .shared) { _ in Issue.record("A canceled call reported a permission failure") }
         #expect(fixture.session.voice?.status == .connecting)
         viewModel.stopVoice()
         #expect(fixture.session.voice == nil)
-        fixture.session.startVoice(choice: choice, options: TurnOptions()) { Issue.record("A locked chat requested the microphone") }
+        fixture.session.startVoice(choice: choice, options: TurnOptions(), recorder: .shared) { _ in Issue.record("A locked chat requested the microphone") }
         #expect(fixture.session.voice?.status == .connecting)
         fixture.account.invalidateKey()
         #expect(fixture.session.voice == nil)

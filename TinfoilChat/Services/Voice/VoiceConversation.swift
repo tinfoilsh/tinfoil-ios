@@ -19,6 +19,7 @@ final class VoiceConversation {
     }
 
     private weak var chat: ChatSession?
+    private let onFailure: (Error) -> Void
     private let channel = VoiceChannel()
     private let audio = VoiceAudio()
     private var task: Task<Void, Never>?
@@ -39,8 +40,9 @@ final class VoiceConversation {
         return thinking ? .thinking : .listening
     }
 
-    init(chat: ChatSession) {
+    init(chat: ChatSession, onFailure: @escaping (Error) -> Void) {
         self.chat = chat
+        self.onFailure = onFailure
         transcript = VoiceTranscript(history: chat.state.messages)
     }
 
@@ -49,7 +51,7 @@ final class VoiceConversation {
         else { pendingChoice = choice }
     }
 
-    func start(choice: VoiceChoice, options: TurnOptions, permissionDenied: @escaping () -> Void) {
+    func start(choice: VoiceChoice, options: TurnOptions, recorder: AudioRecordingService) {
         if let chat, !chat.open.onDevice {
             keyWatch = chat.account.$keyReady.sink { [weak chat, weak self] available in
                 guard !available, let self, let chat, chat.voice === self else { return }
@@ -58,12 +60,12 @@ final class VoiceConversation {
         }
         task = Task { [weak self] in
             guard let self, !Task.isCancelled, chat?.voice === self else { return }
-            if !AudioRecordingService.shared.hasPermission {
-                let granted = await AudioRecordingService.shared.requestPermission()
+            if !recorder.hasPermission {
+                let granted = await recorder.requestPermission()
                 guard !Task.isCancelled, chat?.voice === self else { return }
                 guard granted else {
                     chat?.stopVoice()
-                    permissionDenied()
+                    onFailure(AudioRecordingError.permissionDenied)
                     return
                 }
             }
@@ -82,8 +84,9 @@ final class VoiceConversation {
             } catch {
                 guard chat.voice === self else { return }
                 chat.stopVoice()
-                if let failure = error as? HarnessError { chat.report(failure) }
-                else if !(error is CancellationError) { chat.report(HarnessError(HarnessErrorBody.unreachable)) }
+                if !(error is CancellationError) {
+                    onFailure(error as? HarnessError ?? HarnessError(HarnessErrorBody.unreachable))
+                }
             }
         }
     }
@@ -152,7 +155,7 @@ final class VoiceConversation {
             chat.objectWillChange.send()
         } catch {
             chat.stopVoice()
-            chat.report(HarnessError(HarnessErrorBody.unreachable))
+            onFailure(kind == .ready ? AudioRecordingError.recordingFailed : HarnessError(HarnessErrorBody.unreachable))
         }
     }
 
