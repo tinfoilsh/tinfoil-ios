@@ -13,7 +13,7 @@ private struct FreeKeyControlPlane: ControlPlaneTransport {
 
 /// A control plane that mints a chat token for an organization's workspace,
 /// and only for that organization.
-private struct WorkspaceTokenControlPlane: ControlPlaneTransport {
+struct WorkspaceTokenControlPlane: ControlPlaneTransport {
     let organization: String
 
     func get(_ path: String, query: [URLQueryItem], identity: String?) async throws -> ControlPlaneAnswer {

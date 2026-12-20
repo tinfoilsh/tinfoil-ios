@@ -22,7 +22,12 @@ private struct Fixture {
     /// cloud sync whose key is held.
     init(userId: String? = nil, workspace: String? = nil, answers: [ScriptedTransport.Answer], receipts: RunReceiptStore? = nil, settings: MemoryProfileStorage = MemoryProfileStorage()) {
         transport = ScriptedTransport(answers)
-        let controlPlane = FreeKeyControlPlane()
+        let controlPlane: ControlPlaneTransport
+        if let workspace {
+            controlPlane = WorkspaceTokenControlPlane(organization: workspace)
+        } else {
+            controlPlane = FreeKeyControlPlane()
+        }
         let credentials = HarnessCredentialProvider(
             identity: { _ in userId == nil ? nil : "jwt" },
             chatAccess: ChatAccessCache(controlPlane: controlPlane, workspace: workspace) { _ in },
@@ -222,7 +227,7 @@ struct ChatSessionTests {
         user["org"] = workspace?.orgId
         let opened = signedInSession.merging([
             "user": user,
-            "features": ["voice": true, "voiceStored": true],
+            "features": ["voice": true, "voiceStored": true, "transcription": true],
             "voiceCatalog": [
                 "model": "gpt-oss-120b", "defaultVoice": "lake", "defaultSpeed": 1.2,
                 "minSpeed": 0.8, "maxSpeed": 1.6, "speedStep": 0.05,
@@ -260,6 +265,12 @@ struct ChatSessionTests {
         let setup = try #require(viewModel.voiceSetup)
         #expect(setup.choice.voice == "lake")
         #expect(fixture.session.voice == nil)
+        let composer = MessageInputView(messageText: .constant(""), viewModel: viewModel).environmentObject(auth)
+        let host = UIHostingController(rootView: composer)
+        let phone = CGSize(width: 320, height: CGFloat.greatestFiniteMagnitude)
+        #expect(host.sizeThatFits(in: phone).width <= phone.width)
+        let controls = UIHostingController(rootView: VoiceCallControls(status: .speaking, stop: {}))
+        #expect(controls.sizeThatFits(in: phone).width <= phone.width)
         viewModel.voiceSetup = nil
         viewModel.requestVoice()
         #expect(viewModel.voiceSetup?.choice == setup.choice)
