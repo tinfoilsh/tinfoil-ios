@@ -133,7 +133,7 @@ final class VoiceConversation {
                 if let text = value as? String { transcript.speak(text) }
             case .finished:
                 thinking = false
-                transcript.finish(history: chat.state.messages, interrupted: value as? Bool == true)
+                transcript.finish(interrupted: value as? Bool == true)
                 speechChanged()
             case .closed:
                 chat.stopVoice()

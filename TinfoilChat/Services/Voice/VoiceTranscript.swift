@@ -3,17 +3,22 @@ import Foundation
 /// Playback and the chat's run arrive independently. Only project what has
 /// been heard onto the visible rows; the run still owns the stored chat.
 struct VoiceTranscript {
-    private var previous: Set<String>
-    private var cuts: [String: String] = [:]
+    private struct Turn {
+        let question: HarnessMessage
+        let replyID = UUID().uuidString
+        var spoken = ""
+        var interrupted: Bool?
+    }
+
+    private let before: String?
+    private var turns: [Turn] = []
     private var draft = UUID().uuidString
     private var partial = ""
     private var committed = ""
-    private var question: (id: String, text: String)?
-    private var answer: (id: String, text: String)?
     private var createdAt = StoredThread.timestamp(Date())
 
     init(history: [HarnessMessage]) {
-        previous = Set(history.map(\.id))
+        before = history.last?.id
     }
 
     private var heard: String {
@@ -31,47 +36,70 @@ struct VoiceTranscript {
     }
 
     mutating func beginReply() {
-        question = (draft, heard)
+        if let last = turns.indices.last, turns[last].interrupted == nil { turns[last].interrupted = true }
+        turns.append(Turn(question: currentQuestion))
         draft = UUID().uuidString
         committed = ""
         partial = ""
-        answer = (UUID().uuidString, "")
-    }
-
-    mutating func speak(_ words: String) {
-        answer?.text = words
-    }
-
-    mutating func finish(history: [HarnessMessage], interrupted: Bool) {
-        if interrupted, let answer, let reply = history.last(where: { $0.role.value1 == .assistant && !previous.contains($0.id) }) {
-            cuts[reply.id] = answer.text
-        }
-        previous = Set(history.map(\.id))
-        question = nil
-        answer = nil
         createdAt = StoredThread.timestamp(Date())
     }
 
+    mutating func speak(_ words: String) {
+        guard let last = turns.indices.last, turns[last].interrupted == nil else { return }
+        turns[last].spoken = words
+    }
+
+    mutating func finish(interrupted: Bool) {
+        guard let last = turns.indices.last else { return }
+        turns[last].interrupted = interrupted
+    }
+
+    private var currentQuestion: HarnessMessage {
+        HarnessMessage(id: draft, role: .named(.user), createdAt: createdAt, content: heard)
+    }
+
     func display(_ history: [HarnessMessage]) -> [HarnessMessage] {
-        var shown = history
-        for (id, text) in cuts {
-            if let index = shown.firstIndex(where: { $0.id == id }) {
-                shown[index] = Self.reached(shown[index], words: text)
+        // The two streams have different IDs. Pair the questions in order so a
+        // delayed snapshot can only fill the reply to its own question.
+        let start = before.flatMap { id in history.lastIndex { $0.id == id } }.map { $0 + 1 } ?? 0
+        var shown = Array(history.prefix(start))
+        var remaining = history[start...]
+        var visible = turns
+        if !heard.isEmpty { visible.append(Turn(question: currentQuestion)) }
+        for (index, turn) in visible.enumerated() {
+            let text = turn.question.content ?? ""
+            let words = text.split(whereSeparator: \.isWhitespace)
+            var question = remaining.firstIndex {
+                $0.role.value1 == .user && $0.content?.split(whereSeparator: \.isWhitespace) == words
+            }
+            if question == nil, index == visible.indices.last, turn.interrupted == nil {
+                question = remaining.lastIndex { $0.role.value1 == .user }
+            }
+            if let question {
+                shown.append(contentsOf: remaining[...question])
+                remaining = remaining[(question + 1)...]
+            } else if !remaining.isEmpty {
+                continue
+            } else if !text.isEmpty {
+                shown.append(turn.question)
+            }
+            if let reply = remaining.first, reply.role.value1 == .assistant {
+                remaining = remaining.dropFirst()
+                if reply.isError == true || turn.interrupted == false {
+                    shown.append(reply)
+                } else if turn.interrupted != true || !turn.spoken.isEmpty {
+                    shown.append(Self.reached(reply, words: turn.spoken))
+                }
+            } else if !turn.spoken.isEmpty && remaining.isEmpty {
+                let reply = HarnessMessage(id: turn.replyID, role: .named(.assistant), createdAt: turn.question.createdAt)
+                shown.append(Self.reached(reply, words: turn.spoken))
             }
         }
-        let newQuestion = history.contains { $0.role.value1 == .user && !previous.contains($0.id) }
-        if !newQuestion, let question, !question.text.isEmpty {
-            shown.append(HarnessMessage(id: question.id, role: .named(.user), createdAt: createdAt, content: question.text))
-        }
-        if let last = history.last, last.role.value1 == .assistant, !previous.contains(last.id), last.isError != true,
-           answer != nil || !heard.isEmpty {
-            shown[history.count - 1] = Self.reached(last, words: answer?.text ?? "")
-        } else if let answer, !answer.text.isEmpty {
-            let reply = HarnessMessage(id: answer.id, role: .named(.assistant), createdAt: createdAt)
-            shown.append(Self.reached(reply, words: answer.text))
-        }
-        if !heard.isEmpty, question != nil || !newQuestion {
-            shown.append(HarnessMessage(id: draft, role: .named(.user), createdAt: createdAt, content: heard))
+        if let last = remaining.last, last.role.value1 == .assistant, last.isError != true {
+            shown.append(contentsOf: remaining.dropLast())
+            shown.append(Self.reached(last, words: ""))
+        } else {
+            shown.append(contentsOf: remaining)
         }
         return shown
     }

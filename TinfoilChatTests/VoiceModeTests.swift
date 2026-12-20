@@ -107,7 +107,7 @@ struct VoiceModeTests {
         #expect(shown.first == old)
         #expect(shown.last?.timeline?.first?.content?.trimmingCharacters(in: .whitespacesAndNewlines) == "The second\n\ndoor")
         transcript.hear("Wait", final: false)
-        transcript.finish(history: messages, interrupted: true)
+        transcript.finish(interrupted: true)
         #expect(transcript.display(messages).map(\.content) == [nil, "Which door?", "The second door", "Wait"])
         #expect(reply.timeline?.first?.content == "The second\n\ndoor on the left.")
     }
@@ -122,7 +122,50 @@ struct VoiceModeTests {
         let messages = [caller, answer("a", "Once up")]
         #expect(transcript.display(messages).last?.timeline?.first?.content == "Once upon")
         let final = [caller, answer("a", "Once upon a time.")]
-        transcript.finish(history: final, interrupted: false)
+        transcript.finish(interrupted: false)
         #expect(transcript.display(final) == final)
+    }
+
+    @Test func lateRepliesStayWithTheirQuestionAndUnheardRepliesDisappear() {
+        var transcript = VoiceTranscript(history: [])
+        transcript.hear("First", final: true)
+        transcript.beginReply()
+        transcript.finish(interrupted: true)
+        transcript.hear("Second", final: true)
+        transcript.beginReply()
+        transcript.speak("Hello")
+        let first = HarnessMessage(id: "u1", role: .named(.user), createdAt: "t", content: "First")
+        let late = [first, answer("a1", "Nobody heard this.")]
+        let shown = transcript.display(late)
+        #expect(shown.map(\.content) == ["First", "Second", "Hello"])
+        #expect(!shown.contains { $0.id == "a1" })
+        let second = HarnessMessage(id: "u2", role: .named(.user), createdAt: "t", content: "Second")
+        let updated = transcript.display(late + [second, answer("a2", "Hello there.")])
+        #expect(updated.map(\.id) == ["u1", "u2", "a2"])
+        #expect(updated.last?.timeline?.first?.content?.trimmingCharacters(in: .whitespaces) == "Hello")
+    }
+
+    @Test func aRepeatedQuestionDoesNotOverwriteThePreviousAnswerOrRevealLaterTools() {
+        var transcript = VoiceTranscript(history: [])
+        for _ in 0..<2 {
+            transcript.hear("Again", final: true)
+            transcript.beginReply()
+            transcript.speak("One")
+            transcript.finish(interrupted: false)
+        }
+        let caller = HarnessMessage(id: "u", role: .named(.user), createdAt: "t", content: "Again")
+        let history = [caller, answer("a", "One.")]
+        #expect(transcript.display(history).map(\.content) == ["Again", nil, "Again", "One"])
+
+        var next = answer("later", "Still talking.")
+        next.timeline?.append(TimelineBlock(id: "search", _type: .named(.toolCall), name: "search"))
+        transcript.hear("More", final: true)
+        transcript.beginReply()
+        transcript.speak("Still")
+        let question = HarnessMessage(id: "next", role: .named(.user), createdAt: "t", content: "More")
+        let updated = history + [question, next]
+        #expect(transcript.display(updated).last?.timeline?.map(\.id) == ["later-text"])
+        transcript.speak("Still talking.")
+        #expect(transcript.display(updated).last?.timeline?.map(\.id) == ["later-text", "search"])
     }
 }
