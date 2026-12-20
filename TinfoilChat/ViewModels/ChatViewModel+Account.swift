@@ -151,8 +151,9 @@ extension ChatViewModel {
     }
 
     func restoreChatAfterSignIn() {
-        restoreStorageTab()
         // The blank chat can already have a recording or a call in progress.
+        guard audioRecordingStartId == nil, !isRecording, !isTranscribing, voiceStatus == nil, voiceSetup == nil else { return }
+        restoreStorageTab()
         guard let session, session.open.id == nil, !session.open.temporary, session.open.projectId == nil,
               canUseCurrentChatActions, session.open.local != (activeStorageTab == .local) else { return }
         createNewChat(focusInput: false)

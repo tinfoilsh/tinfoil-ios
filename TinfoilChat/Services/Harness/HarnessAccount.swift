@@ -173,6 +173,8 @@ final class HarnessAccount: ObservableObject {
         !profileReady && !keyLocked && error != nil
     }
 
+    /// Early audio input is for the first load only. Once the key changes,
+    /// stored chats must wait until their replacement key is accepted.
     var loadingInitialProfile: Bool {
         keyGeneration == 0 && !profileReady && !keyLocked && error == nil
     }
