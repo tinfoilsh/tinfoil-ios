@@ -135,9 +135,6 @@ final class VoiceConversation {
             case .drain:
                 try audio.drain()
                 return
-            case .duck:
-                audio.duck(value as? Bool == true)
-                return
             case .clear:
                 audio.clear()
             case .spoken:

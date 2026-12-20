@@ -100,10 +100,6 @@ function receive(event: ServerEvent) {
     case 'response.output_audio.done':
       if (reply?.id === event.response_id) drain(reply)
       break
-    case 'playback.duck':
-    case 'playback.restore':
-      if (reply?.id === event.response_id) notify('duck', event.type === 'playback.duck')
-      break
     case 'playback.clear':
       if (reply?.id === event.response_id) clear(reply)
       else if (!pending.has(event.response_id))

@@ -149,10 +149,6 @@ final class VoiceAudio {
         return Int((Double(position) * 1000 / Constants.Voice.outputRate).rounded())
     }
 
-    func duck(_ lower: Bool) {
-        player.volume = lower ? Constants.Voice.duckedVolume : 1
-    }
-
     func drain() throws {
         _ = try decoder.finish()
         complete = true
@@ -176,7 +172,6 @@ final class VoiceAudio {
         progress?.cancel()
         progress = nil
         if player.engine != nil { player.stop() }
-        player.volume = 1
         scheduled = 0
         played = 0
         complete = false
