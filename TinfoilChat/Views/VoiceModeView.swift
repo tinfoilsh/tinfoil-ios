@@ -29,8 +29,12 @@ struct VoicePreferences: View {
         }
         Picker("Voice", selection: $choice.voice) {
             ForEach(catalog.voices.filter { $0.language == language }, id: \.id) { preset in
-                Text([preset.name, preset.style, preset.gender?.capitalized].compactMap { $0 }.joined(separator: " · "))
-                    .tag(preset.id)
+                let details = [preset.gender?.capitalized, preset.style].compactMap { $0 }.filter { !$0.isEmpty }
+                Button { choice.voice = preset.id } label: {
+                    Text(preset.name)
+                    if !details.isEmpty { Text(details.joined(separator: ", ")) }
+                }
+                .tag(preset.id)
             }
         }
         if catalog.maxSpeed > catalog.minSpeed {
