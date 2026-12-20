@@ -67,6 +67,7 @@ test('the bundled client opens a sealed session and follows the native playback 
   assert.deepEqual(sent[2], { type: 'session.update', session: { audio: { output: slower } } })
   incoming({ type: 'response.created', response: { id: 'reply' } })
   const ids = { response_id: 'reply', item_id: 'first' }
+  incoming({ type: 'response.output_audio.delta', ...ids, delta: 'AAABAA==' })
   incoming({ type: 'response.output_audio_transcript.delta', ...ids, delta: 'One two three.' })
   incoming({ type: 'response.output_audio_sentence.done', ...ids, text: 'One two three.', audio_start_ms: 0, audio_end_ms: 1500 })
   client.playback('reply', 'started', 0)
@@ -82,4 +83,29 @@ test('the bundled client opens a sealed session and follows the native playback 
   const count = sent.length
   client.playback('reply', 'stopped', 1500)
   assert.equal(sent.length, count)
+
+  const next = { response_id: 'next', item_id: 'second' }
+  incoming({ type: 'response.output_audio_transcript.delta', ...next, delta: 'Still speaking.' })
+  incoming({ type: 'response.output_audio.delta', ...next, delta: 'AAABAA==' })
+  incoming({ type: 'response.output_audio_sentence.done', ...next, text: 'Still speaking.', audio_start_ms: 0, audio_end_ms: 12000 })
+  incoming({ type: 'response.output_audio.done', ...next })
+  incoming({ type: 'response.done', response: { id: 'next', status: 'completed' } })
+  assert.equal(native.at(-1).kind, 'drain')
+  client.playback('next', 'started', 0)
+  client.playback('next', 'progress', 1000)
+  assert.equal(native.at(-1).value, 'Still')
+  client.playback('next', 'stopped', 12000)
+  assert.equal(native.at(-2).value, 'Still speaking.')
+  assert.equal(native.at(-1).kind, 'finished')
+  assert.deepEqual(sent.at(-1), { type: 'playback.stopped', response_id: 'next', audio_end_ms: 12000 })
+
+  incoming({ type: 'response.created', response: { id: 'old' } })
+  incoming({ type: 'response.output_audio.delta', response_id: 'old', delta: 'AAABAA==' })
+  incoming({ type: 'response.created', response: { id: 'new' } })
+  assert.equal(native.at(-2).kind, 'clear')
+  client.playback('old', 'cleared', 80)
+  assert.deepEqual(sent.at(-1), { type: 'playback.cleared', response_id: 'old', audio_end_ms: 80 })
+  assert.equal(native.at(-1).reply, 'new')
+  incoming({ type: 'error', error: { code: 'session_ended' } })
+  assert.equal(native.at(-1).kind, 'closed')
 })

@@ -42,6 +42,7 @@ final class VoiceAudio {
     private var lease: UUID?
     private var observers: [NSObjectProtocol] = []
     private var tapping = false
+    private var decoder = PCMStreamDecoder()
     private var generation = 0
     private var scheduled: AVAudioFramePosition = 0
     private var played: AVAudioFramePosition = 0
@@ -77,9 +78,8 @@ final class VoiceAudio {
     }
 
     func play(_ data: Data) throws {
-        var decoder = PCMStreamDecoder()
-        let blocks = try decoder.decode(data)
-        let samples = try blocks.flatMap { $0 } + decoder.finish()
+        let samples = try decoder.decode(data).flatMap { $0 } + decoder.takeSamples()
+        guard !samples.isEmpty else { return }
         guard let format = AVAudioFormat(standardFormatWithSampleRate: Constants.Voice.outputRate, channels: 1),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
               let output = buffer.floatChannelData?.pointee else { throw SpeechError.invalidAudio }
@@ -122,7 +122,8 @@ final class VoiceAudio {
         player.volume = lower ? Constants.Voice.duckedVolume : 1
     }
 
-    func drain() {
+    func drain() throws {
+        _ = try decoder.finish()
         complete = true
         finishIfDrained()
     }
@@ -140,6 +141,7 @@ final class VoiceAudio {
 
     func reset() {
         generation += 1
+        decoder = PCMStreamDecoder()
         progress?.cancel()
         progress = nil
         if player.engine != nil { player.stop() }

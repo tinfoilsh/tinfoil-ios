@@ -122,7 +122,7 @@ final class VoiceConversation {
                 try audio.play(bytes)
                 return
             case .drain:
-                audio.drain()
+                try audio.drain()
                 return
             case .duck:
                 audio.duck(value as? Bool == true)
@@ -132,7 +132,6 @@ final class VoiceConversation {
             case .spoken:
                 if let text = value as? String { transcript.speak(text) }
             case .finished:
-                playing = false
                 thinking = false
                 transcript.finish(history: chat.state.messages, interrupted: value as? Bool == true)
                 speechChanged()

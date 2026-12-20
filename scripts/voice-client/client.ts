@@ -20,9 +20,38 @@ type Output = Pick<Session['audio']['output'], 'model' | 'voice' | 'speed'>
 
 let connection: VoiceConnection | undefined
 let speed: number
-let reply: { id: string; words: SpokenText; text: string } | undefined
+type Reply = {
+  id: string
+  words: SpokenText
+  text: string
+  playback: 'silent' | 'queued' | 'draining' | 'clearing' | 'ended'
+  interrupted?: boolean
+}
+let reply: Reply | undefined
+const pending = new Map<string, Reply>()
 const notify = (kind: string, value?: unknown) =>
   webkit.messageHandlers.voice.postMessage({ kind, value: value ?? null, reply: reply?.id ?? null })
+
+function clear(target: Reply) {
+  if (target.playback === 'clearing') return
+  target.playback = 'clearing'
+  pending.set(target.id, target)
+  notify('clear')
+}
+
+function drain(target: Reply) {
+  if (target.playback !== 'queued') return
+  target.playback = 'draining'
+  target.words.endAudio()
+  notify('drain')
+}
+
+// The server can finish writing while the device still has audio queued.
+function finish(target: Reply) {
+  if (target !== reply || target.interrupted === undefined || pending.has(target.id)) return
+  reply = undefined
+  notify('finished', target.interrupted)
+}
 
 function receive(event: ServerEvent) {
   switch (event.type) {
@@ -44,10 +73,12 @@ function receive(event: ServerEvent) {
       notify('heard', '')
       break
     case 'response.created':
+      if (reply && pending.has(reply.id)) clear(reply)
       reply = {
         id: event.response.id,
         words: new SpokenText(initialLettersPerSecond * speed / millisecondsPerSecond),
         text: '',
+        playback: 'silent',
       }
       notify('reply')
       break
@@ -55,7 +86,10 @@ function receive(event: ServerEvent) {
       if (reply?.id === event.response_id) reply.words.addWords(event.item_id, event.delta)
       break
     case 'response.output_audio.delta':
-      if (reply?.id !== event.response_id) break
+      if (reply?.id !== event.response_id || !event.delta) break
+      if (reply.playback !== 'silent' && reply.playback !== 'queued') break
+      reply.playback = 'queued'
+      pending.set(reply.id, reply)
       reply.words.addAudio(atob(event.delta).length * millisecondsPerSecond / (bytesPerSample * OUTPUT_SAMPLE_RATE))
       notify('audio', event.delta)
       break
@@ -64,26 +98,27 @@ function receive(event: ServerEvent) {
         reply.words.addSegment(event.item_id, event.text, event.audio_start_ms, event.audio_end_ms)
       break
     case 'response.output_audio.done':
-      if (reply?.id !== event.response_id) break
-      reply.words.endAudio()
-      notify('drain')
+      if (reply?.id === event.response_id) drain(reply)
       break
     case 'playback.duck':
     case 'playback.restore':
       if (reply?.id === event.response_id) notify('duck', event.type === 'playback.duck')
       break
     case 'playback.clear':
-      if (reply?.id === event.response_id) notify('clear')
-      else connection?.send({ type: 'playback.cleared', response_id: event.response_id, audio_end_ms: 0 })
+      if (reply?.id === event.response_id) clear(reply)
+      else if (!pending.has(event.response_id))
+        connection?.send({ type: 'playback.cleared', response_id: event.response_id, audio_end_ms: 0 })
       break
     case 'response.done':
       if (reply?.id !== event.response.id) break
-      reply = undefined
-      if (event.response.status === 'failed') notify('failure')
-      else notify('finished', event.response.status !== 'completed')
+      if (event.response.status === 'failed') return notify('failure')
+      reply.interrupted = event.response.status !== 'completed'
+      if (reply.interrupted && pending.has(reply.id)) clear(reply)
+      else drain(reply)
+      finish(reply)
       break
     case 'error':
-      notify('failure')
+      notify(event.error.code === 'session_ended' ? 'closed' : 'failure')
       break
   }
 }
@@ -106,21 +141,27 @@ export function choose(output: Output) {
 }
 
 export function playback(id: string, action: 'started' | 'progress' | 'stopped' | 'cleared', ms: number) {
-  if (!reply || reply.id !== id) return
-  const response_id = reply.id
+  const target = pending.get(id)
+  if (!target) return
+  const response_id = target.id
   if (action === 'started') connection?.send({ type: 'playback.started', response_id })
-  const text = reply.words.at(ms).map(item => item.text).join(' ')
-  if (text.length > reply.text.length) {
-    reply.text = text
+  const text = ms > 0 && target === reply ? target.words.at(ms).map(item => item.text).join(' ') : ''
+  if (text.length > target.text.length) {
+    target.text = text
     notify('spoken', text)
   }
-  if (action === 'stopped' || action === 'cleared')
+  if (action === 'stopped' || action === 'cleared') {
+    pending.delete(id)
+    target.playback = 'ended'
     connection?.send({ type: `playback.${action}`, response_id, audio_end_ms: ms })
+    finish(target)
+  }
 }
 
 export function close() {
   const active = connection
   connection = undefined
   reply = undefined
+  pending.clear()
   active?.close()
 }
