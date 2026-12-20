@@ -891,6 +891,7 @@ enum Constants {
         static let storedFeature = "voiceStored"
         static let keyID = "voice-session"
         static let keyFormat = "https://tinfoil.sh/key/spki/v1"
+        static let realtimePath = "/v1/voice/realtime"
         static let sessionParameter = "session"
         static let onboardingKey = "has_completed_voice_onboarding"
         static let selectionKey = "tinfoil-voice-selection"

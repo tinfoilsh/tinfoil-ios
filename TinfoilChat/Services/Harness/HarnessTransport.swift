@@ -66,7 +66,7 @@ struct VoiceEndpoint: Sendable {
             throw HarnessError.invalidResponse
         }
         address.scheme = "wss"
-        address.path = HarnessRoute.voiceRealtime.rawValue
+        address.path = Constants.Voice.realtimePath
         address.queryItems = [URLQueryItem(name: Constants.Voice.sessionParameter, value: sessionId)]
         guard let url = address.url else { throw HarnessError.invalidResponse }
         self.url = url
@@ -118,8 +118,13 @@ actor SealedTransport: HarnessTransport {
     }
 
     func voiceEndpoint(sessionId: String) async throws -> VoiceEndpoint {
-        let report = try await client().ensureVerified()
-        return try VoiceEndpoint(origin: origin, sessionId: sessionId, facts: report.verifiedFacts)
+        let facts: VerifiedFacts?
+        do {
+            facts = try await client().ensureVerified().verifiedFacts
+        } catch {
+            throw Self.harnessError(for: error, awaitingResponse: false)
+        }
+        return try VoiceEndpoint(origin: origin, sessionId: sessionId, facts: facts)
     }
 
     /// Sends a request, failing with a harness error, or with
@@ -152,6 +157,8 @@ actor SealedTransport: HarnessTransport {
     /// of the app meets only harness errors.
     static func harnessError(for error: Error, awaitingResponse: Bool) -> Error {
         switch error {
+        case let failure as HarnessError:
+            return failure
         case is CancellationError:
             return CancellationError()
         case let error as URLError:

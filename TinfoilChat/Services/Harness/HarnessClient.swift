@@ -314,7 +314,15 @@ actor HarnessClient {
         let data = try await response.collect()
         do {
             let decoder = JSONDecoder()
-            if T.self == VoiceSession.self { decoder.dateDecodingStrategy = .iso8601 }
+            if T.self == VoiceSession.self {
+                decoder.dateDecodingStrategy = .custom { decoder in
+                    let value = try decoder.singleValueContainer()
+                    guard let date = ChatAccessCache.date(of: try value.decode(String.self)) else {
+                        throw DecodingError.dataCorruptedError(in: value, debugDescription: "Invalid voice session expiration")
+                    }
+                    return date
+                }
+            }
             return try decoder.decode(T.self, from: data)
         } catch is DecodingError {
             throw HarnessError(HarnessErrorBody.invalidResponse, status: response.status)

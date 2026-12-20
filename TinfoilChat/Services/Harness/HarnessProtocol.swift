@@ -108,7 +108,6 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case speech = "/v1/speech"
     case voiceSession = "/v1/voice/session"
     case voiceRuns = "/v1/voice/runs"
-    case voiceRealtime = "/v1/voice/realtime"
     case transcriptions = "/v1/transcriptions"
     case export = "/v1/export"
     case `import` = "/v1/import"
@@ -200,6 +199,7 @@ enum HarnessErrorCode {
     /// The run is not live on the instance that answered.
     static let runNotFound = "RUN_NOT_FOUND"
     static let runInFlight = "RUN_IN_FLIGHT"
+    static let voiceSessionEnded = "VOICE_SESSION_ENDED"
     static let quotaExhausted = "QUOTA_EXHAUSTED"
     static let rateLimited = "RATE_LIMITED"
     /// The caller started a deep research within the hour, which allows one.

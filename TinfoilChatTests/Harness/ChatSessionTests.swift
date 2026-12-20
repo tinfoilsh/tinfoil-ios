@@ -300,6 +300,11 @@ struct ChatSessionTests {
             #expect(body["thread"] == nil)
             #expect(body["profile"] == nil)
         }
+        await fixture.transport.push(Answers.refusal(410, code: "VOICE_SESSION_ENDED", action: "stop"))
+        try await fixture.session.followVoice(voice)
+        #expect(await fixture.transport.requests.last?.route == .voiceRuns)
+        #expect(fixture.session.open.failure == nil)
+        #expect(fixture.session.state.messages.first?.content == "Earlier")
     }
 
     @Test func changingChatsWhileVoiceOpensDiscardsTheSession() async throws {

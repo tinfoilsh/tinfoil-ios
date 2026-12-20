@@ -23,7 +23,7 @@ struct HarnessProtocolTests {
     @Test func namesOnlyRoutesTheProtocolHas() throws {
         let document = try HarnessProtocolFixtures.document
         let paths = Set(try Self.matches(#"^  (/v1/[a-z/-]+):$"#, in: document))
-        #expect(Set(HarnessRoute.allCases.map(\.rawValue)) == paths)
+        #expect(Set(HarnessRoute.allCases.map(\.rawValue) + [Constants.Voice.realtimePath]) == paths)
     }
 
     @Test func namesTheProtocolVersionItWasBuiltFrom() throws {

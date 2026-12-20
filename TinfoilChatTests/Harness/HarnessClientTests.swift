@@ -74,7 +74,7 @@ struct HarnessClientTests {
 
     @Test func voiceFollowsTheSessionInstanceAndKeepsTheTicketInTheBody() async throws {
         let transport = ScriptedTransport([
-            Self.json(200, #"{"threadId":"chat","sessionId":"voice","ticket":"ticket","instance":"voice-host","expiresAt":"2026-12-19T20:00:00Z"}"#),
+            Self.json(200, #"{"threadId":"chat","sessionId":"voice","ticket":"ticket","instance":"voice-host","expiresAt":"2026-12-19T20:00:00.125Z"}"#),
             Self.json(200, #"{"runId":null}"#),
             Self.json(200, #"{"runId":"next"}"#),
             Self.json(200, #"{}"#)
@@ -82,6 +82,7 @@ struct HarnessClientTests {
         let credentials = ScriptedCredentials(identities: Array(repeating: "jwt", count: 4), access: Array(repeating: .success("chat-token"), count: 4))
         let client = Self.client(transport, credentials)
         let session: VoiceSession = try await client.post(.voiceSession, Input(threadId: "chat"))
+        #expect(session.expiresAt.timeIntervalSince1970.truncatingRemainder(dividingBy: 1) == 0.125)
         await client.locate(threadId: session.threadId, instance: "another-host")
         #expect(try await client.nextVoiceRun(in: session, after: nil) == nil)
         #expect(try await client.nextVoiceRun(in: session, after: "last") == "next")

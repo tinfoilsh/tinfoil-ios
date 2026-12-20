@@ -642,6 +642,8 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             let runId: String?
             do {
                 runId = try await account.client.nextVoiceRun(in: opened, after: after)
+            } catch let error as HarnessError where error.code == HarnessErrorCode.voiceSessionEnded {
+                return
             } catch let error as HarnessError where error.code == HarnessErrorCode.connection {
                 try await Task.sleep(for: Constants.Voice.retry)
                 continue
