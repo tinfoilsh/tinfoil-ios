@@ -446,6 +446,14 @@ struct ChatSessionTests {
         #expect(controls.sizeThatFits(in: phone).width <= phone.width)
     }
 
+    private func window(showing host: UIViewController) throws -> UIWindow {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.isHidden = false
+        return window
+    }
+
     @Test func voiceReplacesTheEditorAndReturnsItsDraftWhenCanceled() async throws {
         let (_, model, auth) = try await voiceFixture(organization: false, opening: true)
         let original = "Keep this draft"
@@ -454,10 +462,7 @@ struct ChatSessionTests {
             .environmentObject(auth)
             .transaction { $0.disablesAnimations = true }
         let host = UIHostingController(rootView: composer)
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.rootViewController = host
-        window.isHidden = false
+        let window = try window(showing: host)
         defer { window.isHidden = true }
         func editor() -> UITextView? {
             host.view.setNeedsLayout()
@@ -493,10 +498,7 @@ struct ChatSessionTests {
             .environmentObject(auth)
         }
         let host = UIHostingController(rootView: transcript())
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.rootViewController = host
-        window.isHidden = false
+        let window = try window(showing: host)
         defer { window.isHidden = true }
         window.layoutIfNeeded()
         func findTable(_ view: UIView) -> MessageListTableView? {
