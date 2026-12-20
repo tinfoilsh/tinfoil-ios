@@ -1029,6 +1029,14 @@ struct MessageTableView: UIViewRepresentable {
             }
         }
 
+        func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+            if !decelerate && parent.viewModel.voiceStatus != nil { scrollView.setNeedsLayout() }
+        }
+
+        func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+            if parent.viewModel.voiceStatus != nil { scrollView.setNeedsLayout() }
+        }
+
         func scrollToBottom(animated: Bool) {
             guard let tableView = tableView else { return }
             guard !parent.messages.isEmpty else { return }
@@ -1238,11 +1246,13 @@ final class MessageListTableView: UITableView {
 
         // A spoken reply grows inside one self-sizing row, after SwiftUI
         // publishes the words. Follow the new bottom only from the old one.
+        // Keep that destination through a flick, until the scroll settles.
+        if voiceMode && (isDragging || isDecelerating) { return }
         let bottom = max(-adjustedContentInset.top, contentSize.height + adjustedContentInset.bottom - bounds.height)
         defer { lastBottomOffset = bottom }
         guard voiceMode, let lastBottomOffset, bottom != lastBottomOffset,
               offset >= lastBottomOffset - Constants.Voice.bottomTolerance,
-              !isDragging, !isDecelerating, typedField == nil else { return }
+              typedField == nil else { return }
         contentOffset.y = bottom
     }
 
