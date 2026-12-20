@@ -92,7 +92,7 @@ export async function open(url: string, key: string, ticket: string, output: Out
   connection = new VoiceConnection({
     url, serverKey: sessionKey(key), credential: () => ticket,
     session: { audio: { input: { turn_detection: turnDetection }, output } },
-    onEvent: receive, onClose: () => notify('closed'),
+    onEvent: receive, onClose: () => { if (connection) notify('closed') },
   })
   await connection.open()
 }
@@ -115,7 +115,8 @@ export function playback(id: string, action: 'started' | 'progress' | 'stopped' 
 }
 
 export function close() {
-  connection?.close()
+  const active = connection
   connection = undefined
   reply = undefined
+  active?.close()
 }
