@@ -446,6 +446,14 @@ struct ChatSessionTests {
         #expect(controls.sizeThatFits(in: phone).width <= phone.width)
     }
 
+    private func window(showing host: UIViewController) throws -> UIWindow {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.isHidden = false
+        return window
+    }
+
     @Test func voiceReplacesTheEditorAndReturnsItsDraftWhenCanceled() async throws {
         let (_, model, auth) = try await voiceFixture(organization: false, opening: true)
         let original = "Keep this draft"
@@ -454,10 +462,7 @@ struct ChatSessionTests {
             .environmentObject(auth)
             .transaction { $0.disablesAnimations = true }
         let host = UIHostingController(rootView: composer)
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.rootViewController = host
-        window.isHidden = false
+        let window = try window(showing: host)
         defer { window.isHidden = true }
         func editor() -> UITextView? {
             host.view.setNeedsLayout()
@@ -471,6 +476,67 @@ struct ChatSessionTests {
         model.stopVoice()
         #expect(editor()?.text == original)
         #expect(draft == original)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func voiceFollowsAGrowingReplyUntilTheReaderScrollsAway() async throws {
+        let (_, model, auth) = try await voiceFixture(organization: false, opening: true)
+        model.requestVoice()
+        defer { model.stopVoice() }
+        try #require(model.voiceStatus == .connecting)
+        let question = Message(role: .user, content: "Where should we walk?")
+        var reply = Message(role: .assistant, content: "Start at the waterfront.")
+        let bottom = UUID()
+        let user = UUID()
+        func transcript() -> some View {
+            MessageTableView(
+                messages: [question, reply], isDarkMode: false, isLoading: false, onRequestSignIn: {}, viewModel: model,
+                isAtBottom: .constant(true), scrollTrigger: bottom, scrollToUserTrigger: user,
+                tableOpacity: .constant(1), keyboardHeight: 0
+            )
+            .frame(width: 320, height: 360)
+            .environmentObject(auth)
+        }
+        let host = UIHostingController(rootView: transcript())
+        let window = try window(showing: host)
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        func findTable(_ view: UIView) -> MessageListTableView? {
+            if let table = view as? MessageListTableView { return table }
+            return view.subviews.compactMap(findTable).first
+        }
+        let table = try #require(findTable(host.view))
+        #expect(table.clipsToBounds)
+        let (frames, next) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let updates = UIUpdateLink(view: table) { _, _ in next.yield() }
+        updates.requiresContinuousUpdates = true
+        updates.isEnabled = true
+        defer { updates.isEnabled = false }
+        let passage = String(repeating: " Follow the path along the water until you reach the bridge.", count: 15)
+        func extendReply() async throws {
+            let target = table.contentSize.height + table.bounds.height
+            reply.content += passage
+            host.rootView = transcript()
+            let maximumFrames = 90
+            for await _ in frames.prefix(maximumFrames) where table.contentSize.height >= target { break }
+            try #require(table.contentSize.height >= target)
+        }
+        func atEnd() -> Bool {
+            abs(table.bounds.maxY - table.adjustedContentInset.bottom - table.contentSize.height) < 1
+        }
+        try await extendReply()
+        try await extendReply()
+        #expect(atEnd())
+        table.contentOffset.y = 0
+        try await extendReply()
+        #expect(table.contentOffset.y == 0)
+        table.scrollToRow(at: IndexPath(row: 1, section: 0), at: .bottom, animated: false)
+        try await extendReply()
+        #expect(atEnd())
+        model.stopVoice()
+        try await extendReply()
+        #expect(!atEnd())
+        #expect(!table.clipsToBounds)
     }
 
     @Test(arguments: [false, true])

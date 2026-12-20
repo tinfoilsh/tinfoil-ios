@@ -58,6 +58,7 @@ enum Constants {
 
     enum UI {
         static let scrollToBottomButtonSize: CGFloat = 27
+        static let scrollToBottomThreshold: CGFloat = 150
         /// The row above a chat's messages that loads those before them.
         static let earlierMessagesHeaderHeight: CGFloat = 44
         /// The space kept between the line typed in a field of a message and
@@ -905,6 +906,7 @@ enum Constants {
     }
 
     enum Voice {
+        static let bottomTolerance: CGFloat = 1
         static let feature = "voice"
         static let storedFeature = "voiceStored"
         static let keyID = "voice-session"

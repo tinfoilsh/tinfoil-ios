@@ -292,7 +292,7 @@ struct ChatListView: View {
                messages.contains(where: { $0.id == previousFirstId }) {
                 return
             }
-            if newCount > oldCount {
+            if newCount > oldCount && viewModel.voiceStatus == nil {
                 let newMessages = messages.suffix(newCount - oldCount)
                 let hasUserMessage = newMessages.contains { $0.role == .user }
                 let wasInitialLoad = oldCount == 0
