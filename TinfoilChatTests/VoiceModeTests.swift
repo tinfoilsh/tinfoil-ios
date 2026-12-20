@@ -38,19 +38,21 @@ struct VoiceModeTests {
         }
         let speech = samples.withUnsafeBytes { Data($0) }
         func renderedPeak() throws -> Float {
-            try audio.play(speech)
-            try #require(engine.renderOffline(frames, to: output) == .success)
             try #require(engine.renderOffline(frames, to: output) == .success)
             let channel = try #require(output.floatChannelData?.pointee)
-            return try #require(UnsafeBufferPointer(start: channel, count: Int(output.frameLength)).max())
+            return try #require(UnsafeBufferPointer(start: channel, count: Int(output.frameLength)).map(abs).max())
         }
+        try audio.play(speech)
         #expect(try renderedPeak() > 0)
         audio.speakerMuted = true
+        // Render the player's volume ramp on the current reply before interrupting it.
+        _ = try renderedPeak()
+        #expect(try renderedPeak() == 0)
         audio.clear()
+        #expect(audio.playbackLevels == .zero)
+        try audio.play(speech)
         #expect(try renderedPeak() == 0)
         #expect(audio.playbackLevels.max() > 0)
-        audio.reset()
-        #expect(audio.playbackLevels == .zero)
         audio.speakerMuted = false
         #expect(try renderedPeak() > 0)
     }

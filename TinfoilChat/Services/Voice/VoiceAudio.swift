@@ -62,7 +62,7 @@ final class VoiceAudio {
     }
 
     var speakerMuted = false {
-        didSet { engine?.mainMixerNode.outputVolume = speakerMuted ? 0 : 1 }
+        didSet { player.volume = speakerMuted ? 0 : 1 }
     }
 
     func start(send: @escaping @MainActor @Sendable (Data) -> Void, interrupted: @escaping @MainActor @Sendable () -> Void) throws {
@@ -118,7 +118,7 @@ final class VoiceAudio {
         }
         let capture = try VoiceCapture(input: input.outputFormat(forBus: 0))
         if microphoneMuted && input.isVoiceProcessingEnabled { input.isVoiceProcessingInputMuted = true }
-        engine.mainMixerNode.outputVolume = speakerMuted ? 0 : 1
+        player.volume = speakerMuted ? 0 : 1
         capture.install(on: input) { [weak self] bytes in
             guard let self, tapping else { return }
             send(microphoneInput(bytes))
