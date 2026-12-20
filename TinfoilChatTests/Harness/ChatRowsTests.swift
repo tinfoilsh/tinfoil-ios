@@ -48,6 +48,55 @@ struct ChatRowsTests {
         #expect(done.map(\.id) == waiting.map(\.id))
     }
 
+    @Test func spokenRowsKeepTheirIdentityAsTheChatStoresRepeatedTurns() throws {
+        let rows = ChatRows()
+        var history = [try Self.user("old", "Again"), try Self.reply("previous", "Earlier")]
+        var voice = VoiceTranscript(history: history)
+        func display() -> [Message] {
+            rows.rows(chatId: "call", messages: history, running: false, replyModelName: nil, voice: voice)
+        }
+        var expected = history.map(\.id)
+        for turn in 1...3 {
+            voice.hear("Aga", final: false)
+            let question = try #require(display().last)
+            expected.append(question.id)
+            voice.hear("Again", final: true)
+            voice.beginReply()
+            voice.speak("Answer")
+            let reply = try #require(display().last)
+            expected.append(reply.id)
+            history.append(try Self.user("user-\(turn)", "Again"))
+            history.append(try Self.reply("answer-\(turn)", "Answer \(turn)"))
+            let stored = display()
+            #expect(stored.map(\.id) == expected)
+            #expect(Set(expected).count == expected.count)
+            #expect(stored.dropLast().last?.content == "Again")
+            #expect(stored.last?.content.trimmingCharacters(in: .whitespaces) == "Answer")
+            #expect(rows.messageId(ofRow: question.id) == "user-\(turn)")
+            #expect(rows.messageId(ofRow: reply.id) == "answer-\(turn)")
+            voice.finish(interrupted: false)
+            #expect(display().last?.content == "Answer \(turn)")
+        }
+        let ended = rows.rows(chatId: "call", messages: history, running: false, replyModelName: nil)
+        #expect(ended.map(\.id) == expected)
+        #expect(ended.map { rows.messageId(ofRow: $0.id) } == history.map(\.id))
+    }
+
+    @Test func aStoredVoiceReplyKeepsItsRowWhenSpeechStartsLater() throws {
+        let rows = ChatRows()
+        var voice = VoiceTranscript(history: [])
+        voice.hear("Where?", final: true)
+        voice.beginReply()
+        let history = [try Self.user("u", "Where?"), try Self.reply("a", "Over there")]
+        let first = rows.rows(chatId: "call", messages: history, running: false, replyModelName: nil, voice: voice)
+        voice.speak("Over")
+        let spoken = rows.rows(chatId: "call", messages: history, running: false, replyModelName: nil, voice: voice)
+        #expect(first.map(\.id) == ["u", "a"])
+        #expect(first.last?.content == "")
+        #expect(spoken.map(\.id) == first.map(\.id))
+        #expect(spoken.last?.content.trimmingCharacters(in: .whitespaces) == "Over")
+    }
+
     @Test func aCompactionMarkerIsNoRowOfItsOwn() throws {
         let rows = ChatRows()
         let marker = try HarnessMessage(jsonObject: [

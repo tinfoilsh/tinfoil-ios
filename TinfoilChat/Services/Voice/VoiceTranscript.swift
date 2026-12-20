@@ -58,7 +58,7 @@ struct VoiceTranscript {
         HarnessMessage(id: draft, role: .named(.user), createdAt: createdAt, content: heard)
     }
 
-    func display(_ history: [HarnessMessage]) -> [HarnessMessage] {
+    func display(_ history: [HarnessMessage], onMatch: (_ live: String, _ stored: String) -> Void = { _, _ in }) -> [HarnessMessage] {
         // The two streams have different IDs. Pair the questions in order so a
         // delayed snapshot can only fill the reply to its own question.
         let start = before.flatMap { id in history.lastIndex { $0.id == id } }.map { $0 + 1 } ?? 0
@@ -76,6 +76,7 @@ struct VoiceTranscript {
                 question = remaining.lastIndex { $0.role.value1 == .user }
             }
             if let question {
+                onMatch(turn.question.id, history[question].id)
                 shown.append(contentsOf: remaining[...question])
                 remaining = remaining[(question + 1)...]
             } else if !remaining.isEmpty {
@@ -84,6 +85,7 @@ struct VoiceTranscript {
                 shown.append(turn.question)
             }
             if let reply = remaining.first, reply.role.value1 == .assistant {
+                onMatch(turn.replyID, reply.id)
                 remaining = remaining.dropFirst()
                 if reply.isError == true || turn.interrupted == false {
                     shown.append(reply)
