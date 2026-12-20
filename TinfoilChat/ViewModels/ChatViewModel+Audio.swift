@@ -75,20 +75,39 @@ extension ChatViewModel {
 
     func openDictation(for account: HarnessAccount, store: DictationStore?) {
         dictation.onChange = { [weak self] _ in self?.dictationChanged() }
-        dictation.open(store: store) { [weak self, weak account] recording, fileName in
+        dictation.open(store: store) { [weak self, weak account] recording, segment in
             guard let self, let account, let session = self.session, let authManager,
                   session.account === account else { throw CancellationError() }
-            if preparingAudio || isSwitchingWorkspace {
+            // Transcription is keyless. A different chat's storage or lock
+            // state has no bearing on this segment.
+            @MainActor func waitingForAccount() -> Bool {
+                if self.isSwitchingWorkspace { return true }
+                guard self.session === session, self.hasAudioAccess else { return false }
+                if account.session == nil { return account.error == nil && self.verificationError == nil }
+                return !self.safeguardsHaveLoaded && authManager.safeguards.errorMessage == nil
+            }
+            if waitingForAccount() {
                 for await _ in audioStartupChanges(session: session, authManager: authManager).values {
-                    if !preparingAudio && !isSwitchingWorkspace { break }
+                    if !waitingForAccount() { break }
                 }
             }
-            try Task.checkCancellation()
-            guard self.account === account, hasAudioAccess, safeguardsHaveLoaded, sendBlock == nil,
-                  account.session?.features.additionalProperties[Constants.Audio.Dictation.feature] == true else {
-                throw HarnessError(code: HarnessErrorCode.toolUnavailable, message: "Transcription is unavailable.", action: .stop)
+            @MainActor func checkAccess() throws {
+                try Task.checkCancellation()
+                guard self.session === session, self.authManager === authManager, self.hasAudioAccess,
+                      self.safeguardsHaveLoaded, authManager.safeguards.report != nil,
+                      account.session?.features.additionalProperties[Constants.Audio.Dictation.feature] == true else {
+                    throw HarnessError(code: HarnessErrorCode.toolUnavailable, message: "Transcription is unavailable.", action: .stop)
+                }
+                if authManager.safeguards.isFlagged(segment.chatId) ||
+                    (self.currentChat?.id == segment.chatId && self.isCurrentChatSafeguardFlagged) {
+                    throw HarnessError(code: HarnessErrorCode.chatFlagged, message: "This chat is read-only.", action: .stop)
+                }
             }
-            return try await HarnessSpeech.transcribe(account, recording: recording, fileName: fileName, mimeType: Constants.Audio.recordingMimeType)
+            try checkAccess()
+            let fileName = "\(segment.id).\(Constants.Audio.recordingFileExtension)"
+            let text = try await HarnessSpeech.transcribe(account, recording: recording, fileName: fileName, mimeType: Constants.Audio.recordingMimeType)
+            try checkAccess()
+            return text
         }
     }
 

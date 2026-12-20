@@ -337,8 +337,8 @@ struct ChatSessionTests {
         #expect(!model.isRecording && model.isTranscribing)
         #expect(!model.showRateLimitPaywall)
         await fixture.transport.push(Answers.json(["text": "Hello."]))
-        await auth.safeguards.refresh()
         try await fixture.account.refresh()
+        await auth.safeguards.refresh()
         if !transcription {
             for await failed in model.$dictationFailed.values where failed > 0 { break }
             #expect(await fixture.transport.requests.map(\.route) == [.session, .profileGet])
@@ -350,6 +350,47 @@ struct ChatSessionTests {
         let requests = await fixture.transport.requests
         #expect(requests.map(\.route) == [.session, .profileGet, .transcriptions])
         #expect(requests.last?.body.range(of: Data("dictated audio".utf8)) != nil)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func aFlagStopsDictationBeforeUploadOrBeforeItsResultReturns(duringUpload: Bool) async throws {
+        let (fixture, model, auth) = try await voiceFixture(organization: false, opening: true, recorder: Recorder())
+        model.openDictation(for: fixture.account, store: nil)
+        await model.startAudioRecording()
+        model.stopAudioRecording()
+        try #require(model.isTranscribing)
+        let chatId = try #require(model.currentChat?.id)
+        try await fixture.account.refresh()
+        await fixture.transport.push(Answers.json(["text": "Withheld."]))
+        if duringUpload {
+            await fixture.transport.hold()
+            await auth.safeguards.refresh()
+            await fixture.transport.arrived()
+        }
+        auth.safeguards.toggleSimulatedFlag(chatId)
+        if duringUpload { await fixture.transport.release() }
+        else { await auth.safeguards.refresh() }
+        for await transcribing in model.$isTranscribing.values where !transcribing { break }
+        #expect(await fixture.transport.requests.filter { $0.route == .transcriptions }.count == (duringUpload ? 1 : 0))
+        #expect(model.dictation.state == Dictation.State())
+        #expect(model.takeDictatedText().isEmpty)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aBlockedChatDoesNotHoldUpAnotherChatsDictation() async throws {
+        let (fixture, model, auth) = try await voiceFixture(organization: false)
+        model.openDictation(for: fixture.account, store: nil)
+        let openId = try #require(model.currentChat?.id)
+        auth.safeguards.toggleSimulatedFlag(openId)
+        fixture.account.invalidateKey()
+        #expect(model.sendBlock == .loading)
+        await fixture.transport.push(Answers.json(["text": "For the other chat."]))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("dictation".utf8).write(to: file)
+        model.dictation.recorded(file, chatId: threadId, dictationId: UUID().uuidString, index: 0, startedAt: Date(), persist: false)
+        for await transcribing in model.$isTranscribing.values where !transcribing { break }
+        #expect(model.takeDictatedText().isEmpty)
+        #expect(model.dictation.take(chatId: threadId) == ["For the other chat."])
     }
 
     @Test(.timeLimit(.minutes(1)))

@@ -8,7 +8,7 @@ import os
 /// than the recording under way.
 @MainActor
 final class Dictation {
-    typealias Transcribe = (_ recording: Data, _ fileName: String) async throws -> String
+    typealias Transcribe = @MainActor (_ recording: Data, _ segment: DictationStore.Segment) async throws -> String
 
     struct State: Equatable {
         /// Recordings on their first attempt, which the composer waits for
@@ -215,13 +215,12 @@ final class Dictation {
     private func attempt(_ segment: Segment) {
         guard let transcribe, let audio = segment.audio else { return }
         let generation = self.generation
-        let fileName = "\(segment.id).\(Constants.Audio.recordingFileExtension)"
         segment.attempt = Task { [weak self] in
             let result: Result<String, Error>
             do {
                 result = .success(try await Dictation.withDeadline {
                     try Task.checkCancellation()
-                    return try await transcribe(audio, fileName)
+                    return try await transcribe(audio, segment.record)
                 })
             } catch {
                 result = .failure(error)
@@ -236,6 +235,8 @@ final class Dictation {
                 record.text = segment.text
                 let transcribed = record
                 self.save(segment) { store in try await store.save(transcribed: transcribed) }
+            case .failure(let error as HarnessError) where error.code == HarnessErrorCode.chatFlagged:
+                self.forget(segment)
             case .failure(let error):
                 let delay = self.retryDelay(error, retries: segment.retries)
                 segment.attempts += 1
