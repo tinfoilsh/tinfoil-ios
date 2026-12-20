@@ -54,10 +54,14 @@ struct VoicePreferences: View {
 struct VoiceSettingsView: View {
     let catalog: VoiceCatalog
     @State var choice: VoiceChoice
+    let onChange: (VoiceChoice) -> Void
 
     var body: some View {
         VoicePreferences(catalog: catalog, choice: $choice)
-            .onChange(of: choice) { _, next in next.save() }
+            .onChange(of: choice) { _, next in
+                next.save()
+                onChange(next)
+            }
     }
 }
 

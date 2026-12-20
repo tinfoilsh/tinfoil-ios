@@ -1,3 +1,4 @@
+import Combine
 import UIKit
 
 @MainActor
@@ -15,10 +16,12 @@ final class VoiceConversation {
     private let audio = VoiceAudio()
     private var task: Task<Void, Never>?
     private var timeout: Task<Void, Never>?
+    private var keyWatch: AnyCancellable?
     private var ready = false
     private var hearing = false
     private var playing = false
     private var thinking = false
+    private var pendingChoice: VoiceChoice?
     private(set) var transcript: VoiceTranscript
 
     var status: Status {
@@ -33,9 +36,20 @@ final class VoiceConversation {
         transcript = VoiceTranscript(history: chat.state.messages)
     }
 
+    func choose(_ choice: VoiceChoice) {
+        if ready { channel.choose(choice) }
+        else { pendingChoice = choice }
+    }
+
     func start(choice: VoiceChoice, options: TurnOptions, permissionDenied: @escaping () -> Void) {
+        if let chat, !chat.open.onDevice {
+            keyWatch = chat.account.$keyReady.sink { [weak chat, weak self] available in
+                guard !available, let self, let chat, chat.voice === self else { return }
+                chat.stopVoice()
+            }
+        }
         task = Task { [weak self] in
-            guard let self else { return }
+            guard let self, !Task.isCancelled, chat?.voice === self else { return }
             if !AudioRecordingService.shared.hasPermission {
                 let granted = await AudioRecordingService.shared.requestPermission()
                 guard !Task.isCancelled, chat?.voice === self else { return }
@@ -50,7 +64,8 @@ final class VoiceConversation {
                 let opened = try await chat.openVoiceSession(options: options)
                 let endpoint = try await chat.account.client.voiceEndpoint(for: opened)
                 try Task.checkCancellation()
-                guard chat.voice === self, chat.offersVoice else { return chat.stopVoice() }
+                guard chat.voice === self else { return }
+                guard chat.offersVoice else { return chat.stopVoice() }
                 try channel.open(endpoint, ticket: opened.ticket, choice: choice) { [weak self] kind, value in
                     self?.receive(kind, value)
                 }
@@ -72,6 +87,8 @@ final class VoiceConversation {
             switch kind {
             case .ready:
                 guard UIApplication.shared.applicationState != .background else { return chat.stopVoice() }
+                if let pendingChoice { channel.choose(pendingChoice) }
+                pendingChoice = nil
                 audio.report = { [weak self] action, milliseconds in
                     guard let self else { return }
                     channel.playback(action, milliseconds: milliseconds)
@@ -80,7 +97,8 @@ final class VoiceConversation {
                     speechChanged()
                 }
                 try audio.start(send: { [weak self, weak chat] bytes in
-                    guard let self, ready, chat?.voice === self else { return }
+                    guard let self, ready, let chat, chat.voice === self else { return }
+                    guard chat.offersVoice else { return chat.stopVoice() }
                     channel.input(bytes)
                 }, interrupted: { [weak self, weak chat] in
                     guard let self, let chat, chat.voice === self else { return }
@@ -139,7 +157,7 @@ final class VoiceConversation {
         } else if ready, timeout == nil {
             timeout = Task { [weak self] in
                 do { try await Task.sleep(for: Constants.Voice.silence) } catch { return }
-                guard let self, let chat, chat.voice === self else { return }
+                guard !Task.isCancelled, let self, !hearing, !playing, let chat, chat.voice === self else { return }
                 chat.stopVoice()
             }
         }
@@ -147,6 +165,7 @@ final class VoiceConversation {
 
     func close() {
         ready = false
+        keyWatch = nil
         task?.cancel()
         task = nil
         timeout?.cancel()

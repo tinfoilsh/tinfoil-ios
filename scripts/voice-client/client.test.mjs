@@ -62,6 +62,9 @@ test('the bundled client opens a sealed session and follows the native playback 
   assert.deepEqual(sent[0].session.audio.output, output)
   client.input('AAABAA==')
   assert.deepEqual(sent[1], { type: 'input_audio_buffer.append', audio: 'AAABAA==' })
+  const slower = { ...output, speed: 0.9 }
+  client.choose(slower)
+  assert.deepEqual(sent[2], { type: 'session.update', session: { audio: { output: slower } } })
   incoming({ type: 'response.created', response: { id: 'reply' } })
   const ids = { response_id: 'reply', item_id: 'first' }
   incoming({ type: 'response.output_audio_transcript.delta', ...ids, delta: 'One two three.' })

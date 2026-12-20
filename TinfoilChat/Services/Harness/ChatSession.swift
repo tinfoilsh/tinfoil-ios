@@ -1094,7 +1094,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     }
 
     private func requireIdle(_ threadId: String) throws {
-        if moving[threadId] != nil || controller.deviceRuns[threadId] != nil || controller.startingThread == threadId || (open.id == threadId && running) {
+        if moving[threadId] != nil || controller.deviceRuns[threadId] != nil || controller.startingThread == threadId || (open.id == threadId && (running || voice != nil)) {
             throw HarnessTransfers.inFlight
         }
     }
@@ -1629,6 +1629,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// run of it is left, so the reply is stored with it.
     func saveTemporary() async throws {
         guard let threadId = open.id, open.temporary, moving[threadId] == nil else { return }
+        stopVoice()
         await runsEnded(threadId)
         try Task.checkCancellation()
         guard open.id == threadId else { return }

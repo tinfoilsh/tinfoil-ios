@@ -69,6 +69,11 @@ final class VoiceChannel: NSObject, WKScriptMessageHandler, WKNavigationDelegate
         call("TinfoilVoice.input(audio)", arguments: ["audio": audio.base64EncodedString()])
     }
 
+    func choose(_ output: VoiceChoice) {
+        guard let fields = try? output.jsonObject() else { return }
+        call("TinfoilVoice.choose(output)", arguments: ["output": fields])
+    }
+
     func playback(_ action: String, milliseconds: Int) {
         guard let reply else { return }
         call("TinfoilVoice.playback(id, action, ms)", arguments: ["id": reply, "action": action, "ms": milliseconds])

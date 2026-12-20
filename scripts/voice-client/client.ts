@@ -101,6 +101,10 @@ export function input(audio: string) {
   connection?.send({ type: 'input_audio_buffer.append', audio })
 }
 
+export function choose(output: Output) {
+  connection?.send({ type: 'session.update', session: { audio: { output } } })
+}
+
 export function playback(id: string, action: 'started' | 'progress' | 'stopped' | 'cleared', ms: number) {
   if (!reply || reply.id !== id) return
   const response_id = reply.id

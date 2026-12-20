@@ -976,8 +976,10 @@ struct SettingsView: View {
                 chatSettingsSection
                 if let catalog = chatViewModel.voiceCatalog, let choice = VoiceChoice.selected(in: catalog) {
                     Section("Voice conversations") {
-                        VoiceSettingsView(catalog: catalog, choice: choice)
-                            .id(catalog)
+                        VoiceSettingsView(catalog: catalog, choice: choice) { next in
+                            chatViewModel.session?.voice?.choose(next)
+                        }
+                        .id(catalog)
                     }
                     .listRowBackground(Color.cardSurface(for: colorScheme))
                 }

@@ -2001,7 +2001,7 @@ class ChatViewModel: ObservableObject {
     var canStartVoice: Bool {
         guard let session, session.voice == nil, session.offersVoice, session.acceptsTurn,
               currentUserId == session.account.userId, voiceCatalog != nil else { return false }
-        return canSendInCurrentContext && !openChatHasLiveRun && !isAccountTeardownInProgress &&
+        return canSendInCurrentContext && !openChatHasLiveRun && !isAccountTeardownInProgress && !isSavingTemporaryChat &&
             !isSwitchingWorkspace && !isRecording && audioRecordingStartId == nil && !isTranscribing &&
             !AudioRecordingService.shared.isRecording && messageEditSession == nil && heldMessage == nil
     }
