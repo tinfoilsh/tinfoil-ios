@@ -215,6 +215,32 @@ struct ConnectorStoreTests {
         #expect(await fixture.transport.requests.map(\.route) == [.session, .profileGet, .connectorsList, .connectorsAuthorize])
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func leavingThePluginMenuCancelsPendingSignInAndRetryKeepsTheSwitchOff() async throws {
+        let saved = connector("saved", enabled: false, status: "signedOut")
+        let fixture = try await Fixture.listing([connector("other"), saved], signIn: ConnectorSignInAnswer(code: "code-1", state: "state-1"))
+        let pending = Answers.json(["connector": saved, "authorizationUrl": signInPage])
+        await fixture.transport.push(pending)
+        await fixture.transport.hold(route: .connectorsAuthorize)
+        let attempt = Task { try await fixture.store.signIn("saved") }
+        await fixture.transport.arrived()
+        attempt.cancel()
+        await fixture.transport.release()
+        await #expect(throws: CancellationError.self) { try await attempt.value }
+        #expect(fixture.presenter.pages.isEmpty)
+
+        await fixture.transport.push(pending)
+        await fixture.transport.push(Answers.json(["connector": connector("saved", enabled: false)]))
+        try await fixture.store.signIn("saved")
+
+        #expect(fixture.presenter.pages.map(\.absoluteString) == [signInPage])
+        #expect(fixture.store.connectors.map(\.connected) == [true, true])
+        #expect(fixture.store.callable.map(\.id) == ["other"])
+        let requests = await fixture.transport.requests
+        #expect(requests.map(\.route) == [.session, .profileGet, .connectorsList, .connectorsAuthorize, .connectorsAuthorize, .connectorsComplete])
+        #expect(requests.suffix(3).compactMap { $0.json["id"] as? String } == ["saved", "saved", "saved"])
+    }
+
     @Test func theCatalogWaitsForASuccessfulListingBeforeDecidingWhetherToAdd() async throws {
         let fixture = Fixture(answers: [
             Answers.json(connectorsSession), Answers.json([:]),

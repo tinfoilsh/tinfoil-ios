@@ -139,6 +139,7 @@ final class ConnectorStore: ObservableObject {
         guard let account, usable else { return }
         let answer = try await HarnessConnectors.authorize(account, id: id)
         guard self.account === account else { return }
+        try Task.checkCancellation()
         show(answer.connector)
         try await signInIfAsked(answer, account)
     }

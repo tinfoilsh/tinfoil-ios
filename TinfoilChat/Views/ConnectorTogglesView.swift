@@ -37,6 +37,8 @@ struct ConnectorTogglesView: View {
     /// The connectors whose change is being saved.
     @State private var updating: Set<String> = []
     @State private var updateError: String?
+    @State private var signingInId: String?
+    @State private var signInFailure: (id: String, message: String)?
 
     private var rowBackground: Color {
         Color.cardSurface(for: isDarkMode ? .dark : .light)
@@ -86,6 +88,17 @@ struct ConnectorTogglesView: View {
         .navigationTitle(Constants.Connectors.label)
         .navigationBarTitleDisplayMode(.inline)
         .task { await store.refresh() }
+        .task(id: signingInId) {
+            guard let id = signingInId else { return }
+            defer { signingInId = nil }
+            do {
+                try await store.signIn(id)
+            } catch {
+                if !(error is CancellationError) {
+                    signInFailure = (id, ConnectorStore.describe(error))
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -103,7 +116,7 @@ struct ConnectorTogglesView: View {
                 }
             }
             .tint(accent.controlTrack)
-            .disabled(!available || updating.contains(connector.id))
+            .disabled(!available || updating.contains(connector.id) || signingInId == connector.id)
         } else {
             HStack(spacing: ConnectorTogglesLayout.rowSpacing) {
                 FaviconView(url: connector.url, isDarkMode: isDarkMode)
@@ -111,12 +124,30 @@ struct ConnectorTogglesView: View {
                 VStack(alignment: .leading, spacing: ConnectorTogglesLayout.titleSpacing) {
                     Text(connector.name)
                         .lineLimit(1)
-                    Text("Sign in needed in Settings")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                    if let signInFailure, signInFailure.id == connector.id {
+                        Text(signInFailure.message)
+                            .font(.caption)
+                            .foregroundColor(.red)
+                    }
+                }
+                Spacer(minLength: 0)
+                if signingInId == connector.id {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel("Signing in to \(connector.name)")
+                } else {
+                    Button("Sign In") {
+                        signInFailure = nil
+                        signingInId = connector.id
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .tint(accent.highlight)
+                    .fixedSize()
+                    .disabled(!available || !store.usable || signingInId != nil || updating.contains(connector.id))
+                    .accessibilityLabel("Sign in to \(connector.name)")
                 }
             }
-            .accessibilityElement(children: .combine)
         }
     }
 
