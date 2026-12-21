@@ -2452,6 +2452,25 @@ struct ChatSessionTests {
         #expect(try await session.device.get(session.open.id!)?.messages.count == 1)
     }
 
+    /// A message the free plan refused as too long says whether it was the
+    /// chat's first, which a new chat would refuse as well.
+    @Test func aMessageRefusedAsTooLongSaysWhetherItWasTheChatsFirst() async throws {
+        let tooLong = Answers.json(413, #"{"error":{"code":"CONTEXT_TOO_LARGE","message":"refused","action":"revise","kind":"free_chat"}}"#)
+        let fixture = try await Self.answeredChat()
+        let session = fixture.session
+        let viewModel = ChatViewModel(session: session)
+        await fixture.transport.push(tooLong)
+        #expect(!(await session.send(TurnFields(kind: .send, content: "And then?"))))
+        #expect(session.state.error?.kind == "free_chat")
+        #expect(!viewModel.lastTurnSentFirstMessage)
+
+        session.newChat()
+        await fixture.transport.push(tooLong)
+        #expect(!(await session.send(TurnFields(kind: .send, content: "hello"))))
+        #expect(session.state.error?.kind == "free_chat")
+        #expect(viewModel.lastTurnSentFirstMessage)
+    }
+
     @Test func aChatOnThisDeviceSendsWhileTheAccountsKeyIsRefused() async throws {
         let fixture = Fixture(userId: "user-1", answers: [Answers.json(signedInSession), Answers.refusal(409, code: HarnessErrorCode.keyMismatch, action: "unlock")])
         let session = fixture.session

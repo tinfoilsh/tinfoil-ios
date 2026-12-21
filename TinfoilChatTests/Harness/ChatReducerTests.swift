@@ -483,6 +483,17 @@ struct ChatReducerTests {
         #expect(try !Self.reduce([Self.started(), onlyQuestion]).compactable(includingLatest: true))
     }
 
+    @Test func aChatsLastQuestionIsItsFirstOnlyWhenNoMessageComesBeforeIt() throws {
+        let window = { (count: Int, hasOlder: Bool) -> [[String: Any]] in
+            [Self.started(), ["type": "MESSAGES_SNAPSHOT", "messages": Array(Self.compactedMessages.prefix(count)), "hasOlder": hasOlder]]
+        }
+        // The reply that follows the question does not come before it.
+        #expect(try Self.reduce(window(2, false)).lastQuestionIsFirst)
+        #expect(try !Self.reduce(window(5, false)).lastQuestionIsFirst)
+        // Messages older than those loaded come before it too.
+        #expect(try !Self.reduce(window(1, true)).lastQuestionIsFirst)
+    }
+
     @Test func aChatWhoseLatestExchangeIsKeptHasSomethingToCompactBeforeItsLastQuestion() throws {
         let snapshot: [String: Any] = ["type": "MESSAGES_SNAPSHOT", "messages": Self.compactedMessages, "hasOlder": false]
         #expect(try Self.reduce([Self.started(), snapshot]).compactable(includingLatest: false))

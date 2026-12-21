@@ -1206,6 +1206,12 @@ class ChatViewModel: ObservableObject {
         return state.compactTurn && state.status == .error
     }
 
+    /// The open chat's last turn sent its first message: no message comes
+    /// before the one the turn asked about.
+    var lastTurnSentFirstMessage: Bool {
+        session?.state.lastQuestionIsFirst == true
+    }
+
     /// The open chat starts with older messages than those shown.
     var hasEarlierMessages: Bool {
         guard let session else { return false }

@@ -81,6 +81,12 @@ struct ChatState: Equatable, Sendable {
         return question > marker
     }
 
+    /// The chat's last question is its first message: no message, loaded or
+    /// older, comes before it, as in a new chat whose first turn failed.
+    var lastQuestionIsFirst: Bool {
+        !hasOlder && messages.lastIndex(where: { $0.role.value1 == .user }) == 0
+    }
+
     /// The messages with each compaction marker before the message it shows
     /// above, or after the last message, as the harness keeps them.
     var messagesWithMarkers: [HarnessMessage] {

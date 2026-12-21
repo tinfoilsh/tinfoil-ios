@@ -125,6 +125,17 @@ struct StreamErrorPresentationTests {
         #expect(shown.offersUpgrade && !shown.offersRetry && !shown.resends && !shown.showsDetails)
     }
 
+    /// A first message too long for the free plan is too long in a new chat
+    /// as well, so its card asks for a shorter one instead.
+    @Test func aFirstMessageTooLongForTheFreePlanAsksForAShorterOneRatherThanANewChat() {
+        let free = Self.error(HarnessErrorCode.contextTooLarge, .revise, kind: "free_chat")
+        #expect(StreamErrorPresentation(free, occurredAt: nil, firstMessage: true).suggestion.hasPrefix("This message is too long for the free plan."))
+        #expect(StreamErrorPresentation(free, occurredAt: nil).suggestion.hasPrefix("This chat is too long for the free plan."))
+        // A subscriber's chat too long for the model says the same either way.
+        let paid = Self.error(HarnessErrorCode.contextTooLarge, .revise)
+        #expect(StreamErrorPresentation(paid, occurredAt: nil, firstMessage: true) == StreamErrorPresentation(paid, occurredAt: nil))
+    }
+
     @Test func anOversizedFreeUploadKeepsItsExplanation() {
         let detail = Self.error("ATTACHMENT_TOO_LARGE", .revise, kind: "free_chat")
         let failure = ManagedFileError(fileName: "notes.txt", error: HarnessError(detail, status: 413))

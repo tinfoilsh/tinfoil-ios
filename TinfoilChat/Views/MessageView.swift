@@ -131,6 +131,8 @@ struct MessageRowContext: Equatable {
     var failureAt: Date?
     /// The error ended a compaction the user asked for, not a reply.
     var compactionFailed = false
+    /// The error ended the turn that sent the chat's first message.
+    var firstMessageFailed = false
 
     @MainActor init(_ viewModel: ChatViewModel, message: Message, messageIndex: Int, isRenderingStream: Bool) {
         canGenerateInCurrentChat = viewModel.canGenerateInCurrentChat
@@ -161,6 +163,7 @@ struct MessageRowContext: Equatable {
             failure = shown.error
             failureAt = shown.at
             compactionFailed = viewModel.compactionFailed
+            firstMessageFailed = viewModel.lastTurnSentFirstMessage
         }
     }
 }
@@ -280,7 +283,7 @@ struct MessageView: View, Equatable {
     /// How the row's error card explains the open chat's error.
     private var streamErrorPresentation: StreamErrorPresentation? {
         guard hasVisibleStreamError, let failure = context.failure else { return nil }
-        return StreamErrorPresentation(failure, occurredAt: context.failureAt, compactTurn: context.compactionFailed)
+        return StreamErrorPresentation(failure, occurredAt: context.failureAt, compactTurn: context.compactionFailed, firstMessage: context.firstMessageFailed)
     }
 
     private var streamErrorRetry: AssistantMessageActionPolicy.StreamErrorRetry? {

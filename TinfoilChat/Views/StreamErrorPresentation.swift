@@ -42,11 +42,12 @@ struct StreamErrorPresentation: Equatable {
     var offersUnlock: Bool { kind == .key }
 
     /// compactTurn says the failed turn compacted the chat on request rather
-    /// than sending a message.
-    init(_ error: HarnessErrorBody, occurredAt: Date?, compactTurn: Bool = false) {
+    /// than sending a message. firstMessage says the message it sent was the
+    /// chat's first, with no message before it.
+    init(_ error: HarnessErrorBody, occurredAt: Date?, compactTurn: Bool = false, firstMessage: Bool = false) {
         let classified = compactTurn && error.code == HarnessErrorCode.compactionFailed
             ? Self.requestedCompaction
-            : Self.classify(error, occurredAt: occurredAt)
+            : Self.classify(error, occurredAt: occurredAt, firstMessage: firstMessage)
         kind = classified.kind
         title = classified.title
         suggestion = classified.suggestion
@@ -136,9 +137,9 @@ struct StreamErrorPresentation: Equatable {
         "Our servers may be briefly overloaded. Please try again, or switch to a different model."
     )
 
-    private static func classify(_ error: HarnessErrorBody, occurredAt: Date?) -> StreamErrorPresentation {
+    private static func classify(_ error: HarnessErrorBody, occurredAt: Date?, firstMessage: Bool) -> StreamErrorPresentation {
         if error.kind == freeChat {
-            return freeChatRestriction(error)
+            return freeChatRestriction(error, firstMessage: firstMessage)
         }
         // A document that failed to convert carries the document service's
         // fixed explanation, which describes nothing in the file.
@@ -169,9 +170,13 @@ struct StreamErrorPresentation: Equatable {
         }
     }
 
-    private static func freeChatRestriction(_ error: HarnessErrorBody) -> StreamErrorPresentation {
+    /// A first message too long for the free plan is too long in any chat,
+    /// so it is not one a new chat would take.
+    private static func freeChatRestriction(_ error: HarnessErrorBody, firstMessage: Bool) -> StreamErrorPresentation {
         let suggestion: String
         switch error.code {
+        case HarnessErrorCode.contextTooLarge where firstMessage:
+            suggestion = "This message is too long for the free plan. Send a shorter message or a smaller file."
         case HarnessErrorCode.contextTooLarge:
             suggestion = "This chat is too long for the free plan. Start a new chat to keep going for free."
         case HarnessErrorCode.modelUnavailable:
