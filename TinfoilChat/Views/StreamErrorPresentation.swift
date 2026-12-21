@@ -43,7 +43,7 @@ struct StreamErrorPresentation: Equatable {
         kind = classified.kind
         title = classified.title
         suggestion = classified.suggestion
-        offersUpgrade = kind == .rateLimit && error.kind == Self.freeDailyQuota
+        offersUpgrade = (kind == .rateLimit && error.kind == Self.freeDailyQuota) || (kind == .revise && error.kind == Self.freeChat)
         retryAfter = error.retryAfter
     }
 
@@ -56,6 +56,7 @@ struct StreamErrorPresentation: Equatable {
     }
 
     private static let freeDailyQuota = "free_daily"
+    private static let freeChat = "free_chat"
     private static let hourlyQuota = "hourly"
     private static let documentCodePrefix = "document_"
     private static let notLost = "Your message was not lost."
@@ -131,6 +132,9 @@ struct StreamErrorPresentation: Equatable {
     )
 
     private static func classify(_ error: HarnessErrorBody, occurredAt: Date?) -> StreamErrorPresentation {
+        if error.kind == freeChat && error.action == .revise {
+            return StreamErrorPresentation(.revise, "Free plan limit", error.message)
+        }
         // A document that failed to convert carries the document service's
         // fixed explanation, which describes nothing in the file.
         if error.upstreamCode?.hasPrefix(documentCodePrefix) == true {
