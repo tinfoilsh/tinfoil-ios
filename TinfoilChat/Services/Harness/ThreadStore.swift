@@ -148,6 +148,10 @@ final class OpenAttachments {
         originals[id] = original
     }
 
+    func forgetOriginal(_ id: String) {
+        originals.removeValue(forKey: id)
+    }
+
     func remember(_ attachments: [Components.Schemas.Attachment]) {
         for attachment in attachments {
             if let base64 = attachment.base64, !base64.isEmpty { images[attachment.id] = (base64, attachment.mimeType) }

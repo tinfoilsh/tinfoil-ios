@@ -77,6 +77,13 @@ struct AnswerDrafts: Equatable {
     var failed = false
 }
 
+/// An attachment converted by the harness, and whether the harness kept its
+/// file for a stored chat rather than a chat on this device.
+struct UploadedAttachment {
+    let attachment: Components.Schemas.Attachment
+    let forStoredChat: Bool
+}
+
 /// The open chat of an account: which chat is shown, its runs, the stores
 /// its chats live in, and the actions on it.
 @MainActor
@@ -1693,12 +1700,30 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         }
     }
 
+    /// Whether the open chat is stored by the harness rather than kept on this
+    /// device.
+    var isOpenChatStored: Bool {
+        account.cloud && !open.onDevice
+    }
+
     /// Converts a file into the attachment the turn that uses it sends. An
     /// image's attachment carries the copy the harness gives models; the
     /// file itself is kept apart, to show and download.
     func upload(_ data: Data, fileName: String, mimeType: String) async throws -> Components.Schemas.Attachment {
-        let cloudChat = account.cloud && !open.onDevice
-        if cloudChat && !account.keyReady, try await account.loadedSession().features.additionalProperties["imageOriginals"] == true {
+        try await uploadForChat(data, fileName: fileName, mimeType: mimeType).attachment
+    }
+
+    /// Converts a file for a stored or on-device chat and records which store
+    /// the harness uploaded it for.
+    func uploadForChat(
+        _ data: Data,
+        fileName: String,
+        mimeType: String,
+        forStoredChat: Bool? = nil
+    ) async throws -> UploadedAttachment {
+        let cloudChat = forStoredChat ?? isOpenChatStored
+        if cloudChat && !account.keyReady,
+           try await account.loadedSession().features.additionalProperties["imageOriginals"] == true {
             throw HarnessError(code: HarnessErrorCode.keyRequired, message: "Unlock cloud sync before attaching a file so its original can be kept.", action: .unlock)
         }
         let stored = cloudChat && account.keyReady
@@ -1707,7 +1732,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             let originalType = data.starts(with: Constants.Metadata.gifHeader) ? Constants.Metadata.gifContentType : (mimeType.isEmpty ? attachment.mimeType : mimeType)
             attachments.keepOriginal(attachment.id, AttachmentOriginal(base64: data.base64EncodedString(), mimeType: originalType))
         }
-        return attachment
+        return UploadedAttachment(attachment: attachment, forStoredChat: stored)
     }
 
     /// The audio of a message of the open chat, read aloud by the harness.

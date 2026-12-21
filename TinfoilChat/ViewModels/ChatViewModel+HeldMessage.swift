@@ -73,8 +73,17 @@ extension ChatViewModel {
         // is being sent, or the queue behind a running reply is full.
         let queueFull = session.state.snapshot.queue.count >= Constants.MessageQueue.maxQueuedMessages
         guard canGenerateInCurrentChat, session.acceptsTurn, !(session.running && queueFull) else { return }
+        if refitAttachments(held.attachments, for: session) {
+            if let updated = heldMessage, !attachmentsCanBeSent(updated.attachments) {
+                returnHeldMessage()
+            }
+            return
+        }
+        guard let sent = readyUploadedAttachments(for: held.attachments, storedChat: session.isOpenChatStored) else {
+            returnHeldMessage()
+            return
+        }
         clearHeldMessage()
-        let sent = held.attachments.compactMap { uploadedAttachments[$0.id] }.map(SentAttachment.uploaded)
         forget(held.attachments)
         acknowledgeSharedImports(in: held.attachments)
         let fields = TurnFields(kind: .send, content: held.content, quote: held.quote, attachments: sent.isEmpty ? nil : sent, options: held.options)
@@ -101,10 +110,13 @@ extension ChatViewModel {
     func discardHeldMessage() {
         guard let held = heldMessage else { return }
         clearHeldMessage()
+        var canceledIds: Set<String> = []
         for attachment in held.attachments {
-            attachmentProcessingStore.cancel(id: attachment.id)
+            if attachmentProcessingStore.cancel(id: attachment.id) != nil {
+                canceledIds.insert(attachment.id)
+            }
         }
-        forget(held.attachments)
+        forget(held.attachments, discardOriginals: true, discardingSourcesExcept: canceledIds)
         acknowledgeSharedImports(in: held.attachments)
     }
 
@@ -113,10 +125,18 @@ extension ChatViewModel {
         heldMessageWatch = nil
     }
 
-    private func forget(_ attachments: [Attachment]) {
+    func forget(
+        _ attachments: [Attachment],
+        discardOriginals: Bool = false,
+        discardingSourcesExcept activeIds: Set<String> = []
+    ) {
         for attachment in attachments {
-            uploadedAttachments.removeValue(forKey: attachment.id)
+            if let uploaded = uploadedAttachments.removeValue(forKey: attachment.id), discardOriginals {
+                session?.attachments.forgetOriginal(uploaded.attachment.id)
+            }
             pendingImageThumbnails.removeValue(forKey: attachment.id)
+            let source = pendingAttachmentSources.removeValue(forKey: attachment.id)
+            if !activeIds.contains(attachment.id) { source?.discard() }
         }
     }
 
@@ -160,6 +180,8 @@ extension ChatViewModel {
     /// than without it.
     func dropFailedAttachment(id: String) {
         pendingAttachments.removeAll { $0.id == id }
+        pendingAttachmentSources.removeValue(forKey: id)
+        forgetUploadedAttachment(id: id)
         guard heldMessage?.attachments.contains(where: { $0.id == id }) == true else { return }
         heldMessage?.attachments.removeAll { $0.id == id }
         returnHeldMessage()

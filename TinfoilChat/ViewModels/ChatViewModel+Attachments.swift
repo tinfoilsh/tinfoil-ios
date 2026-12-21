@@ -14,6 +14,34 @@ struct PendingFilePreview: Identifiable {
     let content: Content
 }
 
+struct PendingAttachmentSource: Sendable {
+    enum Payload: Sendable {
+        case stagedFile(ManagedStagedFile)
+        case data(Data)
+    }
+
+    let fileName: String
+    let mimeType: String
+    let payload: Payload
+
+    func loadData() async throws -> Data {
+        switch payload {
+        case .stagedFile(let file):
+            return try await Task.detached(priority: .userInitiated) {
+                try Data(contentsOf: file.url)
+            }.value
+        case .data(let data):
+            return data
+        }
+    }
+
+    func discard() {
+        if case .stagedFile(let file) = payload {
+            file.discard()
+        }
+    }
+}
+
 extension ChatViewModel {
     // MARK: - Attachments
 
@@ -23,6 +51,12 @@ extension ChatViewModel {
         code: HarnessErrorCode.connection,
         message: "The upload stopped before it finished. Remove the file and attach it again.",
         action: .retry
+    )
+
+    static let uploadAttachAgain = HarnessError(
+        code: HarnessErrorCode.attachAgain,
+        message: "The file was uploaded for a chat kept elsewhere. Remove it and attach it again to send it from this chat.",
+        action: .revise
     )
 
     /// Marks the share-inbox requests behind these attachments as handled.
@@ -55,34 +89,50 @@ extension ChatViewModel {
         let attachmentId = UUID().uuidString.lowercased()
         var attachment = Attachment(id: attachmentId, type: type, fileName: fileName, sharedImportRequestID: sharedImportRequestID, processingState: .processing)
         pendingAttachments.append(attachment)
+        if let managedFile {
+            pendingAttachmentSources[attachmentId] = PendingAttachmentSource(
+                fileName: fileName,
+                mimeType: Self.mimeType(of: managedFile),
+                payload: .stagedFile(managedFile)
+            )
+        }
         let process: @MainActor (AttachmentProcessingStore.Publication) async -> Void = { [weak self] publication in
+            // Keep the staged file alive while this task reads it, even if
+            // the row is removed and canceled concurrently.
+            defer {
+                if !publication.isCurrent, self?.pendingAttachmentSources[attachmentId] == nil {
+                    managedFile?.discard()
+                }
+            }
             guard let self else { return }
             do {
                 try Task.checkCancellation()
                 let file = try await load()
                 try Task.checkCancellation()
+                guard publication.isCurrent else { return }
+                if managedFile == nil {
+                    pendingAttachmentSources[attachmentId] = PendingAttachmentSource(
+                        fileName: fileName,
+                        mimeType: file.mimeType,
+                        payload: .data(file.data)
+                    )
+                }
                 if type == .image, let thumbnail = await Self.previewThumbnail(of: file.data), publication.isCurrent {
                     pendingImageThumbnails[attachmentId] = thumbnail
                 }
                 try Task.checkCancellation()
                 guard let session else { throw Self.uploadInterrupted }
-                let uploaded = try await session.upload(file.data, fileName: fileName, mimeType: file.mimeType)
+                let uploaded = try await session.uploadForChat(file.data, fileName: fileName, mimeType: file.mimeType)
                 try Task.checkCancellation()
                 guard publication.isCurrent else { return }
-                uploadedAttachments[attachmentId] = uploaded
-                attachment.mimeType = uploaded.mimeType
-                let gif = file.data.starts(with: Constants.Metadata.gifHeader) ? session.attachments.originals[uploaded.id] : nil
-                attachment.thumbnailBase64 = gif?.base64 ?? uploaded.thumbnail
-                attachment.textContent = uploaded.textContent
-                attachment.description = uploaded.description
-                attachment.fileSize = Int64(uploaded.size ?? file.data.count)
-                attachment.processingState = .completed
-                if let thumbnail = attachment.thumbnailBase64 { pendingImageThumbnails[attachmentId] = thumbnail }
-                updateProcessedAttachment(attachment)
+                guard self.session === session else { throw Self.uploadInterrupted }
+                applyUploadedAttachment(uploaded, data: file.data, to: attachment, in: session)
             } catch {
                 // A row the user removed is gone; one whose upload the
                 // account's change stopped shows as failed.
                 guard publication.isCurrent else { return }
+                pendingAttachmentSources.removeValue(forKey: attachmentId)?.discard()
+                managedFile?.discard()
                 let error = error is CancellationError ? Self.uploadInterrupted : error
                 let failure = ManagedFileError(fileName: fileName, error: error)
                 if let onProcessingFailure {
@@ -102,10 +152,137 @@ extension ChatViewModel {
                 }
             }
         }
-        if let managedFile {
-            attachmentProcessingStore.start(id: attachmentId, stagedFile: managedFile, operation: process)
-        } else {
-            attachmentProcessingStore.start(id: attachmentId, operation: process)
+        attachmentProcessingStore.start(id: attachmentId, operation: process)
+    }
+
+    private func applyUploadedAttachment(
+        _ uploaded: UploadedAttachment,
+        data: Data,
+        to attachment: Attachment,
+        in session: ChatSession
+    ) {
+        var attachment = attachment
+        let item = uploaded.attachment
+        uploadedAttachments[attachment.id] = uploaded
+        attachment.mimeType = item.mimeType
+        let gif = data.starts(with: Constants.Metadata.gifHeader) ? session.attachments.originals[item.id] : nil
+        attachment.thumbnailBase64 = gif?.base64 ?? item.thumbnail
+        attachment.textContent = item.textContent
+        attachment.description = item.description
+        attachment.fileSize = Int64(item.size ?? data.count)
+        attachment.processingState = .completed
+        if let thumbnail = attachment.thumbnailBase64 { pendingImageThumbnails[attachment.id] = thumbnail }
+        updateProcessedAttachment(attachment)
+    }
+
+    /// Re-uploads any completed attachment in `attachments` whose upload was
+    /// made for the other chat store. Returns true if any attachment was
+    /// restarted or marked failed and sending must wait or stop.
+    func refitAttachments(
+        _ attachments: [Attachment],
+        for session: ChatSession
+    ) -> Bool {
+        let targetStored = session.isOpenChatStored
+        let mismatched = attachments.filter { attachment in
+            guard attachment.processingState == .completed,
+                  let uploaded = uploadedAttachments[attachment.id] else {
+                return false
+            }
+            return uploaded.forStoredChat != targetStored
+        }
+        guard !mismatched.isEmpty else { return false }
+
+        let errorPublicationGeneration = attachmentErrorPublicationFence.begin()
+        attachmentError = nil
+        for var attachment in mismatched {
+            let attachmentId = attachment.id
+            forgetUploadedAttachment(id: attachmentId)
+            guard let source = pendingAttachmentSources[attachmentId] else {
+                attachment.processingState = .failed
+                updateProcessedAttachment(attachment)
+                attachmentError = ManagedFileError(
+                    fileName: attachment.fileName,
+                    error: Self.uploadAttachAgain
+                ).message
+                continue
+            }
+            attachment.processingState = .processing
+            updateProcessedAttachment(attachment)
+            startReupload(
+                attachment: attachment,
+                source: source,
+                forStoredChat: targetStored,
+                in: session,
+                errorPublicationGeneration: errorPublicationGeneration
+            )
+        }
+        return true
+    }
+
+    private func startReupload(
+        attachment: Attachment,
+        source: PendingAttachmentSource,
+        forStoredChat: Bool,
+        in targetSession: ChatSession,
+        errorPublicationGeneration: Int
+    ) {
+        let attachmentId = attachment.id
+        var attachment = attachment
+        attachmentProcessingStore.start(id: attachmentId) { [weak self] publication in
+            defer {
+                if !publication.isCurrent, self?.pendingAttachmentSources[attachmentId] == nil {
+                    source.discard()
+                }
+            }
+            guard let self else { return }
+            do {
+                try Task.checkCancellation()
+                let data = try await source.loadData()
+                try Task.checkCancellation()
+                guard let session = self.session, session === targetSession else { throw Self.uploadInterrupted }
+                let uploaded = try await session.uploadForChat(
+                    data,
+                    fileName: source.fileName,
+                    mimeType: source.mimeType,
+                    forStoredChat: forStoredChat
+                )
+                try Task.checkCancellation()
+                guard publication.isCurrent else { return }
+                guard self.session === targetSession else { throw Self.uploadInterrupted }
+                applyUploadedAttachment(uploaded, data: data, to: attachment, in: session)
+            } catch {
+                guard publication.isCurrent else { return }
+                pendingAttachmentSources.removeValue(forKey: attachmentId)?.discard()
+                source.discard()
+                let error = error is CancellationError ? Self.uploadInterrupted : error
+                let failure = ManagedFileError(fileName: source.fileName, error: error)
+                attachment.processingState = .failed
+                updateProcessedAttachment(attachment)
+                guard attachmentErrorPublicationFence.accepts(errorPublicationGeneration) else { return }
+                attachmentError = failure.message
+            }
+        }
+    }
+
+    func readyUploadedAttachments(
+        for attachments: [Attachment],
+        storedChat: Bool
+    ) -> [SentAttachment]? {
+        var sent: [SentAttachment] = []
+        sent.reserveCapacity(attachments.count)
+        for attachment in attachments {
+            guard let uploaded = uploadedAttachments[attachment.id],
+                  uploaded.forStoredChat == storedChat else {
+                return nil
+            }
+            sent.append(.uploaded(uploaded.attachment))
+        }
+        return sent
+    }
+
+    func forgetUploadedAttachment(id: String) {
+        if let uploaded = uploadedAttachments.removeValue(forKey: id) {
+            session?.attachments.forgetOriginal(uploaded.attachment.id)
         }
     }
 
@@ -314,10 +491,10 @@ extension ChatViewModel {
 
     func pendingFilePreview(id: String) -> PendingFilePreview? {
         guard let selected = pendingAttachments.first(where: { $0.id == id }),
-              selected.processingState == .completed, let uploaded = uploadedAttachments[id] else { return nil }
+              selected.processingState == .completed, let uploaded = uploadedAttachments[id]?.attachment else { return nil }
         if uploaded.kind.value1 == .image {
             let images = pendingAttachments.compactMap { row -> Attachment? in
-                guard row.processingState == .completed, let file = uploadedAttachments[row.id],
+                guard row.processingState == .completed, let file = uploadedAttachments[row.id]?.attachment,
                       file.kind.value1 == .image else { return nil }
                 var image = row
                 image.base64 = session?.attachments.originals[file.id]?.base64 ?? file.base64
@@ -340,22 +517,35 @@ extension ChatViewModel {
     }
 
     func removePendingAttachment(id: String) {
-        attachmentProcessingStore.cancel(id: id)
+        let canceled = attachmentProcessingStore.cancel(id: id)
         let removed = pendingAttachments.filter { $0.id == id }
         pendingAttachments.removeAll { $0.id == id }
         pendingImageThumbnails.removeValue(forKey: id)
-        uploadedAttachments.removeValue(forKey: id)
+        let source = pendingAttachmentSources.removeValue(forKey: id)
+        if canceled == nil { source?.discard() }
+        forgetUploadedAttachment(id: id)
         acknowledgeSharedImports(in: removed)
         if pendingAttachments.isEmpty { attachmentError = nil }
     }
 
     func clearPendingAttachments(acknowledgeSharedImports: Bool = true) {
         discardHeldMessage()
-        attachmentProcessingStore.cancelAll()
         let removed = pendingAttachments
+        var canceledIds: Set<String> = []
+        for attachment in removed {
+            if attachmentProcessingStore.cancel(id: attachment.id) != nil {
+                canceledIds.insert(attachment.id)
+            }
+        }
+        _ = attachmentProcessingStore.cancelAll()
         pendingAttachments.removeAll()
+        forget(removed, discardOriginals: true, discardingSourcesExcept: canceledIds)
+        for uploaded in uploadedAttachments.values {
+            session?.attachments.forgetOriginal(uploaded.attachment.id)
+        }
         pendingImageThumbnails.removeAll()
         uploadedAttachments.removeAll()
+        pendingAttachmentSources.removeAll()
         attachmentError = nil
         if acknowledgeSharedImports { self.acknowledgeSharedImports(in: removed) }
     }
