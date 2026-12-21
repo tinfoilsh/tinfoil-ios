@@ -17,7 +17,7 @@ private final class ScriptedSignIn: ConnectorSignInPresenting {
     private(set) var pages: [URL] = []
     /// What the test does as a page opens.
     var onOpen: (() -> Void)?
-    private let answer: ConnectorSignInAnswer?
+    var answer: ConnectorSignInAnswer?
 
     init(answer: ConnectorSignInAnswer?) {
         self.answer = answer
@@ -40,6 +40,7 @@ private let connectorsSession: [String: Any] = [
 ]
 
 private let serverURL = "https://mcp.example.test/mcp"
+private let catalogEntry = ConnectorCatalogEntry(id: "catalog-entry", name: "Fake", url: serverURL, vendor: "Fake", website: serverURL, categories: [])
 
 /// The page the chat service names to sign in to a connector's server.
 private let signInPage = "https://auth.example.test/authorize?client_id=tinfoil&redirect_uri=https%3A%2F%2Fchat.tinfoil.sh%2Fconnectors%2Fcallback&state=state-1"
@@ -187,12 +188,103 @@ struct ConnectorStoreTests {
         let fixture = try await Fixture.listing([])
         await fixture.transport.push(Answers.json(["connector": connector("c1", status: "signedOut"), "authorizationUrl": signInPage]))
 
-        try await fixture.store.add(name: "Fake", url: serverURL)
+        var addedID: String?
+        let interrupted = await failure {
+            try await fixture.store.add(name: "Fake", url: serverURL) { addedID = $0 }
+        }
 
+        #expect(interrupted?.code == HarnessErrorCode.connectorSignInFailed)
+        #expect(addedID == "c1")
         #expect(fixture.presenter.pages.count == 1)
         #expect(fixture.store.connectors.map(\.id) == ["c1"])
         #expect(fixture.store.connectors.map(\.connected) == [false])
         #expect(await fixture.transport.requests.map(\.route) == [.session, .profileGet, .connectorsList, .connectorsAdd])
+    }
+
+    @Test func aSignInThatReturnsNothingReportsAnIncompleteSignIn() async throws {
+        let fixture = try await Fixture.listing([connector("c1", status: "signedOut")])
+        await fixture.transport.push(Answers.json(["connector": connector("c1", status: "signedOut"), "authorizationUrl": signInPage]))
+
+        let interrupted = try #require(await failure { try await fixture.store.signIn("c1") })
+
+        #expect(interrupted.code == HarnessErrorCode.connectorSignInFailed)
+        #expect(interrupted.action == .retry)
+        #expect(ConnectorStore.describe(interrupted).contains("Sign-in"))
+        #expect(fixture.presenter.pages.map(\.absoluteString) == [signInPage])
+        #expect(fixture.store.callable.isEmpty)
+        #expect(await fixture.transport.requests.map(\.route) == [.session, .profileGet, .connectorsList, .connectorsAuthorize])
+    }
+
+    @Test func theCatalogWaitsForASuccessfulListingBeforeDecidingWhetherToAdd() async throws {
+        let fixture = Fixture(answers: [
+            Answers.json(connectorsSession), Answers.json([:]),
+            Answers.refusal(503, code: HarnessErrorCode.connection, action: "retry"),
+        ])
+        try await fixture.account.refresh()
+        await fixture.transport.hold(route: .connectorsList)
+        fixture.store.bind(fixture.account)
+        await fixture.transport.arrived()
+        #expect(!fixture.store.catalogReady)
+        let loading = await failure { try await fixture.store.connect(catalogEntry) }
+        #expect(loading?.action == .retry)
+        await fixture.transport.release()
+        try await eventually { fixture.store.listed }
+        try #require(fixture.store.errorMessage != nil)
+        #expect(!fixture.store.catalogReady)
+        let failed = await failure { try await fixture.store.connect(catalogEntry) }
+        #expect(failed?.action == .retry)
+
+        await fixture.transport.push(Answers.json(["connectors": [connector("existing")]]))
+        await fixture.store.refresh()
+        #expect(fixture.store.catalogReady)
+        #expect(fixture.store.savedPlugin(for: catalogEntry)?.id == "existing")
+        #expect(await fixture.transport.requests.map(\.route) == [.session, .profileGet, .connectorsList, .connectorsList])
+    }
+
+    @Test func retryingFromTheCatalogSignsInToTheSavedPluginWithoutAddingItAgain() async throws {
+        let fixture = try await Fixture.listing([])
+        let pending = Answers.json(["connector": connector("saved-id", status: "signedOut"), "authorizationUrl": signInPage])
+        await fixture.transport.push(pending)
+        let interrupted = await failure { try await fixture.store.connect(catalogEntry) }
+        #expect(interrupted?.code == HarnessErrorCode.connectorSignInFailed)
+        #expect(fixture.store.savedPlugin(for: catalogEntry)?.connected == false)
+
+        fixture.presenter.answer = ConnectorSignInAnswer(code: "code-1", state: "state-1")
+        await fixture.transport.push(pending)
+        await fixture.transport.push(Answers.json(["connector": connector("saved-id")]))
+        try await fixture.store.connect(catalogEntry)
+
+        #expect(fixture.store.connectors.map(\.id) == ["saved-id"])
+        #expect(fixture.store.savedPlugin(for: catalogEntry)?.connected == true)
+        let requests = await fixture.transport.requests
+        #expect(requests.map(\.route) == [.session, .profileGet, .connectorsList, .connectorsAdd, .connectorsAuthorize, .connectorsComplete])
+        #expect(requests.suffix(2).compactMap { $0.json["id"] as? String } == ["saved-id", "saved-id"])
+    }
+
+    @Test func closingTheSheetAfterSignOutDoesNotReportAnErrorToTheNextAccount() async throws {
+        let fixture = try await Fixture.listing([connector("c1", status: "signedOut")])
+        await fixture.transport.push(Answers.json(["connector": connector("c1", status: "signedOut"), "authorizationUrl": signInPage]))
+        let store = fixture.store
+        fixture.presenter.onOpen = { [weak store] in store?.bind(nil) }
+        try await store.signIn("c1")
+        #expect(fixture.presenter.pages.count == 1)
+        #expect(store.connectors.isEmpty)
+        #expect(await fixture.transport.requests.map(\.route) == [.session, .profileGet, .connectorsList, .connectorsAuthorize])
+    }
+
+    @Test func aMissingSignInPageIsOnlySuccessfulForAnOpenServer() async throws {
+        let fixture = try await Fixture.listing([connector("c1", status: "signedOut")])
+        await fixture.transport.push(Answers.json(["connector": connector("c1", status: "signedOut")]))
+        let missing = await failure { try await fixture.store.signIn("c1") }
+        #expect(missing?.code == HarnessErrorCode.connectorSignInFailed)
+        #expect(fixture.store.callable.isEmpty)
+
+        var open = connector("c1")
+        open["signIn"] = false
+        await fixture.transport.push(Answers.json(["connector": open]))
+        try await fixture.store.signIn("c1")
+        #expect(fixture.store.callable.map(\.id) == ["c1"])
+        #expect(fixture.presenter.pages.isEmpty)
     }
 
     @Test func aSignInTheAuthorizationServerRefusedFailsAndFinishesNothing() async throws {
