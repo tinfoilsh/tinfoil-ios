@@ -29,8 +29,17 @@ type Reply = {
 }
 let reply: Reply | undefined
 const pending = new Map<string, Reply>()
+// The service may hold a turn longer than the idle timeout while deciding
+// whether the caller has finished. A second turn can already be transcribing.
+const pendingTurns = new Set<string>()
+const acceptedTurns = new Set<string>()
 const notify = (kind: string, value?: unknown) =>
   webkit.messageHandlers.voice.postMessage({ kind, value: value ?? null, reply: reply?.id ?? null })
+
+function settleTurn(id: string) {
+  acceptedTurns.delete(id)
+  if (pendingTurns.delete(id) && !pendingTurns.size) notify('turnPending', false)
+}
 
 function clear(target: Reply) {
   if (target.playback === 'clearing') return
@@ -63,14 +72,29 @@ function receive(event: ServerEvent) {
     case 'input_audio_buffer.speech_stopped':
       notify('hearing', event.type === 'input_audio_buffer.speech_started')
       break
+    case 'input_audio_buffer.committed':
+      if (!pendingTurns.size) notify('turnPending', true)
+      pendingTurns.add(event.item_id)
+      break
     case 'conversation.item.input_audio_transcription.delta':
       notify('partial', event.delta)
       break
     case 'conversation.item.input_audio_transcription.completed':
       notify('heard', event.transcript ?? '')
+      if (!event.transcript?.trim()) settleTurn(event.item_id)
       break
     case 'conversation.item.input_audio_transcription.failed':
       notify('heard', '')
+      settleTurn(event.item_id)
+      break
+    case 'conversation.item.done': {
+      const item = event.item
+      if (item.type === 'message' && item.role === 'user' && item.id && pendingTurns.has(item.id))
+        acceptedTurns.add(item.id)
+      break
+    }
+    case 'response.skipped':
+      settleTurn(event.item_id)
       break
     case 'response.created':
       if (reply && pending.has(reply.id)) clear(reply)
@@ -81,6 +105,9 @@ function receive(event: ServerEvent) {
         playback: 'silent',
       }
       notify('reply')
+      // One reply can answer several accepted turns. Keep later audio
+      // pending until its own transcript joins the conversation.
+      for (const id of acceptedTurns) settleTurn(id)
       break
     case 'response.output_audio_transcript.delta':
       if (reply?.id === event.response_id) reply.words.addWords(event.item_id, event.delta)
@@ -160,5 +187,7 @@ export function close() {
   connection = undefined
   reply = undefined
   pending.clear()
+  acceptedTurns.clear()
+  pendingTurns.clear()
   active?.close()
 }

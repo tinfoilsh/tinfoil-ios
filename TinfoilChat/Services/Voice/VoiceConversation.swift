@@ -12,8 +12,8 @@ final class VoiceConversation {
 
         func silenceDeadline(previous: ContinuousClock.Instant?, now: ContinuousClock.Instant) -> ContinuousClock.Instant? {
             switch self {
-            case .connecting, .hearing, .speaking: return nil
-            case .thinking, .listening: return previous ?? now.advanced(by: Constants.Voice.silence)
+            case .connecting, .hearing, .thinking, .speaking: return nil
+            case .listening: return previous ?? now.advanced(by: Constants.Voice.silence)
             }
         }
     }
@@ -29,6 +29,7 @@ final class VoiceConversation {
     private var ready = false
     private var hearing = false
     private var playing = false
+    private var turnPending = false
     private var thinking = false
     private var pendingChoice: VoiceChoice?
     private(set) var transcript: VoiceTranscript
@@ -37,7 +38,7 @@ final class VoiceConversation {
         if !ready { return .connecting }
         if hearing { return .hearing }
         if playing { return .speaking }
-        return thinking ? .thinking : .listening
+        return turnPending || thinking ? .thinking : .listening
     }
 
     var levels: VoiceSpectrum.Levels {
@@ -143,6 +144,9 @@ final class VoiceConversation {
                 speechChanged()
             case .hearing:
                 hearing = value as? Bool == true
+                speechChanged()
+            case .turnPending:
+                turnPending = value as? Bool == true
                 speechChanged()
             case .partial, .heard:
                 if let words = value as? String { transcript.hear(words, final: kind == .heard) }
