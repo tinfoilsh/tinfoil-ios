@@ -115,7 +115,7 @@ struct ChatAccessTests {
         #expect(reported.quotas.last?.usageWindows == [])
     }
 
-    @Test func standardChatWindowsWorkInPersonalAndWorkspaceAccountsWithoutMaxLabel() async throws {
+    @Test func standardChatWindowsShowWithoutTheMaxLabelAndWorkspacesRefuseMax() async throws {
         let chatQuota = """
         {"plan":"chat","resets_at":"\(inAnHour)","windows":[
           {"id":"month","used_percent":4,"resets_at":"2027-02-01T00:00:00Z","resets_in_full":true},
