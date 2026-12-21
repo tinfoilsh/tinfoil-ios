@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import UIKit
 
 extension ChatViewModel {
     // MARK: - Signing in and out
@@ -20,6 +21,7 @@ extension ChatViewModel {
         passkeyManager.onRecoveryComplete = { [weak self] in self?.handleSignInUnlessTearingDown() }
         passkeyManager.onKeyRefreshedFromBackup = { [weak self] in Task { @MainActor in self?.handleSignInUnlessTearingDown() } }
         passkeyManager.onHeldKeyRetired = { [weak self] in await self?.clearRetiredKeyData() }
+        passkeyManager.onNewKeyNeeded = { [weak self] in self?.askForNewKeyAfterReset() ?? false }
         let workspace = selectedWorkspaceId
         if let activeSignInToken, signInTask != nil,
            accountOperationFence.isCurrent(activeSignInToken, currentUserId: userId, currentWorkspace: workspace) { return }
@@ -207,6 +209,18 @@ extension ChatViewModel {
         clearProjectState()
         clearedCloudDataCount += 1
         await keyChanged()
+    }
+
+    /// Asks for the key a start fresh on another device set up, as signing
+    /// in does. Returns whether the user is asked: not while something else
+    /// is presented, as one of the two would then be dropped.
+    func askForNewKeyAfterReset(isPresenting: Bool = UIApplication.shared.isPresenting) -> Bool {
+        if showCloudSyncOnboarding { return cloudSyncOnboardingMode == .recovery }
+        guard isAppPresentationReady, !isAccountTeardownInProgress, !isSwitchingWorkspace,
+              !isPresenting, !showWorkspaceChoice, !passkeyManager.showPasskeyRecoveryChoice else { return false }
+        cloudSyncOnboardingMode = .recovery
+        showCloudSyncOnboarding = true
+        return true
     }
 
     /// Ends what the user was doing in the open workspace, as it is left

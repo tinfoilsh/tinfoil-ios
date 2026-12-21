@@ -686,6 +686,37 @@ struct ChatSessionTests {
         #expect(try await session.device.get(localId)?.messages.count == 1)
     }
 
+    /// Two sheets presented at once drop one of them, so the key is asked
+    /// for only while nothing else is shown.
+    @Test func theNewKeyIsAskedForOnlyWhileNothingElseIsPresented() throws {
+        let viewModel = ChatViewModel(session: Fixture(userId: "user-1", answers: []).session)
+        #expect(!viewModel.askForNewKeyAfterReset(isPresenting: false))
+        viewModel.setAppPresentationReady(true)
+
+        #expect(!viewModel.askForNewKeyAfterReset(isPresenting: true))
+        viewModel.showWorkspaceChoice = true
+        #expect(!viewModel.askForNewKeyAfterReset(isPresenting: false))
+        #expect(!viewModel.showCloudSyncOnboarding)
+        viewModel.showWorkspaceChoice = false
+
+        #expect(viewModel.askForNewKeyAfterReset(isPresenting: false))
+        #expect(viewModel.showCloudSyncOnboarding)
+        #expect(viewModel.cloudSyncOnboardingMode == .recovery)
+        // The sheet shown for it is itself presented.
+        #expect(viewModel.askForNewKeyAfterReset(isPresenting: true))
+    }
+
+    @Test func aPresentedSheetIsNoticedUntilItIsGone() async throws {
+        let host = UIViewController()
+        let window = try window(showing: host)
+        defer { window.isHidden = true }
+        #expect(!window.isPresenting)
+        await withCheckedContinuation { done in host.present(UIViewController(), animated: false) { done.resume() } }
+        #expect(window.isPresenting)
+        await withCheckedContinuation { done in host.dismiss(animated: false) { done.resume() } }
+        #expect(!window.isPresenting)
+    }
+
     @Test func stopAndKeyLossCancelPendingVoiceBeforeCapture() async throws {
         let (fixture, viewModel, _) = try await voiceFixture(organization: false)
         let catalog = try #require(viewModel.voiceCatalog)

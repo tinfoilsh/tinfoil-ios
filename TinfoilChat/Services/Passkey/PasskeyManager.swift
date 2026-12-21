@@ -188,9 +188,20 @@ final class PasskeyManager: ObservableObject {
     /// cached of the data the key opened.
     var onHeldKeyRetired: (() async -> Void)?
 
+    /// Called when the periodic key check finds that a start fresh on
+    /// another device left a key no passkey unlocks, so the user must enter
+    /// it. Returns whether the user is asked; while they cannot be, as
+    /// another sheet is shown, the next check calls it again.
+    var onNewKeyNeeded: (() -> Bool)?
+
     // MARK: - Private
 
     private var syncCheckTask: Task<Void, Never>?
+    /// How long the periodic key check waits between reads.
+    var syncCheckInterval: Duration = .seconds(Constants.Passkey.syncCheckIntervalSeconds)
+    /// The registered key the user was last asked to enter by hand, which
+    /// the periodic key check does not ask for again.
+    private var askedNewKeyId: String?
     private var accountOperationsEnabled = true
     private var accountGeneration = 0
     private let accountOperationTracker = AccountOperationTracker()
@@ -323,6 +334,8 @@ final class PasskeyManager: ObservableObject {
         onRecoveryComplete = nil
         onKeyRefreshedFromBackup = nil
         onHeldKeyRetired = nil
+        onNewKeyNeeded = nil
+        askedNewKeyId = nil
     }
 
     /// Forgets the key ids and skipped recovery an organization's workspace
@@ -467,6 +480,7 @@ final class PasskeyManager: ObservableObject {
         }
 
         passkeySetupAvailable = true
+        askedNewKeyId = state.keyId
         return .manualRecoveryRequired
     }
 
@@ -500,6 +514,7 @@ final class PasskeyManager: ObservableObject {
 
         guard !state.bundles.isEmpty else {
             PasskeyDiagnostics.failure("launchMismatch: remote key has no bundles, manual recovery required")
+            askedNewKeyId = remoteKeyId
             return .manualRecoveryRequired
         }
 
@@ -1252,7 +1267,7 @@ final class PasskeyManager: ObservableObject {
         passkeySetupAvailable = availability.setupAvailable
         passkeyAddDeviceAvailable = availability.addDeviceAvailable
 
-        if state.keyId != nil, !state.bundles.isEmpty {
+        if state.keyId != nil, localKeyId != nil || !state.bundles.isEmpty {
             startSyncCheck()
         } else {
             syncCheckTask?.cancel()
@@ -1451,9 +1466,9 @@ final class PasskeyManager: ObservableObject {
         syncCheckTask?.cancel()
         syncCheckTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(Constants.Passkey.syncCheckIntervalSeconds))
-                guard !Task.isCancelled else { break }
-                await self?.refreshKeyFromEnclave()
+                try? await Task.sleep(for: self?.syncCheckInterval ?? .zero)
+                guard !Task.isCancelled, let self else { break }
+                await self.refreshKeyFromEnclave()
             }
         }
     }
@@ -1466,6 +1481,16 @@ final class PasskeyManager: ObservableObject {
             guard let remoteKeyId = state.keyId else { return }
             let storedKeyId = cachedKeyIdHex()
             if let storedKeyId, storedKeyId == remoteKeyId {
+                return
+            }
+            // The user entered the registered key since it was last read.
+            if localKeyIdHex() == remoteKeyId {
+                applyPasskeyAvailability(state: state, localKeyId: remoteKeyId)
+                return
+            }
+            // No passkey unlocks the new key, so only the user can enter it.
+            if cloudSyncWasReset, state.bundles.isEmpty {
+                askForNewKey(remoteKeyId)
                 return
             }
 
@@ -1513,6 +1538,11 @@ final class PasskeyManager: ObservableObject {
         } catch {
             // Non-fatal — try again on the next tick.
         }
+    }
+
+    private func askForNewKey(_ keyId: String) {
+        guard keyId != askedNewKeyId, keyId != dismissedRecoveryKeyId, onNewKeyNeeded?() == true else { return }
+        askedNewKeyId = keyId
     }
 }
 

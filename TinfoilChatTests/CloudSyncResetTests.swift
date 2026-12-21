@@ -271,54 +271,6 @@ struct CloudSyncResetTests {
         #expect(try keys.getAllKeys().primary == held)
     }
 
-    // MARK: - The app's own flow
-
-    /// The registry's answer as the harness gives it, through the check made
-    /// at launch, for a key registered without a passkey.
-    @Test func theCheckAtLaunchRetiresTheKeyClearsItsDataAndAsksForTheNewOne() async throws {
-        let manager = PasskeyManager.shared
-        let keys = EncryptionService.shared
-        let workspace = Constants.Workspaces.organizationIdPrefix + UUID().uuidString.replacingOccurrences(of: "-", with: "")
-        let answer = Answers.json(["key_id": "new", "etag": "e", "bundles": [:], "created_via": "start_fresh", "has_data": false])
-        let account = account(ScriptedTransport([answer, answer]))
-        KeyRegistry.shared.bind(account)
-        keys.bind(userId: userId, workspace: workspace)
-        manager.bindWorkspace(workspace)
-        let enclaveKeyId = ChatWorkspaceStore.scoped(Constants.StorageKeys.Secret.passkeyEnclaveKeyId, workspace: workspace)
-        var cleared = 0
-        manager.onHeldKeyRetired = { cleared += 1 }
-        defer {
-            keys.clearKey(workspace: workspace)
-            PasskeyManager.forgetWorkspace(workspace)
-            manager.onHeldKeyRetired = nil
-            manager.bindWorkspace(nil)
-            keys.bind(userId: nil)
-            KeyRegistry.shared.bind(nil)
-        }
-        let held = keys.generateKey()
-        try await keys.setKey(held)
-        UserDefaults.standard.set("old", forKey: enclaveKeyId)
-
-        // This iPhone's own start fresh is not taken for another device's.
-        _ = await manager.whileStartingFresh { await manager.resolveKeyMismatchAtLaunch() }
-        #expect(keys.getKey() == held)
-        #expect(!manager.cloudSyncWasReset)
-        #expect(cleared == 0)
-
-        #expect(await manager.resolveKeyMismatchAtLaunch() == .manualRecoveryRequired)
-        #expect(keys.getKey() == nil)
-        #expect(keys.retiredKeys().map(\.key) == [held])
-        #expect(manager.cloudSyncWasReset)
-        #expect(cleared == 1)
-        #expect(UserDefaults.standard.string(forKey: enclaveKeyId) == nil)
-        // It is still told so at the next launch.
-        manager.bindWorkspace(nil)
-        #expect(!manager.cloudSyncWasReset)
-        manager.bindWorkspace(workspace)
-        #expect(manager.cloudSyncWasReset)
-        withExtendedLifetime(account) {}
-    }
-
     // MARK: - Helpers
 
     @discardableResult
@@ -372,22 +324,6 @@ struct CloudSyncResetTests {
         ] as CFDictionary, &result)
         return (result as? [String: Any])?[kSecAttrAccessible as String] as? String
     }
-
-    /// A signed-in account whose requests go to `transport`.
-    private func account(_ transport: ScriptedTransport) -> HarnessAccount {
-        let credentials = HarnessCredentialProvider(
-            identity: { _ in "jwt" },
-            chatAccess: ChatAccessCache(controlPlane: NoControlPlane()) { _ in },
-            anonymousAccess: AnonymousAccessCache(controlPlane: NoControlPlane())
-        )
-        let client = HarnessClient(
-            credentials: ScriptedCredentials(identities: ["jwt", "jwt"], access: [.success("k"), .success("k")]),
-            transport: transport, languages: { [] }
-        )
-        return HarnessAccount(
-            userId: userId, client: client, credentials: credentials, keyBytes: { nil }, settings: MemoryProfileStorage(), cloudSync: true
-        )
-    }
 }
 
 /// A control plane the registry's requests, whose credentials are scripted,
@@ -419,4 +355,254 @@ private final class InterruptedRegistry: KeyRegistryCalls {
     func attachVerifier(keyId: String, key: String, _ bundle: KeyBundleInput) async throws {}
     func removeBundle(keyId: String, key: String, credentialId: String, removalSecret: String) async throws {}
     func migrateAll(keys: [String], target: String) async throws {}
+}
+
+/// The checks the app makes, at launch and while it runs, with the
+/// registry's answers as the harness gives them. They share the app's own
+/// keys and passkey manager, in a workspace of their own, so they run one
+/// at a time.
+@MainActor
+@Suite("Noticing a start fresh made on another device", .serialized)
+struct CloudSyncResetNoticeTests {
+    private let userId = "user-a"
+    private let manager = PasskeyManager.shared
+    private let keys = EncryptionService.shared
+
+    @Test func theCheckAtLaunchRetiresTheKeyClearsItsDataAndAsksForTheNewOne() async throws {
+        try await withRegistry { registry, workspace in
+            let enclaveKeyId = ChatWorkspaceStore.scoped(Constants.StorageKeys.Secret.passkeyEnclaveKeyId, workspace: workspace)
+            var cleared = 0
+            manager.onHeldKeyRetired = { cleared += 1 }
+            let held = keys.generateKey()
+            try await keys.setKey(held)
+            UserDefaults.standard.set("old", forKey: enclaveKeyId)
+            registry.holds("new", createdVia: .startFresh)
+
+            // This iPhone's own start fresh is not taken for another device's.
+            _ = await manager.whileStartingFresh { await manager.resolveKeyMismatchAtLaunch() }
+            #expect(keys.getKey() == held)
+            #expect(!manager.cloudSyncWasReset)
+            #expect(cleared == 0)
+
+            #expect(await manager.resolveKeyMismatchAtLaunch() == .manualRecoveryRequired)
+            #expect(keys.getKey() == nil)
+            #expect(keys.retiredKeys().map(\.key) == [held])
+            #expect(manager.cloudSyncWasReset)
+            #expect(cleared == 1)
+            #expect(UserDefaults.standard.string(forKey: enclaveKeyId) == nil)
+            // It is still told so at the next launch.
+            manager.bindWorkspace(nil)
+            #expect(!manager.cloudSyncWasReset)
+            manager.bindWorkspace(workspace)
+            #expect(manager.cloudSyncWasReset)
+        }
+    }
+
+    /// An account without passkeys has only this check to notice a reset
+    /// while the app runs. The user is asked once for each new key, as soon
+    /// as they can be.
+    @Test func anAccountWithoutPasskeysIsAskedOnceForEachNewKeyWhileTheAppRuns() async throws {
+        try await withRegistry { registry, _ in
+            let held = try await holdRegisteredKey(registry)
+            var asked = 0
+            var canAsk = false
+            manager.onNewKeyNeeded = {
+                asked += 1
+                return canAsk
+            }
+            await manager.checkPasskeyStateForExistingKey()
+            try await registry.answers(ticks)
+            #expect(asked == 0)
+            #expect(keys.getKey() == held)
+
+            // Another sheet is shown, so each check asks again.
+            registry.holds("new", createdVia: .startFresh)
+            try await until { asked >= 2 }
+            #expect(keys.getKey() == nil)
+            #expect(keys.retiredKeys().map(\.key) == [held])
+
+            canAsk = true
+            let refused = asked
+            try await until { asked > refused }
+            try await registry.answers(ticks)
+            #expect(asked == refused + 1)
+
+            registry.holds("newer", createdVia: .startFresh)
+            try await until { asked > refused + 1 }
+            try await registry.answers(ticks)
+            #expect(asked == refused + 2)
+            #expect(!manager.showPasskeyRecoveryChoice)
+        }
+    }
+
+    /// The check at launch already asked for the key, so the ones that
+    /// follow while the app runs do not.
+    @Test func aKeyAskedForAtLaunchIsNotAskedForAgainWhileTheAppRuns() async throws {
+        try await withRegistry { registry, _ in
+            _ = try await holdRegisteredKey(registry)
+            var asked = 0
+            manager.onNewKeyNeeded = {
+                asked += 1
+                return true
+            }
+            registry.holds("new", createdVia: .startFresh)
+            #expect(await manager.resolveKeyMismatchAtLaunch() == .manualRecoveryRequired)
+
+            manager.startSyncCheck()
+            try await registry.answers(ticks)
+            #expect(asked == 0)
+        }
+    }
+
+    /// The key entered since the reset is the registry's, so the user is
+    /// neither asked for it nor told of the reset any more.
+    @Test func enteringTheNewKeyEndsTheAsking() async throws {
+        try await withRegistry { registry, _ in
+            _ = try await holdRegisteredKey(registry)
+            var asked = 0
+            manager.onNewKeyNeeded = {
+                asked += 1
+                return false
+            }
+            await manager.checkPasskeyStateForExistingKey()
+            let new = keys.generateKey()
+            registry.holds(try id(of: new), createdVia: .startFresh)
+            try await until { asked > 0 }
+
+            try await keys.setKey(new)
+            try await until { !manager.cloudSyncWasReset }
+            let before = asked
+            try await registry.answers(ticks)
+            #expect(asked == before)
+            #expect(keys.getKey() == new)
+            #expect(!manager.showPasskeyRecoveryChoice)
+        }
+    }
+
+    @Test func aKeyReplacedInAnotherWayStillShowsTheRecoveryChoice() async throws {
+        try await withRegistry { registry, _ in
+            let held = try await holdRegisteredKey(registry)
+            var asked = 0
+            manager.onNewKeyNeeded = {
+                asked += 1
+                return true
+            }
+            await manager.checkPasskeyStateForExistingKey()
+            registry.holds("new", createdVia: .manual)
+
+            try await until { manager.showPasskeyRecoveryChoice }
+            #expect(asked == 0)
+            #expect(!manager.cloudSyncWasReset)
+            #expect(keys.getKey() == held)
+        }
+    }
+
+    // MARK: - Helpers
+
+    /// Enough reads of the registry for the periodic check to repeat what
+    /// it did.
+    private let ticks = 5
+
+    private func id(of key: String) throws -> String {
+        try ContentKeyBundle.deriveKeyIdHex(cek: keys.getAlternativeKeyBytes(key))
+    }
+
+    /// Holds a key the registry has, with no passkey.
+    private func holdRegisteredKey(_ registry: AnsweringRegistry) async throws -> String {
+        let held = keys.generateKey()
+        try await keys.setKey(held)
+        registry.holds(try id(of: held), createdVia: .manual)
+        return held
+    }
+
+    /// Runs `body` on an account of its own, whose registry answers as told,
+    /// checking it often.
+    private func withRegistry(_ body: (AnsweringRegistry, String) async throws -> Void) async throws {
+        let registry = AnsweringRegistry()
+        let client = HarnessClient(credentials: AnyCredentials(), transport: registry, languages: { [] })
+        let credentials = HarnessCredentialProvider(
+            identity: { _ in "jwt" },
+            chatAccess: ChatAccessCache(controlPlane: NoControlPlane()) { _ in },
+            anonymousAccess: AnonymousAccessCache(controlPlane: NoControlPlane())
+        )
+        let account = HarnessAccount(
+            userId: userId, client: client, credentials: credentials, keyBytes: { nil }, settings: MemoryProfileStorage(), cloudSync: true
+        )
+        let workspace = Constants.Workspaces.organizationIdPrefix + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        let interval = manager.syncCheckInterval
+        KeyRegistry.shared.bind(account)
+        keys.bind(userId: userId, workspace: workspace)
+        manager.bindWorkspace(workspace)
+        manager.resumeAccountOperations()
+        manager.syncCheckInterval = .milliseconds(10)
+
+        var failure: Error?
+        do { try await body(registry, workspace) } catch { failure = error }
+
+        await manager.suspendForWorkspaceSwitch()
+        manager.syncCheckInterval = interval
+        manager.resumeAccountOperations()
+        keys.clearKey(workspace: workspace)
+        PasskeyManager.forgetWorkspace(workspace)
+        manager.bindWorkspace(nil)
+        keys.bind(userId: nil)
+        KeyRegistry.shared.bind(nil)
+        account.dispose()
+        if let failure { throw failure }
+    }
+}
+
+private let waitLimit: Duration = .seconds(5)
+
+/// Waits for what a check in the background leads to.
+@MainActor
+private func until(_ reached: () -> Bool) async throws {
+    let deadline = ContinuousClock.now + waitLimit
+    while !reached() {
+        try #require(ContinuousClock.now < deadline, "The check did not lead to what was waited for")
+        try await Task.sleep(for: .milliseconds(5))
+    }
+}
+
+/// A harness that answers each read of the registry with the key it holds.
+private final class AnsweringRegistry: HarnessTransport, @unchecked Sendable {
+    let verifications = AsyncStream<EnclaveVerificationResult> { $0.finish() }
+    private let lock = NSLock()
+    private var held: [String: Any] = [:]
+    private var reads = 0
+
+    func holds(_ keyId: String, createdVia: KeyOrigin) {
+        lock.withLock {
+            held = ["key_id": keyId, "etag": keyId, "bundles": [String: Any](), "created_via": createdVia.rawValue, "has_data": false]
+        }
+    }
+
+    /// Waits for `count` more reads to be answered.
+    @MainActor
+    func answers(_ count: Int) async throws {
+        let before = lock.withLock { reads }
+        try await until { self.lock.withLock { self.reads } > before + count }
+    }
+
+    func send(_ request: HarnessRequest) async throws -> HarnessResponse {
+        guard request.route == .keysCurrent else {
+            Issue.record("unexpected request to \(request.route.rawValue)")
+            throw HarnessError.invalidResponse
+        }
+        let answer = lock.withLock {
+            reads += 1
+            return Answers.json(held)
+        }
+        return try answer(request)
+    }
+
+    func voiceEndpoint(sessionId: String) async throws -> VoiceEndpoint { throw HarnessError.invalidResponse }
+}
+
+private struct AnyCredentials: HarnessCredentials {
+    func identity(refresh: Bool) async throws -> String? { "jwt" }
+    func anonymousKey(refresh: Bool) async throws -> String { "key" }
+    func chatAccess(identity: String, refresh: Bool) async throws -> String { "key" }
+    func workspaceGate() async -> String? { nil }
+    func forgetWorkspaceGate() async {}
 }
