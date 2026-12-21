@@ -16,6 +16,15 @@ struct EncryptedData: Codable {
     let data: String  // Base64 encoded encrypted data
 }
 
+/// A key a start fresh replaced, with when it was retired. It opens nothing
+/// the account stores now, and is kept only for the user to copy.
+struct RetiredKey: Codable, Equatable, Identifiable {
+    let key: String
+    let retiredAt: Date
+
+    var id: String { key }
+}
+
 /// Keeps the account's content key, and the keys it replaced, in the
 /// Keychain. The key is stored with the account it belongs to, and is used
 /// only while that account is the one bound. Each of the account's
@@ -31,6 +40,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     /// Where the id of the stored key the registry refused is kept, beside
     /// the key, which outlives the app as it does.
     private let keychainRefusedKey = "key_refused"
+    private let keychainRetiredKey = "key_retired"
     private let encryptionKeySetupFlagKey = Constants.StorageKeys.Secret.encryptionKeySetUp
     private let unownedKeyClaimKey = Constants.StorageKeys.Secret.encryptionKeyClaim
     private let defaults: UserDefaults
@@ -49,6 +59,14 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         let history: String
         let setUp: String
         let refused: String
+        let retired: String
+    }
+
+    /// The retired keys of a workspace, stored with the account they belong
+    /// to as they outlive the key that records it.
+    private struct StoredRetiredKeys: Codable {
+        let owner: String
+        let keys: [RetiredKey]
     }
 
     private func names(_ workspace: String?) -> KeyNames {
@@ -56,7 +74,8 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
             key: ChatWorkspaceStore.scoped(keychainKey, workspace: workspace),
             history: ChatWorkspaceStore.scoped(keychainHistoryKey, workspace: workspace),
             setUp: ChatWorkspaceStore.scoped(encryptionKeySetupFlagKey, workspace: workspace),
-            refused: ChatWorkspaceStore.scoped(keychainRefusedKey, workspace: workspace)
+            refused: ChatWorkspaceStore.scoped(keychainRefusedKey, workspace: workspace),
+            retired: ChatWorkspaceStore.scoped(keychainRetiredKey, workspace: workspace)
         )
     }
 
@@ -89,14 +108,20 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     /// the key, unless a test keeps it elsewhere.
     private let refusedKeys: RefusedKeyStore
 
+    /// Where retired keys are kept: in the Keychain, beside the key, unless
+    /// a test keeps them elsewhere.
+    private let retiredKeyStore: KeychainStore
+
     init(
         keychainService: String = EncryptionService.defaultKeychainService,
         defaults: UserDefaults = .standard,
-        refusedKeys: RefusedKeyStore? = nil
+        refusedKeys: RefusedKeyStore? = nil,
+        retiredKeyStore: KeychainStore = KeychainHelper.shared
     ) {
         self.keychainService = keychainService
         self.defaults = defaults
         self.refusedKeys = refusedKeys ?? KeychainRefusedKeyStore(service: keychainService)
+        self.retiredKeyStore = retiredKeyStore
     }
 
     // MARK: - Account
@@ -121,6 +146,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         }
         guard let userId, validWorkspace else { return }
         completeUnownedKeyClaim()
+        removeRetiredKeysOfOthers(than: userId)
         let stored: StoredKey?
         do {
             stored = try loadStoredKey(account: boundNames.key)
@@ -203,10 +229,10 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     /// once the registry accepts the key, or `discardStagedKeyState()` to
     /// roll back.
     ///
-    /// The replaced key joins the history, unless `discardingHistory`,
-    /// which drops it and every older one, as a start-fresh does once the
+    /// The replaced key joins the history, unless `retiringReplaced`,
+    /// which retires it and every older one, as a start-fresh does once the
     /// registry deleted the rows they sealed.
-    func setKey(_ keyString: String, persist: Bool = true, discardingHistory: Bool = false) async throws {
+    func setKey(_ keyString: String, persist: Bool = true, retiringReplaced: Bool = false) async throws {
         let (normalizedKey, _) = try normalizeKeyInput(keyString)
 
         guard persist else {
@@ -214,7 +240,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
             return
         }
 
-        try store(normalizedKey, discardingHistory: discardingHistory)
+        try store(normalizedKey, retiringReplaced: retiringReplaced)
         stagedPrimaryKey = nil
     }
     
@@ -265,8 +291,8 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     /// freshly generated or recovered from a passkey bundle. Encodes the
     /// bytes back into the alphanumeric keychain format so the rest of the
     /// app keeps working unchanged.
-    func setKeyBytes(_ bytes: Data, discardingHistory: Bool = false) async throws {
-        try await setKey(encodeKeyFromBytes(bytes), discardingHistory: discardingHistory)
+    func setKeyBytes(_ bytes: Data, retiringReplaced: Bool = false) async throws {
+        try await setKey(encodeKeyFromBytes(bytes), retiringReplaced: retiringReplaced)
     }
 
     /// Encode raw CEK bytes into the canonical `key_<base36>` string
@@ -300,11 +326,11 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
 
     /// Commit a key staged via `setKey(_:persist:false)` to the Keychain.
     /// No-op when nothing is staged. Call this only after the registry has
-    /// accepted the key. `discardingHistory` is as for `setKey`.
-    func persistCurrentKeyState(discardingHistory: Bool = false) throws {
+    /// accepted the key. `retiringReplaced` is as for `setKey`.
+    func persistCurrentKeyState(retiringReplaced: Bool = false) throws {
         guard let staged = stagedPrimaryKey else { return }
 
-        try store(staged, discardingHistory: discardingHistory)
+        try store(staged, retiringReplaced: retiringReplaced)
 
         stagedPrimaryKey = nil
     }
@@ -319,6 +345,94 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     /// key is the active one again.
     func discardStagedKeyState() {
         stagedPrimaryKey = nil
+    }
+
+    // MARK: - Retired Keys
+
+    /// The keys retired on this device for the bound account and workspace,
+    /// the last retired first; none where they cannot be read.
+    func retiredKeys() -> [RetiredKey] {
+        do {
+            return try loadRetiredKeys()
+        } catch {
+            Self.logger.error("Failed to read the retired encryption keys: \(error, privacy: .public)")
+            return []
+        }
+    }
+
+    /// Retires the stored key and the keys it replaced, once a start fresh
+    /// on another device deleted the rows they sealed. They are kept as
+    /// retired first, so a failure leaves the stored key in place. A staged
+    /// key stays staged.
+    func retireStoredKeys() throws {
+        let stored = try getAllKeys()
+        guard let primary = stored.primary else { return }
+        try addRetiredKeys([primary] + stored.alternatives)
+        let slot = boundNames
+        try saveKeyHistory([])
+        let status = deleteKeyFromKeychain(slot.key)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw KeychainError(status: status)
+        }
+        defaults.removeObject(forKey: slot.setUp)
+    }
+
+    /// Removes a retired key from this device for good.
+    func deleteRetiredKey(_ key: String) throws {
+        try saveRetiredKeys(loadRetiredKeys().filter { $0.key != key })
+    }
+
+    private func addRetiredKeys(_ keys: [String]) throws {
+        let kept = try loadRetiredKeys()
+        let retiredAt = Date()
+        let added = keys.filter { key in !kept.contains { $0.key == key } }
+        guard !added.isEmpty else { return }
+        try saveRetiredKeys(added.map { RetiredKey(key: $0, retiredAt: retiredAt) } + kept)
+    }
+
+    private func loadRetiredKeys() throws -> [RetiredKey] {
+        guard let owner = keychainLock.withLock({ _owner }),
+              let stored = try loadStoredRetiredKeys(), stored.owner == owner else { return [] }
+        return stored.keys
+    }
+
+    private func loadStoredRetiredKeys() throws -> StoredRetiredKeys? {
+        guard let data = try retiredKeyStore.load(for: boundNames.retired, service: keychainService) else { return nil }
+        // The decoder's own error may quote what it read, which is a key.
+        guard let stored = try? JSONDecoder().decode(StoredRetiredKeys.self, from: data) else {
+            throw KeychainError.failed(errSecDecode)
+        }
+        return stored
+    }
+
+    private func saveRetiredKeys(_ keys: [RetiredKey]) throws {
+        guard let owner = keychainLock.withLock({ _owner }) else { throw EncryptionError.noAccount }
+        let account = boundNames.retired
+        guard !keys.isEmpty else {
+            guard retiredKeyStore.delete(for: account, service: keychainService) else {
+                throw KeychainError.failed(errSecIO)
+            }
+            return
+        }
+        try retiredKeyStore.save(JSONEncoder().encode(StoredRetiredKeys(owner: owner, keys: keys)), for: account, service: keychainService)
+    }
+
+    /// Removes retired keys another account left in the bound workspace's
+    /// slot, as binding does its key.
+    private func removeRetiredKeysOfOthers(than userId: String) {
+        do {
+            guard let stored = try loadStoredRetiredKeys(), stored.owner != userId else { return }
+            try saveRetiredKeys([])
+        } catch {
+            Self.logger.error("Failed to check the retired encryption keys' account: \(error, privacy: .public)")
+        }
+    }
+
+    /// The id of the stored key, one the registry refused included, or nil
+    /// where none is stored or it cannot be read. A staged key is not held
+    /// yet, and is not the one named.
+    func storedKeyId() -> String? {
+        (try? loadKeyFromKeychain()).flatMap(keyId(of:))
     }
 
     /// Records that the registry refused `key`, where it is still the stored
@@ -365,7 +479,8 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
     }
 
     /// Remove the encryption key and the keys it replaced. Returns whether
-    /// both are gone; a failure is logged.
+    /// both are gone; a failure is logged. Retired keys stay, as this also
+    /// undoes a key that could not be put in place.
     @discardableResult
     func clearKey() -> Bool {
         stagedPrimaryKey = nil
@@ -384,7 +499,10 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
             stagedPrimaryKey = nil
             sessionRefusedKeyId = nil
         }
-        return clear(names(workspace))
+        let slot = names(workspace)
+        let retiredCleared = retiredKeyStore.delete(for: slot.retired, service: keychainService)
+        if !retiredCleared { Self.logger.error("Failed to remove the retired encryption keys") }
+        return clear(slot) && retiredCleared
     }
 
     /// Remove every content key this device keeps, with the keys each
@@ -450,7 +568,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         return (normalizedKey, keyData)
     }
 
-    private func store(_ key: String, discardingHistory: Bool) throws {
+    private func store(_ key: String, retiringReplaced: Bool) throws {
         let previousKey = try loadKeyFromKeychain()
         // A refused key stored again is one the registry took since. Another
         // key leaves the refusal, which a refused key put back keeps. The
@@ -459,8 +577,14 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
             try saveRefusedKeyId(nil)
             sessionRefusedKeyId = nil
         }
+        // The replaced keys are kept as retired first, so a failure leaves
+        // them stored as they were.
+        if retiringReplaced {
+            let replaced = [previousKey].compactMap { $0 } + (try loadKeyHistory())
+            try addRetiredKeys(replaced.filter { $0 != key })
+        }
         try saveKeyToKeychain(key)
-        if discardingHistory {
+        if retiringReplaced {
             try saveKeyHistory([])
         } else {
             try updateKeyHistory(withNewKey: key, previousKey: previousKey)

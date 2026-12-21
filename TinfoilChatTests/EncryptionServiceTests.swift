@@ -109,8 +109,9 @@ struct EncryptionServiceTests {
         #expect(try service.getAllKeys().alternatives == [first])
 
         try await service.setKey(service.generateKey(), persist: false)
-        try service.persistCurrentKeyState(discardingHistory: true)
+        try service.persistCurrentKeyState(retiringReplaced: true)
         #expect(try service.getAllKeys().alternatives.isEmpty)
+        #expect(service.retiredKeys().map(\.key) == [second, first])
     }
 
     /// A workspace's key is kept apart from the personal key, which binding

@@ -223,7 +223,7 @@ final class CloudKeyAuthorizationStore {
     /// it is then shown to be saved.
     static func registerStaged(
         _ key: String,
-        discardingHistory: Bool,
+        retiringReplaced: Bool,
         keys: EncryptionService,
         checkAccount: () throws -> Void,
         register: () async throws -> Void
@@ -237,7 +237,7 @@ final class CloudKeyAuthorizationStore {
             throw error
         }
         do {
-            try keys.persistCurrentKeyState(discardingHistory: discardingHistory)
+            try keys.persistCurrentKeyState(retiringReplaced: retiringReplaced)
         } catch {
             logger.error("Failed to store the registered key: \(error, privacy: .public)")
         }

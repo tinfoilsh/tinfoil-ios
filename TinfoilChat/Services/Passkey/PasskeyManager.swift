@@ -527,7 +527,7 @@ final class PasskeyManager: ObservableObject {
         switch result {
         case .success(let cek, let keyIdHex, _, _):
             do {
-                try await applyFreshCek(cek: cek, discardingHistory: createdVia == .startFresh)
+                try await applyFreshCek(cek: cek, retiringReplaced: createdVia == .startFresh)
                 guard canMutateAccountKey else { throw CancellationError() }
                 persistEnclaveKeyId(keyIdHex)
                 activatePasskey()
@@ -1304,13 +1304,13 @@ final class PasskeyManager: ObservableObject {
     }
 
     /// Puts a key the registry just registered in place. A start-fresh
-    /// discards the keys it replaces, as the registry deleted their rows.
-    private func applyFreshCek(cek: Data, discardingHistory: Bool) async throws {
+    /// retires the keys it replaces, as the registry deleted their rows.
+    private func applyFreshCek(cek: Data, retiringReplaced: Bool) async throws {
         guard canMutateAccountKey else { throw CancellationError() }
         let bytes = try await snapshotCurrentKeys()
         guard canMutateAccountKey else { throw CancellationError() }
         do {
-            try await EncryptionService.shared.setKeyBytes(cek, discardingHistory: discardingHistory)
+            try await EncryptionService.shared.setKeyBytes(cek, retiringReplaced: retiringReplaced)
             guard canMutateAccountKey else {
                 throw CancellationError()
             }

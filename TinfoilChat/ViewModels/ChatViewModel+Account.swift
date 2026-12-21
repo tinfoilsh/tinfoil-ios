@@ -453,11 +453,11 @@ extension ChatViewModel {
                 try await CloudKeyAuthorizationStore.shared.applyPrimaryKeyWithValidation(key)
                 try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)
             case .newKey:
-                try await registerStagedKey(key, discardingHistory: false, operationUserId: operationUserId, operationWorkspace: operationWorkspace) {
+                try await registerStagedKey(key, retiringReplaced: false, operationUserId: operationUserId, operationWorkspace: operationWorkspace) {
                     try await CloudKeyAuthorizationStore.shared.registerNewKey()
                 }
             case .explicitStartFresh(let confirmedEtag, let initialBundle):
-                try await registerStagedKey(key, discardingHistory: true, operationUserId: operationUserId, operationWorkspace: operationWorkspace) {
+                try await registerStagedKey(key, retiringReplaced: true, operationUserId: operationUserId, operationWorkspace: operationWorkspace) {
                     try await CloudKeyAuthorizationStore.shared.registerStartFreshKeyIfNeeded(
                         confirmedEtag: confirmedEtag,
                         initialBundle: initialBundle
@@ -478,14 +478,14 @@ extension ChatViewModel {
 
     private func registerStagedKey(
         _ key: String,
-        discardingHistory: Bool,
+        retiringReplaced: Bool,
         operationUserId: String,
         operationWorkspace: String?,
         register: () async throws -> Void
     ) async throws {
         try await CloudKeyAuthorizationStore.registerStaged(
             key,
-            discardingHistory: discardingHistory,
+            retiringReplaced: retiringReplaced,
             keys: EncryptionService.shared,
             checkAccount: { try ensureCurrentAccount(operationUserId, workspace: operationWorkspace) },
             register: register

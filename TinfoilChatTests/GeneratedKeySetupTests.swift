@@ -89,7 +89,7 @@ struct GeneratedKeySetupTests {
         defer { cleanup() }
         let generated = keys.generateKey()
 
-        try await CloudKeyAuthorizationStore.registerStaged(generated, discardingHistory: false, keys: keys, checkAccount: {}, register: {})
+        try await CloudKeyAuthorizationStore.registerStaged(generated, retiringReplaced: false, keys: keys, checkAccount: {}, register: {})
 
         #expect(keys.getKey() == generated)
     }
@@ -100,7 +100,7 @@ struct GeneratedKeySetupTests {
 
         await #expect(throws: URLError.self) {
             try await CloudKeyAuthorizationStore.registerStaged(
-                keys.generateKey(), discardingHistory: false, keys: keys, checkAccount: {}, register: { throw URLError(.networkConnectionLost) }
+                keys.generateKey(), retiringReplaced: false, keys: keys, checkAccount: {}, register: { throw URLError(.networkConnectionLost) }
             )
         }
 
