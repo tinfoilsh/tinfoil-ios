@@ -110,6 +110,7 @@ struct ContentView: View {
             }
         ) {
             PasskeyRecoveryChoiceView(
+                wasResetElsewhere: passkeyManager.cloudSyncWasReset,
                 onTryAgain: {
                     await chatViewModel.retryPasskeyRecovery()
                 },
@@ -139,6 +140,7 @@ struct ContentView: View {
         .sheet(isPresented: $chatViewModel.showCloudSyncOnboarding, onDismiss: offerPasskeyOnThisDevice) {
             CloudSyncOnboardingView(
                 mode: chatViewModel.cloudSyncOnboardingMode,
+                wasResetElsewhere: passkeyManager.cloudSyncWasReset,
                 onSetupComplete: { key, activationMode in
                     do {
                         try await chatViewModel.setEncryptionKey(key, mode: activationMode, workspace: chatViewModel.cloudSyncOnboardingWorkspace)

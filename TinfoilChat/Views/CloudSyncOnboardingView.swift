@@ -105,6 +105,8 @@ struct CloudSyncOnboardingView: View {
     @Environment(\.accent) private var accent
 
     var mode: CloudSyncOnboardingMode = .setup
+    /// Another device started fresh, so this one needs the new key.
+    var wasResetElsewhere = false
     var onSetupComplete: ((String, CloudKeyActivationMode) async -> String?)?
     /// The user is done with a key that is set up, as once they saved one shown to them.
     var onFinish: (() -> Void)?
@@ -136,6 +138,8 @@ struct CloudSyncOnboardingView: View {
     /// again: one the registry took though its answer was lost is then the
     /// key kept and shown.
     @State private var pendingGeneratedKey: String?
+
+    private var needsKeyAfterReset: Bool { mode == .recovery && wasResetElsewhere }
 
     private var generatedKeyStartsFresh: Bool {
         if case .explicitStartFresh = generatedKeyMode { return true }
@@ -276,13 +280,13 @@ struct CloudSyncOnboardingView: View {
                 }
 
                 // Title
-                Text("Enable Cloud Sync?")
+                Text(needsKeyAfterReset ? CloudSyncResetCopy.title : "Enable Cloud Sync?")
                     .font(.title)
                     .fontWeight(.bold)
                     .accessibilityAddTraits(.isHeader)
 
                 // Description
-                Text("Cloud sync enables encrypted syncing of chats across your devices.")
+                Text(needsKeyAfterReset ? CloudSyncResetCopy.manualMessage : "Cloud sync enables encrypted syncing of chats across your devices.")
                     .font(.subheadline)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
@@ -378,7 +382,8 @@ struct CloudSyncOnboardingView: View {
 
                 // Description
                 Text(
-                    mode == .recovery
+                    needsKeyAfterReset ? CloudSyncResetCopy.manualMessage
+                        : mode == .recovery
                         ? "Restore your existing encryption key to unlock cloud data, or explicitly start fresh with a new key."
                         : "Generate a new personal encryption key or restore an existing one. Your chats will be encrypted and synced with this personal key."
                 )
@@ -394,8 +399,13 @@ struct CloudSyncOnboardingView: View {
                         currentStep = .restoreKey
                     }
                 }) {
-                    Text("Restore Encryption Key")
-                        .onboardingSecondaryButton()
+                    if needsKeyAfterReset {
+                        Text("Enter New Key")
+                            .onboardingPrimaryButton()
+                    } else {
+                        Text("Restore Encryption Key")
+                            .onboardingSecondaryButton()
+                    }
                 }
                 .padding(.horizontal, 24)
 
@@ -411,6 +421,7 @@ struct CloudSyncOnboardingView: View {
                             .onboardingSecondaryButton()
                     }
 
+                    if !needsKeyAfterReset {
                     Button(action: {
                         if mode == .recovery {
                             confirmStartFresh()
@@ -429,9 +440,23 @@ struct CloudSyncOnboardingView: View {
                         .onboardingPrimaryButton()
                     }
                     .disabled(isProcessing)
+                    }
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 8)
+
+                if needsKeyAfterReset {
+                    Button(action: confirmStartFresh) {
+                        if isProcessing {
+                            ProgressView()
+                        } else {
+                            Text(CloudSyncResetCopy.noNewKey)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    .disabled(isProcessing)
+                }
 
                 if let generateKeyError {
                     Text(generateKeyError)
