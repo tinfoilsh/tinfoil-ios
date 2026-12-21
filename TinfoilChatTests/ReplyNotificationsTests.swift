@@ -695,4 +695,50 @@ struct FirebasePushTests {
             "registerFCM",
         ])
     }
+
+    @Test func resumingRevocationBeforeNextAccountRegistersDoesNotDeleteTheNewInstallation() async throws {
+        let (defaults, remove) = try scratchDefaults()
+        defer { remove() }
+        defaults.set("revoking", forKey: Constants.StorageKeys.ReplyNotifications.tokenState)
+
+        var events: [String] = []
+        weak var weakPush: FirebasePush?
+        let push = FirebasePush(
+            defaults: defaults,
+            actions: FirebasePush.Actions(
+                configure: { _ in events.append("configure") },
+                registerAPNs: {
+                    events.append("registerAPNs")
+                    weakPush?.apnsRegistered()
+                },
+                registerFCM: {
+                    events.append("registerFCM")
+                    weakPush?.receiveRegistration("fid-2")
+                },
+                unregisterFCM: {
+                    events.append("unregisterFCM")
+                },
+                deleteInstallation: {
+                    events.append("deleteInstallation")
+                }
+            )
+        )
+        weakPush = push
+
+        push.resumeRevocation()
+        push.resumeRevocation()
+        let fid = try await push.token()
+        for _ in 0..<50 { await Task.yield() }
+
+        #expect(fid == "fid-2")
+        #expect(defaults.string(forKey: Constants.StorageKeys.ReplyNotifications.tokenState) == "held")
+        #expect(events == [
+            "configure",
+            "unregisterFCM",
+            "deleteInstallation",
+            "configure",
+            "registerAPNs",
+            "registerFCM",
+        ])
+    }
 }

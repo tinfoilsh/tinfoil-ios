@@ -67,6 +67,7 @@ final class FirebasePush: NSObject, PushRegistration, MessagingDelegate {
     /// The latest of Firebase's registration operations, which run one after
     /// another so an unregistration never overlaps a registration.
     private var operations: Task<Void, Never>?
+    private var revocationEpoch: UInt64 = 0
 
     init(defaults: UserDefaults = .standard, actions: Actions = .live) {
         self.defaults = defaults
@@ -91,7 +92,9 @@ final class FirebasePush: NSObject, PushRegistration, MessagingDelegate {
         // Recorded at once, so an account that signs out before registration
         // runs has the registration it creates removed.
         if tokenState == .none { tokenState = .held }
+        let epoch = revocationEpoch
         return try await serially { [self] in
+            guard epoch == revocationEpoch else { throw CancellationError() }
             // A registration an account that signed out left is removed before
             // another is created.
             if tokenState == .revoking { try await deleteToken() }
@@ -104,6 +107,7 @@ final class FirebasePush: NSObject, PushRegistration, MessagingDelegate {
 
     func revoke() {
         guard tokenState != .none else { return }
+        revocationEpoch &+= 1
         tokenState = .revoking
         startDeletion()
     }
@@ -169,9 +173,12 @@ final class FirebasePush: NSObject, PushRegistration, MessagingDelegate {
     }
 
     private func startDeletion() {
-        Task { [self] in
+        let previous = operations
+        operations = Task { @MainActor [self] in
+            await previous?.value
+            guard tokenState == .revoking else { return }
             do {
-                try await serially { [self] in try await deleteToken() }
+                try await deleteToken()
             } catch {
                 Self.logger.error("Failed to unregister from FCM: \(error, privacy: .public)")
             }
