@@ -326,11 +326,13 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         return choice
     }
 
-    /// The model a new chat follows: the one the user picked last, or the
-    /// session's default.
+    /// The model a new chat follows: the one the user picked last while the
+    /// session offers it, or the session's default. A free session offers
+    /// neither Auto nor the models reserved for subscribers.
     var pickedModel: String {
         let picked = account.profile["selectedModel"] as? String ?? ""
-        return picked.isEmpty ? (account.session?.defaultModel ?? "") : picked
+        guard let session = account.session else { return picked }
+        return session.models.contains { $0.id == picked && !$0.deprecated } ? picked : session.defaultModel
     }
 
     func newChat(local: Bool? = nil) {

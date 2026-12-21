@@ -763,6 +763,37 @@ struct ChatSessionTests {
         #expect(session.list.deviceListed.first?.messageCount == 2)
     }
 
+    /// A free session offers no Auto, so a user who picked it, as a
+    /// subscriber, starts a new chat on the session's default instead. A
+    /// deprecated model is listed for the chats already on it, and starts none.
+    @Test(arguments: [("gemma4-31b", "gemma4-31b"), ("auto", "deepseek-v4-1-flash"), ("retiring-model", "deepseek-v4-1-flash")])
+    func aNewChatRunsOnThePickedModelOnlyWhileTheSessionOffersIt(picked: String, sent: String) async throws {
+        let settings = MemoryProfileStorage()
+        settings.local = ["selectedModel": picked]
+        let model = { (id: String, deprecated: Bool) -> [String: Any] in
+            ["id": id, "label": id, "shortLabel": id, "icon": "", "description": "", "badges": [], "reasoning": NSNull(), "deprecated": deprecated, "multimodal": false]
+        }
+        let free = signedInSession.merging([
+            "user": ["id": "", "anonymous": true],
+            "models": [model("deepseek-v4-1-flash", false), model("gemma4-31b", false), model("retiring-model", true)],
+            "defaultModel": "deepseek-v4-1-flash",
+        ]) { $1 }
+        let fixture = Fixture(answers: [Answers.json(free)], settings: settings)
+        _ = try await fixture.account.loadedSession()
+        let session = fixture.session
+        session.newChat()
+        await fixture.transport.push { request in
+            let turn = request.json
+            return try Answers.events(deviceRun(id: turn["threadId"] as! String, question: "hello", questionId: turn["clientRequestId"] as! String))(request)
+        }
+
+        #expect(await session.send(TurnFields(kind: .send, content: "hello")))
+
+        let turn = try #require(await fixture.transport.requests.last)
+        #expect(turn.route == .turn)
+        #expect((turn.json["options"] as? [String: Any])?["model"] as? String == sent)
+    }
+
     @Test func openingADeviceChatShowsItsMessagesAndUpdatesGoThroughTheHarness() async throws {
         let fixture = Fixture(answers: [])
         let session = fixture.session

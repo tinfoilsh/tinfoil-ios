@@ -97,4 +97,22 @@ struct StreamErrorPresentationTests {
         let shown = StreamErrorPresentation(Self.error(HarnessErrorCode.contextTooLarge, .revise), occurredAt: nil)
         #expect(shown.kind == .contextLength && !shown.offersRetry)
     }
+
+    @Test(arguments: [
+        (HarnessErrorCode.contextTooLarge, "This chat is too long for the free plan."),
+        (HarnessErrorCode.modelUnavailable, "This model requires a subscription."),
+        (HarnessErrorCode.subscriptionRequired, "This feature requires a subscription."),
+    ])
+    func aFreePlanRestrictionShowsFixedCopyAndOffersUpgrade(_ code: String, _ expected: String) {
+        let shown = StreamErrorPresentation(Self.error(code, .revise, kind: "free_chat"), occurredAt: nil)
+        #expect(shown.kind == .revise && shown.title == "Free plan limit")
+        #expect(shown.suggestion.contains(expected) && shown.suggestion != "service detail")
+        #expect(shown.offersUpgrade && !shown.offersRetry && !shown.resends)
+    }
+
+    @Test func anOversizedFreeUploadKeepsItsExplanation() {
+        let detail = Self.error("ATTACHMENT_TOO_LARGE", .revise, kind: "free_chat")
+        let failure = ManagedFileError(fileName: "notes.txt", error: HarnessError(detail, status: 413))
+        #expect(failure.message == detail.message)
+    }
 }
