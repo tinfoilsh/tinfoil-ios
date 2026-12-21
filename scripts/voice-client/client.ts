@@ -67,6 +67,10 @@ function receive(event: ServerEvent) {
     case 'session.created':
     case 'session.updated':
       speed = event.session.audio.output.speed
+      if (event.type === 'session.updated') {
+        const { model, voice } = event.session.audio.output
+        notify('choice', { model, voice, speed })
+      }
       break
     case 'input_audio_buffer.speech_started':
     case 'input_audio_buffer.speech_stopped':

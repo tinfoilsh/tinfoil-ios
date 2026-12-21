@@ -32,6 +32,7 @@ final class VoiceConversation {
     private var turnPending = false
     private var thinking = false
     private var pendingChoice: VoiceChoice?
+    private(set) var choice: VoiceChoice?
     private(set) var transcript: VoiceTranscript
 
     var status: Status {
@@ -72,11 +73,13 @@ final class VoiceConversation {
     }
 
     func choose(_ choice: VoiceChoice) {
+        self.choice = choice
         if ready { channel.choose(choice) }
         else { pendingChoice = choice }
     }
 
     func start(choice: VoiceChoice, options: TurnOptions, recorder: AudioRecordingService) {
+        self.choice = choice
         if let chat, !chat.open.onDevice {
             keyWatch = chat.account.$keyReady.sink { [weak chat, weak self] available in
                 guard !available, let self, let chat, chat.voice === self else { return }
@@ -116,7 +119,7 @@ final class VoiceConversation {
         }
     }
 
-    private func receive(_ kind: VoiceChannel.Signal, _ value: Any?) {
+    func receive(_ kind: VoiceChannel.Signal, _ value: Any?) {
         guard let chat, chat.voice === self else { return }
         guard chat.offersVoice else { return chat.stopVoice() }
         do {
@@ -142,6 +145,13 @@ final class VoiceConversation {
                 })
                 ready = true
                 speechChanged()
+            case .choice:
+                guard pendingChoice == nil, let fields = value as? [String: Any],
+                      let data = try? JSONSerialization.data(withJSONObject: fields),
+                      let next = try? JSONDecoder().decode(VoiceChoice.self, from: data),
+                      let catalog = chat.account.session?.voiceCatalog,
+                      VoiceChoice(catalog: catalog, saved: next) == next else { return }
+                choice = next
             case .hearing:
                 hearing = value as? Bool == true
                 speechChanged()

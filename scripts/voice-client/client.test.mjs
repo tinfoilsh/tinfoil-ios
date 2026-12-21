@@ -65,6 +65,9 @@ test('the bundled client opens a sealed session and follows the native playback 
   const slower = { ...output, speed: 0.9 }
   client.choose(slower)
   assert.deepEqual(sent[2], { type: 'session.update', session: { audio: { output: slower } } })
+  const spokenChoice = { ...slower, voice: 'sun' }
+  incoming({ type: 'session.updated', session: { audio: { output: spokenChoice } } })
+  assert.deepEqual(native.at(-1), { kind: 'choice', value: spokenChoice, reply: null })
   const waiting = () => native.filter(message => message.kind === 'turnPending').map(message => message.value)
   const commit = item_id => incoming({ type: 'input_audio_buffer.committed', item_id })
   const transcribed = (item_id, transcript) =>

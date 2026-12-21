@@ -57,15 +57,15 @@ struct VoicePreferences: View {
 
 struct VoiceSettingsView: View {
     let catalog: VoiceCatalog
-    @State var choice: VoiceChoice
-    let onChange: (VoiceChoice) -> Void
+    @ObservedObject var viewModel: ChatViewModel
 
     var body: some View {
-        VoicePreferences(catalog: catalog, choice: $choice)
-            .onChange(of: choice) { _, next in
-                next.save()
-                onChange(next)
-            }
+        if let choice = viewModel.currentVoice(in: catalog) {
+            VoicePreferences(catalog: catalog, choice: Binding(
+                get: { viewModel.currentVoice(in: catalog) ?? choice },
+                set: { viewModel.chooseVoice($0, in: catalog) }
+            ))
+        }
     }
 }
 
@@ -157,7 +157,7 @@ struct VoiceCallControls: View {
             .animation(VoiceTransition.animation(reduceMotion: reduceMotion), value: status == .connecting)
 
             HStack(spacing: Layout.spacing) {
-                if let catalog = viewModel.voiceCatalog, let choice = VoiceChoice.selected(in: catalog) {
+                if let catalog = viewModel.voiceCatalog, let choice = viewModel.currentVoice(in: catalog) {
                     voicePicker(catalog: catalog, choice: choice)
                 }
                 Spacer(minLength: 0)
@@ -206,7 +206,7 @@ struct VoiceCallControls: View {
         .sheet(isPresented: $showingSettings) {
             NavigationStack {
                 Form {
-                    VoiceSettingsView(catalog: catalog, choice: choice) { call?.choose($0) }
+                    VoiceSettingsView(catalog: catalog, viewModel: viewModel)
                 }
                 .navigationTitle("Voice and speed")
                 .navigationBarTitleDisplayMode(.inline)
