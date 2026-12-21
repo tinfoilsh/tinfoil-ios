@@ -46,6 +46,22 @@ enum SubscriptionAccessPolicy {
               let expirationDate = expirationDate(from: expiresAt) else { return nil }
         return expirationDate
     }
+
+    static func manageSubscriptionURL(for publicMetadata: JSON?) -> URL {
+        let source = publicMetadata?[Constants.Subscription.sourceMetadataKey]?.stringValue
+        let store = publicMetadata?[Constants.Subscription.storeMetadataKey]?.stringValue
+        return manageSubscriptionURL(source: source, store: store)
+    }
+
+    static func manageSubscriptionURL(source: String?, store: String?) -> URL {
+        guard source == Constants.Subscription.revenueCatSource else {
+            return Constants.Subscription.dashboardURL
+        }
+        if store == Constants.Subscription.playStore {
+            return Constants.Subscription.playStoreSubscriptionsURL
+        }
+        return Constants.Subscription.appStoreSubscriptionsURL
+    }
 }
 
 /// The signed-in user's details as last seen, kept between launches in the

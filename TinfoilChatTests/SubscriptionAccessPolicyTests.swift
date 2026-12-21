@@ -1,3 +1,4 @@
+import ClerkKit
 import Foundation
 import Testing
 @testable import TinfoilChat
@@ -101,5 +102,66 @@ struct SubscriptionAccessPolicyTests {
 
         #expect(!refresh.isCurrent(userId: "account", accountLifecycleGeneration: 9))
         #expect(refresh.isCurrent(userId: "account", accountLifecycleGeneration: 8))
+    }
+
+    @Test("opens Google Play for Play Store RevenueCat subscriptions")
+    func managePlayStoreSubscriptionURL() {
+        let metadata: JSON = [
+            "chat_subscription_source": "ios_revenuecat",
+            "chat_subscription_store": "play_store",
+        ]
+        #expect(
+            SubscriptionAccessPolicy.manageSubscriptionURL(for: metadata)
+                == URL(string: "https://play.google.com/store/account/subscriptions?sku=sh.tinfoil.chat.premium&package=sh.tinfoil.chat")!
+        )
+    }
+
+    @Test("opens App Store for App Store, missing, null, or other RevenueCat store values")
+    func manageAppStoreSubscriptionURL() {
+        let cases: [JSON] = [
+            [
+                "chat_subscription_source": "ios_revenuecat",
+                "chat_subscription_store": "app_store",
+            ],
+            [
+                "chat_subscription_source": "ios_revenuecat",
+            ],
+            [
+                "chat_subscription_source": "ios_revenuecat",
+                "chat_subscription_store": .null,
+            ],
+            [
+                "chat_subscription_source": "ios_revenuecat",
+                "chat_subscription_store": "amazon",
+            ],
+        ]
+        for metadata in cases {
+            #expect(
+                SubscriptionAccessPolicy.manageSubscriptionURL(for: metadata)
+                    == URL(string: "https://apps.apple.com/account/subscriptions")!
+            )
+        }
+    }
+
+    @Test("opens dashboard for non-RevenueCat or missing subscription sources")
+    func manageDashboardSubscriptionURL() {
+        let cases: [JSON?] = [
+            nil,
+            [:],
+            ["chat_subscription_source": "stripe"],
+            ["chat_subscription_source": "backoffice"],
+            [
+                "chat_subscription_source": "stripe",
+                "chat_subscription_store": "play_store",
+            ],
+            ["chat_subscription_source": .null],
+            ["chat_subscription_source": .number(1)],
+        ]
+        for metadata in cases {
+            #expect(
+                SubscriptionAccessPolicy.manageSubscriptionURL(for: metadata)
+                    == URL(string: "https://dash.tinfoil.sh")!
+            )
+        }
     }
 }
