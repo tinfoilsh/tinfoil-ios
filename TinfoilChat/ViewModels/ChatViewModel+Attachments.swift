@@ -99,8 +99,11 @@ extension ChatViewModel {
         let process: @MainActor (AttachmentProcessingStore.Publication) async -> Void = { [weak self] publication in
             // Keep the staged file alive while this task reads it, even if
             // the row is removed and canceled concurrently.
-            let retainedFile = managedFile
-            defer { _ = retainedFile }
+            defer {
+                if !publication.isCurrent, self?.pendingAttachmentSources[attachmentId] == nil {
+                    managedFile?.discard()
+                }
+            }
             guard let self else { return }
             do {
                 try Task.checkCancellation()
@@ -226,6 +229,11 @@ extension ChatViewModel {
         let attachmentId = attachment.id
         var attachment = attachment
         attachmentProcessingStore.start(id: attachmentId) { [weak self] publication in
+            defer {
+                if !publication.isCurrent, self?.pendingAttachmentSources[attachmentId] == nil {
+                    source.discard()
+                }
+            }
             guard let self else { return }
             do {
                 try Task.checkCancellation()

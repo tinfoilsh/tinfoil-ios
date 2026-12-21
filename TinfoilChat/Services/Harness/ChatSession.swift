@@ -1722,16 +1722,9 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         forStoredChat: Bool? = nil
     ) async throws -> UploadedAttachment {
         let cloudChat = forStoredChat ?? isOpenChatStored
-        if cloudChat && !account.keyReady {
-            let requiresKey: Bool
-            if forStoredChat == true {
-                requiresKey = true
-            } else {
-                requiresKey = try await account.loadedSession().features.additionalProperties["imageOriginals"] == true
-            }
-            if requiresKey {
-                throw HarnessError(code: HarnessErrorCode.keyRequired, message: "Unlock cloud sync before attaching a file so its original can be kept.", action: .unlock)
-            }
+        if cloudChat && !account.keyReady,
+           try await account.loadedSession().features.additionalProperties["imageOriginals"] == true {
+            throw HarnessError(code: HarnessErrorCode.keyRequired, message: "Unlock cloud sync before attaching a file so its original can be kept.", action: .unlock)
         }
         let stored = cloudChat && account.keyReady
         let attachment = try await HarnessUploads.upload(account, data: data, fileName: fileName, mimeType: mimeType, forStoredChat: stored)
