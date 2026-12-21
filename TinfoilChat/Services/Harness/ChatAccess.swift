@@ -104,24 +104,62 @@ enum ControlPlaneQuota {
     }
 }
 
-/// Only the control plane knows the list-price usage shared with coding agents.
-struct MaxUsageWindow: Equatable, Identifiable, Sendable {
-    enum ID: String, CaseIterable, Sendable {
-        case session, day, month
+enum UsagePlan: Equatable, Sendable {
+    case max
+    case chat
 
-        var label: String {
-            switch self {
-            case .session: "5 hours"
-            case .day: "24 hours"
-            case .month: "Billing month"
-            }
+    init?(wireValue: String) {
+        switch wireValue {
+        case Constants.RateLimit.maxPlan: self = .max
+        case Constants.RateLimit.chatPlan: self = .chat
+        default: return nil
         }
     }
 
+    var title: String {
+        switch self {
+        case .max: Constants.RateLimit.maxPlanName
+        case .chat: Constants.RateLimit.chatUsageTitle
+        }
+    }
+}
+
+/// Only the control plane knows the list-price usage shared with coding agents.
+struct UsageWindow: Equatable, Identifiable, Sendable {
+    enum ID: String, CaseIterable, Sendable {
+        case session, day, month
+    }
+
     let id: ID
+    let windowHours: Int?
     let usedPercent: Double
     let resetsAt: Date
     let resetsInFull: Bool
+
+    init(id: ID, windowHours: Int? = nil, usedPercent: Double, resetsAt: Date, resetsInFull: Bool) {
+        self.id = id
+        self.windowHours = windowHours
+        self.usedPercent = usedPercent
+        self.resetsAt = resetsAt
+        self.resetsInFull = resetsInFull
+    }
+
+    func label(for plan: UsagePlan) -> String {
+        switch id {
+        case .session:
+            let hours = windowHours ?? (plan == .max ? Constants.RateLimit.defaultMaxSessionHours : Constants.RateLimit.defaultChatSessionHours)
+            return Self.hoursLabel(hours)
+        case .day:
+            let hours = windowHours ?? Constants.RateLimit.defaultDayHours
+            return Self.hoursLabel(hours)
+        case .month:
+            return plan == .max ? "Billing month" : "Calendar month"
+        }
+    }
+
+    private static func hoursLabel(_ hours: Int) -> String {
+        "\(hours) \(hours == 1 ? "hour" : "hours")"
+    }
 
     var refreshAt: Date? {
         guard id == .month || usedPercent > 0 else { return nil }
@@ -132,31 +170,43 @@ struct MaxUsageWindow: Equatable, Identifiable, Sendable {
         id == .month || resetsInFull ? refreshAt : nil
     }
 
-    static func windows(from value: Any?) -> [Self] {
-        guard let raw = value as? [String: Any], raw["plan"] as? String == Constants.RateLimit.maxPlan,
-              let entries = raw["windows"] as? [[String: Any]], entries.count == ID.allCases.count else { return [] }
+    static func parse(from value: Any?, allowMax: Bool) -> (plan: UsagePlan, windows: [Self])? {
+        guard let raw = value as? [String: Any],
+              let planName = raw["plan"] as? String,
+              let plan = UsagePlan(wireValue: planName),
+              allowMax || plan != .max,
+              let entries = raw["windows"] as? [[String: Any]],
+              entries.count == ID.allCases.count else { return nil }
         var windows: [Self] = []
         for id in ID.allCases {
             guard let entry = entries.first(where: { $0["id"] as? String == id.rawValue }),
                   let used = entry["used_percent"] as? NSNumber, CFGetTypeID(used) != CFBooleanGetTypeID(),
                   (0...Constants.RateLimit.fullPercent).contains(used.doubleValue),
                   let reset = entry["resets_at"] as? String,
-                  let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: reset.contains(".")).parse(reset) else { return [] }
+                  let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: reset.contains(".")).parse(reset) else { return nil }
+            var windowHours: Int?
+            if let rawHours = entry["window_hours"], !(rawHours is NSNull) {
+                guard let number = rawHours as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                      let count = number as? Int, count > 0 else { return nil }
+                windowHours = count
+            }
             let full = entry["resets_in_full"] as? NSNumber
             let resetsInFull = full.map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false
-            windows.append(Self(id: id, usedPercent: used.doubleValue, resetsAt: date, resetsInFull: resetsInFull))
+            windows.append(Self(id: id, windowHours: windowHours, usedPercent: used.doubleValue, resetsAt: date, resetsInFull: resetsInFull))
         }
-        return windows
+        return (plan, windows)
     }
 }
 
 struct ChatQuota: Sendable {
     let limit: HarnessRateLimit
-    let maxWindows: [MaxUsageWindow]
+    let usagePlan: UsagePlan?
+    let usageWindows: [UsageWindow]
 
-    init(_ limit: HarnessRateLimit, maxWindows: [MaxUsageWindow] = []) {
+    init(_ limit: HarnessRateLimit, usagePlan: UsagePlan? = nil, usageWindows: [UsageWindow] = []) {
         self.limit = limit
-        self.maxWindows = maxWindows
+        self.usagePlan = usageWindows.isEmpty ? nil : usagePlan
+        self.usageWindows = usageWindows
     }
 }
 
@@ -457,8 +507,12 @@ actor ChatAccessCache {
     }
 
     private func report(_ limit: HarnessRateLimit, from value: [String: Any]) {
-        let personal = workspace == nil && limit.kind?.value1 == .hourly
-        onRateLimit(ChatQuota(limit, maxWindows: personal ? MaxUsageWindow.windows(from: value["rate_limit"]) : []))
+        if limit.kind?.value1 == .hourly,
+           let parsed = UsageWindow.parse(from: value["rate_limit"], allowMax: workspace == nil) {
+            onRateLimit(ChatQuota(limit, usagePlan: parsed.plan, usageWindows: parsed.windows))
+        } else {
+            onRateLimit(ChatQuota(limit))
+        }
     }
 
     private func superseded(_ generation: Int) throws {

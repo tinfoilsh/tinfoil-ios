@@ -6,14 +6,14 @@ struct RateLimitUsageView: View {
     @Environment(\.accent) private var accent
 
     var body: some View {
-        if let reset = limit.maxWindows.compactMap(\.refreshAt).min() {
+        if let usagePlan = limit.usagePlan, let reset = limit.usageWindows.compactMap(\.refreshAt).min() {
             TimelineView(.periodic(from: reset, by: Constants.RateLimit.countdownMinute)) { context in
                 VStack(alignment: .leading) {
                     Text(limit.usageTitle)
                         .font(.subheadline.weight(.semibold))
-                    ForEach(limit.maxWindows) { window in
+                    ForEach(limit.usageWindows) { window in
                         let percent = Int(window.usedPercent)
-                        usageBar(window.id.label, fraction: window.usedPercent / Constants.RateLimit.fullPercent,
+                        usageBar(window.label(for: usagePlan), fraction: window.usedPercent / Constants.RateLimit.fullPercent,
                                  exhausted: window.usedPercent >= Constants.RateLimit.fullPercent,
                                  value: "\(percent)% used", accessibilityValue: "\(percent)% used")
                         if window.refreshAt != nil {

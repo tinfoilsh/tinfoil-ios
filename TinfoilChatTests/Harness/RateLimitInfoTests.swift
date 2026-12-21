@@ -5,11 +5,26 @@ import Testing
 struct RateLimitInfoTests {
     @Test func onlyUnusedShortMaxWindowsWaitForFirstUse() {
         let reset = Date(timeIntervalSince1970: 1_767_225_600)
-        #expect(MaxUsageWindow(id: .session, usedPercent: 0, resetsAt: reset, resetsInFull: false).refreshAt == nil)
-        #expect(MaxUsageWindow(id: .day, usedPercent: 0, resetsAt: reset, resetsInFull: false).refreshAt == nil)
-        #expect(MaxUsageWindow(id: .session, usedPercent: 0.01, resetsAt: reset, resetsInFull: true).scheduledReset == reset)
-        #expect(MaxUsageWindow(id: .day, usedPercent: 0.01, resetsAt: reset, resetsInFull: true).scheduledReset == reset)
-        #expect(MaxUsageWindow(id: .month, usedPercent: 0, resetsAt: reset, resetsInFull: false).scheduledReset == reset)
+        #expect(UsageWindow(id: .session, usedPercent: 0, resetsAt: reset, resetsInFull: false).refreshAt == nil)
+        #expect(UsageWindow(id: .day, usedPercent: 0, resetsAt: reset, resetsInFull: false).refreshAt == nil)
+        #expect(UsageWindow(id: .session, usedPercent: 0.01, resetsAt: reset, resetsInFull: true).scheduledReset == reset)
+        #expect(UsageWindow(id: .day, usedPercent: 0.01, resetsAt: reset, resetsInFull: true).scheduledReset == reset)
+        #expect(UsageWindow(id: .month, usedPercent: 0, resetsAt: reset, resetsInFull: false).scheduledReset == reset)
+    }
+
+    @Test func invalidWindowHoursRejectThePayload() {
+        let reset = "2027-02-01T00:00:00Z"
+        for bad in [0, -3, true, 1.5] as [Any] {
+            let payload: [String: Any] = [
+                "plan": "chat",
+                "windows": [
+                    ["id": "session", "window_hours": bad, "used_percent": 10, "resets_at": reset, "resets_in_full": true],
+                    ["id": "day", "used_percent": 5, "resets_at": reset, "resets_in_full": true],
+                    ["id": "month", "used_percent": 1, "resets_at": reset, "resets_in_full": true],
+                ],
+            ]
+            #expect(UsageWindow.parse(from: payload, allowMax: true) == nil)
+        }
     }
 
     @Test func anHourlyPlanThatBudgetsTokensIsNotExhausted() {

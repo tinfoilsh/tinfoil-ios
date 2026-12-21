@@ -277,7 +277,7 @@ final class HarnessAccount: ObservableObject {
     /// reported, which the account's runs still spend.
     func reportRateLimit(_ limit: HarnessRateLimit?) {
         guard !disposed, let limit, limit.kind != nil, limit != rateLimit else { return }
-        if let quota, !quota.maxWindows.isEmpty { return }
+        if let quota, !quota.usageWindows.isEmpty { return }
         if !limit.isShown, rateLimit?.kind?.value1 == .hourly { return }
         quota = ChatQuota(limit)
     }
@@ -293,7 +293,7 @@ final class HarnessAccount: ObservableObject {
     /// reported, until the access is minted again with the control plane's
     /// count.
     func reportUsage(_ usage: Components.Schemas.RunMetadata.UsagePayload?) {
-        guard !disposed, let quota, quota.maxWindows.isEmpty, quota.limit.kind?.value1 == .hourly, let usage else { return }
+        guard !disposed, let quota, quota.usageWindows.isEmpty, quota.limit.kind?.value1 == .hourly, let usage else { return }
         var limit = quota.limit
         func spend(_ budget: Components.Schemas.TokenBudget?, _ tokens: Int) -> Components.Schemas.TokenBudget? {
             guard let budget, tokens > 0 else { return budget }
