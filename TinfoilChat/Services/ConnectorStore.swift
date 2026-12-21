@@ -9,6 +9,11 @@ import os
 @MainActor
 final class ConnectorStore: ObservableObject {
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TinfoilChat", category: "Connectors")
+    private static let incompleteSignIn = HarnessError(
+        code: HarnessErrorCode.connectorSignInFailed,
+        message: "Sign-in didn’t finish. If the sign-in page didn’t open, try again later.",
+        action: .retry
+    )
 
     @Published private(set) var connectors: [Connector] = []
     @Published private(set) var isLoading = false
@@ -99,6 +104,19 @@ final class ConnectorStore: ObservableObject {
         }
     }
 
+    func savedPlugin(for entry: ConnectorCatalogEntry) -> Connector? {
+        connectors.first { $0.url == entry.url }
+    }
+
+    func connect(_ entry: ConnectorCatalogEntry) async throws {
+        if let saved = savedPlugin(for: entry) {
+            if !saved.connected { try await signIn(saved.id) }
+            return
+        }
+        let name = String(entry.name.prefix(Constants.Connectors.maxNameLength))
+        try await add(name: name, url: entry.url)
+    }
+
     /// Connects a server, and sends the user to sign in to it when it asks.
     func add(name: String, url: String, onAdded: (String) -> Void = { _ in }) async throws {
         guard let account, usable else { return }
@@ -176,17 +194,26 @@ final class ConnectorStore: ObservableObject {
     /// come back with. A user who closes the page leaves the connector
     /// signed out.
     private func signInIfAsked(_ answer: ConnectorAnswer, _ account: HarnessAccount) async throws {
-        guard let address = answer.authorizationUrl else { return }
+        guard let address = answer.authorizationUrl else {
+            guard !answer.connector.signIn, answer.connector.status.value1 == .connected else {
+                throw Self.incompleteSignIn
+            }
+            return
+        }
         guard let page = URL(string: address) else {
             throw HarnessError(code: HarnessErrorCode.connectorSignInFailed, message: "The sign-in page has an invalid address.", action: .stop)
         }
-        guard let back = try await presenter.signIn(at: page), self.account === account else { return }
+        let response = try await presenter.signIn(at: page)
+        guard self.account === account else { return }
+        try Task.checkCancellation()
+        guard let back = response else { throw Self.incompleteSignIn }
         guard back.error == nil, let code = back.code, let state = back.state else {
             throw HarnessError(code: HarnessErrorCode.connectorSignInFailed, message: "The sign-in was canceled or refused.", action: .stop)
         }
         let finished = try await HarnessConnectors.complete(account, id: answer.connector.id, code: code, state: state, issuer: back.issuer)
         guard self.account === account else { return }
         show(finished.connector)
+        guard finished.connector.status.value1 == .connected else { throw Self.incompleteSignIn }
     }
 
     /// Shows a connector as the chat service answered with it, in place of

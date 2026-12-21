@@ -188,7 +188,7 @@ struct ConnectorsSettingsView: View {
     }
 
     private func catalogRow(_ entry: ConnectorCatalogEntry) -> some View {
-        let added = store.connectors.contains { $0.url == entry.url }
+        let saved = store.savedPlugin(for: entry)
         return HStack(spacing: ConnectorsSettingsLayout.rowSpacing) {
             VStack(alignment: .leading, spacing: ConnectorsSettingsLayout.titleSpacing) {
                 Text(entry.name)
@@ -202,22 +202,22 @@ struct ConnectorsSettingsView: View {
                 }
             }
             Spacer()
-            if added {
-                Text("Added")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-            } else if connectingId == entry.id {
+            if connectingId == entry.id {
                 ProgressView()
                     .controlSize(.small)
                     .accessibilityLabel("Connecting \(entry.name)")
+            } else if saved?.connected == true {
+                Text("Added")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
             } else {
-                Button("Connect") {
+                Button(saved == nil ? "Connect" : "Sign In") {
                     connect(entry)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(connectingId != nil || !store.usable)
-                .accessibilityLabel("Connect \(entry.name)")
+                .accessibilityLabel(saved == nil ? "Connect \(entry.name)" : "Sign in to \(entry.name)")
             }
         }
     }
@@ -248,10 +248,9 @@ struct ConnectorsSettingsView: View {
     private func connect(_ entry: ConnectorCatalogEntry) {
         guard connectingId == nil else { return }
         connectingId = entry.id
-        let name = String(entry.name.prefix(Constants.Connectors.maxNameLength))
         Task {
             do {
-                try await store.add(name: name, url: entry.url)
+                try await store.connect(entry)
             } catch {
                 if !(error is CancellationError) {
                     actionError = ConnectorStore.describe(error)
