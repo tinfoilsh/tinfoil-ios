@@ -394,14 +394,10 @@ struct SettingsView: View {
         } message: {
             if hasWorkspacesOnDevice {
                 Text("All local data will be cleared from your personal workspace and every organization's workspace on this device. You will need each workspace's passkey backup or encryption key to recover its chats, and chats kept only on this device will be deleted forever.")
-            } else if settings.isLocalOnlyModeEnabled || chatViewModel.hasLocalChatHistory {
-                Text(passkeyManager.passkeyActive
-                    ? "All local data will be cleared. You can recover your chats by signing back in.\n\n⚠️ Your local chats will be deleted forever."
-                    : "All local data will be cleared. You will need your encryption key to recover your chats.\n\n⚠️ Your local chats will be deleted forever.")
             } else {
                 Text(passkeyManager.passkeyActive
-                    ? "All local data will be cleared. You can recover your chats by signing back in."
-                    : "All local data will be cleared. You will need your encryption key to recover your chats.")
+                    ? "Signing out clears all local data and permanently deletes any chats stored only on this device. Sign back in to recover your synced chats."
+                    : "Signing out clears all local data and permanently deletes any chats stored only on this device. You’ll need your encryption key to recover your synced chats.")
             }
         }
         .alert("Delete Account", isPresented: $showDeleteConfirmation) {

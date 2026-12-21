@@ -142,7 +142,7 @@ struct HarnessAccountTests {
         toggle.wrappedValue = false
         #expect(model.activeStorageTab == .cloud)
         #expect(page.localChatsBinding == nil)
-        #expect(model.hasLocalChatHistory)
+        #expect(session.list.deviceListed.map(\.id) == ["t"])
         toggle.wrappedValue = true
         #expect(defaults.object(forKey: local) as? Bool == false)
         settings.bindWorkspace(previous)

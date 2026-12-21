@@ -158,13 +158,10 @@ extension ChatViewModel {
         createNewChat(focusInput: false)
     }
 
-    var hasLocalChatHistory: Bool {
-        session?.list.deviceListed.contains(where: { $0.messageCount > 0 }) == true
-    }
-
     var canEnableLocalChatsFromHistory: Bool {
         let key = SettingsManager.shared.workspaceKey(Constants.StorageKeys.Settings.localOnlyModeEnabled)
-        return hasLocalChatHistory && UserDefaults.standard.object(forKey: key) == nil
+        return UserDefaults.standard.object(forKey: key) == nil
+            && session?.list.deviceListed.contains(where: { $0.messageCount > 0 }) == true
     }
 
     /// Shows the chats of the tab the bound workspace last showed, or its
