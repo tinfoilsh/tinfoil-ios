@@ -89,8 +89,7 @@ extension ChatViewModel {
         }
         // Local chats with messages turn the Local tab on, unless the user
         // chose otherwise.
-        if session?.list.deviceListed.contains(where: { $0.messageCount > 0 }) == true,
-           UserDefaults.standard.object(forKey: SettingsManager.shared.workspaceKey(Constants.StorageKeys.Settings.localOnlyModeEnabled)) == nil {
+        if canEnableLocalChatsFromHistory {
             SettingsManager.shared.isLocalOnlyModeEnabled = true
         }
         // If no cloud key exists, try passkey recovery before falling back
@@ -157,6 +156,15 @@ extension ChatViewModel {
         guard let session, session.open.id == nil, !session.open.temporary, session.open.projectId == nil,
               canUseCurrentChatActions, session.open.local != (activeStorageTab == .local) else { return }
         createNewChat(focusInput: false)
+    }
+
+    var hasLocalChatHistory: Bool {
+        session?.list.deviceListed.contains(where: { $0.messageCount > 0 }) == true
+    }
+
+    var canEnableLocalChatsFromHistory: Bool {
+        let key = SettingsManager.shared.workspaceKey(Constants.StorageKeys.Settings.localOnlyModeEnabled)
+        return hasLocalChatHistory && UserDefaults.standard.object(forKey: key) == nil
     }
 
     /// Shows the chats of the tab the bound workspace last showed, or its

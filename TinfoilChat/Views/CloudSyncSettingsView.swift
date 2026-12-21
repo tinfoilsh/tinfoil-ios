@@ -35,6 +35,20 @@ struct CloudSyncSettingsView: View {
         )
     }
     
+    var localChatsBinding: Binding<Bool>? {
+        guard settings.isLocalOnlyModeEnabled || viewModel.canEnableLocalChatsFromHistory else { return nil }
+        let workspace = settings.workspace
+        return Binding(
+            get: { settings.isLocalOnlyModeEnabled },
+            set: { enabled in
+                guard workspace == settings.workspace, enabled != settings.isLocalOnlyModeEnabled,
+                      !enabled || viewModel.canEnableLocalChatsFromHistory else { return }
+                settings.isLocalOnlyModeEnabled = enabled
+                if !enabled && settings.isCloudSyncEnabled { viewModel.switchStorageTab(to: .cloud) }
+            }
+        )
+    }
+
     @State private var copiedToClipboard: Bool = false
     @State private var showBackupKeySheet: Bool = false
     @State private var showKeyQRCode: Bool = false
@@ -143,31 +157,23 @@ struct CloudSyncSettingsView: View {
             passkeySection
 
             // Local-Only Mode Section
-            Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Toggle("Enable local chats", isOn: Binding(
-                        get: { settings.isLocalOnlyModeEnabled },
-                        set: { newValue in
-                            settings.isLocalOnlyModeEnabled = newValue
-                            if !newValue {
-                                viewModel.switchStorageTab(to: .cloud)
-                            }
-                        }
-                    ))
-                    .tint(accent.controlTrack)
-                    if settings.isLocalOnlyModeEnabled {
+            if let localChatsBinding {
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Toggle("Enable local chats", isOn: localChatsBinding)
+                            .tint(accent.controlTrack)
                         Text("Local chats will be permanently erased when you sign out. Treat local chats as temporary.")
                             .font(.caption)
                             .foregroundColor(accent.highlight)
                     }
+                } header: {
+                    Text("Local Chats")
+                } footer: {
+                    Text("Turning this off hides the Local tab. You can’t turn local chats back on.")
+                        .font(.caption)
                 }
-            } header: {
-                Text("Local Chats")
-            } footer: {
-                Text("Enable to create chats that stay only on this device and are never synced to the cloud.")
-                    .font(.caption)
+                .listRowBackground(Color.cardSurface(for: colorScheme))
             }
-            .listRowBackground(Color.cardSurface(for: colorScheme))
         }
         .scrollContentBackground(.hidden)
         .background(Color.settingsBackground(for: colorScheme))

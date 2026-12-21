@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import UIKit
 @testable import TinfoilChat
@@ -91,11 +92,12 @@ private func makeAccount(
 @Suite("Harness account")
 @MainActor
 struct HarnessAccountTests {
-    @Test func restoringCloudSyncOnlyShowsLocalChatsWhenChosenAndEnabled() {
+    @Test func restoringCloudSyncOnlyShowsLocalChatsWhenChosenAndEnabled() throws {
         let (account, _) = makeAccount(userId: "user-1", answers: [], cloudSync: false)
         defer { account.dispose() }
         let session = ChatSession(account: account, device: DeviceThreadStore(directory: nil), cache: ChatListCache(directory: nil), receipts: nil)
         let model = ChatViewModel(session: session)
+        let page = CloudSyncSettingsView(viewModel: model, onRequestCloseSettings: {})
         let settings = SettingsManager.shared
         let previous = settings.workspace
         let workspace = Constants.Workspaces.organizationIdPrefix + UUID().uuidString.replacingOccurrences(of: "-", with: "")
@@ -119,14 +121,35 @@ struct HarnessAccountTests {
         model.restoreStorageTab()
         #expect(model.activeStorageTab == .cloud)
         #expect(defaults.object(forKey: tab) == nil)
+        #expect(page.localChatsBinding == nil)
 
-        settings.isLocalOnlyModeEnabled = true
+        session.list.deviceEdits.add(try ThreadSummary(jsonObject: [
+            "id": "t", "title": "Device chat", "titleState": "generated", "activityAt": "2026-01-01T00:00:00Z",
+            "model": "gpt-oss-120b", "webSearchEnabled": true, "pinned": false, "messageCount": 1,
+        ]))
+        let existing = try #require(page.localChatsBinding)
+        #expect(!existing.wrappedValue)
+        existing.wrappedValue = true
+        #expect(defaults.object(forKey: local) as? Bool == true)
+        settings.bindWorkspace(previous)
         defaults.set(ChatStorageTab.local.rawValue, forKey: tab)
+        settings.bindWorkspace(workspace)
         model.restoreStorageTab()
         #expect(model.activeStorageTab == .local)
 
-        settings.isLocalOnlyModeEnabled = false
+        let toggle = try #require(page.localChatsBinding)
+        #expect(toggle.wrappedValue)
+        toggle.wrappedValue = false
+        #expect(model.activeStorageTab == .cloud)
+        #expect(page.localChatsBinding == nil)
+        #expect(model.hasLocalChatHistory)
+        toggle.wrappedValue = true
+        #expect(defaults.object(forKey: local) as? Bool == false)
+        settings.bindWorkspace(previous)
+        settings.bindWorkspace(workspace)
+        defaults.set(ChatStorageTab.local.rawValue, forKey: tab)
         model.restoreStorageTab()
+        #expect(page.localChatsBinding == nil)
         #expect(model.activeStorageTab == .cloud)
     }
 
