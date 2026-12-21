@@ -764,17 +764,18 @@ struct ChatSessionTests {
     }
 
     /// A free session offers no Auto, so a user who picked it, as a
-    /// subscriber, starts a new chat on the session's default instead.
-    @Test(arguments: [("gemma4-31b", "gemma4-31b"), ("auto", "deepseek-v4-1-flash")])
+    /// subscriber, starts a new chat on the session's default instead. A
+    /// deprecated model is listed for the chats already on it, and starts none.
+    @Test(arguments: [("gemma4-31b", "gemma4-31b"), ("auto", "deepseek-v4-1-flash"), ("retiring-model", "deepseek-v4-1-flash")])
     func aNewChatRunsOnThePickedModelOnlyWhileTheSessionOffersIt(picked: String, sent: String) async throws {
         let settings = MemoryProfileStorage()
         settings.local = ["selectedModel": picked]
-        let model = { (id: String) -> [String: Any] in
-            ["id": id, "label": id, "shortLabel": id, "icon": "", "description": "", "badges": [], "reasoning": NSNull(), "deprecated": false, "multimodal": false]
+        let model = { (id: String, deprecated: Bool) -> [String: Any] in
+            ["id": id, "label": id, "shortLabel": id, "icon": "", "description": "", "badges": [], "reasoning": NSNull(), "deprecated": deprecated, "multimodal": false]
         }
         let free = signedInSession.merging([
             "user": ["id": "", "anonymous": true],
-            "models": [model("deepseek-v4-1-flash"), model("gemma4-31b")],
+            "models": [model("deepseek-v4-1-flash", false), model("gemma4-31b", false), model("retiring-model", true)],
             "defaultModel": "deepseek-v4-1-flash",
         ]) { $1 }
         let fixture = Fixture(answers: [Answers.json(free)], settings: settings)

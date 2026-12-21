@@ -332,7 +332,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     var pickedModel: String {
         let picked = account.profile["selectedModel"] as? String ?? ""
         guard let session = account.session else { return picked }
-        return session.models.contains { $0.id == picked } ? picked : session.defaultModel
+        return session.models.contains { $0.id == picked && !$0.deprecated } ? picked : session.defaultModel
     }
 
     func newChat(local: Bool? = nil) {
