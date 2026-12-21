@@ -40,6 +40,7 @@ private let connectorsSession: [String: Any] = [
 ]
 
 private let serverURL = "https://mcp.example.test/mcp"
+private let catalogEntry = ConnectorCatalogEntry(id: "catalog-entry", name: "Fake", url: serverURL, vendor: "Fake", website: serverURL, categories: [])
 
 /// The page the chat service names to sign in to a connector's server.
 private let signInPage = "https://auth.example.test/authorize?client_id=tinfoil&redirect_uri=https%3A%2F%2Fchat.tinfoil.sh%2Fconnectors%2Fcallback&state=state-1"
@@ -207,28 +208,54 @@ struct ConnectorStoreTests {
         let interrupted = try #require(await failure { try await fixture.store.signIn("c1") })
 
         #expect(interrupted.code == HarnessErrorCode.connectorSignInFailed)
+        #expect(interrupted.action == .retry)
         #expect(ConnectorStore.describe(interrupted).contains("Sign-in"))
         #expect(fixture.presenter.pages.map(\.absoluteString) == [signInPage])
         #expect(fixture.store.callable.isEmpty)
         #expect(await fixture.transport.requests.map(\.route) == [.session, .profileGet, .connectorsList, .connectorsAuthorize])
     }
 
+    @Test func theCatalogWaitsForASuccessfulListingBeforeDecidingWhetherToAdd() async throws {
+        let fixture = Fixture(answers: [
+            Answers.json(connectorsSession), Answers.json([:]),
+            Answers.refusal(503, code: HarnessErrorCode.connection, action: "retry"),
+        ])
+        try await fixture.account.refresh()
+        await fixture.transport.hold(route: .connectorsList)
+        fixture.store.bind(fixture.account)
+        await fixture.transport.arrived()
+        #expect(!fixture.store.catalogReady)
+        let loading = await failure { try await fixture.store.connect(catalogEntry) }
+        #expect(loading?.action == .retry)
+        await fixture.transport.release()
+        try await eventually { fixture.store.listed }
+        try #require(fixture.store.errorMessage != nil)
+        #expect(!fixture.store.catalogReady)
+        let failed = await failure { try await fixture.store.connect(catalogEntry) }
+        #expect(failed?.action == .retry)
+
+        await fixture.transport.push(Answers.json(["connectors": [connector("existing")]]))
+        await fixture.store.refresh()
+        #expect(fixture.store.catalogReady)
+        #expect(fixture.store.savedPlugin(for: catalogEntry)?.id == "existing")
+        #expect(await fixture.transport.requests.map(\.route) == [.session, .profileGet, .connectorsList, .connectorsList])
+    }
+
     @Test func retryingFromTheCatalogSignsInToTheSavedPluginWithoutAddingItAgain() async throws {
-        let entry = ConnectorCatalogEntry(id: "catalog-entry", name: "Fake", url: serverURL, vendor: "Fake", website: serverURL, categories: [])
         let fixture = try await Fixture.listing([])
         let pending = Answers.json(["connector": connector("saved-id", status: "signedOut"), "authorizationUrl": signInPage])
         await fixture.transport.push(pending)
-        let interrupted = await failure { try await fixture.store.connect(entry) }
+        let interrupted = await failure { try await fixture.store.connect(catalogEntry) }
         #expect(interrupted?.code == HarnessErrorCode.connectorSignInFailed)
-        #expect(fixture.store.savedPlugin(for: entry)?.connected == false)
+        #expect(fixture.store.savedPlugin(for: catalogEntry)?.connected == false)
 
         fixture.presenter.answer = ConnectorSignInAnswer(code: "code-1", state: "state-1")
         await fixture.transport.push(pending)
         await fixture.transport.push(Answers.json(["connector": connector("saved-id")]))
-        try await fixture.store.connect(entry)
+        try await fixture.store.connect(catalogEntry)
 
         #expect(fixture.store.connectors.map(\.id) == ["saved-id"])
-        #expect(fixture.store.savedPlugin(for: entry)?.connected == true)
+        #expect(fixture.store.savedPlugin(for: catalogEntry)?.connected == true)
         let requests = await fixture.transport.requests
         #expect(requests.map(\.route) == [.session, .profileGet, .connectorsList, .connectorsAdd, .connectorsAuthorize, .connectorsComplete])
         #expect(requests.suffix(2).compactMap { $0.json["id"] as? String } == ["saved-id", "saved-id"])

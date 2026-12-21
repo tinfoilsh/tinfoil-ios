@@ -216,7 +216,7 @@ struct ConnectorsSettingsView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(connectingId != nil || !store.usable)
+                .disabled(connectingId != nil || !store.catalogReady)
                 .accessibilityLabel(saved == nil ? "Connect \(entry.name)" : "Sign in to \(entry.name)")
             }
         }

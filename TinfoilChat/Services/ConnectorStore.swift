@@ -104,11 +104,18 @@ final class ConnectorStore: ObservableObject {
         }
     }
 
+    var catalogReady: Bool {
+        usable && listed && !isLoading && errorMessage == nil
+    }
+
     func savedPlugin(for entry: ConnectorCatalogEntry) -> Connector? {
         connectors.first { $0.url == entry.url }
     }
 
     func connect(_ entry: ConnectorCatalogEntry) async throws {
+        guard catalogReady else {
+            throw HarnessError(code: HarnessErrorCode.connection, message: "Your saved plugins aren’t available yet. Refresh the list and try again.", action: .retry)
+        }
         if let saved = savedPlugin(for: entry) {
             if !saved.connected { try await signIn(saved.id) }
             return
