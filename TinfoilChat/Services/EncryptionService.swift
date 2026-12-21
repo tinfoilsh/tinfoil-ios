@@ -360,6 +360,18 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         }
     }
 
+    /// Whether signing out would remove retired keys of any workspace. Keys
+    /// that cannot be looked for may be there.
+    var hasRetiredKeysOnDevice: Bool {
+        do {
+            let workspacePrefix = keychainRetiredKey + Constants.Workspaces.storageSeparator
+            return try retiredKeyStore.keys(service: keychainService).contains { $0 == keychainRetiredKey || $0.hasPrefix(workspacePrefix) }
+        } catch {
+            Self.logger.error("Failed to look for retired encryption keys: \(error, privacy: .public)")
+            return true
+        }
+    }
+
     /// Retires the stored key and the keys it replaced, once a start fresh
     /// on another device deleted the rows they sealed. They are kept as
     /// retired first, so a failure leaves the stored key in place. A staged

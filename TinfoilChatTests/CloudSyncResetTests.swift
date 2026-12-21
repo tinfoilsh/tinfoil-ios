@@ -178,6 +178,47 @@ struct CloudSyncResetTests {
         }
     }
 
+    /// Signing out warns of retired keys it would remove, those of a
+    /// workspace that is not open included.
+    @Test func retiredKeysOfAnyWorkspaceAreFoundBeforeSigningOut() async throws {
+        let (keys, _, cleanup) = try makeKeys()
+        defer { cleanup() }
+        try await keys.setKey(keys.generateKey())
+        #expect(!keys.hasRetiredKeysOnDevice)
+
+        keys.bind(userId: userId, workspace: "org_b")
+        let held = keys.generateKey()
+        try await keys.setKey(held)
+        try keys.retireStoredKeys()
+        keys.bind(userId: userId)
+        #expect(keys.hasRetiredKeysOnDevice)
+
+        keys.bind(userId: userId, workspace: "org_b")
+        try keys.deleteRetiredKey(held)
+        #expect(!keys.hasRetiredKeysOnDevice)
+    }
+
+    @Test func retiredKeysThatCannotBeLookedForCountAsThere() throws {
+        let retired = MemoryKeychain()
+        let (keys, _, cleanup) = try makeKeys(retired: retired)
+        defer { cleanup() }
+        retired.failure = .unavailable
+
+        #expect(keys.hasRetiredKeysOnDevice)
+    }
+
+    @Test(arguments: [true, false], [true, false])
+    func signingOutWarnsOfRetiredKeysOnlyWhereThereAreSome(hasWorkspaces: Bool, passkeyActive: Bool) {
+        func message(_ hasRetiredKeys: Bool) -> String {
+            SignOutWarning.message(hasWorkspaces: hasWorkspaces, passkeyActive: passkeyActive, hasRetiredKeys: hasRetiredKeys)
+        }
+
+        #expect(message(true).hasPrefix(message(false)))
+        #expect(message(true).contains("old keys will also be deleted from this device"))
+        #expect(message(true).contains("Settings > Cloud Sync"))
+        #expect(!message(false).contains("old keys"))
+    }
+
     @Test func deletingARetiredKeyLeavesTheOthers() async throws {
         let (keys, _, cleanup) = try makeKeys()
         defer { cleanup() }
