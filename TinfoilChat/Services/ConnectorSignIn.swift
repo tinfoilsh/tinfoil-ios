@@ -69,7 +69,7 @@ final class ConnectorSignInSheet: NSObject, ConnectorSignInPresenting, ASWebAuth
     /// The sheet could not be shown.
     private struct NotStarted: Error {}
 
-    private var session: ASWebAuthenticationSession?
+    private var active: (id: UUID, cancel: () -> Void)?
     private lazy var fallbackAnchor = UIWindow(frame: .zero)
 
     func signIn(at page: URL) async throws -> ConnectorSignInAnswer? {
@@ -77,11 +77,13 @@ final class ConnectorSignInSheet: NSObject, ConnectorSignInPresenting, ASWebAuth
             throw HarnessError(code: HarnessErrorCode.connectorSignInFailed, message: "The sign-in page has an invalid address.", action: .stop)
         }
         // A sign-in started while another shows replaces it.
-        session?.cancel()
+        try Task.checkCancellation()
+        active?.cancel()
         do {
             let address = try await open(page, callback: callback)
             return ConnectorSignInAnswer(callback: address)
         } catch {
+            try Task.checkCancellation()
             if isUserCancellation(error) { return nil }
             Self.logger.error("Failed to open a connector's sign-in page: \(error, privacy: .public)")
             throw HarnessError(code: HarnessErrorCode.connectorSignInFailed, message: "The sign-in page could not be opened.", action: .stop)
@@ -90,6 +92,20 @@ final class ConnectorSignInSheet: NSObject, ConnectorSignInPresenting, ASWebAuth
 
     /// The address the page sent the user back to.
     private func open(_ page: URL, callback: ConnectorSignInCallback) async throws -> URL {
+        let id = UUID()
+        defer { if active?.id == id { active = nil } }
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await present(page, callback: callback, id: id)
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                guard let active = self?.active, active.id == id else { return }
+                active.cancel()
+            }
+        }
+    }
+
+    private func present(_ page: URL, callback: ConnectorSignInCallback, id: UUID) async throws -> URL {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
             // The sheet answers once, whether it ends or never starts.
             let answered = OSAllocatedUnfairLock(initialState: false)
@@ -109,7 +125,10 @@ final class ConnectorSignInSheet: NSObject, ConnectorSignInPresenting, ASWebAuth
                 }
             }
             session.presentationContextProvider = self
-            self.session = session
+            active = (id, {
+                session.cancel()
+                answer(.failure(CancellationError()))
+            })
             if !session.start() {
                 answer(.failure(NotStarted()))
             }

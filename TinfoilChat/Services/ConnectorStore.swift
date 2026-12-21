@@ -220,6 +220,7 @@ final class ConnectorStore: ObservableObject {
         }
         let finished = try await HarnessConnectors.complete(account, id: answer.connector.id, code: code, state: state, issuer: back.issuer)
         guard self.account === account else { return }
+        try Task.checkCancellation()
         show(finished.connector)
         guard finished.connector.status.value1 == .connected else { throw Self.incompleteSignIn }
     }

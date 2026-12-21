@@ -17,6 +17,7 @@ private final class ScriptedSignIn: ConnectorSignInPresenting {
     private(set) var pages: [URL] = []
     /// What the test does as a page opens.
     var onOpen: (() -> Void)?
+    var waitForReturn: (() async -> Void)?
     var answer: ConnectorSignInAnswer?
 
     init(answer: ConnectorSignInAnswer?) {
@@ -26,6 +27,7 @@ private final class ScriptedSignIn: ConnectorSignInPresenting {
     func signIn(at page: URL) async throws -> ConnectorSignInAnswer? {
         pages.append(page)
         onOpen?()
+        await waitForReturn?()
         return answer
     }
 }
@@ -239,6 +241,45 @@ struct ConnectorStoreTests {
         let requests = await fixture.transport.requests
         #expect(requests.map(\.route) == [.session, .profileGet, .connectorsList, .connectorsAuthorize, .connectorsAuthorize, .connectorsComplete])
         #expect(requests.suffix(3).compactMap { $0.json["id"] as? String } == ["saved", "saved", "saved"])
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func aDismissedPluginMenuIgnoresLateCallbacksAndCompletions(duringCompletion: Bool) async throws {
+        let saved = connector("saved", status: "signedOut")
+        let fixture = try await Fixture.listing([saved], signIn: ConnectorSignInAnswer(code: "code-1", state: "state-1"))
+        let pending = Answers.json(["connector": saved, "authorizationUrl": signInPage])
+        let finished = Answers.json(["connector": connector("saved")])
+        await fixture.transport.push(pending)
+        let opened = AsyncStream<Void>.makeStream()
+        let returned = AsyncStream<Void>.makeStream()
+        if duringCompletion {
+            await fixture.transport.push(finished)
+            await fixture.transport.hold(route: .connectorsComplete)
+        } else {
+            fixture.presenter.waitForReturn = {
+                opened.continuation.finish()
+                for await _ in returned.stream {}
+            }
+        }
+        let attempt = Task { try await fixture.store.signIn("saved") }
+        if duringCompletion {
+            await fixture.transport.arrived()
+        } else {
+            for await _ in opened.stream {}
+        }
+        attempt.cancel()
+        returned.continuation.finish()
+        await fixture.transport.release()
+        await #expect(throws: CancellationError.self) { try await attempt.value }
+        #expect(fixture.store.connectors.map(\.connected) == [false])
+        let requests = await fixture.transport.requests.map(\.route)
+        #expect(requests.last == (duringCompletion ? .connectorsComplete : .connectorsAuthorize))
+
+        fixture.presenter.waitForReturn = nil
+        await fixture.transport.push(pending)
+        await fixture.transport.push(finished)
+        try await fixture.store.signIn("saved")
+        #expect(fixture.store.callable.map(\.id) == ["saved"])
     }
 
     @Test func theCatalogWaitsForASuccessfulListingBeforeDecidingWhetherToAdd() async throws {
