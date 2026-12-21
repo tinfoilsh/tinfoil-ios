@@ -1,4 +1,5 @@
 import FirebaseCore
+import FirebaseInstallations
 import FirebaseMessaging
 import OSLog
 import UIKit
@@ -27,7 +28,37 @@ final class FirebasePush: NSObject, PushRegistration, MessagingDelegate {
         case revoking
     }
 
+    struct Actions {
+        let configure: @MainActor (MessagingDelegate) -> Void
+        let registerAPNs: @MainActor () -> Void
+        let registerFCM: @MainActor () async throws -> Void
+        let unregisterFCM: @MainActor () async throws -> Void
+        let deleteInstallation: @MainActor () async throws -> Void
+
+        static let live = Actions(
+            configure: { delegate in
+                if FirebaseApp.app() == nil {
+                    FirebaseApp.configure()
+                }
+                Messaging.messaging().delegate = delegate
+            },
+            registerAPNs: {
+                UIApplication.shared.registerForRemoteNotifications()
+            },
+            registerFCM: {
+                try await Messaging.messaging().register()
+            },
+            unregisterFCM: {
+                try await Messaging.messaging().unregister()
+            },
+            deleteInstallation: {
+                try await Installations.installations().delete()
+            }
+        )
+    }
+
     private let defaults: UserDefaults
+    private let actions: Actions
     /// The requests waiting for APNs to answer a registration.
     private var apnsWaiters: [CheckedContinuation<Void, Error>] = []
     /// The registration waiting for MessagingDelegate to deliver the FID.
@@ -37,8 +68,9 @@ final class FirebasePush: NSObject, PushRegistration, MessagingDelegate {
     /// another so an unregistration never overlaps a registration.
     private var operations: Task<Void, Never>?
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, actions: Actions = .live) {
         self.defaults = defaults
+        self.actions = actions
         super.init()
     }
 
@@ -95,17 +127,7 @@ final class FirebasePush: NSObject, PushRegistration, MessagingDelegate {
 
     nonisolated func messaging(_ messaging: Messaging, didReceiveRegistration installationId: String?) {
         let deliver: @MainActor () -> Void = { [weak self] in
-            guard let self else { return }
-            let result: Result<String, Error> = if let installationId, !installationId.isEmpty {
-                .success(installationId)
-            } else {
-                .failure(RegistrationError.missingInstallationID)
-            }
-            self.registrationResult = result
-            if let waiter = self.registrationWaiter {
-                self.registrationWaiter = nil
-                waiter.resume(with: result)
-            }
+            self?.receiveRegistration(installationId)
         }
         if Thread.isMainThread {
             MainActor.assumeIsolated(deliver)
@@ -114,16 +136,26 @@ final class FirebasePush: NSObject, PushRegistration, MessagingDelegate {
         }
     }
 
-    private func configure() {
-        if FirebaseApp.app() == nil {
-            FirebaseApp.configure()
+    func receiveRegistration(_ installationId: String?) {
+        let result: Result<String, Error> = if let installationId, !installationId.isEmpty {
+            .success(installationId)
+        } else {
+            .failure(RegistrationError.missingInstallationID)
         }
-        Messaging.messaging().delegate = self
+        registrationResult = result
+        if let waiter = registrationWaiter {
+            registrationWaiter = nil
+            waiter.resume(with: result)
+        }
+    }
+
+    private func configure() {
+        actions.configure(self)
     }
 
     private func registerInstallationID() async throws -> String {
         registrationResult = nil
-        try await Messaging.messaging().register()
+        try await actions.registerFCM()
         if let result = registrationResult {
             return try result.get()
         }
@@ -150,14 +182,15 @@ final class FirebasePush: NSObject, PushRegistration, MessagingDelegate {
     /// as a registration may have completed since the removal was asked for.
     private func deleteToken() async throws {
         configure()
-        try await Messaging.messaging().unregister()
+        try await actions.unregisterFCM()
+        try await actions.deleteInstallation()
         tokenState = .none
     }
 
     private func registerWithAPNs() async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             apnsWaiters.append(continuation)
-            UIApplication.shared.registerForRemoteNotifications()
+            actions.registerAPNs()
         }
     }
 

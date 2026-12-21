@@ -572,3 +572,127 @@ struct ReplyNotificationOfferTests {
         #expect(offer.banner == .hidden)
     }
 }
+
+@Suite("Firebase push", .timeLimit(.minutes(1)))
+@MainActor
+struct FirebasePushTests {
+    private enum StubError: Error {
+        case failed
+    }
+
+    @Test func revokingUnregistersAndDeletesTheInstallationBeforeClearingState() async throws {
+        let (defaults, remove) = try scratchDefaults()
+        defer { remove() }
+
+        var events: [String] = []
+        weak var weakPush: FirebasePush?
+        let push = FirebasePush(
+            defaults: defaults,
+            actions: FirebasePush.Actions(
+                configure: { _ in events.append("configure") },
+                registerAPNs: {
+                    events.append("registerAPNs")
+                    weakPush?.apnsRegistered()
+                },
+                registerFCM: {
+                    events.append("registerFCM")
+                    weakPush?.receiveRegistration("fid-1")
+                },
+                unregisterFCM: {
+                    events.append("unregisterFCM")
+                },
+                deleteInstallation: {
+                    events.append("deleteInstallation")
+                }
+            )
+        )
+        weakPush = push
+
+        let fid = try await push.token()
+        #expect(fid == "fid-1")
+        #expect(defaults.string(forKey: Constants.StorageKeys.ReplyNotifications.tokenState) == "held")
+
+        push.revoke()
+        while defaults.string(forKey: Constants.StorageKeys.ReplyNotifications.tokenState) != "none" {
+            await Task.yield()
+        }
+
+        #expect(events == [
+            "configure",
+            "registerAPNs",
+            "registerFCM",
+            "configure",
+            "unregisterFCM",
+            "deleteInstallation",
+        ])
+
+        // A second revoke after completion does not touch Firebase again.
+        push.revoke()
+        for _ in 0..<50 { await Task.yield() }
+        #expect(events.count == 6)
+    }
+
+    @Test func failedInstallationDeleteKeepsRevocationPendingUntilNextAccountRegisters() async throws {
+        let (defaults, remove) = try scratchDefaults()
+        defer { remove() }
+
+        var firstDeleteAttempts = 0
+        weak var firstWeakPush: FirebasePush?
+        let firstPush = FirebasePush(
+            defaults: defaults,
+            actions: FirebasePush.Actions(
+                configure: { _ in },
+                registerAPNs: { firstWeakPush?.apnsRegistered() },
+                registerFCM: { firstWeakPush?.receiveRegistration("fid-1") },
+                unregisterFCM: {},
+                deleteInstallation: {
+                    firstDeleteAttempts += 1
+                    throw StubError.failed
+                }
+            )
+        )
+        firstWeakPush = firstPush
+
+        #expect(try await firstPush.token() == "fid-1")
+        firstPush.revoke()
+        while firstDeleteAttempts == 0 { await Task.yield() }
+        for _ in 0..<50 { await Task.yield() }
+        #expect(defaults.string(forKey: Constants.StorageKeys.ReplyNotifications.tokenState) == "revoking")
+
+        var events: [String] = []
+        weak var nextWeakPush: FirebasePush?
+        let nextPush = FirebasePush(
+            defaults: defaults,
+            actions: FirebasePush.Actions(
+                configure: { _ in events.append("configure") },
+                registerAPNs: {
+                    events.append("registerAPNs")
+                    nextWeakPush?.apnsRegistered()
+                },
+                registerFCM: {
+                    events.append("registerFCM")
+                    nextWeakPush?.receiveRegistration("fid-2")
+                },
+                unregisterFCM: {
+                    events.append("unregisterFCM")
+                },
+                deleteInstallation: {
+                    events.append("deleteInstallation")
+                }
+            )
+        )
+        nextWeakPush = nextPush
+
+        let nextFID = try await nextPush.token()
+        #expect(nextFID == "fid-2")
+        #expect(defaults.string(forKey: Constants.StorageKeys.ReplyNotifications.tokenState) == "held")
+        #expect(events == [
+            "configure",
+            "unregisterFCM",
+            "deleteInstallation",
+            "configure",
+            "registerAPNs",
+            "registerFCM",
+        ])
+    }
+}
