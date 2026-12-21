@@ -99,19 +99,55 @@ struct ChatAccessTests {
         let refused = await failure { _ = try await access.get(identity: "jwt") }
         #expect(refused?.code == HarnessErrorCode.quotaExhausted)
         let info = try #require(reported.quotas.first.flatMap(RateLimitInfo.init))
-        #expect(info.exhausted && info.usageTitle == "Tinfoil Max")
-        #expect(info.maxWindows.map(\.id) == [.session, .day, .month])
-        #expect(info.maxWindows.map(\.usedPercent) == [100, 70.5, 15])
-        #expect(info.maxWindows.first?.resetsAt == now.addingTimeInterval(3600))
-        #expect(info.maxWindows[0].refreshAt == now.addingTimeInterval(3600))
-        #expect(info.maxWindows[0].scheduledReset == nil)
-        #expect(info.maxWindows[1].scheduledReset == ChatAccessCache.date(of: "2027-01-15T02:00:01Z"))
+        #expect(info.exhausted && info.usagePlan == .max && info.usageTitle == "Tinfoil Max")
+        #expect(info.usageWindows.map(\.id) == [.session, .day, .month])
+        #expect(info.usageWindows.map(\.usedPercent) == [100, 70.5, 15])
+        #expect(info.usageWindows.map { $0.label(for: .max) } == ["5 hours", "24 hours", "Billing month"])
+        #expect(info.usageWindows.first?.resetsAt == now.addingTimeInterval(3600))
+        #expect(info.usageWindows[0].refreshAt == now.addingTimeInterval(3600))
+        #expect(info.usageWindows[0].scheduledReset == nil)
+        #expect(info.usageWindows[1].scheduledReset == ChatAccessCache.date(of: "2027-01-15T02:00:01Z"))
         try await access.allowCredits(identity: "jwt")
         #expect(reported.credits.last??.mode == .using)
-        #expect(reported.quotas.last?.maxWindows == info.maxWindows)
+        #expect(reported.quotas.last?.usageWindows == info.usageWindows)
         try await access.renew(identity: "jwt")
         #expect(reported.quotas.last.flatMap(RateLimitInfo.init)?.usageTitle == "3-hour usage")
-        #expect(reported.quotas.last?.maxWindows == [])
+        #expect(reported.quotas.last?.usageWindows == [])
+    }
+
+    @Test func standardChatWindowsShowWithoutTheMaxLabelAndWorkspacesRefuseMax() async throws {
+        let chatQuota = """
+        {"plan":"chat","resets_at":"\(inAnHour)","windows":[
+          {"id":"month","used_percent":4,"resets_at":"2027-02-01T00:00:00Z","resets_in_full":true},
+          {"id":"session","window_hours":3,"used_percent":40,"resets_at":"\(inAnHour)","resets_in_full":true},
+          {"id":"day","window_hours":24,"used_percent":20,"resets_at":"2027-01-15T02:00:00Z","resets_in_full":true}
+        ]}
+        """
+        let maxQuota = """
+        {"plan":"max","resets_at":"\(inAnHour)","windows":[
+          {"id":"session","used_percent":10,"resets_at":"\(inAnHour)","resets_in_full":true},
+          {"id":"day","used_percent":5,"resets_at":"2027-01-15T02:00:00Z","resets_in_full":true},
+          {"id":"month","used_percent":1,"resets_at":"2027-02-01T00:00:00Z","resets_in_full":true}
+        ]}
+        """
+        let plane = ScriptedControlPlane([
+            answer(200, #"{"key":"ws_chat","expires_at":"\#(inAnHour)","rate_limit":\#(chatQuota)}"#),
+            answer(200, #"{"key":"ws_max","expires_at":"\#(inAnHour)","rate_limit":\#(maxQuota)}"#),
+        ])
+        let reported = Reported()
+        let workspaceAccess = cache(plane, workspace: "org_acme", reported: reported)
+        _ = try await workspaceAccess.get(identity: "jwt")
+        let info = try #require(reported.quotas.first.flatMap(RateLimitInfo.init))
+        #expect(info.usagePlan == .chat)
+        #expect(info.usageTitle == "Usage")
+        #expect(info.usageWindows.map(\.id) == [.session, .day, .month])
+        #expect(info.usageWindows.map { $0.label(for: .chat) } == ["3 hours", "24 hours", "Calendar month"])
+        #expect(info.usageWindows.map(\.usedPercent) == [40, 20, 4])
+
+        // Organization workspaces never accept a Max plan payload.
+        try await workspaceAccess.renew(identity: "jwt")
+        #expect(reported.quotas.last?.usagePlan == nil)
+        #expect(reported.quotas.last?.usageWindows == [])
     }
 
     @Test func anAccountWithoutASubscriptionFallsBackToItsFreeKey() async throws {

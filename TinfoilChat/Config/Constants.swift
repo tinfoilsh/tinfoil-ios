@@ -1282,7 +1282,12 @@ enum Constants {
 
     enum RateLimit {
         static let maxPlan = "max"
+        static let chatPlan = "chat"
         static let maxPlanName = "Tinfoil Max"
+        static let chatUsageTitle = "Usage"
+        static let defaultMaxSessionHours = 5
+        static let defaultChatSessionHours = 3
+        static let defaultDayHours = 24
         static let fullPercent = 100.0
 
         /// The window of a subscriber's rolling usage limit, as its copy
