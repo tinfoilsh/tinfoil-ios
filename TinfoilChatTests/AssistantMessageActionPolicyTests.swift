@@ -14,7 +14,8 @@ struct AssistantMessageActionPolicyTests {
             isLoading: false,
             messageIndex: 1,
             isRateLimitError: false,
-            isHourlyLimitError: false
+            isHourlyLimitError: false,
+            isFreePlanLimit: false
         ))
 
         #expect(!AssistantMessageActionPolicy.canRegenerate(
@@ -23,7 +24,8 @@ struct AssistantMessageActionPolicyTests {
             isLoading: false,
             messageIndex: 1,
             isRateLimitError: false,
-            isHourlyLimitError: false
+            isHourlyLimitError: false,
+            isFreePlanLimit: false
         ))
         #expect(!AssistantMessageActionPolicy.canRegenerate(
             isLastMessage: true,
@@ -31,7 +33,8 @@ struct AssistantMessageActionPolicyTests {
             isLoading: true,
             messageIndex: 1,
             isRateLimitError: false,
-            isHourlyLimitError: false
+            isHourlyLimitError: false,
+            isFreePlanLimit: false
         ))
         #expect(!AssistantMessageActionPolicy.canRegenerate(
             isLastMessage: true,
@@ -39,7 +42,8 @@ struct AssistantMessageActionPolicyTests {
             isLoading: false,
             messageIndex: 1,
             isRateLimitError: false,
-            isHourlyLimitError: false
+            isHourlyLimitError: false,
+            isFreePlanLimit: false
         ))
         #expect(!AssistantMessageActionPolicy.canRegenerate(
             isLastMessage: true,
@@ -47,7 +51,8 @@ struct AssistantMessageActionPolicyTests {
             isLoading: false,
             messageIndex: 0,
             isRateLimitError: false,
-            isHourlyLimitError: false
+            isHourlyLimitError: false,
+            isFreePlanLimit: false
         ))
     }
 
@@ -58,7 +63,8 @@ struct AssistantMessageActionPolicyTests {
             isLoading: false,
             messageIndex: 1,
             isRateLimitError: true,
-            isHourlyLimitError: false
+            isHourlyLimitError: false,
+            isFreePlanLimit: false
         ))
         #expect(AssistantMessageActionPolicy.canRegenerate(
             isLastMessage: true,
@@ -66,7 +72,22 @@ struct AssistantMessageActionPolicyTests {
             isLoading: false,
             messageIndex: 1,
             isRateLimitError: true,
-            isHourlyLimitError: true
+            isHourlyLimitError: true,
+            isFreePlanLimit: false
+        ))
+    }
+
+    /// A free plan limit that is not a quota, as a chat too long for the free
+    /// plan, refuses the reply again until the user upgrades.
+    @Test func aReplyAFreePlanLimitEndedIsNotGeneratedAgain() {
+        #expect(!AssistantMessageActionPolicy.canRegenerate(
+            isLastMessage: true,
+            canGenerateInCurrentChat: true,
+            isLoading: false,
+            messageIndex: 1,
+            isRateLimitError: false,
+            isHourlyLimitError: false,
+            isFreePlanLimit: true
         ))
     }
 

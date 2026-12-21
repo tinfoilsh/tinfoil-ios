@@ -7,24 +7,31 @@ import Foundation
 /// for logs; the card shows it only as details.
 struct StreamErrorPresentation: Equatable {
     enum Kind: Equatable {
-        case connection, verification, auth, key, rateLimit, busy, queueFull, contextLength, compaction, tooLarge, model, document, server, storage, revise, refused, unfinished
+        case connection, verification, auth, key, rateLimit, busy, queueFull, contextLength, compaction, tooLarge, model, document, server, storage, revise, refused, unfinished, freePlan
     }
 
     let kind: Kind
     let title: String
     let suggestion: String
-    /// The free daily quota, which a subscription lifts.
-    let offersUpgrade: Bool
     /// When the error asks the client to wait before sending again, the
     /// seconds to wait from when it happened.
     let retryAfter: Int?
+
+    /// A limit of the free plan, which Premium lifts: the day's free
+    /// messages, or what a free chat may hold or use.
+    var offersUpgrade: Bool { kind == .freePlan }
 
     /// Whether sending again may succeed. A refusal for an exhausted quota,
     /// the chat's size, a locked key, a document that failed to convert or
     /// the request itself fails the same way until that changes.
     var offersRetry: Bool {
-        ![.rateLimit, .tooLarge, .contextLength, .key, .storage, .document, .revise, .refused].contains(kind)
+        ![.rateLimit, .tooLarge, .contextLength, .key, .storage, .document, .revise, .refused, .freePlan].contains(kind)
     }
+
+    /// Whether the card offers the service's own message as details. A free
+    /// plan limit's card says all the user needs, and offers only the
+    /// upgrade.
+    var showsDetails: Bool { kind != .freePlan }
 
     /// Whether retrying sends the user's message again, as after a
     /// connection that failed before the service answered.
@@ -43,7 +50,6 @@ struct StreamErrorPresentation: Equatable {
         kind = classified.kind
         title = classified.title
         suggestion = classified.suggestion
-        offersUpgrade = (kind == .rateLimit && error.kind == Self.freeDailyQuota) || (kind == .revise && error.kind == Self.freeChat)
         retryAfter = error.retryAfter
     }
 
@@ -51,7 +57,6 @@ struct StreamErrorPresentation: Equatable {
         self.kind = kind
         self.title = title
         self.suggestion = suggestion
-        offersUpgrade = false
         retryAfter = nil
     }
 
@@ -132,7 +137,7 @@ struct StreamErrorPresentation: Equatable {
     )
 
     private static func classify(_ error: HarnessErrorBody, occurredAt: Date?) -> StreamErrorPresentation {
-        if error.kind == freeChat && error.action == .revise {
+        if error.kind == freeChat {
             return freeChatRestriction(error)
         }
         // A document that failed to convert carries the document service's
@@ -168,15 +173,15 @@ struct StreamErrorPresentation: Equatable {
         let suggestion: String
         switch error.code {
         case HarnessErrorCode.contextTooLarge:
-            suggestion = "This chat is too long for the free plan. Shorten your message, remove a file, or start a new chat."
+            suggestion = "This chat is too long for the free plan. Start a new chat to keep going for free."
         case HarnessErrorCode.modelUnavailable:
-            suggestion = "This model requires a subscription. Choose another model to continue for free."
-        case HarnessErrorCode.subscriptionRequired:
-            suggestion = "This feature requires a subscription. Start a new chat or adjust your request to continue for free."
+            suggestion = "This model needs Premium. Choose another model to keep going for free."
+        case HarnessErrorCode.attachmentTooLarge:
+            suggestion = "This file is too large for the free plan. Remove it or choose a smaller file to keep going for free."
         default:
-            suggestion = revise.suggestion
+            suggestion = "This feature needs Premium. Start a new chat to keep going for free."
         }
-        return StreamErrorPresentation(.revise, "Free plan limit", suggestion)
+        return StreamErrorPresentation(.freePlan, "Free plan limit", suggestion)
     }
 
     /// A code this client has no copy for is explained by what its error
@@ -203,8 +208,8 @@ struct StreamErrorPresentation: Equatable {
             )
         case freeDailyQuota:
             return StreamErrorPresentation(
-                .rateLimit, "Daily limit reached",
-                "Upgrade to Premium to keep chatting\(resets.map { ", or try again after \($0)" } ?? "")."
+                .freePlan, "Daily free limit reached",
+                "You've used today's free messages. Upgrade to Premium to keep chatting, or come back \(resets.map { "after \($0)" } ?? "later")."
             )
         case HarnessQuotaKind.credits:
             return StreamErrorPresentation(.rateLimit, "API credits ran out", "Wait for your usage limit to reset.")

@@ -259,6 +259,7 @@ enum HarnessErrorCode {
     /// named is no longer active: the client leaves the workspace.
     static let seatRequired = "SEAT_REQUIRED"
     static let subscriptionRequired = "SUBSCRIPTION_REQUIRED"
+    static let attachmentTooLarge = "ATTACHMENT_TOO_LARGE"
 
     // The codes of errors this client meets on its own, which the harness
     // never sends.
