@@ -47,9 +47,11 @@ final class CloudKeyAuthorizationStore {
     /// refuses a key that opens none of the account's older chats, and a key
     /// it refuses is never kept. The key held before stays as it was.
     static func applyEnteredKey(_ key: String, keys: EncryptionService, registry: KeyRegistryCalls) async throws {
+        let resetElsewhere: Bool
         do {
             try await keys.setKey(key, persist: false)
-            try await acceptEnteredKey(cek: keys.getKeyBytesOrThrow(), registry: registry)
+            let registered = try await acceptEnteredKey(cek: keys.getKeyBytesOrThrow(), registry: registry)
+            resetElsewhere = CloudSyncReset.replaced(keys.storedKeyId(), by: registered)
         } catch {
             keys.discardStagedKeyState()
             throw error
@@ -58,13 +60,14 @@ final class CloudKeyAuthorizationStore {
         // The registry holds the key now, so it stays in use even where the
         // Keychain refuses it.
         do {
-            try keys.persistCurrentKeyState()
+            try keys.persistCurrentKeyState(retiringReplaced: resetElsewhere)
         } catch {
             logger.error("Failed to store the entered key: \(error, privacy: .public)")
         }
     }
 
-    private static func acceptEnteredKey(cek: Data, registry: KeyRegistryCalls) async throws {
+    /// Returns the registry's state as read before `cek` was accepted.
+    private static func acceptEnteredKey(cek: Data, registry: KeyRegistryCalls) async throws -> KeyState {
         let current: KeyState
         do {
             current = try await registry.current()
@@ -75,7 +78,7 @@ final class CloudKeyAuthorizationStore {
             guard current.keyId == (try? ContentKeyBundle.deriveKeyIdHex(cek: cek)) else {
                 throw CloudKeyAuthorizationError.validationFailed(CloudKeyPreflightValidator.mismatchMessage)
             }
-            return
+            return current
         }
         do {
             _ = try await registry.register(
@@ -85,12 +88,13 @@ final class CloudKeyAuthorizationStore {
                 initialBundle: nil
             )
         } catch {
-            if await holds(cek, registry: registry) { return }
+            if await holds(cek, registry: registry) { return current }
             if let error = error as? HarnessError, error.isKeyMismatch {
                 throw CloudKeyAuthorizationError.validationFailed(CloudKeyPreflightValidator.mismatchMessage)
             }
             throw error
         }
+        return current
     }
 
     /// The etag of the key the registry holds now, nil where it holds none,

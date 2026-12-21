@@ -249,6 +249,10 @@ struct ChatSidebar: View, Equatable {
             chatSearch.reset()
             showArtifacts = false
         }
+        .onChange(of: viewModel.clearedCloudDataCount) { _, _ in
+            chatSearchTerm = ""
+            chatSearch.reset()
+        }
         .onChange(of: viewModel.listsArtifacts) { _, available in
             if !available { showArtifacts = false }
         }

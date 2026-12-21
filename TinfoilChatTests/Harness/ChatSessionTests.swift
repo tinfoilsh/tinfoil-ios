@@ -20,7 +20,7 @@ private struct Fixture {
 
     /// A signed-out caller, whose chats live in memory, or an account with
     /// cloud sync whose key is held.
-    init(userId: String? = nil, workspace: String? = nil, answers: [ScriptedTransport.Answer], receipts: RunReceiptStore? = nil, settings: MemoryProfileStorage = MemoryProfileStorage()) {
+    init(userId: String? = nil, workspace: String? = nil, answers: [ScriptedTransport.Answer], receipts: RunReceiptStore? = nil, settings: MemoryProfileStorage = MemoryProfileStorage(), keyBytes: @escaping @MainActor () throws -> Data? = { Data(repeating: 7, count: 32) }) {
         transport = ScriptedTransport(answers)
         let controlPlane: ControlPlaneTransport
         if let workspace {
@@ -39,7 +39,7 @@ private struct Fixture {
             workspace: workspace,
             client: client,
             credentials: credentials,
-            keyBytes: { Data(repeating: 7, count: 32) },
+            keyBytes: keyBytes,
             settings: settings,
             cloudSync: userId != nil
         )
@@ -643,6 +643,47 @@ struct ChatSessionTests {
         viewModel.stopVoice()
         choice.voice = "lake"
         #expect(viewModel.currentVoice(in: catalog, defaults: defaults) == choice)
+    }
+
+    /// A start fresh on another device deleted what the retired key opened,
+    /// which this device still caches. Its own chats are not the cloud's.
+    @Test(arguments: [true, false])
+    func aRetiredKeysCloudDataIsClearedAndChatsOnThisDeviceStay(localChatOpen: Bool) async throws {
+        let localId = "0000000000002_00000000-0000-4000-8000-000000000002"
+        let messages = [["role": "user", "id": "first", "createdAt": "2026-01-01T00:00:00Z", "content": "Earlier"]]
+        let settings = MemoryProfileStorage()
+        var key: Data? = Data(repeating: 7, count: 32)
+        let fixture = Fixture(
+            userId: "user-1", answers: [Answers.json(signedInSession), Answers.json(["nickname": "Ada"])], settings: settings, keyBytes: { key }
+        )
+        let session = fixture.session
+        try await fixture.account.refresh()
+        #expect(settings.cloudCache["user-1"]?["nickname"] as? String == "Ada")
+        await fixture.transport.push(Answers.json(["threads": [summary()], "nextCursor": NSNull()]))
+        try await session.list.refresh()
+        #expect(session.list.cloudListed.map(\.id) == [threadId])
+        _ = try await session.device.add(try #require(StoredThread(json: record(id: localId, messages: messages))), originals: [:])
+        session.list.reloadDevice()
+        for await listed in session.list.$deviceListed.values where !listed.isEmpty { break }
+        if !localChatOpen {
+            let window = summary().merging(["messages": messages, "hasOlder": false, "revision": "one", "flagged": false]) { $1 }
+            await fixture.transport.push(Answers.json(window))
+        }
+        #expect(try await session.openChat(localChatOpen ? localId : threadId, local: localChatOpen) == .opened)
+        let viewModel = ChatViewModel(session: session)
+        viewModel.projects = [Project(Components.Schemas.Project(id: "p1", name: "Taxes", description: "", systemInstructions: ""))]
+
+        key = nil
+        await viewModel.clearRetiredKeyData()
+
+        #expect(settings.cloudCache["user-1"] == nil)
+        #expect(fixture.account.profile["nickname"] == nil)
+        #expect(session.list.cloudListed.isEmpty)
+        #expect(viewModel.projects.isEmpty)
+        #expect(viewModel.clearedCloudDataCount == 1)
+        #expect(session.open.id == (localChatOpen ? localId : nil))
+        #expect(session.list.deviceListed.map(\.id) == [localId])
+        #expect(try await session.device.get(localId)?.messages.count == 1)
     }
 
     @Test func stopAndKeyLossCancelPendingVoiceBeforeCapture() async throws {

@@ -19,6 +19,7 @@ extension ChatViewModel {
         // this one applied, loads the account again.
         passkeyManager.onRecoveryComplete = { [weak self] in self?.handleSignInUnlessTearingDown() }
         passkeyManager.onKeyRefreshedFromBackup = { [weak self] in Task { @MainActor in self?.handleSignInUnlessTearingDown() } }
+        passkeyManager.onHeldKeyRetired = { [weak self] in await self?.clearRetiredKeyData() }
         let workspace = selectedWorkspaceId
         if let activeSignInToken, signInTask != nil,
            accountOperationFence.isCurrent(activeSignInToken, currentUserId: userId, currentWorkspace: workspace) { return }
@@ -194,6 +195,18 @@ extension ChatViewModel {
             session.list.reload()
             await loadProjects()
         }
+    }
+
+    /// A start fresh on another device deleted what the key held here
+    /// opened: the settings, chats, projects and search results this device
+    /// cached of it are cleared, and an open stored chat is closed. Chats
+    /// kept on this device stay.
+    func clearRetiredKeyData() async {
+        guard let session, !isAccountTeardownInProgress else { return }
+        session.account.forgetCloudProfile()
+        clearProjectState()
+        clearedCloudDataCount += 1
+        await keyChanged()
     }
 
     /// Ends what the user was doing in the open workspace, as it is left
@@ -408,6 +421,11 @@ extension ChatViewModel {
         EncryptionService.shared.getKey()
     }
 
+    /// The keys start freshes replaced, which this device keeps apart.
+    func getRetiredKeys() -> [RetiredKey] {
+        EncryptionService.shared.retiredKeys()
+    }
+
     func initializeExistingEncryptionKeyIfAvailable() async {
         guard currentUserId != nil, EncryptionService.shared.hasEncryptionKey() else { return }
         let operationTask = Task {
@@ -457,11 +475,13 @@ extension ChatViewModel {
                     try await CloudKeyAuthorizationStore.shared.registerNewKey()
                 }
             case .explicitStartFresh(let confirmedEtag, let initialBundle):
-                try await registerStagedKey(key, retiringReplaced: true, operationUserId: operationUserId, operationWorkspace: operationWorkspace) {
-                    try await CloudKeyAuthorizationStore.shared.registerStartFreshKeyIfNeeded(
-                        confirmedEtag: confirmedEtag,
-                        initialBundle: initialBundle
-                    )
+                try await passkeyManager.whileStartingFresh {
+                    try await registerStagedKey(key, retiringReplaced: true, operationUserId: operationUserId, operationWorkspace: operationWorkspace) {
+                        try await CloudKeyAuthorizationStore.shared.registerStartFreshKeyIfNeeded(
+                            confirmedEtag: confirmedEtag,
+                            initialBundle: initialBundle
+                        )
+                    }
                 }
             }
             try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)

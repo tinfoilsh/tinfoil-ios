@@ -262,6 +262,9 @@ class ChatViewModel: ObservableObject {
     /// The workspace whose key the cloud sync onboarding shown sets up.
     private(set) var cloudSyncOnboardingWorkspace: String?
     @Published var cloudSyncOnboardingMode: CloudSyncOnboardingMode = .setup
+    /// Counts how often the stored data cached here was cleared, as a start
+    /// fresh on another device deleted it, so views drop what they hold.
+    @Published var clearedCloudDataCount = 0
     @Published var passkeySetupFailure: PasskeyFlowFailure?
     @Published var shouldExpandProjectsInSidebar: Bool = false
     @Published private(set) var navigationRequest: ChatNavigationRequest?
