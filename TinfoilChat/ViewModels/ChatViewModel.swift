@@ -811,11 +811,9 @@ class ChatViewModel: ObservableObject {
         return [auto] + real
     }
 
-    /// Resolve a selectable id (Auto, a legacy Auto tier id, or real) back to
-    /// a model.
+    /// Resolve a selectable id (Auto or a real model) back to a model.
     func findSelectableModel(id: String) -> ModelType? {
-        if AutoModel.isAutoId(id) { return selectableModels.first { $0.isAuto } }
-        return availableModels.first { $0.id == id }
+        availableModels.first { $0.id == id }
     }
 
     private func applyProfileSettings() {

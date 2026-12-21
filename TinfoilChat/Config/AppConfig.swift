@@ -11,14 +11,6 @@ import Foundation
 /// pick a model for each turn at the requested intelligence level.
 enum AutoModel {
     static let id = "auto"
-    /// Picker ids from the previous two-tier Auto design. They survive in
-    /// UserDefaults and inside saved chats, and all resolve to the single
-    /// Auto entry.
-    static let legacyIds: Set<String> = ["auto-smart", "auto-fast"]
-
-    static func isAutoId(_ id: String) -> Bool {
-        id == Self.id || legacyIds.contains(id)
-    }
 }
 
 /// The positions of the Auto intelligence slider, in the chat service's
@@ -137,9 +129,8 @@ struct ModelType: Identifiable, Hashable, Equatable {
         model.reasoning?.toggle == true
     }
 
-    /// True iff this is the Auto picker entry (or a legacy tier id still
-    /// carried by a saved chat).
-    var isAuto: Bool { model.auto == true || AutoModel.isAutoId(id) }
+    /// True iff this is the Auto picker entry.
+    var isAuto: Bool { model.auto == true || id == AutoModel.id }
 
     // For Hashable conformance
     func hash(into hasher: inout Hasher) {
