@@ -642,6 +642,17 @@ enum Constants {
         static let completionControlHeight: CGFloat = 50
     }
 
+    enum Subscription {
+        static let sourceMetadataKey = "chat_subscription_source"
+        static let storeMetadataKey = "chat_subscription_store"
+        static let revenueCatSource = "ios_revenuecat"
+        static let appStore = "app_store"
+        static let playStore = "play_store"
+        static let appStoreSubscriptionsURL = URL(string: "https://apps.apple.com/account/subscriptions")!
+        static let playStoreSubscriptionsURL = URL(string: "https://play.google.com/store/account/subscriptions?sku=sh.tinfoil.chat.premium&package=sh.tinfoil.chat")!
+        static let dashboardURL = URL(string: "https://dash.tinfoil.sh")!
+    }
+
     enum Safeguards {
         static let flagsURL = URL(string: "\(API.baseURL)/api/users/me/safeguard-flags")!
         static let infoURL = URL(string: "https://tinfoil.sh/safety-and-safeguards")!

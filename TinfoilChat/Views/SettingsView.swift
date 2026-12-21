@@ -857,10 +857,7 @@ struct SettingsView: View {
                 }
             } else if authManager.hasActiveSubscription {
                 Button(action: {
-                    let isRevenueCat = checkIfRevenueCat()
-                    let url = isRevenueCat
-                        ? URL(string: "https://apps.apple.com/account/subscriptions")!
-                        : URL(string: "https://dash.tinfoil.sh")!
+                    let url = SubscriptionAccessPolicy.manageSubscriptionURL(for: clerk.user?.publicMetadata)
                     UIApplication.shared.open(url)
                 }) {
                     HStack {
@@ -1051,15 +1048,6 @@ struct SettingsView: View {
                 }
         }
 
-    }
-    
-    private func checkIfRevenueCat() -> Bool {
-        if let metadata = clerk.user?.publicMetadata,
-           let source = metadata["chat_subscription_source"] {
-            let sourceString = "\(source)".replacingOccurrences(of: "\"", with: "")
-            return sourceString == "ios_revenuecat"
-        }
-        return false
     }
     
     private func updateProfile() async {
