@@ -24,7 +24,7 @@ struct PasskeyRecoveryChoiceView: View {
 
     @State private var isLoading = false
     @State private var loadingAction: LoadingAction?
-    @State private var isStartFreshConfirmationPresented = false
+    @State private var startFreshConfirmation = StartFreshConfirmation()
     @State private var failurePresentation: PasskeySetupFailurePresentation?
 
     private enum LoadingAction {
@@ -103,7 +103,7 @@ struct PasskeyRecoveryChoiceView: View {
                 .disabled(isLoading)
 
                 // Start Fresh — new key + new passkey
-                Button(action: { isStartFreshConfirmationPresented = true }) {
+                Button(action: { startFreshConfirmation.ask() }) {
                     Group {
                         if loadingAction == .startFresh {
                             ProgressView()
@@ -158,17 +158,7 @@ struct PasskeyRecoveryChoiceView: View {
         ])
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(isLoading)
-        .alert(
-            StartFreshConfirmation.title,
-            isPresented: $isStartFreshConfirmationPresented
-        ) {
-            Button("Go Back", role: .cancel) {}
-            Button("Yes, start fresh", role: .destructive) {
-                handleStartFresh()
-            }
-        } message: {
-            Text(StartFreshConfirmation.warning)
-        }
+        .startFreshConfirmation($startFreshConfirmation) { handleStartFresh() }
     }
 
     // MARK: - Actions

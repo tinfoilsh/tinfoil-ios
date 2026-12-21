@@ -125,7 +125,7 @@ struct CloudSyncOnboardingView: View {
     @State private var direction: Edge = .trailing
     @State private var showFeatures: Bool = false
     @State private var animateIcon: Bool = false
-    @State private var isStartFreshConfirmationPresented = false
+    @State private var startFreshConfirmation = StartFreshConfirmation()
     /// The etag of the key the start fresh being confirmed replaces.
     @State private var startFreshEtag: String?
     @State private var startFreshCheckFailed = false
@@ -240,17 +240,7 @@ struct CloudSyncOnboardingView: View {
         } message: {
             Text(CloudKeyPreflightValidator.unknownRemoteStateMessage)
         }
-        .alert(
-            StartFreshConfirmation.title,
-            isPresented: $isStartFreshConfirmationPresented
-        ) {
-            Button("Go Back", role: .cancel) {}
-            Button("Yes, start fresh", role: .destructive) {
-                handleGenerateKey()
-            }
-        } message: {
-            Text(StartFreshConfirmation.warning)
-        }
+        .startFreshConfirmation($startFreshConfirmation) { handleGenerateKey() }
     }
 
     // MARK: - Step 1: Intro
@@ -825,7 +815,7 @@ struct CloudSyncOnboardingView: View {
                     startFreshCheck = nil
                     isProcessing = false
                     startFreshEtag = etag
-                    isStartFreshConfirmationPresented = true
+                    startFreshConfirmation.ask()
                 }
             } catch {
                 await MainActor.run {
