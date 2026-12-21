@@ -23,6 +23,17 @@ struct StreamErrorPresentationTests {
         #expect(hourly.suggestion.contains(time))
         let daily = StreamErrorPresentation(Self.error(HarnessErrorCode.quotaExhausted, .wait, kind: "free_daily"), occurredAt: nil)
         #expect(daily.offersUpgrade && !daily.offersRetry)
+        // Only a free plan card leaves out the service's own message.
+        #expect(hourly.showsDetails && !daily.showsDetails)
+    }
+
+    @Test func theFreeDailyLimitSaysWhenTheFreeMessagesComeBackWhenItKnows() {
+        let resetsAt = "2026-10-28T15:00:00Z"
+        let time = ChatAccessCache.date(of: resetsAt)!.formatted(date: .omitted, time: .shortened)
+        let dated = StreamErrorPresentation(Self.error(HarnessErrorCode.quotaExhausted, .wait, kind: "free_daily", resetsAt: resetsAt), occurredAt: nil)
+        #expect(dated.suggestion.hasSuffix("come back after \(time)."))
+        let undated = StreamErrorPresentation(Self.error(HarnessErrorCode.quotaExhausted, .wait, kind: "free_daily"), occurredAt: nil)
+        #expect(undated.suggestion.hasSuffix("come back later."))
     }
 
     /// The app sells no API credits, so credits that ran out only ask to
@@ -98,16 +109,31 @@ struct StreamErrorPresentationTests {
         #expect(shown.kind == .contextLength && !shown.offersRetry)
     }
 
+    /// A free plan restriction is explained by its code, and offers only the
+    /// upgrade whatever its action asks.
     @Test(arguments: [
-        (HarnessErrorCode.contextTooLarge, "This chat is too long for the free plan."),
-        (HarnessErrorCode.modelUnavailable, "This model requires a subscription."),
-        (HarnessErrorCode.subscriptionRequired, "This feature requires a subscription."),
-    ])
-    func aFreePlanRestrictionShowsFixedCopyAndOffersUpgrade(_ code: String, _ expected: String) {
-        let shown = StreamErrorPresentation(Self.error(code, .revise, kind: "free_chat"), occurredAt: nil)
-        #expect(shown.kind == .revise && shown.title == "Free plan limit")
-        #expect(shown.suggestion.contains(expected) && shown.suggestion != "service detail")
-        #expect(shown.offersUpgrade && !shown.offersRetry && !shown.resends)
+        (HarnessErrorCode.contextTooLarge, .revise, "This chat is too long for the free plan."),
+        (HarnessErrorCode.modelUnavailable, .revise, "This model needs Premium."),
+        (HarnessErrorCode.attachmentTooLarge, .revise, "This file is too large for the free plan."),
+        (HarnessErrorCode.subscriptionRequired, .revise, "This feature needs Premium."),
+        ("LATER_CODE", .retry, "This feature needs Premium."),
+    ] as [(String, ErrorAction, String)])
+    func aFreePlanRestrictionShowsFixedCopyAndOffersOnlyTheUpgrade(_ code: String, _ action: ErrorAction, _ expected: String) {
+        let shown = StreamErrorPresentation(Self.error(code, action, kind: "free_chat"), occurredAt: nil)
+        #expect(shown.kind == .freePlan && shown.title == "Free plan limit")
+        #expect(shown.suggestion.hasPrefix(expected))
+        #expect(shown.offersUpgrade && !shown.offersRetry && !shown.resends && !shown.showsDetails)
+    }
+
+    /// A first message too long for the free plan is too long in a new chat
+    /// as well, so its card asks for a shorter one instead.
+    @Test func aFirstMessageTooLongForTheFreePlanAsksForAShorterOneRatherThanANewChat() {
+        let free = Self.error(HarnessErrorCode.contextTooLarge, .revise, kind: "free_chat")
+        #expect(StreamErrorPresentation(free, occurredAt: nil, firstMessage: true).suggestion.hasPrefix("This message is too long for the free plan."))
+        #expect(StreamErrorPresentation(free, occurredAt: nil).suggestion.hasPrefix("This chat is too long for the free plan."))
+        // A subscriber's chat too long for the model says the same either way.
+        let paid = Self.error(HarnessErrorCode.contextTooLarge, .revise)
+        #expect(StreamErrorPresentation(paid, occurredAt: nil, firstMessage: true) == StreamErrorPresentation(paid, occurredAt: nil))
     }
 
     @Test func anOversizedFreeUploadKeepsItsExplanation() {

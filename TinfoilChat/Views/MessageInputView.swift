@@ -96,9 +96,9 @@ enum MessageInputTrailingAction: Equatable {
     }
 }
 
-func freeRequestsRemainingText(_ remaining: Int) -> String {
-    guard remaining > 0 else { return "No free requests left today" }
-    return "\(remaining) free request\(remaining == 1 ? "" : "s") left today"
+func freeMessagesRemainingText(_ remaining: Int) -> String {
+    guard remaining > 0 else { return "No free messages left today" }
+    return "\(remaining) free message\(remaining == 1 ? "" : "s") left today"
 }
 
 private struct RateLimitNoticeBackground: ViewModifier {
@@ -581,7 +581,7 @@ struct MessageInputView: View {
                 .transition(.opacity)
         } else if let rl = viewModel.rateLimit, let remaining = rl.remaining, remaining <= Constants.RateLimit.warningThreshold {
             let isOutOfRequests = remaining <= 0
-            Text(freeRequestsRemainingText(remaining))
+            Text(freeMessagesRemainingText(remaining))
                 .font(.system(size: 11, weight: .medium))
                 .foregroundColor(isOutOfRequests ? accent.highlight : .secondary)
                 .padding(.horizontal, 10)

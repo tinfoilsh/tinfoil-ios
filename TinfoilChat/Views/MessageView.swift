@@ -17,19 +17,23 @@ func shouldShowStreamError(message: Message) -> Bool {
 }
 
 enum AssistantMessageActionPolicy {
+    /// A reply a free plan limit ended is not generated again: the limit
+    /// refuses it until the user upgrades.
     static func canRegenerate(
         isLastMessage: Bool,
         canGenerateInCurrentChat: Bool,
         isLoading: Bool,
         messageIndex: Int,
         isRateLimitError: Bool,
-        isHourlyLimitError: Bool
+        isHourlyLimitError: Bool,
+        isFreePlanLimit: Bool
     ) -> Bool {
         isLastMessage
             && canGenerateInCurrentChat
             && !isLoading
             && messageIndex > 0
             && (!isRateLimitError || isHourlyLimitError)
+            && !isFreePlanLimit
     }
 
     enum MenuAction: Equatable {
@@ -127,6 +131,8 @@ struct MessageRowContext: Equatable {
     var failureAt: Date?
     /// The error ended a compaction the user asked for, not a reply.
     var compactionFailed = false
+    /// The error ended the turn that sent the chat's first message.
+    var firstMessageFailed = false
 
     @MainActor init(_ viewModel: ChatViewModel, message: Message, messageIndex: Int, isRenderingStream: Bool) {
         canGenerateInCurrentChat = viewModel.canGenerateInCurrentChat
@@ -157,6 +163,7 @@ struct MessageRowContext: Equatable {
             failure = shown.error
             failureAt = shown.at
             compactionFailed = viewModel.compactionFailed
+            firstMessageFailed = viewModel.lastTurnSentFirstMessage
         }
     }
 }
@@ -264,12 +271,19 @@ struct MessageView: View, Equatable {
             isLoading: context.isChatLoading,
             messageIndex: messageIndex,
             isRateLimitError: message.isRateLimitError,
-            isHourlyLimitError: message.isHourlyLimitError
+            isHourlyLimitError: message.isHourlyLimitError,
+            isFreePlanLimit: streamErrorPresentation?.kind == .freePlan
         )
     }
 
     private var hasVisibleStreamError: Bool {
         shouldShowStreamError(message: message)
+    }
+
+    /// How the row's error card explains the open chat's error.
+    private var streamErrorPresentation: StreamErrorPresentation? {
+        guard hasVisibleStreamError, let failure = context.failure else { return nil }
+        return StreamErrorPresentation(failure, occurredAt: context.failureAt, compactTurn: context.compactionFailed, firstMessage: context.firstMessageFailed)
     }
 
     private var streamErrorRetry: AssistantMessageActionPolicy.StreamErrorRetry? {
@@ -928,8 +942,7 @@ struct MessageView: View, Equatable {
 
                 // Show an error box if the stream failed, with a button that
                 // continues the partial response or generates it again.
-                if shouldShowStreamError(message: message), let failure = context.failure {
-                    let presentation = StreamErrorPresentation(failure, occurredAt: context.failureAt, compactTurn: context.compactionFailed)
+                if let presentation = streamErrorPresentation, let failure = context.failure {
                     ErrorMessageView(
                         presentation: presentation,
                         details: failure.message,
@@ -1981,14 +1994,14 @@ struct ErrorMessageView: View {
 
     private var accentColor: Color {
         switch presentation.kind {
-        case .rateLimit, .busy, .queueFull: return accent.highlight
+        case .rateLimit, .freePlan, .busy, .queueFull: return accent.highlight
         default: return .red
         }
     }
 
     private var headerIcon: TinfoilIcon {
         switch presentation.kind {
-        case .rateLimit: return .gauge
+        case .rateLimit, .freePlan: return .gauge
         case .connection: return .globeX
         case .verification: return .shieldWithExclamation
         case .key: return .keySlash
@@ -2017,7 +2030,7 @@ struct ErrorMessageView: View {
 
                 Spacer()
 
-                if !details.isEmpty {
+                if !details.isEmpty, presentation.showsDetails {
                     Button {
                         withAnimation { showsDetails.toggle() }
                     } label: {
@@ -2039,7 +2052,7 @@ struct ErrorMessageView: View {
                 .foregroundColor(secondaryTextColor)
                 .multilineTextAlignment(.leading)
 
-            if showsDetails {
+            if showsDetails, presentation.showsDetails {
                 Text(details)
                     .font(.caption.monospaced())
                     .foregroundColor(secondaryTextColor)

@@ -1571,6 +1571,29 @@ struct ChatSessionTests {
         return fixture
     }
 
+    /// Compacting a chat on request is a Premium feature, which a free
+    /// session does not offer: a chat with messages to summarize offers it
+    /// only while the session does.
+    @Test(arguments: [true, false])
+    func aChatOffersCompactionOnlyWhileTheSessionDoes(offered: Bool) async throws {
+        let opened = signedInSession.merging(["user": ["id": "", "anonymous": true], "features": ["manualCompaction": offered]]) { $1 }
+        let fixture = Fixture(answers: [Answers.json(opened)])
+        try await fixture.account.refresh()
+        let stored = try #require(StoredThread(json: record(messages: [
+            Self.questionRecord("u1"), Self.replyRecord("a1"), Self.questionRecord("u2"), Self.replyRecord("a2"),
+        ])))
+        _ = try await fixture.session.device.add(stored, originals: [:])
+        fixture.session.list.reloadDevice()
+        #expect(try await fixture.session.openChat(threadId, local: true) == .opened)
+        let viewModel = ChatViewModel(session: fixture.session)
+
+        #expect(fixture.session.canCompact)
+        // The composer shows the Compact button only while the session
+        // offers compaction, and it compacts only then.
+        #expect(viewModel.compactsChatsOnRequest == offered)
+        #expect(viewModel.canCompactChat == offered)
+    }
+
     @Test func aHarnessThatKeepsTheLatestExchangeIsNotAskedToCompactIt() async throws {
         let fixture = try await Self.compactableChat(compactsLatest: false)
         let session = fixture.session
@@ -2474,6 +2497,25 @@ struct ChatSessionTests {
         #expect(session.open.unsaved == nil)
         #expect(session.controller.pending?.input.content == "hello")
         #expect(try await session.device.get(session.open.id!)?.messages.count == 1)
+    }
+
+    /// A message the free plan refused as too long says whether it was the
+    /// chat's first, which a new chat would refuse as well.
+    @Test func aMessageRefusedAsTooLongSaysWhetherItWasTheChatsFirst() async throws {
+        let tooLong = Answers.json(413, #"{"error":{"code":"CONTEXT_TOO_LARGE","message":"refused","action":"revise","kind":"free_chat"}}"#)
+        let fixture = try await Self.answeredChat()
+        let session = fixture.session
+        let viewModel = ChatViewModel(session: session)
+        await fixture.transport.push(tooLong)
+        #expect(!(await session.send(TurnFields(kind: .send, content: "And then?"))))
+        #expect(session.state.error?.kind == "free_chat")
+        #expect(!viewModel.lastTurnSentFirstMessage)
+
+        session.newChat()
+        await fixture.transport.push(tooLong)
+        #expect(!(await session.send(TurnFields(kind: .send, content: "hello"))))
+        #expect(session.state.error?.kind == "free_chat")
+        #expect(viewModel.lastTurnSentFirstMessage)
     }
 
     @Test func aChatOnThisDeviceSendsWhileTheAccountsKeyIsRefused() async throws {
