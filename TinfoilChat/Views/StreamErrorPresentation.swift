@@ -170,7 +170,7 @@ struct StreamErrorPresentation: Equatable {
         case HarnessErrorCode.contextTooLarge:
             suggestion = "This chat is too long for the free plan. Shorten your message, remove a file, or start a new chat."
         case HarnessErrorCode.modelUnavailable:
-            suggestion = "This model requires a subscription. Choose Auto or another model to continue for free."
+            suggestion = "This model requires a subscription. Choose another model to continue for free."
         case HarnessErrorCode.subscriptionRequired:
             suggestion = "This feature requires a subscription. Start a new chat or adjust your request to continue for free."
         default:
