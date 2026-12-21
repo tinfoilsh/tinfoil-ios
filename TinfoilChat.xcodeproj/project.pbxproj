@@ -23,6 +23,7 @@
 		A1B2C3D40200000000000001 /* OpenAPIRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D40200000000000003 /* OpenAPIRuntime */; };
 		A1B2C3D40200000000000004 /* OpenAPIRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D40200000000000003 /* OpenAPIRuntime */; };
 		99FC00012FD1000100FC0001 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = 99FC00032FD1000300FC0003 /* FirebaseMessaging */; };
+		99FC00042FD1000400FC0004 /* FirebaseInstallations in Frameworks */ = {isa = PBXBuildFile; productRef = 99FC00052FD1000500FC0005 /* FirebaseInstallations */; };
 		99FD00012FD2000100FD0001 /* SwiftDraw in Frameworks */ = {isa = PBXBuildFile; productRef = 99FD00032FD2000300FD0003 /* SwiftDraw */; };
 		99FE00012FD3000100FE0001 /* SwiftSoup in Frameworks */ = {isa = PBXBuildFile; productRef = 99FE00032FD3000300FE0003 /* SwiftSoup */; };
 /* End PBXBuildFile section */
@@ -144,6 +145,7 @@
 				99F154862F4F633400E9174E /* RevenueCatUI in Frameworks */,
 				99F154702F4F610000E9174E /* SwiftMath in Frameworks */,
 				99FC00012FD1000100FC0001 /* FirebaseMessaging in Frameworks */,
+				99FC00042FD1000400FC0004 /* FirebaseInstallations in Frameworks */,
 				99FD00012FD2000100FD0001 /* SwiftDraw in Frameworks */,
 				99FE00012FD3000100FE0001 /* SwiftSoup in Frameworks */,
 			);
@@ -266,6 +268,7 @@
 				4C2D3592D5D2A1C0F8779ED4 /* TinfoilIcons */,
 				99EAB0032FC0000300EAB003 /* EHBP */,
 				99FC00032FD1000300FC0003 /* FirebaseMessaging */,
+				99FC00052FD1000500FC0005 /* FirebaseInstallations */,
 				99FD00032FD2000300FD0003 /* SwiftDraw */,
 				99FE00032FD3000300FE0003 /* SwiftSoup */,
 			);
@@ -953,6 +956,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 99FC00022FD1000200FC0002 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseMessaging;
+		};
+		99FC00052FD1000500FC0005 /* FirebaseInstallations */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 99FC00022FD1000200FC0002 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseInstallations;
 		};
 		99FD00032FD2000300FD0003 /* SwiftDraw */ = {
 			isa = XCSwiftPackageProductDependency;
