@@ -328,7 +328,10 @@ class ChatViewModel: ObservableObject {
     var attachmentErrorPublicationFence = AttachmentErrorPublicationFence()
     /// The attachments the chat service converted, by the pending
     /// attachment they stand for, which the next turn sends.
-    var uploadedAttachments: [String: Components.Schemas.Attachment] = [:]
+    var uploadedAttachments: [String: UploadedAttachment] = [:]
+    /// Local file sources retained until each pending or held attachment is
+    /// sent, removed, or fails, so it can upload again for another chat store.
+    var pendingAttachmentSources: [String: PendingAttachmentSource] = [:]
     /// A message sent while some of its files were still uploading, which
     /// waits for them on this device.
     @Published var heldMessage: HeldMessage?
@@ -1770,7 +1773,7 @@ class ChatViewModel: ObservableObject {
     /// The original images of the pending attachments, which the open chat
     /// holds until a turn sends them, and which opening another chat clears.
     private var pendingOriginals: Originals {
-        session?.attachments.originalsOf(Array(uploadedAttachments.values)) ?? [:]
+        session?.attachments.originalsOf(uploadedAttachments.values.map(\.attachment)) ?? [:]
     }
 
     private func keepPendingOriginals(_ originals: Originals) {
@@ -2135,15 +2138,18 @@ class ChatViewModel: ObservableObject {
             showRateLimitPaywall = true
             return false
         }
-        guard attachmentsAreReadyToSend(pendingAttachments) else {
+        let refitting = refitAttachments(pendingAttachments, for: session)
+        guard attachmentsCanBeSent(pendingAttachments) else { return false }
+        guard !refitting, attachmentsAreReadyToSend(pendingAttachments) else {
             holdMessage(content, options: turnOptions, in: session)
             return true
         }
-        let sent = pendingAttachments.compactMap { uploadedAttachments[$0.id] }.map(SentAttachment.uploaded)
+        guard let sent = readyUploadedAttachments(for: pendingAttachments, storedChat: session.isOpenChatStored) else {
+            return false
+        }
         let acknowledged = pendingAttachments
         pendingAttachments = []
-        pendingImageThumbnails = [:]
-        uploadedAttachments = [:]
+        forget(acknowledged)
         attachmentError = nil
         acknowledgeSharedImports(in: acknowledged)
         let fields = TurnFields(kind: .send, content: content, quote: session.takeQuote(), attachments: sent.isEmpty ? nil : sent, options: turnOptions)

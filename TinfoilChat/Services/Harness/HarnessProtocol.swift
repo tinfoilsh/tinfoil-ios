@@ -285,6 +285,9 @@ enum HarnessErrorCode {
     /// The session the chat service opened serves another workspace than
     /// the one the client asked for.
     static let workspaceMismatch = "WORKSPACE_MISMATCH"
+    /// The file was uploaded for a chat kept elsewhere and can no longer be
+    /// uploaded again from this device.
+    static let attachAgain = "ATTACH_AGAIN"
 }
 
 /// The quotas a QUOTA_EXHAUSTED error names as its kind that this client

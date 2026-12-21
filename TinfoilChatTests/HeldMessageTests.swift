@@ -65,7 +65,8 @@ private func answeringTurn(_ turns: AsyncStream<HarnessRequest>.Continuation) ->
         turns.yield(request)
         let turn = request.json
         let threadId = turn["threadId"] as? String ?? ""
-        let question: [String: Any] = ["id": turn["clientRequestId"] as? String ?? "", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": turn["content"] as? String ?? ""]
+        var question: [String: Any] = ["id": turn["clientRequestId"] as? String ?? "", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": turn["content"] as? String ?? ""]
+        if let attachments = turn["attachments"] { question["attachments"] = attachments }
         let reply: [String: Any] = ["id": "msg_1", "role": "assistant", "createdAt": "2026-01-01T00:00:01Z", "content": "Answer.",
                                     "timeline": [["id": "msg_1_content_0", "type": "content", "content": "Answer."]]]
         let thread: [String: Any] = ["id": threadId, "title": "Files", "titleState": "generated", "createdAt": "2026-01-01T00:00:00Z", "model": "gpt-oss-120b",
@@ -433,5 +434,298 @@ struct HeldMessageTests {
         #expect(composerDraft(returning: "Read both", before: "") == "Read both")
         #expect(composerDraft(returning: "Read both", before: " \n") == "Read both")
         #expect(composerDraft(returning: "Read both", before: "And this one") == "Read both\n\nAnd this one")
+    }
+}
+
+/// The session the harness opens for a signed-in account with cloud sync and
+/// image originals enabled.
+private let cloudComposerSession: [String: Any] = [
+    "protocol": ["version": 1, "minimum": 1], "user": ["id": "user-1", "anonymous": false], "rateLimit": ["kind": NSNull()],
+    "models": [], "auto": ["default": "", "levels": []], "defaultModel": "gpt-oss-120b", "widgets": [], "profileDefaults": [:],
+    "composer": ["attachments": [["accept": [".txt"], "maxBytes": 1000], ["accept": [".gif"], "maxBytes": 10_000, "imageMaxSide": 100]], "projectDocuments": [], "pasteAsFileChars": 1000, "dictationMaxSeconds": 60, "dictationSegmentSeconds": 30],
+    "presets": [], "features": ["imageOriginals": true],
+]
+
+/// Whether an attachment upload request carried the content encryption key.
+private func uploadCarriedKey(_ request: HarnessRequest) -> Bool {
+    String(decoding: request.body, as: UTF8.self).contains("name=\"key\"")
+}
+
+@MainActor
+private struct CloudAttachmentFixture {
+    let transport: ScriptedTransport
+    let account: HarnessAccount
+    let device: DeviceThreadStore
+    let session: ChatSession
+    let viewModel: ChatViewModel
+    let rootURL: URL
+    let stagedStore: ManagedFileStore
+    let turns: AsyncStream<HarnessRequest>
+    let turnArrived: AsyncStream<HarnessRequest>.Continuation
+
+    init(hasKey: Bool = true, startLocal: Bool = true) async throws {
+        let initialAnswers: [ScriptedTransport.Answer] = hasKey
+            ? [Answers.json(cloudComposerSession), Answers.json([:])]
+            : [Answers.json(cloudComposerSession)]
+        transport = ScriptedTransport(initialAnswers)
+        let controlPlane = FreeKeyControlPlane()
+        let credentials = HarnessCredentialProvider(
+            identity: { _ in "jwt" },
+            chatAccess: ChatAccessCache(controlPlane: controlPlane) { _ in },
+            anonymousAccess: AnonymousAccessCache(controlPlane: controlPlane)
+        )
+        let client = HarnessClient(credentials: credentials, transport: transport, languages: { ["en"] })
+        account = HarnessAccount(
+            userId: "user-1",
+            client: client,
+            credentials: credentials,
+            keyBytes: { hasKey ? Data(repeating: 7, count: 32) : nil },
+            settings: MemoryProfileStorage(),
+            cloudSync: true
+        )
+        try await account.refresh()
+        device = DeviceThreadStore(directory: nil)
+        session = ChatSession(account: account, device: device, cache: ChatListCache(directory: nil), receipts: nil)
+        session.newChat(local: startLocal)
+        viewModel = ChatViewModel(session: session)
+        rootURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        stagedStore = ManagedFileStore(directoryURL: rootURL.appendingPathComponent("ManagedFileStaging", isDirectory: true))
+        (turns, turnArrived) = AsyncStream<HarnessRequest>.makeStream()
+    }
+
+    func stageFile(_ fileName: String, content: String = "document text") throws -> ManagedStagedFile {
+        let sourceURL = rootURL.appendingPathComponent(fileName)
+        try Data(content.utf8).write(to: sourceURL)
+        return try stagedStore.stage(sourceURL: sourceURL, fileName: fileName)
+    }
+
+    func composer(_ condition: ([Attachment]) -> Bool) async {
+        for await attachments in viewModel.$pendingAttachments.values where condition(attachments) { break }
+    }
+
+    func heldMessageGone() async {
+        for await held in viewModel.$heldMessage.values where held == nil { break }
+    }
+
+    func waitForTurn() async throws -> HarnessRequest {
+        var arrived = turns.makeAsyncIterator()
+        return try #require(await arrived.next())
+    }
+
+    func uploads() async -> [HarnessRequest] {
+        await transport.requests.filter { $0.route == .attachmentUpload }
+    }
+
+    func sentTurns() async -> [HarnessRequest] {
+        await transport.requests.filter { $0.route == .turn }
+    }
+}
+
+@Suite("Pending attachments across chat stores")
+@MainActor
+struct PendingAttachmentStoreTests {
+    @Test(.timeLimit(.minutes(1)))
+    func deviceStagedDocumentReuploadsWithKeyForCloudChatAndCleansUpStagedFile() async throws {
+        let fixture = try await CloudAttachmentFixture(startLocal: true)
+        defer { try? FileManager.default.removeItem(at: fixture.rootURL) }
+
+        let staged = try fixture.stageFile("notes.txt", content: "device draft")
+        let stagedPath = staged.url.path
+        await fixture.transport.push(Answers.json(uploaded("att_device", fileName: "notes.txt")))
+        fixture.viewModel.addDocumentAttachment(handle: staged)
+        await fixture.composer { $0.last?.processingState == .completed }
+
+        // Staged file stays available after initial upload so it can re-upload
+        // if sent from a chat in the other store.
+        #expect(FileManager.default.fileExists(atPath: stagedPath))
+
+        fixture.session.newChat(local: false)
+        await fixture.transport.push(Answers.json(uploaded("att_cloud", fileName: "notes.txt")))
+        await fixture.transport.push(answeringTurn(fixture.turnArrived))
+
+        #expect(fixture.viewModel.sendMessage(text: "Summarize"))
+        let turn = try await fixture.waitForTurn()
+
+        let uploads = await fixture.uploads()
+        #expect(uploads.map(uploadCarriedKey) == [false, true])
+        #expect(sentAttachmentIds(turn) == ["att_cloud"])
+        #expect(!FileManager.default.fileExists(atPath: stagedPath))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func cloudDocumentReuploadsKeylessForTemporaryAndDeviceChats() async throws {
+        let fixture = try await CloudAttachmentFixture(startLocal: false)
+        defer { try? FileManager.default.removeItem(at: fixture.rootURL) }
+
+        let staged = try fixture.stageFile("brief.txt", content: "cloud draft")
+        await fixture.transport.push(Answers.json(uploaded("att_cloud", fileName: "brief.txt")))
+        fixture.viewModel.addDocumentAttachment(handle: staged)
+        await fixture.composer { $0.last?.processingState == .completed }
+
+        fixture.viewModel.toggleTemporaryMode()
+        #expect(fixture.viewModel.isTemporaryMode)
+        await fixture.transport.push(Answers.json(uploaded("att_temp", fileName: "brief.txt")))
+        await fixture.transport.push(answeringTurn(fixture.turnArrived))
+
+        #expect(fixture.viewModel.sendMessage(text: "Keep this temporary"))
+        let turn = try await fixture.waitForTurn()
+
+        let uploads = await fixture.uploads()
+        #expect(uploads.map(uploadCarriedKey) == [true, false])
+        #expect(sentAttachmentIds(turn) == ["att_temp"])
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func inFlightUploadReuploadsForSendingStoreBeforeHeldMessageDispatches(startOnCloud: Bool) async throws {
+        let fixture = try await CloudAttachmentFixture(startLocal: !startOnCloud)
+        defer { try? FileManager.default.removeItem(at: fixture.rootURL) }
+
+        let firstUpload = gated(uploaded("att_first", fileName: "notes.txt"))
+        await fixture.transport.push(firstUpload.answer)
+        let staged = try fixture.stageFile("notes.txt", content: "in flight")
+        fixture.viewModel.addDocumentAttachment(handle: staged)
+        for await _ in firstUpload.arrivals { break }
+
+        // Switch to the other store while the upload is still in flight and send.
+        fixture.session.newChat(local: startOnCloud)
+        await fixture.transport.push(Answers.json(uploaded("att_refitted", fileName: "notes.txt")))
+        await fixture.transport.push(answeringTurn(fixture.turnArrived))
+        #expect(fixture.viewModel.sendMessage(text: "Send after refit"))
+        #expect(fixture.viewModel.heldMessage != nil)
+        #expect(await fixture.sentTurns().isEmpty)
+
+        firstUpload.open()
+        let turn = try await fixture.waitForTurn()
+
+        let uploads = await fixture.uploads()
+        #expect(uploads.map(uploadCarriedKey) == [startOnCloud, !startOnCloud])
+        #expect(sentAttachmentIds(turn) == ["att_refitted"])
+        #expect(fixture.viewModel.heldMessage == nil)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func reuploadingImageRewiresOriginalToNewAttachmentID(startOnCloud: Bool) async throws {
+        let fixture = try await CloudAttachmentFixture(startLocal: !startOnCloud)
+        defer { try? FileManager.default.removeItem(at: fixture.rootURL) }
+
+        let originalBase64 = "R0lGODlhAgACAPAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAFAAAACwAAAAAAgACAAACAoRRACH5BAAUAAAALAAAAAACAAIAgP///wAAAAIChFEAOw=="
+        let picked = try #require(Data(base64Encoded: originalBase64))
+        let processed = Data("model copy".utf8).base64EncodedString()
+        let imageAnswer: (String) -> [String: Any] = { id in
+            ["attachment": [
+                "id": id, "kind": "image", "fileName": "blink.gif", "mimeType": "image/gif",
+                "base64": processed, "thumbnail": "dGh1bWI=",
+            ]]
+        }
+
+        await fixture.transport.push(Answers.json(imageAnswer("att_first")))
+        fixture.viewModel.addImageAttachment(data: picked, fileName: "blink.gif")
+        await fixture.composer { $0.last?.processingState == .completed }
+        #expect(fixture.session.attachments.originals["att_first"]?.base64 == originalBase64)
+
+        fixture.session.newChat(local: startOnCloud)
+        await fixture.transport.push(Answers.json(imageAnswer("att_refitted")))
+        await fixture.transport.push(answeringTurn(fixture.turnArrived))
+
+        #expect(fixture.viewModel.sendMessage(text: "Inspect image"))
+        let turn = try await fixture.waitForTurn()
+
+        let uploads = await fixture.uploads()
+        #expect(uploads.map(uploadCarriedKey) == [startOnCloud, !startOnCloud])
+        #expect(sentAttachmentIds(turn) == ["att_refitted"])
+        #expect(fixture.session.attachments.originals["att_first"] == nil)
+        #expect(fixture.session.attachments.originals["att_refitted"]?.base64 == originalBase64)
+
+        if startOnCloud {
+            // Destination is a device chat: verify the device store keeps the
+            // original under the new attachment ID once the turn finishes.
+            for await state in fixture.session.controller.$view.values where state.status == .idle && !state.messages.isEmpty { break }
+            let threadId = try #require(fixture.session.open.id)
+            let savedOriginals = try await fixture.device.originals(threadId, attachmentIds: ["att_refitted"])
+            #expect(savedOriginals["att_refitted"]?.base64 == originalBase64)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func failedReuploadReturnsMessageToComposerWithoutLoopingAndCleansUpStagedFile() async throws {
+        let fixture = try await CloudAttachmentFixture(startLocal: true)
+        defer { try? FileManager.default.removeItem(at: fixture.rootURL) }
+
+        let staged = try fixture.stageFile("notes.txt", content: "will fail")
+        let stagedPath = staged.url.path
+        await fixture.transport.push(Answers.json(uploaded("att_device", fileName: "notes.txt")))
+        fixture.viewModel.addDocumentAttachment(handle: staged)
+        await fixture.composer { $0.last?.processingState == .completed }
+
+        fixture.session.newChat(local: false)
+        await fixture.transport.push(Answers.json(500, #"{"error":{"code":"UPSTREAM_REFUSED","message":"Upload failed.","action":"retry"}}"#))
+
+        #expect(fixture.viewModel.sendMessage(text: "Retry later"))
+        await fixture.heldMessageGone()
+
+        #expect(fixture.viewModel.pendingAttachments.map(\.processingState) == [.failed])
+        #expect(fixture.viewModel.takeReturnedDraft() == "Retry later")
+        #expect(fixture.viewModel.attachmentError == "Upload failed.")
+        #expect(await fixture.uploads().count == 2)
+        #expect(await fixture.sentTurns().isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: stagedPath))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func lockedCloudChatBlocksDeviceAttachmentAndRejectsCloudReuploadWithKeyRequired() async throws {
+        let fixture = try await CloudAttachmentFixture(hasKey: false, startLocal: true)
+        defer { try? FileManager.default.removeItem(at: fixture.rootURL) }
+        #expect(!fixture.account.keyReady)
+
+        await fixture.transport.push(Answers.json(uploaded("att_device", fileName: "notes.txt")))
+        let staged = try fixture.stageFile("notes.txt", content: "secret")
+        fixture.viewModel.addDocumentAttachment(handle: staged)
+        await fixture.composer { $0.last?.processingState == .completed }
+
+        fixture.session.newChat(local: false)
+        #expect(!fixture.viewModel.sendMessage(text: "Should stay blocked"))
+        #expect(await fixture.sentTurns().isEmpty)
+
+        // Requesting a stored-chat upload while the key is missing throws
+        // KEY_REQUIRED with the unlock action instead of uploading keyless.
+        do {
+            _ = try await fixture.session.uploadForChat(Data("secret".utf8), fileName: "notes.txt", mimeType: "text/plain", forStoredChat: true)
+            Issue.record("Expected keyRequired when uploading for a locked cloud chat")
+        } catch let error as HarnessError {
+            #expect(error.code == HarnessErrorCode.keyRequired)
+            #expect(error.action == .unlock)
+        }
+        #expect(await fixture.uploads().count == 1)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func stagedFilesAreDiscardedOnRemoveAndClear() async throws {
+        let fixture = try await CloudAttachmentFixture(startLocal: true)
+        defer { try? FileManager.default.removeItem(at: fixture.rootURL) }
+
+        let first = try fixture.stageFile("first.txt", content: "one")
+        let second = try fixture.stageFile("second.txt", content: "two")
+        let firstPath = first.url.path
+        let secondPath = second.url.path
+
+        await fixture.transport.push(Answers.json(uploaded("att_1", fileName: "first.txt")))
+        fixture.viewModel.addDocumentAttachment(handle: first)
+        await fixture.composer { $0.count == 1 && $0[0].processingState == .completed }
+
+        await fixture.transport.push(Answers.json(uploaded("att_2", fileName: "second.txt")))
+        fixture.viewModel.addDocumentAttachment(handle: second)
+        await fixture.composer { $0.count == 2 && $0[1].processingState == .completed }
+
+        #expect(FileManager.default.fileExists(atPath: firstPath))
+        #expect(FileManager.default.fileExists(atPath: secondPath))
+
+        let firstId = try #require(fixture.viewModel.pendingAttachments.first?.id)
+        fixture.viewModel.removePendingAttachment(id: firstId)
+        #expect(!FileManager.default.fileExists(atPath: firstPath))
+        #expect(FileManager.default.fileExists(atPath: secondPath))
+
+        fixture.viewModel.clearPendingAttachments()
+        #expect(!FileManager.default.fileExists(atPath: secondPath))
     }
 }
