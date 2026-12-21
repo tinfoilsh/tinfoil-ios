@@ -32,13 +32,13 @@ const pending = new Map<string, Reply>()
 // The service may hold a turn longer than the idle timeout while deciding
 // whether the caller has finished. A second turn can already be transcribing.
 const pendingTurns = new Set<string>()
-let acceptedTurn: string | undefined
+const acceptedTurns = new Set<string>()
 const notify = (kind: string, value?: unknown) =>
   webkit.messageHandlers.voice.postMessage({ kind, value: value ?? null, reply: reply?.id ?? null })
 
-function settleTurn(id: string | undefined) {
-  if (id && pendingTurns.delete(id) && !pendingTurns.size) notify('turnPending', false)
-  if (id === acceptedTurn) acceptedTurn = undefined
+function settleTurn(id: string) {
+  acceptedTurns.delete(id)
+  if (pendingTurns.delete(id) && !pendingTurns.size) notify('turnPending', false)
 }
 
 function clear(target: Reply) {
@@ -87,9 +87,12 @@ function receive(event: ServerEvent) {
       notify('heard', '')
       settleTurn(event.item_id)
       break
-    case 'conversation.item.done':
-      if (event.item.type === 'message' && event.item.role === 'user') acceptedTurn = event.item.id
+    case 'conversation.item.done': {
+      const item = event.item
+      if (item.type === 'message' && item.role === 'user' && item.id && pendingTurns.has(item.id))
+        acceptedTurns.add(item.id)
       break
+    }
     case 'response.skipped':
       settleTurn(event.item_id)
       break
@@ -102,7 +105,9 @@ function receive(event: ServerEvent) {
         playback: 'silent',
       }
       notify('reply')
-      settleTurn(acceptedTurn)
+      // One reply can answer several accepted turns. Keep later audio
+      // pending until its own transcript joins the conversation.
+      for (const id of acceptedTurns) settleTurn(id)
       break
     case 'response.output_audio_transcript.delta':
       if (reply?.id === event.response_id) reply.words.addWords(event.item_id, event.delta)
@@ -182,7 +187,7 @@ export function close() {
   connection = undefined
   reply = undefined
   pending.clear()
-  acceptedTurn = undefined
+  acceptedTurns.clear()
   pendingTurns.clear()
   active?.close()
 }

@@ -133,6 +133,20 @@ test('the bundled client opens a sealed session and follows the native playback 
   incoming({ type: 'response.skipped', item_id: 'aside', reason: 'not_an_interruption' })
   assert.deepEqual(waiting().slice(beforeSkipped), [true, false, true, false, true, false])
 
+  const beforeOverlap = waiting().length
+  commit('question')
+  commit('detail')
+  transcribed('question', 'Remember to bring')
+  accepted('question')
+  transcribed('detail', 'a raincoat.')
+  accepted('detail')
+  commit('still-transcribing')
+  incoming({ type: 'response.created', response: { id: 'combined' } })
+  incoming({ type: 'response.done', response: { id: 'combined', status: 'completed' } })
+  assert.deepEqual(waiting().slice(beforeOverlap), [true])
+  transcribed('still-transcribing', '')
+  assert.deepEqual(waiting().slice(beforeOverlap), [true, false])
+
   incoming({ type: 'response.created', response: { id: 'old' } })
   incoming({ type: 'response.output_audio.delta', response_id: 'old', delta: 'AAABAA==' })
   incoming({ type: 'response.created', response: { id: 'new' } })
