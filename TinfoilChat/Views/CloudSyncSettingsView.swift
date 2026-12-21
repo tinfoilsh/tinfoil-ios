@@ -68,6 +68,10 @@ struct CloudSyncSettingsView: View {
     @State private var otherPlatformRemoval: String? = nil
     @State private var passkeyBundleError: String? = nil
 
+    @State private var copiedRetiredKey: String?
+    @State private var retiredKeyToDelete: RetiredKey?
+    @State private var retiredKeyDeletionFailed = false
+
     private var passkeyBundles: [KeyState.Bundle] {
         passkeyInventoryState.bundles
     }
@@ -156,6 +160,8 @@ struct CloudSyncSettingsView: View {
 
             passkeySection
 
+            retiredKeysSection
+
             // Local-Only Mode Section
             if let localChatsBinding {
                 Section {
@@ -204,6 +210,24 @@ struct CloudSyncSettingsView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(cloudSyncSetupError ?? "Please try again.")
+        }
+        .alert(
+            "Delete Old Key?",
+            isPresented: Binding(
+                get: { retiredKeyToDelete != nil },
+                set: { if !$0 { retiredKeyToDelete = nil } }
+            ),
+            presenting: retiredKeyToDelete
+        ) { retired in
+            Button("Delete", role: .destructive) { deleteRetiredKey(retired) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This removes the key from this device for good. Without a copy of it, chats from before the reset can't be recovered.")
+        }
+        .alert("Couldn't Delete Old Key", isPresented: $retiredKeyDeletionFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("The key is still on this device. Please try again.")
         }
         .sheet(isPresented: $showBackupKeySheet) {
             BackupEncryptionKeySheet()
@@ -369,6 +393,60 @@ struct CloudSyncSettingsView: View {
                 Text("Passkeys")
             }
             .listRowBackground(Color.cardSurface(for: colorScheme))
+        }
+    }
+
+    @ViewBuilder
+    private var retiredKeysSection: some View {
+        let retiredKeys = viewModel.getRetiredKeys()
+        if !retiredKeys.isEmpty {
+            Section {
+                ForEach(retiredKeys) { retired in
+                    retiredKeyRow(retired)
+                }
+            } header: {
+                Text("Old Keys")
+            } footer: {
+                Text("These keys no longer sync. You may only need one to recover chats from before Cloud Sync was reset.")
+                    .font(.caption)
+            }
+            .listRowBackground(Color.cardSurface(for: colorScheme))
+        }
+    }
+
+    private func retiredKeyRow(_ retired: RetiredKey) -> some View {
+        let isCopied = copiedRetiredKey == retired.key
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Retired \(retired.retiredAt.formatted(date: .abbreviated, time: .omitted))")
+                .font(.caption)
+                .foregroundColor(.secondary)
+            Text(maskKey(retired.key))
+                .font(.system(.caption, design: .monospaced))
+                .foregroundColor(.primary)
+                .lineLimit(1)
+            HStack(spacing: 12) {
+                Button(isCopied ? "Copied" : "Copy") { copyRetiredKey(retired) }
+                Button("Delete", role: .destructive) { retiredKeyToDelete = retired }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func copyRetiredKey(_ retired: RetiredKey) {
+        SensitiveClipboard.copy(retired.key)
+        copiedRetiredKey = retired.key
+        DispatchQueue.main.asyncAfter(deadline: .now() + Constants.Share.copyFeedbackDurationSeconds) {
+            if copiedRetiredKey == retired.key { copiedRetiredKey = nil }
+        }
+    }
+
+    private func deleteRetiredKey(_ retired: RetiredKey) {
+        do {
+            try EncryptionService.shared.deleteRetiredKey(retired.key)
+        } catch {
+            retiredKeyDeletionFailed = true
         }
     }
 
