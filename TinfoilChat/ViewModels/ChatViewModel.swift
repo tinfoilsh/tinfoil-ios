@@ -2014,6 +2014,21 @@ class ChatViewModel: ObservableObject {
         return catalog
     }
 
+    func currentVoice(in catalog: VoiceCatalog, defaults: UserDefaults = .standard) -> VoiceChoice? {
+        session?.voice?.choice ?? VoiceChoice.selected(in: catalog, defaults: defaults)
+    }
+
+    func chooseVoice(_ next: VoiceChoice, in catalog: VoiceCatalog, defaults: UserDefaults = .standard) {
+        var preference = next
+        if let current = session?.voice?.choice, let saved = VoiceChoice.selected(in: catalog, defaults: defaults) {
+            if current.voice == next.voice { preference.voice = saved.voice }
+            if current.speed == next.speed { preference.speed = saved.speed }
+        }
+        preference.save(to: defaults)
+        session?.voice?.choose(next)
+        objectWillChange.send()
+    }
+
     var voiceStatus: VoiceConversation.Status? {
         pendingVoice == nil ? session?.voice?.status : .connecting
     }

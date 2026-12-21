@@ -6,7 +6,7 @@ import WebKit
 @MainActor
 final class VoiceChannel: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     enum Signal: String {
-        case ready, hearing, turnPending, partial, heard, reply, audio, drain, clear, spoken, finished, failure, closed
+        case ready, choice, hearing, turnPending, partial, heard, reply, audio, drain, clear, spoken, finished, failure, closed
     }
 
     private let world = WKContentWorld.defaultClient

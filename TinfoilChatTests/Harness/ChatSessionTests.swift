@@ -235,7 +235,8 @@ struct ChatSessionTests {
             "voiceCatalog": [
                 "model": "gpt-oss-120b", "defaultVoice": "lake", "defaultSpeed": 1.2,
                 "minSpeed": 0.8, "maxSpeed": 1.6, "speedStep": 0.05,
-                "voices": [["id": "lake", "language": "English", "name": "Lake"]]
+                "voices": [["id": "lake", "language": "English", "name": "Lake"],
+                           ["id": "sun", "language": "French", "name": "Soleil"]]
             ] as [String: Any]
         ]) { $1 }
         let fixture = Fixture(userId: accountID, workspace: workspace?.orgId, answers: [Answers.json(opened), Answers.json([:])])
@@ -619,6 +620,29 @@ struct ChatSessionTests {
         #expect(fixture.session.voice === call)
         #expect(fixture.session.open.local == local)
         #expect(viewModel.activeStorageTab == (local ? .local : .cloud))
+    }
+
+    @Test func spokenVoiceChangesStayInTheCallWhenEditingSpeed() async throws {
+        let (fixture, viewModel, _) = try await voiceFixture(organization: false)
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let catalog = try #require(viewModel.voiceCatalog)
+        var choice = try #require(VoiceChoice(catalog: catalog))
+        choice.save(to: defaults)
+        fixture.session.startVoice(choice: choice, options: TurnOptions(), recorder: .shared) { _ in Issue.record("Unexpected permission request") }
+        defer { viewModel.stopVoice() }
+        let call = try #require(fixture.session.voice)
+        call.receive(.choice, ["model": catalog.model, "voice": "sun", "speed": 1.4])
+        choice.voice = "sun"
+        choice.speed = 1.4
+        #expect(viewModel.currentVoice(in: catalog, defaults: defaults) == choice)
+        choice.speed = 1.5
+        viewModel.chooseVoice(choice, in: catalog, defaults: defaults)
+        #expect(viewModel.currentVoice(in: catalog, defaults: defaults) == choice)
+        viewModel.stopVoice()
+        choice.voice = "lake"
+        #expect(viewModel.currentVoice(in: catalog, defaults: defaults) == choice)
     }
 
     @Test func stopAndKeyLossCancelPendingVoiceBeforeCapture() async throws {
