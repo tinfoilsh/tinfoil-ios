@@ -77,8 +77,9 @@ struct AssistantMessageActionPolicyTests {
         ))
     }
 
-    /// A free plan limit that is not a quota, as a chat too long for the free
-    /// plan, refuses the reply again until the user upgrades.
+    /// A reply a free plan limit ended, such as a chat too long for the free
+    /// plan, is not generated again: the limit refuses it until the user
+    /// upgrades.
     @Test func aReplyAFreePlanLimitEndedIsNotGeneratedAgain() {
         #expect(!AssistantMessageActionPolicy.canRegenerate(
             isLastMessage: true,
