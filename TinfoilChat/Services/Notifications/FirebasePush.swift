@@ -98,10 +98,14 @@ final class FirebasePush: NSObject, PushRegistration, MessagingDelegate {
             // A registration an account that signed out left is removed before
             // another is created.
             if tokenState == .revoking { try await deleteToken() }
+            guard epoch == revocationEpoch else { throw CancellationError() }
             configure()
             tokenState = .held
             try await registerWithAPNs()
-            return try await registerInstallationID()
+            guard epoch == revocationEpoch else { throw CancellationError() }
+            let installationID = try await registerInstallationID()
+            guard epoch == revocationEpoch else { throw CancellationError() }
+            return installationID
         }
     }
 
@@ -109,6 +113,7 @@ final class FirebasePush: NSObject, PushRegistration, MessagingDelegate {
         guard tokenState != .none else { return }
         revocationEpoch &+= 1
         tokenState = .revoking
+        resumeAPNsWaiters(with: CancellationError())
         startDeletion()
     }
 

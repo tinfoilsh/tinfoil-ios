@@ -741,4 +741,70 @@ struct FirebasePushTests {
             "registerFCM",
         ])
     }
+
+    @Test func revokingDuringPendingDeletionOrAPNsWaitCancelsRegistration() async throws {
+        let (defaults, remove) = try scratchDefaults()
+        defer { remove() }
+        defaults.set("revoking", forKey: Constants.StorageKeys.ReplyNotifications.tokenState)
+
+        var events: [String] = []
+        weak var weakPush: FirebasePush?
+        let push = FirebasePush(
+            defaults: defaults,
+            actions: FirebasePush.Actions(
+                configure: { _ in events.append("configure") },
+                registerAPNs: { events.append("registerAPNs") },
+                registerFCM: {
+                    events.append("registerFCM")
+                    weakPush?.receiveRegistration("fid-unexpected")
+                },
+                unregisterFCM: { events.append("unregisterFCM") },
+                deleteInstallation: {
+                    events.append("deleteInstallation")
+                    weakPush?.revoke()
+                }
+            )
+        )
+        weakPush = push
+
+        do {
+            _ = try await push.token()
+            Issue.record("Expected CancellationError when revoked during deleteToken")
+        } catch is CancellationError {
+        }
+        for _ in 0..<50 { await Task.yield() }
+
+        #expect(defaults.string(forKey: Constants.StorageKeys.ReplyNotifications.tokenState) == "none")
+        #expect(!events.contains("registerAPNs"))
+        #expect(!events.contains("registerFCM"))
+
+        // Also cancel an in-flight registration waiting on APNs so revocation runs immediately.
+        var apnsWaitEvents: [String] = []
+        let pushWaitingOnAPNs = FirebasePush(
+            defaults: defaults,
+            actions: FirebasePush.Actions(
+                configure: { _ in apnsWaitEvents.append("configure") },
+                registerAPNs: { apnsWaitEvents.append("registerAPNs") },
+                registerFCM: { apnsWaitEvents.append("registerFCM") },
+                unregisterFCM: { apnsWaitEvents.append("unregisterFCM") },
+                deleteInstallation: { apnsWaitEvents.append("deleteInstallation") }
+            )
+        )
+
+        let tokenTask = Task { try await pushWaitingOnAPNs.token() }
+        while !apnsWaitEvents.contains("registerAPNs") { await Task.yield() }
+        pushWaitingOnAPNs.revoke()
+
+        do {
+            _ = try await tokenTask.value
+            Issue.record("Expected CancellationError when revoked while waiting on APNs")
+        } catch is CancellationError {
+        }
+        while defaults.string(forKey: Constants.StorageKeys.ReplyNotifications.tokenState) != "none" {
+            await Task.yield()
+        }
+        #expect(!apnsWaitEvents.contains("registerFCM"))
+        #expect(apnsWaitEvents.contains("unregisterFCM"))
+        #expect(apnsWaitEvents.contains("deleteInstallation"))
+    }
 }
