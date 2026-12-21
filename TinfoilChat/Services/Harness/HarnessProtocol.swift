@@ -258,6 +258,7 @@ enum HarnessErrorCode {
     /// The caller's seat in the organization whose workspace the request
     /// named is no longer active: the client leaves the workspace.
     static let seatRequired = "SEAT_REQUIRED"
+    static let subscriptionRequired = "SUBSCRIPTION_REQUIRED"
 
     // The codes of errors this client meets on its own, which the harness
     // never sends.
