@@ -45,13 +45,13 @@ struct MessageInputContentTests {
         }
     }
 
-    @Test("describes remaining free requests", arguments: [
-        (3, "3 free requests left today"),
-        (1, "1 free request left today"),
-        (0, "No free requests left today"),
+    @Test("describes remaining free messages", arguments: [
+        (3, "3 free messages left today"),
+        (1, "1 free message left today"),
+        (0, "No free messages left today"),
     ])
-    func remainingFreeRequests(remaining: Int, expectedText: String) {
-        #expect(freeRequestsRemainingText(remaining) == expectedText)
+    func remainingFreeMessages(remaining: Int, expectedText: String) {
+        #expect(freeMessagesRemainingText(remaining) == expectedText)
     }
 
     @Test("hides audio input when Premium access is unavailable")
