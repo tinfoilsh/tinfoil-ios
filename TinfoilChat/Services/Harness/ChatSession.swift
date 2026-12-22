@@ -62,10 +62,10 @@ enum SendBlock: Equatable {
 }
 
 /// What the user wrote in a turn of a stored chat, which only this device
-/// has until the harness accepts the turn.
+/// keeps until the harness stores the turn.
 struct UnacceptedMessage {
     /// The turn's nonce, which is also the id of the message it adds.
-    let id: String
+    var id: String
     /// The message the turn edits, if it edits one.
     let editedId: String?
     let content: String
@@ -431,6 +431,9 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             let result = try await store.get(threadId)
             guard shown() else { return }
             if result != nil { markSaved(threadId) }
+            // A turn's message is stored under the turn's nonce.
+            let storedIds = Set(result?.window.messages.map(\.id) ?? [])
+            unacceptedMessages.removeAll { storedIds.contains($0.id) }
             let streamed = state
             let replies = run.map { ChatReducer.cutOffReplies(streamed, storedIds: Set(result?.window.messages.map(\.id) ?? []), unstored: !$0.threadStored) } ?? []
             if var window = result?.window {
@@ -516,17 +519,20 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     func runStarted(threadId: String, runId: String) {}
 
     func turnAccepted(_ turn: Turn) {
-        switch turn.kind {
-        case .send:
-            // The chat goes on from the turn accepted, without what was
-            // refused before it.
-            guard let index = unacceptedMessages.firstIndex(where: { $0.id == turn.clientRequestId }) else { return }
+        // The chat goes on from the turn accepted, without what was refused
+        // before it.
+        if let index = unacceptedMessages.firstIndex(where: { $0.id == turn.clientRequestId }) {
             unacceptedMessages.removeFirst(index + 1)
-        case .edit, .regenerate, .continue, .retry, .compact:
-            unacceptedMessages = []
-        case .ask, .retryToolCall:
-            break
+            return
         }
+        switch turn.kind {
+        case .edit, .regenerate, .continue, .retry, .compact: unacceptedMessages = []
+        case .send, .ask, .retryToolCall: break
+        }
+    }
+
+    func turnRemoved(_ turn: Turn) {
+        unacceptedMessages.removeAll { $0.id == turn.clientRequestId }
     }
 
     func runAccepted(threadId: String) {
@@ -568,7 +574,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     }
 
     func runGone(threadId: String, applied: Bool, device: DeviceRun?) async {
-        unacceptedMessages = []
+        if applied { unacceptedMessages = [] }
         await showStored(threadId, run: device, followingLiveRun: applied)
     }
 
@@ -590,7 +596,8 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     // MARK: - Turns
 
     /// Keeps what the user wrote in a turn of a stored chat until the harness
-    /// accepts the turn. An edit that leaves the text as it was, as asking
+    /// accepts the turn. A turn that only sends answers is kept too, as its
+    /// acceptance settles the messages before it. An edit that leaves the text as it was, as asking
     /// again for a reply sends, writes nothing.
     private func keepUnaccepted(_ fields: TurnFields, turnId: String) {
         guard !open.onDevice else { return }
@@ -610,7 +617,6 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         } else if kind != .send {
             return
         }
-        guard !content.isEmpty || quote != nil || !files.isEmpty else { return }
         unacceptedMessages.append(UnacceptedMessage(id: turnId, editedId: kind == .edit ? fields.messageId : nil, content: content, quote: quote, attachments: files))
     }
 
@@ -618,7 +624,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// the caller's to keep as the chat closes.
     func takeUnacceptedMessages() -> [UnacceptedMessage] {
         defer { unacceptedMessages = [] }
-        return unacceptedMessages
+        return unacceptedMessages.filter { !$0.content.isEmpty || $0.quote != nil || !$0.attachments.isEmpty }
     }
 
     /// The fields every turn of the open chat has.
@@ -802,6 +808,12 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// while the view still showed the chat.
     @discardableResult
     func send(_ fields: TurnFields) async -> Bool {
+        await send(fields, keptAs: nil)
+    }
+
+    /// Sends a turn whose message is already kept as unaccepted under
+    /// `waitingId`, if it waited for a reply to stop.
+    private func send(_ fields: TurnFields, keptAs waitingId: String?) async -> Bool {
         stopVoice()
         // A turn sent while the reply stops goes once it stopped, since the
         // harness ends the turns queued behind a reply it stops.
@@ -814,8 +826,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             await controller.stopped()
             controller.holding = false
             guard shown() else { return false }
-            unacceptedMessages.removeAll { $0.id == waiting }
-            return await send(fields)
+            return await send(fields, keptAs: waiting)
         }
         let threads = openStore()
         guard acceptsTurn else { return false }
@@ -858,7 +869,11 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             fields.options = options
         }
         let shown = controller.track()
-        keepUnaccepted(fields, turnId: defaults.clientRequestId)
+        if let index = unacceptedMessages.firstIndex(where: { $0.id == waitingId }) {
+            unacceptedMessages[index].id = defaults.clientRequestId
+        } else {
+            keepUnaccepted(fields, turnId: defaults.clientRequestId)
+        }
         let before = state.messages
         let markers = state.markers
         // What the user typed in the chat's questions widgets is among the

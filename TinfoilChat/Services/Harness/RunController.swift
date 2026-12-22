@@ -111,6 +111,8 @@ struct RunOptions {
     /// The run started before this stream: one followed by its id is, unless
     /// a stream that only queued it is rejoined.
     var started: Bool?
+    /// The turn whose run a rejoin follows, as it may only have been queued.
+    var turn: Turn?
     /// A widget's retry leaves the chat's status and error as they were, and
     /// keeps why it failed here instead.
     var widgetRetry: WidgetRetry?
@@ -125,9 +127,13 @@ final class WidgetRetry {
 protocol RunControllerDelegate: AnyObject {
     /// The run the view shows started, under the thread the harness names.
     func runStarted(threadId: String, runId: String)
-    /// The harness answered a turn of the chat the view shows with its run,
-    /// started or queued, rather than refusing it.
+    /// The harness stored a turn of the chat the view shows, which it does
+    /// before it starts the turn's run. A turn queued behind a reply is only
+    /// held until then, and one that cannot start is never stored.
     func turnAccepted(_ turn: Turn)
+    /// A turn queued in the chat the view shows ended without a run, as the
+    /// user removed it or stopped the reply before it.
+    func turnRemoved(_ turn: Turn)
     /// The harness accepted a stored chat's turn, which stored a new chat.
     func runAccepted(threadId: String)
     /// The run the view shows changed the chat's summary, as when it
@@ -313,17 +319,19 @@ final class RunController: ObservableObject {
             guard let self else { return outcome }
             do {
                 let frames = try await account.events(route, body.sent(cursors: outcome.state.cursors, cacheSecret: account.promptCacheSecret), threadId: outcome.threadId, lastEventId: body.lastEventId(cursors: outcome.state.cursors))
-                var accepted = false
                 for try await frame in frames {
                     let shown = attached()
                     if !shown, device == nil { break }
-                    if !accepted, shown, case .turn(let turn) = body {
-                        accepted = true
-                        delegate?.turnAccepted(turn)
-                    }
                     let event = frame.event
                     if let named = event.threadId { outcome.threadId = named }
                     outcome.runId = event.runId ?? outcome.runId
+                    if shown, !outcome.started, let turn = options.turn ?? body.turn {
+                        switch event {
+                        case .runStarted: delegate?.turnAccepted(turn)
+                        case .runFinished: delegate?.turnRemoved(turn)
+                        default: break
+                        }
+                    }
                     if case .runStarted = event { outcome.started = true }
                     let base = shown ? view : outcome.state
                     let next = try ChatReducer.reduce(base, frame, runHint: outcome.runId, widgetRetry: widgetRetry != nil)
@@ -437,6 +445,7 @@ final class RunController: ObservableObject {
             var again = options
             again.rejoins = rejoins + 1
             again.started = outcome.started
+            again.turn = options.turn ?? body.turn
             again.version = version
             again.state = attached() ? nil : outcome.state
             return await run(.follow, follow, options: again)
@@ -617,6 +626,11 @@ enum RunBody {
 
     init(key: String?, threadId: String, runId: String) {
         self = .follow(key: key, threadId: threadId, runId: runId)
+    }
+
+    var turn: Turn? {
+        if case .turn(let turn) = self { return turn }
+        return nil
     }
 
     var threadId: String {
