@@ -3570,6 +3570,38 @@ struct UnacceptedMessageTests {
         #expect(viewModel.returnedDraft == nil)
     }
 
+    /// The harness stores a file from what the turn sends of it, so one that
+    /// comes back carries its content, and nothing kept under the old key.
+    @Test func aReturnedFileIsSentWholeWithoutWhereItWasKept() async throws {
+        let (fixture, viewModel) = try await storedChat()
+        let kept = Components.Schemas.OriginalFile(id: "file", encryptionKey: "k", storageThreadId: threadId)
+        let image = Components.Schemas.Attachment(
+            id: "att_image", kind: .named(.image), fileName: "photo.jpg", mimeType: "image/jpeg", description: "A cat", base64: "Y29weQ==", original: kept
+        )
+        let document = Components.Schemas.Attachment(
+            id: "att_document", kind: .named(.document), fileName: "scan.pdf", mimeType: "application/pdf", textContent: "Read text",
+            pages: [Components.Schemas.DocumentPage(image: "cGFnZQ==", isScanned: true, page: 1, text: "Page text")], original: kept
+        )
+        await fixture.transport.push(refusal)
+        await fixture.session.send(TurnFields(kind: .send, content: "Both", attachments: [.uploaded(image), .uploaded(document)]))
+        await retireKey(fixture, viewModel)
+
+        let returned = try #require(viewModel.readyUploadedAttachments(for: viewModel.pendingAttachments, storedChat: true))
+        await fixture.transport.push(refusal)
+        await fixture.session.send(TurnFields(kind: .send, content: "Both", attachments: returned))
+
+        let turn = try #require(await fixture.transport.requests.last { $0.route == .turn })
+        let sent = try #require(turn.json["attachments"] as? [[String: Any]])
+        #expect(sent.map { $0["kind"] as? String } == ["image", "document"])
+        #expect(sent.allSatisfy { $0["original"] == nil })
+        #expect(sent[0]["base64"] as? String == "Y29weQ==")
+        #expect(sent[0]["description"] as? String == "A cat")
+        #expect(sent[1]["textContent"] as? String == "Read text")
+        let page = try #require((sent[1]["pages"] as? [[String: Any]])?.first)
+        #expect(page["text"] as? String == "Page text")
+        #expect(page["image"] as? String == "cGFnZQ==")
+    }
+
     /// The key may be retired before the harness's refusal arrives.
     @Test func aMessageStillBeingSentComesBack() async throws {
         let (fixture, viewModel) = try await storedChat()
@@ -3727,6 +3759,25 @@ struct UnacceptedMessageTests {
         _ = await answering.value
 
         #expect(viewModel.returnedDraft == nil)
+    }
+
+    /// The text of an edit is as much the user's. Asking again for a reply
+    /// writes nothing, whether it names the reply or sends an unanswered
+    /// message again as an edit.
+    @Test(arguments: [true, false])
+    func aRefusedRegenerationReturnsNothing(answered: Bool) async throws {
+        let (fixture, viewModel) = try await storedChat(answered: answered)
+        await fixture.transport.push(refusal)
+        await fixture.session.regenerate(at: answered ? 1 : 0)
+        let turn = try #require(await fixture.transport.requests.last)
+        #expect(turn.route == .turn)
+        #expect(turn.json["kind"] as? String == (answered ? "regenerate" : "edit"))
+        #expect(fixture.session.state.error != nil)
+
+        await retireKey(fixture, viewModel)
+
+        #expect(viewModel.returnedDraft == nil)
+        #expect(viewModel.pendingAttachments.isEmpty)
     }
 
     @Test func aRefusedEditComesBack() async throws {

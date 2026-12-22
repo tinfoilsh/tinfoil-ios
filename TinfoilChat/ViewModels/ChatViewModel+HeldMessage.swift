@@ -112,6 +112,9 @@ extension ChatViewModel {
         let unaccepted = session.takeUnacceptedMessages()
         let files = unaccepted.flatMap(\.attachments)
         let originals = pendingOriginals.merging(session.attachments.originalsOf(files)) { $1 }
+        // The composer holds one quote: the one chosen since, or else the
+        // last message's. An earlier one is the text of a reply, nothing the
+        // user wrote.
         let quote = session.open.quote ?? unaccepted.last?.quote
         session.newChat(local: false)
         keepPendingOriginals(originals)
@@ -119,8 +122,10 @@ extension ChatViewModel {
         guard !unaccepted.isEmpty else { return }
         pendingAttachments = files.map { file in
             var file = file
-            // The file as it was uploaded was kept under the key that no
-            // longer opens the account's data, so a turn cannot name it.
+            // A turn sends the file's converted copy whole, under an id the
+            // harness only derives the stored one from. The file as it was
+            // uploaded is the one thing a turn names by where it is stored,
+            // which was under the key that no longer opens the account's data.
             file.original = nil
             uploadedAttachments[file.id] = UploadedAttachment(attachment: file, forStoredChat: true)
             if let thumbnail = file.thumbnail { pendingImageThumbnails[file.id] = thumbnail }
