@@ -195,7 +195,7 @@ extension ChatViewModel {
     private func loadAgain(_ session: ChatSession) async {
         session.account.invalidateKey()
         session.list.clearCloud()
-        if !session.open.onDevice { session.newChat(local: false) }
+        if !session.open.onDevice { closeStoredChat(in: session) }
         await session.account.refreshProfile()
         if session.account.keyReady {
             session.list.reload()

@@ -1781,11 +1781,11 @@ class ChatViewModel: ObservableObject {
 
     /// The original images of the pending attachments, which the open chat
     /// holds until a turn sends them, and which opening another chat clears.
-    private var pendingOriginals: Originals {
+    var pendingOriginals: Originals {
         session?.attachments.originalsOf(uploadedAttachments.values.map(\.attachment)) ?? [:]
     }
 
-    private func keepPendingOriginals(_ originals: Originals) {
+    func keepPendingOriginals(_ originals: Originals) {
         for (id, original) in originals { session?.attachments.keepOriginal(id, original) }
     }
 
