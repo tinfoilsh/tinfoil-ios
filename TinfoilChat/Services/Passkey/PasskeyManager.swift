@@ -1451,6 +1451,14 @@ final class PasskeyManager: ObservableObject {
         setCloudSyncWasReset(false)
     }
 
+    /// The registered key was set for `workspace` without a passkey, by hand
+    /// or made here: this device holds the account's key as of now, without
+    /// waiting for the registry to be read again.
+    func registeredKeySet(workspace expected: String?) {
+        guard workspace == expected, let keyId = localKeyIdHex() else { return }
+        persistEnclaveKeyId(keyId)
+    }
+
     private func cachedKeyIdHex() -> String? {
         UserDefaults.standard.string(forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyEnclaveKeyId))
     }

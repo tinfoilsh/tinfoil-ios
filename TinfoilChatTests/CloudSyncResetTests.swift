@@ -501,6 +501,44 @@ struct CloudSyncResetNoticeTests {
         }
     }
 
+    /// Every way to set a key without a passkey ends the reset as the key is
+    /// in place, though the registry cannot be read again after.
+    @Test(arguments: [CloudKeyActivationMode.recoverExisting, .explicitStartFresh(confirmedEtag: "new"), .newKey])
+    func settingTheRegisteredKeyEndsTheResetAtOnce(mode: CloudKeyActivationMode) async throws {
+        try await withRegistry { registry, workspace in
+            _ = try await holdRegisteredKey(registry)
+            let new = keys.generateKey()
+            registry.holds(mode == .recoverExisting ? try id(of: new) : "new", createdVia: .startFresh)
+            #expect(await manager.resolveKeyMismatchAtLaunch() == .manualRecoveryRequired)
+            #expect(manager.cloudSyncWasReset)
+            let viewModel = signedInViewModel(workspace: workspace)
+            // The one read made to accept a key, before it is in place.
+            registry.failsReads(after: mode == .newKey ? 0 : 1)
+
+            try await viewModel.setEncryptionKey(new, mode: mode, workspace: workspace)
+
+            #expect(keys.getKey() == new)
+            #expect(!manager.cloudSyncWasReset)
+            viewModel.heldKeyRegistrationTask?.cancel()
+            await viewModel.heldKeyRegistrationTask?.value
+        }
+    }
+
+    @Test func aKeyTheRegistryRefusesLeavesTheResetShown() async throws {
+        try await withRegistry { registry, workspace in
+            let held = try await holdRegisteredKey(registry)
+            registry.holds("new", createdVia: .startFresh)
+            #expect(await manager.resolveKeyMismatchAtLaunch() == .manualRecoveryRequired)
+            let viewModel = signedInViewModel(workspace: workspace)
+
+            await #expect(throws: CloudKeyAuthorizationError.self) {
+                try await viewModel.setEncryptionKey(held, workspace: workspace)
+            }
+
+            #expect(manager.cloudSyncWasReset)
+        }
+    }
+
     @Test func aKeyReplacedInAnotherWayStillShowsTheRecoveryChoice() async throws {
         try await withRegistry { registry, _ in
             let held = try await holdRegisteredKey(registry)
@@ -535,6 +573,29 @@ struct CloudSyncResetNoticeTests {
         try await keys.setKey(held)
         registry.holds(try id(of: held), createdVia: .manual)
         return held
+    }
+
+    /// The app's view model for the account, whose session is not open.
+    private func signedInViewModel(workspace: String) -> ChatViewModel {
+        let account = HarnessAccount(
+            userId: nil,
+            client: HarnessClient(credentials: AnyCredentials(), transport: AnsweringRegistry(), languages: { [] }),
+            credentials: HarnessCredentialProvider(
+                identity: { _ in nil },
+                chatAccess: ChatAccessCache(controlPlane: NoControlPlane()) { _ in },
+                anonymousAccess: AnonymousAccessCache(controlPlane: NoControlPlane())
+            ),
+            keyBytes: { nil }, settings: MemoryProfileStorage(), cloudSync: false
+        )
+        let viewModel = ChatViewModel(session: ChatSession(
+            account: account, device: DeviceThreadStore(directory: nil), cache: ChatListCache(directory: nil), receipts: nil
+        ))
+        let auth = AuthManager()
+        auth.localUserData = ["id": userId]
+        auth.isAuthenticated = true
+        viewModel.authManager = auth
+        viewModel.workspace = ChatWorkspace(orgId: workspace, name: "Team", slug: nil, active: true)
+        return viewModel
     }
 
     /// Runs `body` on an account of its own, whose registry answers as told,
@@ -592,11 +653,17 @@ private final class AnsweringRegistry: HarnessTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var held: [String: Any] = [:]
     private var reads = 0
+    private var readsLeft: Int?
 
     func holds(_ keyId: String, createdVia: KeyOrigin) {
         lock.withLock {
             held = ["key_id": keyId, "etag": keyId, "bundles": [String: Any](), "created_via": createdVia.rawValue, "has_data": false]
         }
+    }
+
+    /// Answers `count` more reads, and fails those after.
+    func failsReads(after count: Int) {
+        lock.withLock { readsLeft = count }
     }
 
     /// Waits for `count` more reads to be answered.
@@ -607,11 +674,16 @@ private final class AnsweringRegistry: HarnessTransport, @unchecked Sendable {
     }
 
     func send(_ request: HarnessRequest) async throws -> HarnessResponse {
+        if request.route == .keysRegister { return try Answers.json(["key_id": "registered"])(request) }
         guard request.route == .keysCurrent else {
             Issue.record("unexpected request to \(request.route.rawValue)")
             throw HarnessError.invalidResponse
         }
-        let answer = lock.withLock {
+        let answer = try lock.withLock {
+            if let left = readsLeft {
+                guard left > 0 else { throw HarnessError.invalidResponse }
+                readsLeft = left - 1
+            }
             reads += 1
             return Answers.json(held)
         }

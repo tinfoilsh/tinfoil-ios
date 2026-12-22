@@ -491,7 +491,6 @@ extension ChatViewModel {
             switch mode {
             case .recoverExisting:
                 try await CloudKeyAuthorizationStore.shared.applyPrimaryKeyWithValidation(key)
-                try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)
             case .newKey:
                 try await registerStagedKey(key, retiringReplaced: false, operationUserId: operationUserId, operationWorkspace: operationWorkspace) {
                     try await CloudKeyAuthorizationStore.shared.registerNewKey()
@@ -506,6 +505,7 @@ extension ChatViewModel {
                     }
                 }
             }
+            passkeyManager.registeredKeySet(workspace: operationWorkspace)
             try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)
             await keyChanged()
             try ensureCurrentAccount(operationUserId, workspace: operationWorkspace)
