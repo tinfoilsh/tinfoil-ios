@@ -161,6 +161,12 @@ final class HarnessAccount: ObservableObject {
         showProfile(keptProfile())
     }
 
+    /// Clears the cloud profile this device kept, so it no longer shows
+    /// once the key changes.
+    func forgetCloudProfile() {
+        settings.clearCloudProfileCache(userId: userId)
+    }
+
     /// The cloud profile this device kept, shown until the harness's loads
     /// and while the key is refused.
     private func keptProfile() -> ProfileFields {

@@ -97,13 +97,49 @@ extension ChatViewModel {
         guard let held = heldMessage else { return }
         clearHeldMessage()
         pendingAttachments = held.attachments + pendingAttachments
-        if !held.content.isEmpty {
-            returnedDraft = returnedDraft.map { composerDraft(returning: $0, before: held.content) } ?? held.content
-        }
+        returnToDraft(held.content)
         if let quote = held.quote, let session, session === held.session, held.isInItsChat(), session.open.quote == nil {
             session.setQuote(quote)
         }
         AccessibilityAnnouncer.announce(Constants.Accessibility.heldMessageReturned)
+    }
+
+    /// Leaves the open stored chat, whose data the key no longer opens, for a
+    /// new one. Messages the harness never accepted, as those it refused the
+    /// key for, exist only here: they go back to the composer, ahead of what
+    /// it holds, with their files as converted.
+    func closeStoredChat(in session: ChatSession) {
+        let unaccepted = session.takeUnacceptedMessages()
+        let files = unaccepted.flatMap(\.attachments)
+        let originals = pendingOriginals.merging(session.attachments.originalsOf(files)) { $1 }
+        // The composer holds one quote: the one chosen since, or else the
+        // last message's. An earlier one is the text of a reply, nothing the
+        // user wrote.
+        let quote = session.open.quote ?? unaccepted.last?.quote
+        session.newChat(local: false)
+        keepPendingOriginals(originals)
+        session.setQuote(quote)
+        guard !unaccepted.isEmpty else { return }
+        pendingAttachments = files.map { file in
+            var file = file
+            // A turn sends the file's converted copy whole, under an id the
+            // harness only derives the stored one from. The file as it was
+            // uploaded is the one thing a turn names by where it is stored,
+            // which was under the key that no longer opens the account's data.
+            file.original = nil
+            uploadedAttachments[file.id] = UploadedAttachment(attachment: file, forStoredChat: true)
+            if let thumbnail = file.thumbnail { pendingImageThumbnails[file.id] = thumbnail }
+            return ChatViewMapping.attachment(file)
+        } + pendingAttachments
+        for message in unaccepted { returnToDraft(message.content) }
+        AccessibilityAnnouncer.announce(Constants.Accessibility.heldMessageReturned)
+    }
+
+    /// Adds the text of a message that was not sent to what the composer
+    /// takes back.
+    private func returnToDraft(_ content: String) {
+        guard !content.isEmpty else { return }
+        returnedDraft = returnedDraft.map { composerDraft(returning: $0, before: content) } ?? content
     }
 
     /// Drops the held message: its uploads stop, and nothing is sent.

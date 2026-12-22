@@ -93,6 +93,9 @@ enum KeyMismatchResolution {
     case resolvedSilently
     case passkeyPromptShown
     case manualRecoveryRequired
+    /// The replaced key could not be retired yet, so it stays as it was and
+    /// no other key is put in its place.
+    case retirementDeferred
 }
 
 enum PasskeyBundleInventoryVerification: Equatable {
@@ -180,9 +183,25 @@ final class PasskeyManager: ObservableObject {
     /// chats.
     var onKeyRefreshedFromBackup: (() -> Void)?
 
+    /// Called once the key held here is retired, as a start fresh on
+    /// another device replaced it. The consumer clears what this device
+    /// cached of the data the key opened.
+    var onHeldKeyRetired: (() async -> Void)?
+
+    /// Called when the periodic key check finds that a start fresh on
+    /// another device left a key no passkey unlocks, so the user must enter
+    /// it. Returns whether the user is asked; while they cannot be, as
+    /// another sheet is shown, the next check calls it again.
+    var onNewKeyNeeded: (() -> Bool)?
+
     // MARK: - Private
 
     private var syncCheckTask: Task<Void, Never>?
+    /// How long the periodic key check waits between reads.
+    var syncCheckInterval: Duration = .seconds(Constants.Passkey.syncCheckIntervalSeconds)
+    /// The registered key the user was last asked to enter by hand, which
+    /// the periodic key check does not ask for again.
+    private var askedNewKeyId: String?
     private var accountOperationsEnabled = true
     private var accountGeneration = 0
     private let accountOperationTracker = AccountOperationTracker()
@@ -202,6 +221,14 @@ final class PasskeyManager: ObservableObject {
     /// sidebar "unlock cloud sync" affordances.
     @Published private(set) var recoverySkipped: Bool = false
 
+    /// A start fresh on another device replaced the key held here, and this
+    /// device does not hold the account's new key yet.
+    @Published private(set) var cloudSyncWasReset: Bool = false
+
+    /// The start freshes this device is making, during which the registry
+    /// may name a new key that is not held here yet.
+    private var startFreshesInProgress = 0
+
     /// The organization whose workspace's key the passkeys back up, or nil
     /// for the personal workspace's. Each workspace keeps the key id it
     /// last saw and the recovery it skipped; the passkey made on this
@@ -214,6 +241,7 @@ final class PasskeyManager: ObservableObject {
 
     private init() {
         recoverySkipped = dismissedRecoveryKeyId != nil
+        cloudSyncWasReset = storedCloudSyncWasReset
     }
 
     /// The name the bound workspace keeps a passkey record under.
@@ -246,11 +274,26 @@ final class PasskeyManager: ObservableObject {
         recoverySkipped = keyId != nil
     }
 
+    private var storedCloudSyncWasReset: Bool {
+        UserDefaults.standard.bool(forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyResetElsewhere))
+    }
+
+    private func setCloudSyncWasReset(_ wasReset: Bool) {
+        let key = workspaceKey(Constants.StorageKeys.Secret.passkeyResetElsewhere)
+        if wasReset {
+            UserDefaults.standard.set(true, forKey: key)
+        } else {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        cloudSyncWasReset = wasReset
+    }
+
     /// Backs up the key of another workspace. Its passkey state loads as
     /// its account signs in.
     func bindWorkspace(_ workspace: String?) {
         self.workspace = workspace
         recoverySkipped = dismissedRecoveryKeyId != nil
+        cloudSyncWasReset = storedCloudSyncWasReset
     }
 
     // MARK: - Sign-Out Reset
@@ -258,6 +301,7 @@ final class PasskeyManager: ObservableObject {
     func reset() async {
         await stopAccountOperations()
         setDismissedRecoveryKeyId(nil)
+        setCloudSyncWasReset(false)
         passkeyService.clearLocalCredential()
         UserDefaults.standard.removeObject(forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyEnclaveKeyId))
         UserDefaults.standard.removeObject(forKey: Constants.StorageKeys.Secret.passkeyEnclaveCredentialId)
@@ -289,6 +333,9 @@ final class PasskeyManager: ObservableObject {
         pendingRecoveryEtag = nil
         onRecoveryComplete = nil
         onKeyRefreshedFromBackup = nil
+        onHeldKeyRetired = nil
+        onNewKeyNeeded = nil
+        askedNewKeyId = nil
     }
 
     /// Forgets the key ids and skipped recovery an organization's workspace
@@ -296,6 +343,7 @@ final class PasskeyManager: ObservableObject {
     static func forgetWorkspace(_ workspace: String) {
         UserDefaults.standard.removeObject(forKey: ChatWorkspaceStore.scoped(Constants.StorageKeys.Secret.passkeyEnclaveKeyId, workspace: workspace))
         UserDefaults.standard.removeObject(forKey: ChatWorkspaceStore.scoped(Constants.StorageKeys.Secret.passkeyRecoveryDismissedKeyId, workspace: workspace))
+        UserDefaults.standard.removeObject(forKey: ChatWorkspaceStore.scoped(Constants.StorageKeys.Secret.passkeyResetElsewhere, workspace: workspace))
         UserDefaults.standard.removeObject(forKey: ChatWorkspaceStore.scoped(Constants.StorageKeys.Secret.passkeyOfferedKeyId, workspace: workspace))
     }
 
@@ -304,13 +352,46 @@ final class PasskeyManager: ObservableObject {
         accountOperationTracker.reopen()
     }
 
+    // MARK: - Start Fresh on Another Device
+
+    /// Reads the registry's state, retiring the key held here where a start
+    /// fresh on another device replaced it, with what this device cached of
+    /// the data that key opened.
+    private func registryStateRetiringReplacedKey() async throws -> (state: KeyState, outcome: CloudSyncReset.Outcome) {
+        let began = operationContext
+        let read = try await CloudSyncReset.check(
+            registry: KeyRegistry.shared,
+            keys: EncryptionService.shared,
+            mayRetire: { began.open && operationContext == began && startFreshesInProgress == 0 }
+        )
+        guard read.outcome != .none else { return read }
+        setCloudSyncWasReset(true)
+        guard read.outcome == .retired else { return read }
+        PasskeyDiagnostics.step("reset: retired the held key, replaced by keyId=\(PasskeyDiagnostics.keyIdPrefix(read.state.keyId))")
+        UserDefaults.standard.removeObject(forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyEnclaveKeyId))
+        passkeyActive = false
+        passkeySetupAvailable = false
+        passkeyAddDeviceAvailable = false
+        await onHeldKeyRetired?()
+        return read
+    }
+
+    /// Runs a start fresh this device makes, which is not taken for another
+    /// device's while it runs.
+    func whileStartingFresh<T>(_ work: () async throws -> T) async rethrows -> T {
+        startFreshesInProgress += 1
+        defer { startFreshesInProgress -= 1 }
+        return try await work()
+    }
+
     // MARK: - Recovery Flow
 
     /// Attempt to recover encryption keys via passkey, or auto-generate for new users.
     func attemptPasskeyKeyRecovery() async -> PasskeyRecoveryResult {
         let state: KeyState
+        let reset: CloudSyncReset.Outcome
         do {
-            state = try await KeyRegistry.shared.current()
+            (state, reset) = try await registryStateRetiringReplacedKey()
         } catch {
             PasskeyDiagnostics.failure(
                 "attemptRecovery: keyCurrent failed",
@@ -319,6 +400,7 @@ final class PasskeyManager: ObservableObject {
             return canMutateAccountKey ? .temporarilyUnavailable : .recoveryFailed
         }
         guard canMutateAccountKey else { return .recoveryFailed }
+        guard reset != .retirementFailed else { return .temporarilyUnavailable }
 
         let candidates = PasskeyRecoveryCandidates(
             bundles: Array(state.bundles.values),
@@ -398,6 +480,7 @@ final class PasskeyManager: ObservableObject {
         }
 
         passkeySetupAvailable = true
+        askedNewKeyId = state.keyId
         return .manualRecoveryRequired
     }
 
@@ -410,18 +493,20 @@ final class PasskeyManager: ObservableObject {
     /// bundleless (e.g. by the migration path on another device) so the
     /// caller can open manual key entry. The replaced local key is kept
     /// in the key history, so the next migration sweep can still rewrap
-    /// rows sealed under it.
+    /// rows sealed under it. One a start fresh replaced is retired instead,
+    /// as no row sealed under it remains.
     func resolveKeyMismatchAtLaunch() async -> KeyMismatchResolution {
         guard let cek = try? EncryptionService.shared.getKeyBytesOrThrow(),
               let localKeyId = try? ContentKeyBundle.deriveKeyIdHex(cek: cek) else {
             return .noMismatch
         }
-        guard let state = try? await KeyRegistry.shared.current(),
+        guard let (state, reset) = try? await registryStateRetiringReplacedKey(),
               let remoteKeyId = state.keyId,
               remoteKeyId != localKeyId else {
             return .noMismatch
         }
         guard canMutateAccountKey else { return .noMismatch }
+        guard reset != .retirementFailed else { return .retirementDeferred }
         PasskeyDiagnostics.step(
             "launchMismatch: local=\(PasskeyDiagnostics.keyIdPrefix(localKeyId)) "
             + "remote=\(PasskeyDiagnostics.keyIdPrefix(remoteKeyId)) bundles=\(state.bundles.count)"
@@ -429,6 +514,7 @@ final class PasskeyManager: ObservableObject {
 
         guard !state.bundles.isEmpty else {
             PasskeyDiagnostics.failure("launchMismatch: remote key has no bundles, manual recovery required")
+            askedNewKeyId = remoteKeyId
             return .manualRecoveryRequired
         }
 
@@ -527,7 +613,7 @@ final class PasskeyManager: ObservableObject {
         switch result {
         case .success(let cek, let keyIdHex, _, _):
             do {
-                try await applyFreshCek(cek: cek, discardingHistory: createdVia == .startFresh)
+                try await applyFreshCek(cek: cek, retiringReplaced: createdVia == .startFresh)
                 guard canMutateAccountKey else { throw CancellationError() }
                 persistEnclaveKeyId(keyIdHex)
                 activatePasskey()
@@ -616,6 +702,8 @@ final class PasskeyManager: ObservableObject {
         switch await resolveKeyMismatchAtLaunch() {
         case .manualRecoveryRequired:
             return .manualRecoveryRequired
+        case .retirementDeferred:
+            return .temporarilyUnavailable
         case .noMismatch:
             await checkPasskeyStateForExistingKey()
             return .success
@@ -630,8 +718,9 @@ final class PasskeyManager: ObservableObject {
 
     func retryPasskeyRecovery() async -> Bool {
         let state: KeyState
+        let reset: CloudSyncReset.Outcome
         do {
-            state = try await KeyRegistry.shared.current()
+            (state, reset) = try await registryStateRetiringReplacedKey()
         } catch {
             PasskeyDiagnostics.failure(
                 "retryRecovery: keyCurrent failed",
@@ -639,7 +728,7 @@ final class PasskeyManager: ObservableObject {
             )
             return false
         }
-        guard canMutateAccountKey else { return false }
+        guard canMutateAccountKey, reset != .retirementFailed else { return false }
         let candidates = PasskeyRecoveryCandidates(
             bundles: Array(state.bundles.values),
             preferredCredentialId: localCredentialId
@@ -696,13 +785,15 @@ final class PasskeyManager: ObservableObject {
     /// as the user confirmed there. A key another device registered since
     /// is not replaced: the sheet is then for that key.
     func startFreshWithNewKey() async -> PasskeyBackupResult {
-        let result = await attemptNewUserPasskeySetup(createdVia: .startFresh, confirmedEtag: pendingRecoveryEtag)
+        let result = await whileStartingFresh {
+            await attemptNewUserPasskeySetup(createdVia: .startFresh, confirmedEtag: pendingRecoveryEtag)
+        }
         switch result {
         case .success:
             showPasskeyRecoveryChoice = false
             Self.takeRecoveryCompletion(&onRecoveryComplete)?()
         case .failure(.keyChangedElsewhere):
-            if let state = try? await KeyRegistry.shared.current(), canMutateAccountKey {
+            if let (state, _) = try? await registryStateRetiringReplacedKey(), canMutateAccountKey {
                 pendingRecoveryKeyId = state.keyId
                 pendingRecoveryEtag = state.etag
             }
@@ -1176,7 +1267,7 @@ final class PasskeyManager: ObservableObject {
         passkeySetupAvailable = availability.setupAvailable
         passkeyAddDeviceAvailable = availability.addDeviceAvailable
 
-        if state.keyId != nil, !state.bundles.isEmpty {
+        if state.keyId != nil, localKeyId != nil || !state.bundles.isEmpty {
             startSyncCheck()
         } else {
             syncCheckTask?.cancel()
@@ -1187,6 +1278,7 @@ final class PasskeyManager: ObservableObject {
         // longer in a locked/skipped state. Persist a baseline for the
         // periodic rotation check and clear any prior recovery skip.
         setDismissedRecoveryKeyId(nil)
+        setCloudSyncWasReset(false)
         UserDefaults.standard.set(
             remoteKeyId,
             forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyEnclaveKeyId)
@@ -1304,13 +1396,13 @@ final class PasskeyManager: ObservableObject {
     }
 
     /// Puts a key the registry just registered in place. A start-fresh
-    /// discards the keys it replaces, as the registry deleted their rows.
-    private func applyFreshCek(cek: Data, discardingHistory: Bool) async throws {
+    /// retires the keys it replaces, as the registry deleted their rows.
+    private func applyFreshCek(cek: Data, retiringReplaced: Bool) async throws {
         guard canMutateAccountKey else { throw CancellationError() }
         let bytes = try await snapshotCurrentKeys()
         guard canMutateAccountKey else { throw CancellationError() }
         do {
-            try await EncryptionService.shared.setKeyBytes(cek, discardingHistory: discardingHistory)
+            try await EncryptionService.shared.setKeyBytes(cek, retiringReplaced: retiringReplaced)
             guard canMutateAccountKey else {
                 throw CancellationError()
             }
@@ -1356,6 +1448,15 @@ final class PasskeyManager: ObservableObject {
         // mismatch can prompt again.
         pendingRecoveryKeyId = nil
         setDismissedRecoveryKeyId(nil)
+        setCloudSyncWasReset(false)
+    }
+
+    /// The registered key was set for `workspace` without a passkey, by hand
+    /// or made here: this device holds the account's key as of now, without
+    /// waiting for the registry to be read again.
+    func registeredKeySet(workspace expected: String?) {
+        guard workspace == expected, let keyId = localKeyIdHex() else { return }
+        persistEnclaveKeyId(keyId)
     }
 
     private func cachedKeyIdHex() -> String? {
@@ -1373,9 +1474,9 @@ final class PasskeyManager: ObservableObject {
         syncCheckTask?.cancel()
         syncCheckTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(Constants.Passkey.syncCheckIntervalSeconds))
-                guard !Task.isCancelled else { break }
-                await self?.refreshKeyFromEnclave()
+                try? await Task.sleep(for: self?.syncCheckInterval ?? .zero)
+                guard !Task.isCancelled, let self else { break }
+                await self.refreshKeyFromEnclave()
             }
         }
     }
@@ -1383,11 +1484,21 @@ final class PasskeyManager: ObservableObject {
     private func refreshKeyFromEnclave() async {
         guard canMutateAccountKey else { return }
         do {
-            let state = try await KeyRegistry.shared.current()
-            guard canMutateAccountKey else { return }
+            let (state, reset) = try await registryStateRetiringReplacedKey()
+            guard canMutateAccountKey, startFreshesInProgress == 0, reset != .retirementFailed else { return }
             guard let remoteKeyId = state.keyId else { return }
             let storedKeyId = cachedKeyIdHex()
             if let storedKeyId, storedKeyId == remoteKeyId {
+                return
+            }
+            // The user entered the registered key since it was last read.
+            if localKeyIdHex() == remoteKeyId {
+                applyPasskeyAvailability(state: state, localKeyId: remoteKeyId)
+                return
+            }
+            // No passkey unlocks the new key, so only the user can enter it.
+            if cloudSyncWasReset, state.bundles.isEmpty {
+                askForNewKey(remoteKeyId)
                 return
             }
 
@@ -1435,6 +1546,11 @@ final class PasskeyManager: ObservableObject {
         } catch {
             // Non-fatal — try again on the next tick.
         }
+    }
+
+    private func askForNewKey(_ keyId: String) {
+        guard keyId != askedNewKeyId, keyId != dismissedRecoveryKeyId, onNewKeyNeeded?() == true else { return }
+        askedNewKeyId = keyId
     }
 }
 

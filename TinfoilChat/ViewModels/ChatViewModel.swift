@@ -262,6 +262,9 @@ class ChatViewModel: ObservableObject {
     /// The workspace whose key the cloud sync onboarding shown sets up.
     private(set) var cloudSyncOnboardingWorkspace: String?
     @Published var cloudSyncOnboardingMode: CloudSyncOnboardingMode = .setup
+    /// Counts how often the stored data cached here was cleared, as a start
+    /// fresh on another device deleted it, so views drop what they hold.
+    @Published var clearedCloudDataCount = 0
     @Published var passkeySetupFailure: PasskeyFlowFailure?
     @Published var shouldExpandProjectsInSidebar: Bool = false
     @Published private(set) var navigationRequest: ChatNavigationRequest?
@@ -1778,11 +1781,11 @@ class ChatViewModel: ObservableObject {
 
     /// The original images of the pending attachments, which the open chat
     /// holds until a turn sends them, and which opening another chat clears.
-    private var pendingOriginals: Originals {
+    var pendingOriginals: Originals {
         session?.attachments.originalsOf(uploadedAttachments.values.map(\.attachment)) ?? [:]
     }
 
-    private func keepPendingOriginals(_ originals: Originals) {
+    func keepPendingOriginals(_ originals: Originals) {
         for (id, original) in originals { session?.attachments.keepOriginal(id, original) }
     }
 

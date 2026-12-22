@@ -20,7 +20,7 @@ private struct Fixture {
 
     /// A signed-out caller, whose chats live in memory, or an account with
     /// cloud sync whose key is held.
-    init(userId: String? = nil, workspace: String? = nil, answers: [ScriptedTransport.Answer], receipts: RunReceiptStore? = nil, settings: MemoryProfileStorage = MemoryProfileStorage()) {
+    init(userId: String? = nil, workspace: String? = nil, answers: [ScriptedTransport.Answer], receipts: RunReceiptStore? = nil, settings: MemoryProfileStorage = MemoryProfileStorage(), keyBytes: @escaping @MainActor () throws -> Data? = { Data(repeating: 7, count: 32) }) {
         transport = ScriptedTransport(answers)
         let controlPlane: ControlPlaneTransport
         if let workspace {
@@ -39,7 +39,7 @@ private struct Fixture {
             workspace: workspace,
             client: client,
             credentials: credentials,
-            keyBytes: { Data(repeating: 7, count: 32) },
+            keyBytes: keyBytes,
             settings: settings,
             cloudSync: userId != nil
         )
@@ -643,6 +643,128 @@ struct ChatSessionTests {
         viewModel.stopVoice()
         choice.voice = "lake"
         #expect(viewModel.currentVoice(in: catalog, defaults: defaults) == choice)
+    }
+
+    /// How the key reads once it is retired, for a session that had read its
+    /// settings with it.
+    enum RetiredKeyRead: CaseIterable {
+        /// No key is held.
+        case gone
+        /// None is held either, and the last read of the settings failed
+        /// because the locked device could not read the key.
+        case goneAfterUnreadable
+        /// The user is entering the old key again, which is staged until the
+        /// registry refuses it.
+        case enteredAgain
+    }
+
+    /// A start fresh on another device deleted what the retired key opened,
+    /// which this device still caches. Its own chats are not the cloud's.
+    @Test(arguments: [true, false], RetiredKeyRead.allCases)
+    func aRetiredKeysCloudDataIsClearedAndChatsOnThisDeviceStay(localChatOpen: Bool, read: RetiredKeyRead) async throws {
+        let localId = "0000000000002_00000000-0000-4000-8000-000000000002"
+        let messages = [["role": "user", "id": "first", "createdAt": "2026-01-01T00:00:00Z", "content": "Earlier"]]
+        let settings = MemoryProfileStorage()
+        var key: Data? = Data(repeating: 7, count: 32)
+        var keyReadable = true
+        let fixture = Fixture(
+            userId: "user-1", answers: [Answers.json(signedInSession), Answers.json(["nickname": "Ada"])], settings: settings, keyBytes: {
+                guard keyReadable else { throw KeychainError.unavailable }
+                return key
+            }
+        )
+        let session = fixture.session
+        try await fixture.account.refresh()
+        #expect(settings.cloudCache["user-1"]?["nickname"] as? String == "Ada")
+        await fixture.transport.push(Answers.json(["threads": [summary()], "nextCursor": NSNull()]))
+        try await session.list.refresh()
+        #expect(session.list.cloudListed.map(\.id) == [threadId])
+        _ = try await session.device.add(try #require(StoredThread(json: record(id: localId, messages: messages))), originals: [:])
+        session.list.reloadDevice()
+        for await listed in session.list.$deviceListed.values where !listed.isEmpty { break }
+        if !localChatOpen {
+            let window = summary().merging(["messages": messages, "hasOlder": false, "revision": "one", "flagged": false]) { $1 }
+            await fixture.transport.push(Answers.json(window))
+        }
+        #expect(try await session.openChat(localChatOpen ? localId : threadId, local: localChatOpen) == .opened)
+        let viewModel = ChatViewModel(session: session)
+        viewModel.projects = [Project(Components.Schemas.Project(id: "p1", name: "Taxes", description: "", systemInstructions: ""))]
+
+        switch read {
+        case .gone:
+            key = nil
+        case .goneAfterUnreadable:
+            keyReadable = false
+            #expect(await !fixture.account.refreshProfile())
+            keyReadable = true
+            key = nil
+        case .enteredAgain:
+            await fixture.transport.push(Answers.refusal(409, code: HarnessErrorCode.keyMismatch, action: "unlock"))
+        }
+        await viewModel.clearRetiredKeyData()
+
+        #expect(settings.cloudCache["user-1"] == nil)
+        #expect(fixture.account.profile["nickname"] == nil)
+        #expect(session.list.cloudListed.isEmpty)
+        #expect(viewModel.projects.isEmpty)
+        #expect(viewModel.clearedCloudDataCount == 1)
+        #expect(session.open.id == (localChatOpen ? localId : nil))
+        #expect(session.list.deviceListed.map(\.id) == [localId])
+        #expect(try await session.device.get(localId)?.messages.count == 1)
+    }
+
+    /// With cloud sync off nothing shown was read with the key, so the
+    /// settings and chats of this device stay as they are.
+    @Test func aRetirementWithCloudSyncOffLeavesThisDevicesDataShown() async throws {
+        let settings = MemoryProfileStorage()
+        var key: Data? = Data(repeating: 7, count: 32)
+        let fixture = Fixture(
+            userId: "user-1", answers: [Answers.json(signedInSession), Answers.json(["nickname": "Ada"])], settings: settings, keyBytes: { key }
+        )
+        let session = fixture.session
+        try await fixture.account.refresh()
+        await fixture.account.storageModeChanged(cloudSync: false)
+        let messages = [["role": "user", "id": "first", "createdAt": "2026-01-01T00:00:00Z", "content": "Earlier"]]
+        _ = try await session.device.add(try #require(StoredThread(json: record(messages: messages))), originals: [:])
+        #expect(try await session.openChat(threadId, local: true) == .opened)
+
+        key = nil
+        await ChatViewModel(session: session).clearRetiredKeyData()
+
+        #expect(fixture.account.profileReady)
+        #expect(fixture.account.profile["nickname"] as? String == "Ada")
+        #expect(session.open.id == threadId)
+    }
+
+    /// Two sheets presented at once drop one of them, so the key is asked
+    /// for only while nothing else is shown.
+    @Test func theNewKeyIsAskedForOnlyWhileNothingElseIsPresented() throws {
+        let viewModel = ChatViewModel(session: Fixture(userId: "user-1", answers: []).session)
+        #expect(!viewModel.askForNewKeyAfterReset(isPresenting: false))
+        viewModel.setAppPresentationReady(true)
+
+        #expect(!viewModel.askForNewKeyAfterReset(isPresenting: true))
+        viewModel.showWorkspaceChoice = true
+        #expect(!viewModel.askForNewKeyAfterReset(isPresenting: false))
+        #expect(!viewModel.showCloudSyncOnboarding)
+        viewModel.showWorkspaceChoice = false
+
+        #expect(viewModel.askForNewKeyAfterReset(isPresenting: false))
+        #expect(viewModel.showCloudSyncOnboarding)
+        #expect(viewModel.cloudSyncOnboardingMode == .recovery)
+        // The sheet shown for it is itself presented.
+        #expect(viewModel.askForNewKeyAfterReset(isPresenting: true))
+    }
+
+    @Test func aPresentedSheetIsNoticedUntilItIsGone() async throws {
+        let host = UIViewController()
+        let window = try window(showing: host)
+        defer { window.isHidden = true }
+        #expect(!window.isPresenting)
+        await withCheckedContinuation { done in host.present(UIViewController(), animated: false) { done.resume() } }
+        #expect(window.isPresenting)
+        await withCheckedContinuation { done in host.dismiss(animated: false) { done.resume() } }
+        #expect(!window.isPresenting)
     }
 
     @Test func stopAndKeyLossCancelPendingVoiceBeforeCapture() async throws {
@@ -3335,4 +3457,431 @@ struct ChatSessionTests {
         #expect(called.approval == .approved)
         #expect(await fixture.transport.requests.map(\.route) == [.session, .get, .turn, .approve])
     }
+}
+
+/// A stored chat closes as its key is retired or changes. What the user
+/// wrote in it that the harness never accepted exists only on this device.
+@Suite("Messages of a closed chat the harness never accepted")
+@MainActor
+struct UnacceptedMessageTests {
+    private let refusal = Answers.refusal(409, code: HarnessErrorCode.keyMismatch, action: "unlock")
+    private let running: [[String: Any]] = [
+        ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_1", "instance": "i"],
+        ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_1", "role": "assistant", "delta": "Answer"],
+    ]
+
+    /// An account that read its settings, with a stored chat open: one with
+    /// a message in it, answered or not, or a new one.
+    private func storedChat(new: Bool = false, answered: Bool = false) async throws -> (Fixture, ChatViewModel) {
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(signedInSession), Answers.json([:])])
+        try await fixture.account.refresh()
+        fixture.session.newChat(local: false)
+        if !new {
+            var messages = [["role": "user", "id": "first", "createdAt": "2026-01-01T00:00:00Z", "content": "Earlier"]]
+            if answered { messages.append(["role": "assistant", "id": "msg_0", "createdAt": "2026-01-01T00:00:01Z", "content": "Answered"]) }
+            await fixture.transport.push(Answers.json(summary().merging(["messages": messages, "hasOlder": false, "revision": "one", "flagged": false]) { $1 }))
+            #expect(try await fixture.session.openChat(threadId, local: false) == .opened)
+        }
+        return (fixture, ChatViewModel(session: fixture.session))
+    }
+
+    /// Answers for a run that ends: the app lists the chats again, beside
+    /// the settings it reads as the chat closes, whose key is refused.
+    private func scriptRunEnd(_ fixture: Fixture) async {
+        let answer: ScriptedTransport.Answer = { [refusal] request in
+            guard request.route == .list else { return try refusal(request) }
+            return try Answers.json(["threads": [], "nextCursor": NSNull()])(request)
+        }
+        for _ in 0..<2 { await fixture.transport.push(answer) }
+    }
+
+    /// Closes the chat as the check that retires its key does.
+    private func retireKey(_ fixture: Fixture, _ viewModel: ChatViewModel) async {
+        await fixture.transport.push(refusal)
+        await viewModel.clearRetiredKeyData()
+        #expect(fixture.session.open.id == nil)
+        #expect(fixture.session.state.messages.isEmpty)
+    }
+
+    private func until(_ reached: () -> Bool) async throws {
+        for _ in 0..<500 where !reached() { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(reached())
+    }
+
+    @Test(arguments: [true, false])
+    func aRefusedMessageComesBackToTheComposer(new: Bool) async throws {
+        let (fixture, viewModel) = try await storedChat(new: new)
+        await fixture.transport.push(refusal)
+        await fixture.session.send(TurnFields(kind: .send, content: "Just written", quote: "Quoted"))
+        // Until the chat closes, it shows the message with why it failed.
+        #expect(fixture.session.state.messages.last?.content == "Just written")
+        #expect(fixture.session.state.error?.code == HarnessErrorCode.keyMismatch)
+        #expect(viewModel.returnedDraft == nil)
+
+        await retireKey(fixture, viewModel)
+
+        #expect(viewModel.takeReturnedDraft() == "Just written")
+        #expect(fixture.session.open.quote == "Quoted")
+        // It comes back once.
+        await retireKey(fixture, viewModel)
+        #expect(viewModel.returnedDraft == nil)
+    }
+
+    @Test func everyMessageRefusedInARowComesBackInOrder() async throws {
+        let (fixture, viewModel) = try await storedChat()
+        for text in ["One", "Two"] {
+            await fixture.transport.push(refusal)
+            await fixture.session.send(TurnFields(kind: .send, content: text))
+        }
+
+        await retireKey(fixture, viewModel)
+
+        #expect(viewModel.takeReturnedDraft() == "One\n\nTwo")
+    }
+
+    /// The composer keeps the files and the quote of the message started
+    /// since, after those that come back. A file's copy kept under the
+    /// retired key is no longer named.
+    @Test func filesComeBackAheadOfWhatTheComposerHolds() async throws {
+        let (fixture, viewModel) = try await storedChat()
+        let file = Components.Schemas.Attachment(
+            id: "att_sent", kind: .named(.image), fileName: "photo.jpg", mimeType: "image/jpeg", thumbnail: "dGh1bWI=", base64: "Y29weQ==",
+            original: Components.Schemas.OriginalFile(id: "file", encryptionKey: "k", storageThreadId: threadId)
+        )
+        let picked = AttachmentOriginal(base64: "cGlja2Vk", mimeType: "image/jpeg")
+        fixture.session.attachments.keepOriginal(file.id, picked)
+        await fixture.transport.push(refusal)
+        await fixture.session.send(TurnFields(kind: .send, content: "", quote: "Quoted", attachments: [.uploaded(file)]))
+        let since = Components.Schemas.Attachment(id: "att_since", kind: .named(.image), fileName: "since.jpg", mimeType: "image/jpeg")
+        viewModel.pendingAttachments = [ChatViewMapping.attachment(since)]
+        viewModel.uploadedAttachments[since.id] = UploadedAttachment(attachment: since, forStoredChat: true)
+        fixture.session.attachments.keepOriginal(since.id, picked)
+        fixture.session.setQuote("Quoted since")
+
+        await retireKey(fixture, viewModel)
+
+        #expect(viewModel.pendingAttachments.map(\.id) == ["att_sent", "att_since"])
+        #expect(viewModel.pendingAttachments.allSatisfy { $0.processingState == .completed })
+        let sendable = try #require(viewModel.readyUploadedAttachments(for: viewModel.pendingAttachments, storedChat: true))
+        #expect(sendable.first?.uploaded?.base64 == "Y29weQ==")
+        #expect(sendable.first?.uploaded?.original == nil)
+        #expect(fixture.session.attachments.originals == ["att_sent": picked, "att_since": picked])
+        #expect(fixture.session.open.quote == "Quoted since")
+        #expect(viewModel.returnedDraft == nil)
+    }
+
+    /// The harness stores a file from what the turn sends of it, so one that
+    /// comes back carries its content, and nothing kept under the old key.
+    @Test func aReturnedFileIsSentWholeWithoutWhereItWasKept() async throws {
+        let (fixture, viewModel) = try await storedChat()
+        let kept = Components.Schemas.OriginalFile(id: "file", encryptionKey: "k", storageThreadId: threadId)
+        let image = Components.Schemas.Attachment(
+            id: "att_image", kind: .named(.image), fileName: "photo.jpg", mimeType: "image/jpeg", description: "A cat", base64: "Y29weQ==", original: kept
+        )
+        let document = Components.Schemas.Attachment(
+            id: "att_document", kind: .named(.document), fileName: "scan.pdf", mimeType: "application/pdf", textContent: "Read text",
+            pages: [Components.Schemas.DocumentPage(image: "cGFnZQ==", isScanned: true, page: 1, text: "Page text")], original: kept
+        )
+        await fixture.transport.push(refusal)
+        await fixture.session.send(TurnFields(kind: .send, content: "Both", attachments: [.uploaded(image), .uploaded(document)]))
+        await retireKey(fixture, viewModel)
+
+        let returned = try #require(viewModel.readyUploadedAttachments(for: viewModel.pendingAttachments, storedChat: true))
+        await fixture.transport.push(refusal)
+        await fixture.session.send(TurnFields(kind: .send, content: "Both", attachments: returned))
+
+        let turn = try #require(await fixture.transport.requests.last { $0.route == .turn })
+        let sent = try #require(turn.json["attachments"] as? [[String: Any]])
+        #expect(sent.map { $0["kind"] as? String } == ["image", "document"])
+        #expect(sent.allSatisfy { $0["original"] == nil })
+        #expect(sent[0]["base64"] as? String == "Y29weQ==")
+        #expect(sent[0]["description"] as? String == "A cat")
+        #expect(sent[1]["textContent"] as? String == "Read text")
+        let page = try #require((sent[1]["pages"] as? [[String: Any]])?.first)
+        #expect(page["text"] as? String == "Page text")
+        #expect(page["image"] as? String == "cGFnZQ==")
+    }
+
+    /// The key may be retired before the harness's refusal arrives.
+    @Test func aMessageStillBeingSentComesBack() async throws {
+        let (fixture, viewModel) = try await storedChat()
+        await fixture.transport.hold(route: .turn)
+        // The settings are read again with the turn in flight.
+        for _ in 0..<2 { await fixture.transport.push(refusal) }
+        let sending = Task { await fixture.session.send(TurnFields(kind: .send, content: "On its way")) }
+        await fixture.transport.arrived()
+
+        await viewModel.clearRetiredKeyData()
+        await fixture.transport.release()
+        _ = await sending.value
+
+        #expect(viewModel.takeReturnedDraft() == "On its way")
+        #expect(fixture.session.open.id == nil)
+    }
+
+    @Test func anAcceptedMessageDoesNotComeBack() async throws {
+        let (fixture, viewModel) = try await storedChat()
+        let (release, _) = AsyncStream<Void>.makeStream()
+        await fixture.transport.push(heldRun(running, then: [], until: release))
+        let sending = Task { await fixture.session.send(TurnFields(kind: .send, content: "Accepted")) }
+        try await until { fixture.session.state.status == .streaming }
+
+        await retireKey(fixture, viewModel)
+        _ = await sending.value
+
+        #expect(viewModel.returnedDraft == nil)
+    }
+
+    /// Trying a refused message again sends the same turn, whose acceptance
+    /// is the message's.
+    @Test func aRefusedMessageAcceptedOnARetryDoesNotComeBack() async throws {
+        let (fixture, viewModel) = try await storedChat()
+        await fixture.transport.push(refusal)
+        await fixture.session.send(TurnFields(kind: .send, content: "Accepted later"))
+        let (release, _) = AsyncStream<Void>.makeStream()
+        await fixture.transport.push(heldRun(running, then: [], until: release))
+        let retrying = Task { await fixture.session.retry() }
+        try await until { fixture.session.state.status == .streaming }
+
+        await retireKey(fixture, viewModel)
+        _ = await retrying.value
+
+        #expect(viewModel.returnedDraft == nil)
+    }
+
+    /// What became of a message sent while a reply streams by the time the
+    /// chat closes.
+    enum QueuedMessage: CaseIterable {
+        case refused
+        /// The harness holds it, and has not stored it.
+        case waiting
+        /// Its run could not start, so it was never stored.
+        case failedToStart
+        case started
+        /// Its stream was lost while it waited, and it started after.
+        case startedOnceRejoined
+        /// The user took it back, or stopped the reply before it.
+        case removed
+
+        var comesBack: Bool { [.refused, .waiting, .failedToStart].contains(self) }
+    }
+
+    @Test(arguments: QueuedMessage.allCases)
+    func aMessageQueuedBehindAReplyComesBackUnlessItStartedOrWasRemoved(_ outcome: QueuedMessage) async throws {
+        let (fixture, viewModel) = try await storedChat()
+        let (release, _) = AsyncStream<Void>.makeStream()
+        await fixture.transport.push(heldRun(running, then: [], until: release))
+        let sending = Task { await fixture.session.send(TurnFields(kind: .send, content: "Accepted")) }
+        try await until { fixture.session.state.status == .streaming }
+
+        let item: [String: Any] = ["queueId": "q", "kind": "send", "content": "Later", "quote": NSNull(), "attachments": [], "createdAt": "2026-01-01T00:00:00Z"]
+        let queued: [String: Any] = ["type": "STATE_DELTA", "runId": "q", "delta": [["op": "add", "path": "/queue/-", "value": item]]]
+        let started: [[String: Any]] = [
+            ["type": "RUN_STARTED", "threadId": threadId, "runId": "q", "instance": "i"],
+            ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_2", "role": "assistant", "delta": "Second"],
+        ]
+        let (queueRelease, _) = AsyncStream<Void>.makeStream()
+        var ended = false
+        let shown: () -> Bool
+        switch outcome {
+        case .refused:
+            await fixture.transport.push(refusal)
+            shown = { fixture.session.state.error != nil }
+        case .waiting:
+            await fixture.transport.push(heldRun([queued], then: [], until: queueRelease))
+            shown = { !fixture.session.state.snapshot.queue.isEmpty }
+        case .failedToStart:
+            await fixture.transport.push(Answers.events([
+                queued, ["type": "RUN_ERROR", "threadId": threadId, "runId": "q", "code": HarnessErrorCode.keyMismatch, "message": "refused", "action": "unlock"],
+            ]))
+            await scriptRunEnd(fixture)
+            shown = { fixture.session.state.error != nil }
+        case .started:
+            await fixture.transport.push(heldRun([queued] + started, then: [], until: queueRelease))
+            shown = { fixture.session.state.messages.contains { $0.id == "msg_2" } }
+        case .startedOnceRejoined:
+            await fixture.transport.push(Answers.events([queued]))
+            await fixture.transport.push(heldRun([queued] + started, then: [], until: queueRelease))
+            shown = { fixture.session.state.messages.contains { $0.id == "msg_2" } }
+        case .removed:
+            await fixture.transport.push(Answers.events([
+                queued, ["type": "RUN_FINISHED", "threadId": threadId, "runId": "q", "metadata": ["cancelled": true]],
+            ]))
+            await scriptRunEnd(fixture)
+            shown = { ended }
+        }
+        let waiting = Task {
+            await fixture.session.send(TurnFields(kind: .send, content: "Later"))
+            ended = true
+        }
+        try await until(shown)
+
+        await retireKey(fixture, viewModel)
+        _ = await (sending.value, waiting.value)
+
+        #expect(viewModel.returnedDraft == (outcome.comesBack ? "Later" : nil))
+    }
+
+    /// A refusal that has the chat read again shows whether the harness
+    /// stored the message, under the turn's nonce.
+    @Test(arguments: [(HarnessErrorCode.revisionConflict, false, true), (HarnessErrorCode.revisionConflict, true, false), (HarnessErrorCode.alreadyApplied, false, false)])
+    func aMessageWhoseChatIsReadAgainComesBackUnlessItWasStored(code: String, stored: Bool, comesBack: Bool) async throws {
+        let (fixture, viewModel) = try await storedChat()
+        let sentId = SentTurnId()
+        await fixture.transport.push { request in
+            sentId.value = request.json["clientRequestId"] as? String
+            return try Answers.refusal(409, code: code, action: "reload")(request)
+        }
+        await fixture.transport.push { request in
+            var messages: [[String: Any]] = [["role": "user", "id": "first", "createdAt": "2026-01-01T00:00:00Z", "content": "Earlier"]]
+            if stored { messages.append(["role": "user", "id": sentId.value ?? "", "createdAt": "2026-01-01T00:00:01Z", "content": "Just written"]) }
+            return try Answers.json(summary().merging(["messages": messages, "hasOlder": false, "revision": "two", "flagged": false]) { $1 })(request)
+        }
+        await fixture.session.send(TurnFields(kind: .send, content: "Just written"))
+        #expect(await fixture.transport.requests.last?.route == .get)
+
+        await retireKey(fixture, viewModel)
+
+        #expect(viewModel.returnedDraft == (comesBack ? "Just written" : nil))
+    }
+
+    /// Answers sent alone add no text, but the chat goes on from them.
+    @Test func acceptedAnswersSettleTheMessagesRefusedBefore() async throws {
+        let (fixture, viewModel) = try await storedChat()
+        await fixture.transport.push(refusal)
+        await fixture.session.send(TurnFields(kind: .send, content: "Refused"))
+        let (release, _) = AsyncStream<Void>.makeStream()
+        await fixture.transport.push(heldRun(running, then: [], until: release))
+        let answering = Task { await fixture.session.submitAnswers(in: threadId) }
+        try await until { fixture.session.state.status == .streaming }
+
+        await retireKey(fixture, viewModel)
+        _ = await answering.value
+
+        #expect(viewModel.returnedDraft == nil)
+    }
+
+    /// The text of an edit is as much the user's. Asking again for a reply
+    /// writes nothing, whether it names the reply or sends an unanswered
+    /// message again as an edit.
+    @Test(arguments: [true, false])
+    func aRefusedRegenerationReturnsNothing(answered: Bool) async throws {
+        let (fixture, viewModel) = try await storedChat(answered: answered)
+        await fixture.transport.push(refusal)
+        await fixture.session.regenerate(at: answered ? 1 : 0)
+        let turn = try #require(await fixture.transport.requests.last)
+        #expect(turn.route == .turn)
+        #expect(turn.json["kind"] as? String == (answered ? "regenerate" : "edit"))
+        #expect(fixture.session.state.error != nil)
+
+        await retireKey(fixture, viewModel)
+
+        #expect(viewModel.returnedDraft == nil)
+        #expect(viewModel.pendingAttachments.isEmpty)
+    }
+
+    @Test func aRefusedEditComesBack() async throws {
+        let (fixture, viewModel) = try await storedChat(answered: true)
+        await fixture.transport.push(refusal)
+        await fixture.session.send(TurnFields(kind: .edit, content: "Rewritten", messageId: "first"))
+
+        await retireKey(fixture, viewModel)
+
+        #expect(viewModel.takeReturnedDraft() == "Rewritten")
+    }
+
+    /// An edit saved while the turn before it stops waits for that, and keeps
+    /// what the message it replaces was sent with.
+    @Test func anEditThatWaitedForAStopKeepsTheQuoteOfTheRefusedMessage() async throws {
+        let (fixture, viewModel) = try await storedChat()
+        await fixture.transport.push(refusal)
+        await fixture.session.send(TurnFields(kind: .send, content: "First try", quote: "Quoted"))
+        let sent = try #require(fixture.session.state.messages.last)
+        await fixture.transport.hold(route: .turn)
+        for _ in 0..<2 { await fixture.transport.push(refusal) }
+        let first = Task { await fixture.session.send(TurnFields(kind: .edit, content: "Second try", messageId: sent.id)) }
+        await fixture.transport.arrived()
+        try await fixture.session.cancel()
+        #expect(fixture.session.stopping)
+        let shownId = try #require(fixture.session.state.messages.last?.id)
+        let second = Task { await fixture.session.send(TurnFields(kind: .edit, content: "Third try", messageId: shownId)) }
+        try await until { fixture.session.controller.holding }
+        await fixture.transport.release()
+        _ = await (first.value, second.value)
+
+        await retireKey(fixture, viewModel)
+
+        #expect(viewModel.takeReturnedDraft() == "Third try")
+        #expect(fixture.session.open.quote == "Quoted")
+    }
+
+    @Test func aRefusedEditOfARefusedMessageTakesItsPlace() async throws {
+        let (fixture, viewModel) = try await storedChat()
+        await fixture.transport.push(refusal)
+        await fixture.session.send(TurnFields(kind: .send, content: "First try", quote: "Quoted"))
+        let sent = try #require(fixture.session.state.messages.last)
+        await fixture.transport.push(refusal)
+        await fixture.session.send(TurnFields(kind: .edit, content: "Second try", messageId: sent.id))
+
+        await retireKey(fixture, viewModel)
+
+        #expect(viewModel.takeReturnedDraft() == "Second try")
+        #expect(fixture.session.open.quote == "Quoted")
+    }
+
+    /// A chat on this device stays open, with its message and its retry.
+    @Test func aRefusedMessageOfAChatOnThisDeviceStaysInIt() async throws {
+        let (fixture, viewModel) = try await storedChat()
+        fixture.session.newChat(local: true)
+        await fixture.transport.push(Answers.refusal(503, code: "UPSTREAM_UNAVAILABLE", action: "retry"))
+        await fixture.session.send(TurnFields(kind: .send, content: "Kept here"))
+        await fixture.transport.push(refusal)
+
+        await viewModel.clearRetiredKeyData()
+
+        #expect(fixture.session.state.messages.last?.content == "Kept here")
+        #expect(viewModel.returnedDraft == nil)
+    }
+
+    /// The composer clears an edit of a message as its chat closes, which
+    /// must not take the text that comes back with it.
+    @Test(arguments: [true, false])
+    func theComposerTakesTheTextBackAheadOfItsDraft(editing: Bool) async throws {
+        let (fixture, model) = try await storedChat()
+        let auth = AuthManager()
+        auth.localUserData = ["id": "user-1"]
+        auth.isAuthenticated = true
+        model.authManager = auth
+        await fixture.transport.push(refusal)
+        await fixture.session.send(TurnFields(kind: .send, content: "Refused"))
+        var draft = "Typed since"
+        let host = UIHostingController(rootView: MessageInputView(messageText: Binding(get: { draft }, set: { draft = $0 }), viewModel: model).environmentObject(auth))
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        if editing {
+            model.beginMessageEdit(at: 0)
+            try await until { draft == "Earlier" }
+        }
+
+        await retireKey(fixture, model)
+        if editing {
+            // The edit is given up as its message is no longer shown. The
+            // text waits until then, rather than joining the edit.
+            #expect(model.returnedDraft == "Refused")
+            model.cancelMessageEdit()
+        }
+
+        try await until { draft.contains("Refused") }
+        #expect(!draft.contains("Earlier"))
+        if !editing { #expect(draft == "Refused\n\nTyped since") }
+        #expect(model.returnedDraft == nil)
+    }
+}
+
+/// The nonce of a turn as its answer reads it, for the answer after it.
+private final class SentTurnId: @unchecked Sendable {
+    var value: String?
 }

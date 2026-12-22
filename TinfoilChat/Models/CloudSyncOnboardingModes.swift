@@ -3,6 +3,15 @@ enum CloudSyncOnboardingMode {
     case recovery
 }
 
+/// What a device whose key a start fresh on another device replaced is told.
+enum CloudSyncResetCopy {
+    static let title = "Cloud Sync Was Reset"
+    private static let explanation = "Cloud Sync was reset on another device, which deleted your cloud data and set up a new key."
+    static let passkeyMessage = "\(explanation) Unlock this device with your passkey or enter the new key to sync again."
+    static let manualMessage = "\(explanation) Enter the new key to sync again."
+    static let noNewKey = "I don't have the new key"
+}
+
 enum CloudKeyActivationMode: Equatable {
     case recoverExisting
     /// A key made here for an account that holds none, which the registry

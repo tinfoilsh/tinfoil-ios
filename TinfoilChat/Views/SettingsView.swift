@@ -151,6 +151,24 @@ class SettingsManager: ObservableObject {
     }
 }
 
+/// What the user is told before signing out, which removes every key this
+/// device keeps.
+enum SignOutWarning {
+    static func message(hasWorkspaces: Bool, passkeyActive: Bool, hasRetiredKeys: Bool) -> String {
+        let warning: String
+        if hasWorkspaces {
+            warning = "All local data will be cleared from your personal workspace and every organization's workspace on this device. You will need each workspace's passkey backup or encryption key to recover its chats, and chats kept only on this device will be deleted forever."
+        } else if passkeyActive {
+            warning = "Signing out clears all local data and permanently deletes any chats stored only on this device. Sign back in to recover your synced chats."
+        } else {
+            warning = "Signing out clears all local data and permanently deletes any chats stored only on this device. You’ll need your encryption key to recover your synced chats."
+        }
+        guard hasRetiredKeys else { return warning }
+        let place = hasWorkspaces ? "Settings > Cloud Sync in each workspace" : "Settings > Cloud Sync"
+        return "\(warning)\n\nYour old keys will also be deleted from this device, and no passkey or backup restores them. To keep them, cancel and copy them from \(place) first."
+    }
+}
+
 struct SettingsView: View {
     @EnvironmentObject private var authManager: AuthManager
     @EnvironmentObject private var chatViewModel: ChatViewModel
@@ -170,6 +188,7 @@ struct SettingsView: View {
     @State private var isUpdatingProfile = false
     @State private var profileUpdateError: String? = nil
     @State private var showSignOutConfirmation = false
+    @State private var signOutDeletesRetiredKeys = false
     @State private var showPremiumModal = false
     @State private var accountDeletionError: String? = nil
     @State private var showDeleteAllChatsConfirm = false
@@ -336,6 +355,7 @@ struct SettingsView: View {
                 }
 
                 Button(action: {
+                    signOutDeletesRetiredKeys = EncryptionService.shared.hasRetiredKeysOnDevice
                     showSignOutConfirmation = true
                 }) {
                     HStack {
@@ -392,13 +412,11 @@ struct SettingsView: View {
                 }
             }
         } message: {
-            if hasWorkspacesOnDevice {
-                Text("All local data will be cleared from your personal workspace and every organization's workspace on this device. You will need each workspace's passkey backup or encryption key to recover its chats, and chats kept only on this device will be deleted forever.")
-            } else {
-                Text(passkeyManager.passkeyActive
-                    ? "Signing out clears all local data and permanently deletes any chats stored only on this device. Sign back in to recover your synced chats."
-                    : "Signing out clears all local data and permanently deletes any chats stored only on this device. You’ll need your encryption key to recover your synced chats.")
-            }
+            Text(SignOutWarning.message(
+                hasWorkspaces: hasWorkspacesOnDevice,
+                passkeyActive: passkeyManager.passkeyActive,
+                hasRetiredKeys: signOutDeletesRetiredKeys
+            ))
         }
         .alert("Delete Account", isPresented: $showDeleteConfirmation) {
             Button("Cancel", role: .cancel) { }

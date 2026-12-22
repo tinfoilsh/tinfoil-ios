@@ -13,6 +13,10 @@ struct PasskeyRecoveryChoiceView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accent) private var accent
 
+    /// Another device started fresh, so this one needs the new key. Starting
+    /// fresh here would reset that device in turn, so it is offered only
+    /// apart from unlocking.
+    var wasResetElsewhere = false
     /// Full auth retry (system UI including "Use a Device Nearby").
     var onTryAgain: () async -> Bool
     /// Generate a new key + create a new passkey (explicit split).
@@ -24,7 +28,7 @@ struct PasskeyRecoveryChoiceView: View {
 
     @State private var isLoading = false
     @State private var loadingAction: LoadingAction?
-    @State private var isStartFreshConfirmationPresented = false
+    @State private var startFreshConfirmation = StartFreshConfirmation()
     @State private var failurePresentation: PasskeySetupFailurePresentation?
 
     private enum LoadingAction {
@@ -34,7 +38,7 @@ struct PasskeyRecoveryChoiceView: View {
 
     private enum Layout {
         static let sheetHeight: CGFloat = 520
-        static let failureSheetHeight: CGFloat = 580
+        static let tallSheetHeight: CGFloat = 580
     }
 
     var body: some View {
@@ -51,12 +55,16 @@ struct PasskeyRecoveryChoiceView: View {
             }
             .accessibilityHidden(true)
 
-            Text("Unlock Your Chats")
+            Text(wasResetElsewhere ? CloudSyncResetCopy.title : "Unlock Your Chats")
                 .font(.title2)
                 .fontWeight(.bold)
                 .accessibilityAddTraits(.isHeader)
 
-            Text("Your encrypted chats are stored in the cloud. Authenticate with your passkey to recover your encryption key on this device.")
+            Text(
+                wasResetElsewhere
+                    ? CloudSyncResetCopy.passkeyMessage
+                    : "Your encrypted chats are stored in the cloud. Authenticate with your passkey to recover your encryption key on this device."
+            )
                 .font(.subheadline)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
@@ -103,7 +111,8 @@ struct PasskeyRecoveryChoiceView: View {
                 .disabled(isLoading)
 
                 // Start Fresh — new key + new passkey
-                Button(action: { isStartFreshConfirmationPresented = true }) {
+                if !wasResetElsewhere {
+                Button(action: { startFreshConfirmation.ask() }) {
                     Group {
                         if loadingAction == .startFresh {
                             ProgressView()
@@ -124,10 +133,11 @@ struct PasskeyRecoveryChoiceView: View {
                     )
                 }
                 .disabled(isLoading)
+                }
 
                 // Manual key entry — bypass passkey entirely
                 Button(action: handleManualKeyEntry) {
-                    Label("Enter Key Manually", tinfoil: .writing2)
+                    Label(wasResetElsewhere ? "Enter New Key Manually" : "Enter Key Manually", tinfoil: .writing2)
                         .font(.subheadline)
                         .fontWeight(.medium)
                         .foregroundColor(.primary)
@@ -147,6 +157,19 @@ struct PasskeyRecoveryChoiceView: View {
                         .foregroundColor(.secondary)
                 }
                 .disabled(isLoading)
+
+                if wasResetElsewhere {
+                    Button(action: { startFreshConfirmation.ask() }) {
+                        if loadingAction == .startFresh {
+                            ProgressView()
+                        } else {
+                            Text(CloudSyncResetCopy.noNewKey)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    .disabled(isLoading)
+                }
             }
             .padding(.horizontal)
 
@@ -154,21 +177,11 @@ struct PasskeyRecoveryChoiceView: View {
         }
         .scrollsWhenShort()
         .presentationDetents([
-            .height(failurePresentation == nil ? Layout.sheetHeight : Layout.failureSheetHeight)
+            .height(failurePresentation == nil && !wasResetElsewhere ? Layout.sheetHeight : Layout.tallSheetHeight)
         ])
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(isLoading)
-        .alert(
-            StartFreshConfirmation.title,
-            isPresented: $isStartFreshConfirmationPresented
-        ) {
-            Button("Go Back", role: .cancel) {}
-            Button("Yes, start fresh", role: .destructive) {
-                handleStartFresh()
-            }
-        } message: {
-            Text(StartFreshConfirmation.warning)
-        }
+        .startFreshConfirmation($startFreshConfirmation) { handleStartFresh() }
     }
 
     // MARK: - Actions

@@ -385,9 +385,11 @@ struct MessageInputView: View {
             )
             .onChange(of: viewModel.messageEditSession) { _, newSession in
                 handleMessageEditSessionChange(newSession)
+                insertReturnedDraft()
             }
             .onChange(of: viewModel.currentChat?.id) { _, newChatId in
                 handleChatChange(newChatId)
+                insertReturnedDraft()
                 insertDictatedText()
             }
             .disabled(viewModel.voiceStatus == nil && !viewModel.canUseCurrentChatActions)
@@ -1389,10 +1391,10 @@ struct MessageInputView: View {
         messageTextHasNonWhitespace = hasNonWhitespaceContent(messageText)
     }
 
-    /// A message that waited for its files and was not sent comes back to
-    /// the composer, ahead of what was typed since.
+    /// A message that was not sent comes back to the composer, ahead of what
+    /// was typed since, once the composer no longer edits a message.
     private func insertReturnedDraft() {
-        guard let returned = viewModel.takeReturnedDraft() else { return }
+        guard activeMessageEditSessionID == nil, let returned = viewModel.takeReturnedDraft() else { return }
         let draft = composerDraft(returning: returned, before: messageText)
         editorHandle.replaceDraft(draft)
         messageText = draft
