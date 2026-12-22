@@ -462,6 +462,8 @@ private struct CloudAttachmentFixture {
     let stagedStore: ManagedFileStore
     let turns: AsyncStream<HarnessRequest>
     let turnArrived: AsyncStream<HarnessRequest>.Continuation
+    let lists: AsyncStream<HarnessRequest>
+    let listArrived: AsyncStream<HarnessRequest>.Continuation
 
     init(hasKey: Bool = true, startLocal: Bool = true) async throws {
         let initialAnswers: [ScriptedTransport.Answer] = hasKey
@@ -492,6 +494,7 @@ private struct CloudAttachmentFixture {
         try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
         stagedStore = ManagedFileStore(directoryURL: rootURL.appendingPathComponent("ManagedFileStaging", isDirectory: true))
         (turns, turnArrived) = AsyncStream<HarnessRequest>.makeStream()
+        (lists, listArrived) = AsyncStream<HarnessRequest>.makeStream()
     }
 
     func stageFile(_ fileName: String, content: String = "document text") throws -> ManagedStagedFile {
@@ -506,6 +509,25 @@ private struct CloudAttachmentFixture {
 
     func heldMessageGone() async {
         for await held in viewModel.$heldMessage.values where held == nil { break }
+    }
+
+    /// Answers the next turn, and the request the app makes once the turn's
+    /// run ends: an account with cloud sync lists its stored chats again.
+    func answerTurn() async {
+        await transport.push(answeringTurn(turnArrived))
+        await transport.push { [listArrived] request in
+            listArrived.yield(request)
+            return try Answers.json(["threads": [], "nextCursor": NSNull()])(request)
+        }
+    }
+
+    /// Waits for the last request the answered turn leads to, so that none is
+    /// left for after the test.
+    func runEnded() async throws {
+        var arrived = lists.makeAsyncIterator()
+        let last = try #require(await arrived.next())
+        #expect(last.route == .list)
+        #expect(await transport.requests.map(\.route) == [.session, .profileGet, .attachmentUpload, .attachmentUpload, .turn, .list])
     }
 
     func waitForTurn() async throws -> HarnessRequest {
@@ -542,7 +564,7 @@ struct PendingAttachmentStoreTests {
 
         fixture.session.newChat(local: false)
         await fixture.transport.push(Answers.json(uploaded("att_cloud", fileName: "notes.txt")))
-        await fixture.transport.push(answeringTurn(fixture.turnArrived))
+        await fixture.answerTurn()
 
         #expect(fixture.viewModel.sendMessage(text: "Summarize"))
         let turn = try await fixture.waitForTurn()
@@ -551,6 +573,7 @@ struct PendingAttachmentStoreTests {
         #expect(uploads.map(uploadCarriedKey) == [false, true])
         #expect(sentAttachmentIds(turn) == ["att_cloud"])
         #expect(!FileManager.default.fileExists(atPath: stagedPath))
+        try await fixture.runEnded()
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -566,7 +589,7 @@ struct PendingAttachmentStoreTests {
         fixture.viewModel.toggleTemporaryMode()
         #expect(fixture.viewModel.isTemporaryMode)
         await fixture.transport.push(Answers.json(uploaded("att_temp", fileName: "brief.txt")))
-        await fixture.transport.push(answeringTurn(fixture.turnArrived))
+        await fixture.answerTurn()
 
         #expect(fixture.viewModel.sendMessage(text: "Keep this temporary"))
         let turn = try await fixture.waitForTurn()
@@ -574,6 +597,7 @@ struct PendingAttachmentStoreTests {
         let uploads = await fixture.uploads()
         #expect(uploads.map(uploadCarriedKey) == [true, false])
         #expect(sentAttachmentIds(turn) == ["att_temp"])
+        try await fixture.runEnded()
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: [true, false])
@@ -590,7 +614,7 @@ struct PendingAttachmentStoreTests {
         // Switch to the other store while the upload is still in flight and send.
         fixture.session.newChat(local: startOnCloud)
         await fixture.transport.push(Answers.json(uploaded("att_refitted", fileName: "notes.txt")))
-        await fixture.transport.push(answeringTurn(fixture.turnArrived))
+        await fixture.answerTurn()
         #expect(fixture.viewModel.sendMessage(text: "Send after refit"))
         #expect(fixture.viewModel.heldMessage != nil)
         #expect(await fixture.sentTurns().isEmpty)
@@ -602,6 +626,7 @@ struct PendingAttachmentStoreTests {
         #expect(uploads.map(uploadCarriedKey) == [startOnCloud, !startOnCloud])
         #expect(sentAttachmentIds(turn) == ["att_refitted"])
         #expect(fixture.viewModel.heldMessage == nil)
+        try await fixture.runEnded()
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
@@ -626,7 +651,7 @@ struct PendingAttachmentStoreTests {
 
         fixture.session.newChat(local: startOnCloud)
         await fixture.transport.push(Answers.json(imageAnswer("att_refitted")))
-        await fixture.transport.push(answeringTurn(fixture.turnArrived))
+        await fixture.answerTurn()
 
         #expect(fixture.viewModel.sendMessage(text: "Inspect image"))
         let turn = try await fixture.waitForTurn()
@@ -645,6 +670,7 @@ struct PendingAttachmentStoreTests {
             let savedOriginals = try await fixture.device.originals(threadId, attachmentIds: ["att_refitted"])
             #expect(savedOriginals["att_refitted"]?.base64 == originalBase64)
         }
+        try await fixture.runEnded()
     }
 
     @Test(.timeLimit(.minutes(1)))
