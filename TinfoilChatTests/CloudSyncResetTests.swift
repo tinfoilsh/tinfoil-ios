@@ -14,87 +14,75 @@ struct CloudSyncResetTests {
     // MARK: - Recognizing a start fresh
 
     @Test func aKeyAStartFreshReplacedIsRetiredWithTheKeysItReplaced() async throws {
-        let (keys, _, cleanup) = try makeKeys()
-        defer { cleanup() }
-        let older = keys.generateKey()
-        let held = keys.generateKey()
-        try await keys.setKey(older)
-        try await keys.setKey(held)
-        let before = Date()
+        try await withKeys { keys, held, older in
+            let before = Date()
 
-        let (state, outcome) = try await check(FakeRegistry(state: registered(createdVia: .startFresh)), keys)
+            let (state, outcome) = try await check(FakeRegistry(state: registered(createdVia: .startFresh)), keys)
 
-        #expect(outcome == .retired)
-        #expect(state.keyId == "new")
-        #expect(keys.getKey() == nil)
-        #expect(!keys.hasEncryptionKey())
-        #expect(try keys.getAllKeys().primary == nil)
-        #expect(try keys.getAllKeys().alternatives.isEmpty)
-        #expect(keys.retiredKeys().map(\.key) == [held, older])
-        #expect(keys.retiredKeys().allSatisfy { $0.retiredAt >= before && $0.retiredAt <= Date() })
+            #expect(outcome == .retired)
+            #expect(state.keyId == "new")
+            #expect(keys.getKey() == nil)
+            #expect(!keys.hasEncryptionKey())
+            #expect(try keys.getAllKeys().primary == nil)
+            #expect(try keys.getAllKeys().alternatives.isEmpty)
+            #expect(keys.retiredKeys().map(\.key) == [held, older])
+            #expect(keys.retiredKeys().allSatisfy { $0.retiredAt >= before && $0.retiredAt <= Date() })
+        }
     }
 
     /// Only a start fresh deletes what the held key sealed. After any other
     /// change of key, rows it sealed may remain.
     @Test(arguments: [KeyOrigin.passkey.rawValue, KeyOrigin.manual.rawValue, KeyOrigin.recovery.rawValue, "unknown", nil])
     func aKeyReplacedInAnotherWayStays(createdVia: String?) async throws {
-        let (keys, _, cleanup) = try makeKeys()
-        defer { cleanup() }
-        let held = keys.generateKey()
-        try await keys.setKey(held)
-        let state = KeyState(keyId: "new", etag: "e", bundles: [:], createdVia: createdVia, createdAt: nil, hasData: true)
+        try await withKeys { keys, held, _ in
+            let state = KeyState(keyId: "new", etag: "e", bundles: [:], createdVia: createdVia, createdAt: nil, hasData: true)
 
-        let (_, outcome) = try await check(FakeRegistry(state: state), keys)
+            let (_, outcome) = try await check(FakeRegistry(state: state), keys)
 
-        #expect(outcome == .none)
-        try expectHeld(held, keys)
+            #expect(outcome == .none)
+            try expectHeld(held, keys)
+        }
     }
 
     @Test func aKeyStaysWhereTheRegistryHoldsItOrNoKeyOrCannotBeRead() async throws {
-        let (keys, _, cleanup) = try makeKeys()
-        defer { cleanup() }
-        let held = keys.generateKey()
-        try await keys.setKey(held)
-        let same = try registered(held, by: keys)
-        let unregistered = KeyState(keyId: nil, etag: nil, bundles: [:], createdVia: KeyOrigin.startFresh.rawValue, createdAt: nil, hasData: false)
-        let unreadable = FakeRegistry(state: registered(createdVia: .startFresh))
-        unreadable.readFailure = URLError(.notConnectedToInternet)
+        try await withKeys { keys, held, _ in
+            let same = try registered(held, by: keys)
+            let unregistered = KeyState(keyId: nil, etag: nil, bundles: [:], createdVia: KeyOrigin.startFresh.rawValue, createdAt: nil, hasData: false)
+            let unreadable = FakeRegistry(state: registered(createdVia: .startFresh))
+            unreadable.readFailure = URLError(.notConnectedToInternet)
 
-        #expect(try await check(FakeRegistry(state: same), keys).outcome == .none)
-        #expect(try await check(FakeRegistry(state: unregistered), keys).outcome == .none)
-        await #expect(throws: URLError.self) { try await check(unreadable, keys) }
+            #expect(try await check(FakeRegistry(state: same), keys).outcome == .none)
+            #expect(try await check(FakeRegistry(state: unregistered), keys).outcome == .none)
+            await #expect(throws: URLError.self) { try await check(unreadable, keys) }
 
-        try expectHeld(held, keys)
+            try expectHeld(held, keys)
+        }
     }
 
     @Test func aKeyStaysWhileThisIPhoneStartsFresh() async throws {
-        let (keys, _, cleanup) = try makeKeys()
-        defer { cleanup() }
-        let held = keys.generateKey()
-        try await keys.setKey(held)
+        try await withKeys { keys, held, _ in
+            let (_, outcome) = try await CloudSyncReset.check(
+                registry: FakeRegistry(state: registered(createdVia: .startFresh)), keys: keys, mayRetire: { false }
+            )
 
-        let (_, outcome) = try await CloudSyncReset.check(
-            registry: FakeRegistry(state: registered(createdVia: .startFresh)), keys: keys, mayRetire: { false }
-        )
-
-        #expect(outcome == .none)
-        try expectHeld(held, keys)
+            #expect(outcome == .none)
+            try expectHeld(held, keys)
+        }
     }
 
     /// The registry's answer may be older than a key put in place while it
     /// was on its way, which it must not retire.
     @Test func aKeyPutInPlaceWhileTheRegistryAnsweredStays() async throws {
-        let (keys, _, cleanup) = try makeKeys()
-        defer { cleanup() }
-        try await keys.setKey(keys.generateKey())
-        let newer = keys.generateKey()
-        let registry = InterruptedRegistry(state: registered(createdVia: .startFresh)) { try await keys.setKey(newer) }
+        try await withKeys { keys, _, _ in
+            let newer = keys.generateKey()
+            let registry = InterruptedRegistry(state: registered(createdVia: .startFresh)) { try await keys.setKey(newer) }
 
-        let (_, outcome) = try await check(registry, keys)
+            let (_, outcome) = try await check(registry, keys)
 
-        #expect(outcome == .none)
-        #expect(keys.getKey() == newer)
-        #expect(keys.retiredKeys().isEmpty)
+            #expect(outcome == .none)
+            #expect(keys.getKey() == newer)
+            #expect(keys.retiredKeys().isEmpty)
+        }
     }
 
     // MARK: - Keeping the retired key
@@ -103,108 +91,101 @@ struct CloudSyncResetTests {
     /// reset, so it leaves its place only once it is kept as retired.
     @Test func aKeyThatCannotBeKeptAsRetiredStaysUntilItCan() async throws {
         let retired = MemoryKeychain()
-        let (keys, _, cleanup) = try makeKeys(retired: retired)
-        defer { cleanup() }
-        let older = keys.generateKey()
-        let held = keys.generateKey()
-        try await keys.setKey(older)
-        try await keys.setKey(held)
-        let registry = FakeRegistry(state: registered(createdVia: .startFresh))
-        retired.failure = .failed(errSecIO)
+        try await withKeys(retired: retired) { keys, held, older in
+            let registry = FakeRegistry(state: registered(createdVia: .startFresh))
+            retired.failure = .failed(errSecIO)
 
-        #expect(try await check(registry, keys).outcome == .retirementFailed)
-        #expect(keys.getKey() == held)
-        #expect(try keys.getAllKeys().alternatives == [older])
+            let (_, failed) = try await check(registry, keys)
+            #expect(failed == .retirementFailed)
+            #expect(keys.getKey() == held)
+            #expect(try keys.getAllKeys().alternatives == [older])
 
-        retired.failure = nil
-        #expect(try await check(registry, keys).outcome == .retired)
-        #expect(keys.retiredKeys().map(\.key) == [held, older])
+            retired.failure = nil
+            #expect(try await check(registry, keys).outcome == .retired)
+            #expect(keys.retiredKeys().map(\.key) == [held, older])
+        }
     }
 
     /// A recovery that fails puts the keys back as they were, which removes
     /// a key put in the retired one's place but not the retired one.
     @Test func undoingAFailedRecoveryKeepsTheRetiredKey() async throws {
-        let (keys, _, cleanup) = try makeKeys()
-        defer { cleanup() }
-        let held = keys.generateKey()
-        try await keys.setKey(held)
-        try keys.retireStoredKeys()
+        try await withKeys { keys, held, older in
+            try keys.retireStoredKeys()
 
-        try await keys.setKey(keys.generateKey())
-        try keys.replaceKeyBundle(primary: nil, alternatives: [])
+            try await keys.setKey(keys.generateKey())
+            try keys.replaceKeyBundle(primary: nil, alternatives: [])
 
-        #expect(keys.getKey() == nil)
-        #expect(keys.retiredKeys().map(\.key) == [held])
+            #expect(keys.getKey() == nil)
+            #expect(keys.retiredKeys().map(\.key) == [held, older])
+        }
     }
 
     @Test func aRetiredKeyIsKeptAcrossLaunchesForItsAccountAndWorkspaceOnly() async throws {
-        let (keys, name, cleanup) = try makeKeys()
-        defer { cleanup() }
-        let held = keys.generateKey()
-        try await keys.setKey(held)
-        try keys.retireStoredKeys()
+        let name = "CloudSyncResetTests.\(UUID().uuidString)"
+        try await withKeys(name: name) { keys, held, older in
+            try keys.retireStoredKeys()
 
-        keys.bind(userId: userId, workspace: "org_b")
-        #expect(keys.retiredKeys().isEmpty)
-        keys.bind(userId: userId)
-        #expect(keys.retiredKeys().map(\.key) == [held])
-        #expect(accessibility(of: "key_retired", keychainService: name) == kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
+            keys.bind(userId: userId, workspace: "org_b")
+            #expect(keys.retiredKeys().isEmpty)
+            keys.bind(userId: userId)
+            #expect(keys.retiredKeys().map(\.key) == [held, older])
+            #expect(accessibility(of: "key_retired", keychainService: name) == kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
 
-        keys.bind(userId: "user-b")
-        #expect(keys.retiredKeys().isEmpty)
-        keys.bind(userId: userId)
-        #expect(keys.retiredKeys().isEmpty)
+            keys.bind(userId: "user-b")
+            #expect(keys.retiredKeys().isEmpty)
+            keys.bind(userId: userId)
+            #expect(keys.retiredKeys().isEmpty)
+        }
     }
 
     @Test func signingOutRemovesRetiredKeysOfEveryWorkspace() async throws {
-        let (keys, _, cleanup) = try makeKeys()
-        defer { cleanup() }
-        for workspace in [nil, "org_b", "org_c"] {
-            keys.bind(userId: userId, workspace: workspace)
-            try await keys.setKey(keys.generateKey())
-            try keys.retireStoredKeys()
-        }
+        try await withKeys { keys, _, _ in
+            for workspace in [nil, "org_b", "org_c"] {
+                keys.bind(userId: userId, workspace: workspace)
+                try await keys.setKey(keys.generateKey())
+                try keys.retireStoredKeys()
+            }
 
-        #expect(keys.clearKey(workspace: "org_b"))
-        keys.bind(userId: userId, workspace: "org_b")
-        #expect(keys.retiredKeys().isEmpty)
-        keys.bind(userId: userId, workspace: "org_c")
-        #expect(keys.retiredKeys().count == 1)
-
-        #expect(keys.clearAllKeys())
-        for workspace in [nil, "org_c"] {
-            keys.bind(userId: userId, workspace: workspace)
+            #expect(keys.clearKey(workspace: "org_b"))
+            keys.bind(userId: userId, workspace: "org_b")
             #expect(keys.retiredKeys().isEmpty)
+            keys.bind(userId: userId, workspace: "org_c")
+            #expect(keys.retiredKeys().count == 1)
+
+            #expect(keys.clearAllKeys())
+            for workspace in [nil, "org_c"] {
+                keys.bind(userId: userId, workspace: workspace)
+                #expect(keys.retiredKeys().isEmpty)
+            }
         }
     }
 
     /// Signing out warns of retired keys it would remove, those of a
     /// workspace that is not open included.
     @Test func retiredKeysOfAnyWorkspaceAreFoundBeforeSigningOut() async throws {
-        let (keys, _, cleanup) = try makeKeys()
-        defer { cleanup() }
-        try await keys.setKey(keys.generateKey())
-        #expect(!keys.hasRetiredKeysOnDevice)
+        try await withKeys { keys, _, _ in
+            #expect(!keys.hasRetiredKeysOnDevice)
 
-        keys.bind(userId: userId, workspace: "org_b")
-        let held = keys.generateKey()
-        try await keys.setKey(held)
-        try keys.retireStoredKeys()
-        keys.bind(userId: userId)
-        #expect(keys.hasRetiredKeysOnDevice)
+            keys.bind(userId: userId, workspace: "org_b")
+            let replaced = keys.generateKey()
+            try await keys.setKey(replaced)
+            try keys.retireStoredKeys()
+            keys.bind(userId: userId)
+            #expect(keys.hasRetiredKeysOnDevice)
 
-        keys.bind(userId: userId, workspace: "org_b")
-        try keys.deleteRetiredKey(held)
-        #expect(!keys.hasRetiredKeysOnDevice)
+            keys.bind(userId: userId, workspace: "org_b")
+            try keys.deleteRetiredKey(replaced)
+            #expect(!keys.hasRetiredKeysOnDevice)
+        }
     }
 
-    @Test func retiredKeysThatCannotBeLookedForCountAsThere() throws {
+    @Test func retiredKeysThatCannotBeLookedForCountAsThere() async throws {
         let retired = MemoryKeychain()
-        let (keys, _, cleanup) = try makeKeys(retired: retired)
-        defer { cleanup() }
-        retired.failure = .unavailable
+        try await withKeys(retired: retired) { keys, _, _ in
+            retired.failure = .unavailable
 
-        #expect(keys.hasRetiredKeysOnDevice)
+            #expect(keys.hasRetiredKeysOnDevice)
+        }
     }
 
     @Test(arguments: [true, false], [true, false])
@@ -220,18 +201,14 @@ struct CloudSyncResetTests {
     }
 
     @Test func deletingARetiredKeyLeavesTheOthers() async throws {
-        let (keys, _, cleanup) = try makeKeys()
-        defer { cleanup() }
-        let older = keys.generateKey()
-        let held = keys.generateKey()
-        try await keys.setKey(older)
-        try await keys.setKey(held)
-        try keys.retireStoredKeys()
+        try await withKeys { keys, held, older in
+            try keys.retireStoredKeys()
 
-        try keys.deleteRetiredKey(held)
-        #expect(keys.retiredKeys().map(\.key) == [older])
-        try keys.deleteRetiredKey(older)
-        #expect(keys.retiredKeys().isEmpty)
+            try keys.deleteRetiredKey(held)
+            #expect(keys.retiredKeys().map(\.key) == [older])
+            try keys.deleteRetiredKey(older)
+            #expect(keys.retiredKeys().isEmpty)
+        }
     }
 
     // MARK: - Never using it again
@@ -239,77 +216,71 @@ struct CloudSyncResetTests {
     /// The harness reseals rows with every key it is sent, so a retired key
     /// is never among them, nor registered again where the account has none.
     @Test func aRetiredKeyIsNeitherSentToResealNorRegistered() async throws {
-        let (keys, _, cleanup) = try makeKeys()
-        defer { cleanup() }
-        try await keys.setKey(keys.generateKey())
-        _ = try await check(FakeRegistry(state: registered(createdVia: .startFresh)), keys)
-        let unregistered = FakeRegistry(state: KeyState(keyId: nil, etag: nil, bundles: [:], createdVia: nil, createdAt: nil, hasData: true))
+        try await withKeys { keys, _, _ in
+            _ = try await check(FakeRegistry(state: registered(createdVia: .startFresh)), keys)
+            let unregistered = FakeRegistry(state: KeyState(keyId: nil, etag: nil, bundles: [:], createdVia: nil, createdAt: nil, hasData: true))
 
-        try await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: unregistered)
-        #expect(unregistered.registrations.isEmpty)
-        #expect(unregistered.migrations.isEmpty)
-        // A passkey bundle wraps the key these bytes give.
-        #expect(throws: EncryptionError.self) { try keys.getKeyBytesOrThrow() }
+            try await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: unregistered)
+            #expect(unregistered.registrations.isEmpty)
+            #expect(unregistered.migrations.isEmpty)
+            // A passkey bundle wraps the key these bytes give.
+            #expect(throws: EncryptionError.self) { try keys.getKeyBytesOrThrow() }
 
-        let new = keys.generateKey()
-        try await keys.setKey(new)
-        let registry = FakeRegistry(state: try registered(new, by: keys))
-        try await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: registry)
-        #expect(registry.migrations == [[try base64(new, keys)]])
+            let new = keys.generateKey()
+            try await keys.setKey(new)
+            let registry = FakeRegistry(state: try registered(new, by: keys))
+            try await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: registry)
+            #expect(registry.migrations == [[try base64(new, keys)]])
+        }
     }
 
     /// The user may enter the new key before the reset was noticed.
     @Test func enteringTheNewKeyRetiresTheOneItReplaced() async throws {
-        let (keys, _, cleanup) = try makeKeys()
-        defer { cleanup() }
-        let held = keys.generateKey()
-        try await keys.setKey(held)
-        let new = keys.generateKey()
-        let registry = FakeRegistry(state: try registered(new, by: keys))
+        try await withKeys { keys, held, older in
+            let new = keys.generateKey()
+            let registry = FakeRegistry(state: try registered(new, by: keys))
 
-        try await CloudKeyAuthorizationStore.applyEnteredKey(new, keys: keys, registry: registry)
-        try await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: registry)
+            try await CloudKeyAuthorizationStore.applyEnteredKey(new, keys: keys, registry: registry)
+            try await CloudKeyAuthorizationStore.registerHeldKey(keys: keys, registry: registry)
 
-        #expect(keys.getKey() == new)
-        #expect(keys.retiredKeys().map(\.key) == [held])
-        #expect(registry.migrations == [[try base64(new, keys)]])
+            #expect(keys.getKey() == new)
+            #expect(keys.retiredKeys().map(\.key) == [held, older])
+            #expect(registry.migrations == [[try base64(new, keys)]])
+        }
     }
 
     // MARK: - Starting fresh on this iPhone
 
     @Test func startingFreshHereRetiresTheReplacedKeyOnceTheRegistryTookTheNewOne() async throws {
-        let (keys, _, cleanup) = try makeKeys()
-        defer { cleanup() }
-        let held = keys.generateKey()
-        try await keys.setKey(held)
-        let new = keys.generateKey()
+        try await withKeys { keys, held, older in
+            let new = keys.generateKey()
 
-        await #expect(throws: URLError.self) {
-            try await CloudKeyAuthorizationStore.registerStaged(new, retiringReplaced: true, keys: keys, checkAccount: {}) {
-                throw URLError(.networkConnectionLost)
+            await #expect(throws: URLError.self) {
+                try await CloudKeyAuthorizationStore.registerStaged(new, retiringReplaced: true, keys: keys, checkAccount: {}) {
+                    throw URLError(.networkConnectionLost)
+                }
             }
-        }
-        try expectHeld(held, keys)
+            try expectHeld(held, keys)
 
-        try await CloudKeyAuthorizationStore.registerStaged(new, retiringReplaced: true, keys: keys, checkAccount: {}) {
-            #expect(keys.retiredKeys().isEmpty)
+            try await CloudKeyAuthorizationStore.registerStaged(new, retiringReplaced: true, keys: keys, checkAccount: {}) {
+                #expect(keys.retiredKeys().isEmpty)
+            }
+            #expect(keys.getKey() == new)
+            #expect(try keys.getAllKeys().alternatives.isEmpty)
+            #expect(keys.retiredKeys().map(\.key) == [held, older])
         }
-        #expect(keys.getKey() == new)
-        #expect(try keys.getAllKeys().alternatives.isEmpty)
-        #expect(keys.retiredKeys().map(\.key) == [held])
     }
 
     @Test func startingFreshHereNeverDropsAKeyThatCannotBeKeptAsRetired() async throws {
         let retired = MemoryKeychain()
-        let (keys, _, cleanup) = try makeKeys(retired: retired)
-        defer { cleanup() }
-        let held = keys.generateKey()
-        try await keys.setKey(held)
-        retired.failure = .failed(errSecIO)
+        try await withKeys(retired: retired) { keys, held, _ in
+            retired.failure = .failed(errSecIO)
 
-        await #expect(throws: KeychainError.self) { try await keys.setKey(keys.generateKey(), retiringReplaced: true) }
+            await #expect(throws: KeychainError.self) { try await keys.setKey(keys.generateKey(), retiringReplaced: true) }
 
-        #expect(try keys.getAllKeys().primary == held)
+            let stored = try keys.getAllKeys()
+            #expect(stored.primary == held)
+        }
     }
 
     // MARK: - Helpers
@@ -344,15 +315,25 @@ struct CloudSyncResetTests {
         try keys.getAlternativeKeyBytes(key).base64EncodedString()
     }
 
-    private func makeKeys(retired: KeychainStore = KeychainHelper.shared) throws -> (EncryptionService, String, () -> Void) {
-        let name = "CloudSyncResetTests.\(UUID().uuidString)"
+    /// Runs `body` on keys kept under a keychain service of their own, with
+    /// a key held in place of an older one, and removes them when it ends.
+    private func withKeys(
+        name: String = "CloudSyncResetTests.\(UUID().uuidString)",
+        retired: KeychainStore = KeychainHelper.shared,
+        _ body: (_ keys: EncryptionService, _ held: String, _ older: String) async throws -> Void
+    ) async throws {
         let defaults = try #require(UserDefaults(suiteName: name))
         let keys = EncryptionService(keychainService: name, defaults: defaults, retiredKeyStore: retired)
-        keys.bind(userId: userId)
-        return (keys, name, {
+        defer {
             keys.clearAllKeys()
             defaults.removePersistentDomain(forName: name)
-        })
+        }
+        keys.bind(userId: userId)
+        let older = keys.generateKey()
+        let held = keys.generateKey()
+        try await keys.setKey(older)
+        try await keys.setKey(held)
+        try await body(keys, held, older)
     }
 
     private func accessibility(of account: String, keychainService: String) -> String? {
