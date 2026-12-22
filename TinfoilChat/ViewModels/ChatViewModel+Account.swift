@@ -189,6 +189,10 @@ extension ChatViewModel {
     /// settings with changes nothing, so the list and the open chat stay.
     func keyChanged() async {
         guard let session, !session.account.readsHeldKey else { return }
+        await loadAgain(session)
+    }
+
+    private func loadAgain(_ session: ChatSession) async {
         session.account.invalidateKey()
         session.list.clearCloud()
         if !session.open.onDevice { session.newChat(local: false) }
@@ -208,7 +212,11 @@ extension ChatViewModel {
         session.account.forgetCloudProfile()
         clearProjectState()
         clearedCloudDataCount += 1
-        await keyChanged()
+        // Whatever key is read now, the stored data shown is gone: the
+        // retired key may be staged again as the user enters it, and an
+        // account that last could not read its key seems to read none.
+        guard session.account.cloud else { return }
+        await loadAgain(session)
     }
 
     /// Asks for the key a start fresh on another device set up, as signing

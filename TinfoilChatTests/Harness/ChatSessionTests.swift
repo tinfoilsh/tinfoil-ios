@@ -645,16 +645,33 @@ struct ChatSessionTests {
         #expect(viewModel.currentVoice(in: catalog, defaults: defaults) == choice)
     }
 
+    /// How the key reads once it is retired, for a session that had read its
+    /// settings with it.
+    enum RetiredKeyRead: CaseIterable {
+        /// No key is held.
+        case gone
+        /// None is held either, and the last read of the settings failed
+        /// because the locked device could not read the key.
+        case goneAfterUnreadable
+        /// The user is entering the old key again, which is staged until the
+        /// registry refuses it.
+        case enteredAgain
+    }
+
     /// A start fresh on another device deleted what the retired key opened,
     /// which this device still caches. Its own chats are not the cloud's.
-    @Test(arguments: [true, false])
-    func aRetiredKeysCloudDataIsClearedAndChatsOnThisDeviceStay(localChatOpen: Bool) async throws {
+    @Test(arguments: [true, false], RetiredKeyRead.allCases)
+    func aRetiredKeysCloudDataIsClearedAndChatsOnThisDeviceStay(localChatOpen: Bool, read: RetiredKeyRead) async throws {
         let localId = "0000000000002_00000000-0000-4000-8000-000000000002"
         let messages = [["role": "user", "id": "first", "createdAt": "2026-01-01T00:00:00Z", "content": "Earlier"]]
         let settings = MemoryProfileStorage()
         var key: Data? = Data(repeating: 7, count: 32)
+        var keyReadable = true
         let fixture = Fixture(
-            userId: "user-1", answers: [Answers.json(signedInSession), Answers.json(["nickname": "Ada"])], settings: settings, keyBytes: { key }
+            userId: "user-1", answers: [Answers.json(signedInSession), Answers.json(["nickname": "Ada"])], settings: settings, keyBytes: {
+                guard keyReadable else { throw KeychainError.unavailable }
+                return key
+            }
         )
         let session = fixture.session
         try await fixture.account.refresh()
@@ -673,7 +690,17 @@ struct ChatSessionTests {
         let viewModel = ChatViewModel(session: session)
         viewModel.projects = [Project(Components.Schemas.Project(id: "p1", name: "Taxes", description: "", systemInstructions: ""))]
 
-        key = nil
+        switch read {
+        case .gone:
+            key = nil
+        case .goneAfterUnreadable:
+            keyReadable = false
+            #expect(await !fixture.account.refreshProfile())
+            keyReadable = true
+            key = nil
+        case .enteredAgain:
+            await fixture.transport.push(Answers.refusal(409, code: HarnessErrorCode.keyMismatch, action: "unlock"))
+        }
         await viewModel.clearRetiredKeyData()
 
         #expect(settings.cloudCache["user-1"] == nil)
@@ -684,6 +711,29 @@ struct ChatSessionTests {
         #expect(session.open.id == (localChatOpen ? localId : nil))
         #expect(session.list.deviceListed.map(\.id) == [localId])
         #expect(try await session.device.get(localId)?.messages.count == 1)
+    }
+
+    /// With cloud sync off nothing shown was read with the key, so the
+    /// settings and chats of this device stay as they are.
+    @Test func aRetirementWithCloudSyncOffLeavesThisDevicesDataShown() async throws {
+        let settings = MemoryProfileStorage()
+        var key: Data? = Data(repeating: 7, count: 32)
+        let fixture = Fixture(
+            userId: "user-1", answers: [Answers.json(signedInSession), Answers.json(["nickname": "Ada"])], settings: settings, keyBytes: { key }
+        )
+        let session = fixture.session
+        try await fixture.account.refresh()
+        await fixture.account.storageModeChanged(cloudSync: false)
+        let messages = [["role": "user", "id": "first", "createdAt": "2026-01-01T00:00:00Z", "content": "Earlier"]]
+        _ = try await session.device.add(try #require(StoredThread(json: record(messages: messages))), originals: [:])
+        #expect(try await session.openChat(threadId, local: true) == .opened)
+
+        key = nil
+        await ChatViewModel(session: session).clearRetiredKeyData()
+
+        #expect(fixture.account.profileReady)
+        #expect(fixture.account.profile["nickname"] as? String == "Ada")
+        #expect(session.open.id == threadId)
     }
 
     /// Two sheets presented at once drop one of them, so the key is asked
