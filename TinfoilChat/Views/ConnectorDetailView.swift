@@ -112,6 +112,9 @@ struct ConnectorDetailView: View {
             }
             .accessibilityElement(children: .combine)
 
+            if connector.url == Constants.Connectors.githubServer {
+                Link("Choose repositories on GitHub", destination: Constants.Connectors.githubRepositories)
+            }
             if !connector.connected {
                 actionButton("Sign In", .signIn) {
                     try await store.signIn(connectorId)
@@ -134,7 +137,7 @@ struct ConnectorDetailView: View {
                     .foregroundColor(.secondary)
             } else {
                 ForEach(connector.tools) { tool in
-                    toolRow(tool)
+                    toolRow(tool, connector: connector)
                 }
             }
         } header: {
@@ -143,7 +146,7 @@ struct ConnectorDetailView: View {
         .listRowBackground(Color.cardSurface(for: colorScheme))
     }
 
-    private func toolRow(_ tool: ConnectorTool) -> some View {
+    private func toolRow(_ tool: ConnectorTool, connector: Connector) -> some View {
         HStack(spacing: ConnectorDetailLayout.rowSpacing) {
             VStack(alignment: .leading, spacing: ConnectorDetailLayout.titleSpacing) {
                 Text(tool.displayName)
@@ -180,7 +183,7 @@ struct ConnectorDetailView: View {
                     }
                 }
             )) {
-                ForEach(ConnectorToolPermission.allCases) { permission in
+                ForEach(connector.permissions(for: tool)) { permission in
                     Text(permission.label).tag(permission)
                 }
             }

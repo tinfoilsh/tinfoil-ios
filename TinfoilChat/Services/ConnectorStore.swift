@@ -108,12 +108,17 @@ final class ConnectorStore: ObservableObject {
         usable && listed && !isLoading && errorMessage == nil
     }
 
+    func offers(_ entry: ConnectorCatalogEntry) -> Bool {
+        entry.url != Constants.Connectors.githubServer ||
+            account?.session?.features.additionalProperties[Constants.Connectors.githubFeature] == true
+    }
+
     func savedPlugin(for entry: ConnectorCatalogEntry) -> Connector? {
         connectors.first { $0.url == entry.url }
     }
 
     func connect(_ entry: ConnectorCatalogEntry) async throws {
-        guard catalogReady else {
+        guard catalogReady, offers(entry) else {
             throw HarnessError(code: HarnessErrorCode.connection, message: "Your saved plugins aren’t available yet. Refresh the list and try again.", action: .retry)
         }
         if let saved = savedPlugin(for: entry) {

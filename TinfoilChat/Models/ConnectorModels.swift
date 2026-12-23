@@ -71,6 +71,10 @@ struct Connector: Identifiable, Equatable, Sendable {
     /// The server's host, which tells connectors of the same name apart.
     var host: String { URL(string: url)?.host ?? url }
 
+    func permissions(for tool: ConnectorTool) -> [ConnectorToolPermission] {
+        url == Constants.Connectors.githubServer && !tool.readOnly ? [.ask, .off] : ConnectorToolPermission.allCases
+    }
+
     init(_ connector: Components.Schemas.Connector) {
         id = connector.id
         name = connector.name
