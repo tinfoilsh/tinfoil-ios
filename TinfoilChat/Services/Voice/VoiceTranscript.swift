@@ -41,7 +41,7 @@ struct VoiceTranscript {
             committed = heard
             partial = ""
             if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                let untold: VoiceSpeakers.Heard = (speaker: nil, text: words)
+                let untold: VoiceSpeakers.Heard = (speaker: Constants.Voice.Speakers.first, text: words)
                 parts += told.isEmpty ? [untold] : told
                 inCompany = inCompany || VoiceSpeakers.hasSecondVoice(parts)
             }
@@ -73,7 +73,9 @@ struct VoiceTranscript {
     }
 
     private var currentQuestion: HarnessMessage {
-        HarnessMessage(id: draft, role: .named(.user), createdAt: createdAt, content: heard)
+        let hearing: VoiceSpeakers.Heard = (speaker: nil, text: partial)
+        let apart = VoiceSpeakers.apart(parts + [hearing]).map { Components.Schemas.SpokenPart(speaker: $0.speaker, text: $0.text) }
+        return HarnessMessage(id: draft, role: .named(.user), createdAt: createdAt, content: heard, spoken: apart.isEmpty ? nil : apart)
     }
 
     func display(_ history: [HarnessMessage], onMatch: (_ live: String, _ stored: String) -> Void = { _, _ in }) -> [HarnessMessage] {

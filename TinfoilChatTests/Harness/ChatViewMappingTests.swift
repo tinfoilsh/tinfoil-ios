@@ -25,6 +25,33 @@ struct ChatViewMappingTests {
                 "complete": true, "startedAt": 1000, "endedAt": 2000, "display": display]
     }
 
+    @Test func aSpokenQuestionOfSeveralPeopleShowsEachOnesWordsApart() throws {
+        let content = "Tinfoil.\n\nHow far is\n\nSydney from Canberra?\n\nNo idea."
+        let spoken: [[String: Any]] = [
+            ["speaker": 2, "text": "Tinfoil."], ["speaker": 1, "text": "How far is"],
+            ["speaker": 2, "text": "Sydney from Canberra?"], ["name": "Ada", "text": "No idea."],
+        ]
+        let question = try Self.message(["id": "u", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": content, "spoken": spoken])
+        let shown = ChatViewMapping.message(question)
+        // A sentence split between two voices goes to the one who said most of
+        // it, and a part without a number is the first speaker's.
+        #expect(shown.spoken == [
+            SpokenPart(speaker: 2, text: "Tinfoil. How far is Sydney from Canberra?"),
+            SpokenPart(speaker: 1, text: "No idea."),
+        ])
+        #expect(shown.content == content)
+    }
+
+    @Test func onlyAQuestionThatHoldsAnotherVoiceShowsItsPartsApart() throws {
+        let spoken: [[String: Any]] = [["speaker": 1, "text": "Hello."], ["text": "How are you?"]]
+        let alone = try Self.message(["id": "u", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "Hello.\n\nHow are you?", "spoken": spoken])
+        #expect(ChatViewMapping.message(alone).spoken.isEmpty)
+        // A name in the words themselves is text, as in any typed message.
+        let typed = try Self.message(["id": "u", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "Speaker 2: Hello there, everyone."])
+        #expect(ChatViewMapping.message(typed).spoken.isEmpty)
+        #expect(ChatViewMapping.message(typed).content == "Speaker 2: Hello there, everyone.")
+    }
+
     @Test func aReplyStoppedEarlySaysSoUntilAContinuationFinishesIt() throws {
         let stopped = try Self.message(["id": "m", "role": "assistant", "createdAt": "2026-01-01T00:00:00Z", "content": "Half", "isInterrupted": true])
         #expect(ChatViewMapping.message(stopped).replyStop == .stopped)

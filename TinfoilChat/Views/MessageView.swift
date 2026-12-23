@@ -228,6 +228,17 @@ struct MessageView: View, Equatable {
             && !context.isEditingMessage
     }
 
+    /// A spoken question of several people shows each one's words apart. A
+    /// very long one stays collapsed as any long message does.
+    private var showsSpeakers: Bool {
+        message.role == .user && !message.spoken.isEmpty && !message.shouldDisplayAsAttachment
+    }
+
+    /// The user's words sit in one bubble, unless each speaker has their own.
+    private var showsUserBubble: Bool {
+        message.role == .user && !message.content.isEmpty && !showsSpeakers
+    }
+
     private func forkFromHere() {
         Task { await viewModel.forkChat(throughMessageIndex: messageIndex) }
     }
@@ -890,6 +901,10 @@ struct MessageView: View, Equatable {
                     }
                 }
 
+                else if showsSpeakers {
+                    SpokenTurnView(parts: message.spoken, isDarkMode: isDarkMode)
+                }
+
                 else if !message.content.isEmpty || !message.toolCalls.isEmpty {
                     if message.role == .user {
                         AdaptiveMarkdownText(
@@ -1073,11 +1088,11 @@ struct MessageView: View, Equatable {
                 }
 
                 }
-                .padding(.vertical, message.role == .user && message.content.isEmpty ? 0 : 8)
-                .padding(.horizontal, message.role == .user && !message.content.isEmpty ? 12 : 0)
+                .padding(.vertical, message.role == .user && !showsUserBubble ? 0 : 8)
+                .padding(.horizontal, showsUserBubble ? 12 : 0)
                 .fitsResearchLip(showsResearchLipOnText)
                 .background {
-                    if message.role == .user && !message.content.isEmpty {
+                    if showsUserBubble {
                         if #available(iOS 26, *) {
                             RoundedRectangle(cornerRadius: 16)
                                 .fill(.thickMaterial)
@@ -1094,7 +1109,7 @@ struct MessageView: View, Equatable {
                 ) { view in
                     view.contextMenu {
                         Button {
-                            if message.shouldDisplayAsAttachment {
+                            if message.shouldDisplayAsAttachment || showsSpeakers {
                                 selectLongMessageOnPresentation = true
                                 showLongMessageSheet = true
                             } else {

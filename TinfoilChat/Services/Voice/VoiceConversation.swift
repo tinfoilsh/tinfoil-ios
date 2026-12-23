@@ -162,7 +162,7 @@ final class VoiceConversation {
                 guard let told = value as? [[String: Any]] else { return }
                 transcript.tell(told.compactMap { part -> VoiceSpeakers.Heard? in
                     guard let text = part["text"] as? String else { return nil }
-                    return (speaker: VoiceSpeakers.number(ofLabel: part["speaker"] as? String), text: text)
+                    return (speaker: VoiceSpeakers.number(ofLabel: part["speaker"] as? String) ?? Constants.Voice.Speakers.first, text: text)
                 })
                 return
             case .partial, .heard:

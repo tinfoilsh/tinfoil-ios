@@ -1336,6 +1336,7 @@ class ObservableMessageWrapper: ObservableObject {
                             self.message.compactionAfter != message.compactionAfter ||
                             self.message.isResearch != message.isResearch ||
                             self.message.quote != message.quote ||
+                            self.message.spoken != message.spoken ||
                             self.isDarkMode != isDarkMode
 
         let metadataChanged = self.isLastMessage != isLastMessage ||

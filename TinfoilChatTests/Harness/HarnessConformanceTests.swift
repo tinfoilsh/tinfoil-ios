@@ -20,6 +20,17 @@ struct HarnessConformanceTests {
         #expect(shown == NSDictionary(dictionary: run.expected), "\(run.name): \(run.description)")
     }
 
+    @Test func aRecordedSpokenQuestionShowsEachSpeakersWordsApart() throws {
+        let run = try #require(try HarnessProtocolFixtures.recordedRuns().first { $0.name == "spoken-speakers.json" })
+        let state = try run.frames.reduce(ChatState()) { try ChatReducer.reduce($0, $1) }
+        let question = try #require(state.messages.first { $0.role.value1 == .user })
+        let spoken = try #require(question.spoken)
+        #expect(question.content == spoken.map(\.text).joined(separator: "\n\n"))
+        let shown = ChatViewMapping.message(question)
+        #expect(shown.spoken.map(\.speaker) == [1, 2, 1])
+        #expect(shown.spoken.map(\.text) == spoken.map(\.text))
+    }
+
     /// What the recording names of a chat's state, as JSON.
     private static func projection(of state: ChatState) throws -> NSDictionary {
         let encoder = JSONEncoder()
@@ -34,6 +45,9 @@ struct HarnessConformanceTests {
                 }
                 if let research = message.research {
                     shown["research"] = try JSONSerialization.jsonObject(with: encoder.encode(research))
+                }
+                if let spoken = message.spoken {
+                    shown["spoken"] = try JSONSerialization.jsonObject(with: encoder.encode(spoken))
                 }
                 return shown
             },
