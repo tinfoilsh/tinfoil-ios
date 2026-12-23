@@ -1,3 +1,5 @@
+import Accelerate
+import AVFoundation
 import Foundation
 import os
 
@@ -125,7 +127,10 @@ final class Dictation {
         refresh()
         let generation = self.generation
         Task { [weak self] in
-            let audio = try? await Task.detached { try Data(contentsOf: file) }.value
+            let audio = await Task.detached { () -> Data? in
+                if (try? Dictation.isSilent(file)) == true { return nil }
+                return try? Data(contentsOf: file)
+            }.value
             // The recorder's file goes once it is read, as it is not
             // encrypted; the recording is kept encrypted, if at all.
             try? FileManager.default.removeItem(at: file)
@@ -140,6 +145,25 @@ final class Dictation {
             self.save(segment) { store in try await store.save(record, audio: audio) }
             self.work()
         }
+    }
+
+    /// A muted microphone still produces a valid AAC recording. Check every
+    /// buffer so that a short word between meter readings is preserved.
+    private nonisolated static func isSilent(_ url: URL) throws -> Bool {
+        let file = try AVAudioFile(forReading: url)
+        let length = file.length
+        guard length >= 0,
+              let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: Constants.Audio.Dictation.decodeBufferFrames),
+              let channels = buffer.floatChannelData else { return false }
+        while file.framePosition < length {
+            try file.read(into: buffer)
+            guard buffer.frameLength > 0 else { return false }
+            for channel in 0..<Int(file.processingFormat.channelCount) {
+                let samples = UnsafeBufferPointer(start: channels[channel], count: Int(buffer.frameLength))
+                if vDSP.maximumMagnitude(samples) >= Constants.Audio.Dictation.silencePeak { return false }
+            }
+        }
+        return true
     }
 
     /// The dictated text of a chat, in order, up to the first recording

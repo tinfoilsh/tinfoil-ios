@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Testing
 @testable import TinfoilChat
@@ -59,6 +60,50 @@ struct DictationTests {
 
     private func words(_ recording: Data) -> String {
         String(decoding: recording, as: UTF8.self)
+    }
+
+    private func aacRecording(withQuietTone: Bool) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension(Constants.Audio.recordingFileExtension)
+        let file = try AVAudioFile(forWriting: url, settings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: Constants.Audio.sampleRate,
+            AVNumberOfChannelsKey: Constants.Audio.numberOfChannels
+        ])
+        let frames = AVAudioFrameCount(Constants.Audio.sampleRate)
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames))
+        buffer.frameLength = frames
+        let samples = try #require(buffer.floatChannelData?[0])
+        let frequency = 440.0
+        let quietAmplitude = 0.001
+        for frame in 0..<Int(frames) {
+            let phase = 2 * Double.pi * frequency * Double(frame) / Constants.Audio.sampleRate
+            samples[frame] = withQuietTone && frame > Int(frames) / 2 ? Float(quietAmplitude * sin(phase)) : 0
+        }
+        try file.write(from: buffer)
+        return url
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func silentAudioIsSkippedButAQuietSoundAfterSilenceIsTranscribed() async throws {
+        let silent = try aacRecording(withQuietTone: false)
+        let quiet = try aacRecording(withQuietTone: true)
+        #expect(try !Data(contentsOf: silent).isEmpty)
+        let expected = try Data(contentsOf: quiet)
+        let dictation = Dictation()
+        var sent: [Data] = []
+        dictation.open(store: nil) { audio, _ in
+            sent.append(audio)
+            return "Quiet words."
+        }
+        let startedAt = Date()
+        for (index, url) in [silent, quiet].enumerated() {
+            dictation.recorded(url, chatId: Self.chat, dictationId: "dictation", index: index, startedAt: startedAt, persist: false)
+        }
+        try await until { !dictation.state.transcribing }
+        #expect(sent == [expected])
+        #expect(dictation.take(chatId: Self.chat) == ["Quiet words."])
+        #expect(dictation.state == Dictation.State())
+        #expect(!FileManager.default.fileExists(atPath: silent.path))
     }
 
     @Test(.timeLimit(.minutes(1)))

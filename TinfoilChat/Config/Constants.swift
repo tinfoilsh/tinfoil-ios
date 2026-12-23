@@ -1034,6 +1034,9 @@ enum Constants {
             /// between words.
             static let pauseDecibels: Float = -40
             static let pauseSeconds: TimeInterval = 0.5
+            /// Only discard recordings whose peak stays below -80 dBFS.
+            static let silencePeak: Float = 0.0001
+            static let decodeBufferFrames: UInt32 = 4096
             /// A recording with no pause in it ends at this many times its
             /// length.
             static let longestSegmentFactor: Double = 1.5
