@@ -2465,7 +2465,7 @@ class ChatViewModel: ObservableObject {
                 return
             }
             connectorApprovals[call.id] = ConnectorApprovalState(answered: true)
-            guard choice == .always else { return }
+            guard choice == .always, call.canAlwaysAllow else { return }
             do {
                 try await connectors.update(call.connectorId, tools: [call.tool: .allow])
             } catch {

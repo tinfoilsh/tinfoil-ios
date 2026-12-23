@@ -195,7 +195,7 @@ struct ConnectorsSettingsView: View {
                 Text(entry.name)
                     .font(.body)
                     .foregroundColor(.primary)
-                if entry.url == Constants.Connectors.githubServer {
+                if entry.url == Constants.Connectors.githubServer.absoluteString {
                     Text("Changes to issues and pull requests require your approval.")
                         .font(.caption)
                         .foregroundColor(.secondary)

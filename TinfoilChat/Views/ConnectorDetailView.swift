@@ -112,7 +112,7 @@ struct ConnectorDetailView: View {
             }
             .accessibilityElement(children: .combine)
 
-            if connector.url == Constants.Connectors.githubServer {
+            if ConnectorCatalog.isGitHub(connector.url) {
                 Link("Choose repositories on GitHub", destination: Constants.Connectors.githubRepositories)
             }
             if !connector.connected {

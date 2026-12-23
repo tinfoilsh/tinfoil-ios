@@ -130,12 +130,17 @@ struct ConnectorStoreTests {
         #expect(!unconfigured.store.offers(entry))
         let unavailable = await failure { try await unconfigured.store.connect(entry) }
         #expect(unavailable?.action == .retry)
+        let custom = await failure {
+            try await unconfigured.store.add(name: "Custom", url: "https://api.githubcopilot.com:443/mcp")
+        }
+        #expect(custom?.action == .stop)
+        #expect(await unconfigured.transport.requests.map(\.route) == [.session, .profileGet, .connectorsList])
 
         var session = connectorsSession
         session["features"] = ["connectors": true, "githubConnector": true]
         var saved = connector("github", tools: [
             ["name": "search_code", "permission": "allow", "readOnly": true],
-            ["name": "issue_write", "permission": "ask"],
+            ["name": "issue_write", "permission": "allow"],
         ])
         saved["url"] = "https://api.githubcopilot.com/mcp/"
         let fixture = Fixture(answers: [
@@ -150,6 +155,7 @@ struct ConnectorStoreTests {
         let write = try #require(gitHub.tools.first { $0.name == "issue_write" })
         #expect(gitHub.permissions(for: read) == [.allow, .ask, .off])
         #expect(gitHub.permissions(for: write) == [.ask, .off])
+        #expect(write.permission == .ask)
     }
 
     @Test func theAccountsConnectorsAreListedWithWhichOfThemChatsCanCall() async throws {
