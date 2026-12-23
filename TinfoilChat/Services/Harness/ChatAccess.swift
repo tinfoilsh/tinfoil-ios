@@ -141,7 +141,8 @@ struct UsageWindow: Equatable, Identifiable, Sendable {
         self.id = id
         self.windowHours = windowHours
         self.usedPercent = usedPercent
-        self.usedPercentLabel = usedPercentLabel.flatMap { $0.isEmpty ? nil : $0 } ?? "\(usedPercent.formatted())%"
+        self.usedPercentLabel = usedPercentLabel.flatMap { $0.isEmpty ? nil : $0 }
+            ?? "\(usedPercent.formatted(.number.precision(.fractionLength(0...))))%"
         self.resetsAt = resetsAt
         self.resetsInFull = resetsInFull
     }

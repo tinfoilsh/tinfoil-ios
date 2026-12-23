@@ -3,6 +3,15 @@ import Testing
 @testable import TinfoilChat
 
 struct RateLimitInfoTests {
+    @Test func unlabeledUsageKeepsTheReportedPrecision() {
+        for percent in [0.00000012, 99.99999999] {
+            let window = UsageWindow(id: .day, usedPercent: percent, resetsAt: .distantFuture, resetsInFull: false)
+            #expect(window.usedPercentLabel != "0%")
+            #expect(window.usedPercentLabel != "100%")
+            #expect(window.usedPercentLabel == "\(percent.formatted(.number.precision(.fractionLength(8))))%")
+        }
+    }
+
     @Test func onlyUnusedShortMaxWindowsWaitForFirstUse() {
         let reset = Date(timeIntervalSince1970: 1_767_225_600)
         #expect(UsageWindow(id: .session, usedPercent: 0, resetsAt: reset, resetsInFull: false).refreshAt == nil)
