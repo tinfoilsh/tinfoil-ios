@@ -95,7 +95,8 @@ struct ChatListView: View {
               !isInputExpanded, !composerHasDraft, viewModel.voiceStatus == nil,
               !viewModel.showWorkspaceChoice, !viewModel.showCloudSyncOnboarding,
               viewModel.chatUsesConnectors, viewModel.connectors.usable,
-              let userId = viewModel.currentUserId, userId == viewModel.account?.userId else { return nil }
+              let userId = viewModel.currentUserId, userId == viewModel.account?.userId,
+              userId == viewModel.readyForAccountActionsUserId else { return nil }
         return userId
     }
 
