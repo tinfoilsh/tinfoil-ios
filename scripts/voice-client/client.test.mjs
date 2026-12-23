@@ -197,8 +197,10 @@ test('a session that tells speakers apart reports who said each part of a turn',
   assert.deepEqual(waiting(), [true, false])
 
   incoming({ type: 'input_audio_buffer.committed', item_id: 'unheard' })
+  assert.deepEqual(waiting(), [true, false, true])
   segment('unheard', 'Speaker 2', 'Lost')
   incoming({ type: 'conversation.item.input_audio_transcription.failed', item_id: 'unheard' })
+  assert.deepEqual(waiting(), [true, false, true, false])
   transcribed('unheard', 'Later words')
   assert.deepEqual(told().slice(3), [['heard', ''], ['heard', 'Later words']])
 
