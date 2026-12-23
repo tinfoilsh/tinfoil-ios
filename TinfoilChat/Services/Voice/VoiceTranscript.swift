@@ -15,6 +15,11 @@ struct VoiceTranscript {
     private var draft = UUID().uuidString
     private var partial = ""
     private var committed = ""
+    private var told: [VoiceSpeakers.Heard] = []
+    private var parts: [VoiceSpeakers.Heard] = []
+    /// A second person was heard. The conversation stays one of several
+    /// people until it ends.
+    private(set) var inCompany = false
     private var createdAt = StoredThread.timestamp(Date())
 
     init(history: [HarnessMessage]) {
@@ -25,11 +30,22 @@ struct VoiceTranscript {
         [committed, partial.trimmingCharacters(in: .whitespacesAndNewlines)].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
+    /// Who said each part of the turn whose words come next.
+    mutating func tell(_ parts: [VoiceSpeakers.Heard]) {
+        told = parts
+    }
+
     mutating func hear(_ words: String, final: Bool) {
         if final {
             partial = words
             committed = heard
             partial = ""
+            if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let untold: VoiceSpeakers.Heard = (speaker: nil, text: words)
+                parts += told.isEmpty ? [untold] : told
+                inCompany = inCompany || VoiceSpeakers.hasSecondVoice(parts)
+            }
+            told = []
         } else {
             partial += words
         }
@@ -41,6 +57,8 @@ struct VoiceTranscript {
         draft = UUID().uuidString
         committed = ""
         partial = ""
+        told = []
+        parts = []
         createdAt = StoredThread.timestamp(Date())
     }
 

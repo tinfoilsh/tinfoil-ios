@@ -436,6 +436,15 @@ struct ChatSessionTests {
         #expect(await fixture.transport.requests.last?.route == .voiceSession)
     }
 
+    @Test(arguments: [true, false])
+    func aVoiceConversationAsksWhoSpeaksOnlyWhereTheChatServiceKeepsIt(offered: Bool) async throws {
+        var features = ["voice": true, "voiceStored": true]
+        if offered { features["voiceSpeakers"] = true }
+        let (fixture, _, _) = try await voiceFixture(organization: false, features: features)
+        #expect(fixture.session.offersVoice)
+        #expect(fixture.session.tellsVoiceSpeakers == offered)
+    }
+
     @Test func voiceControlsFitTheNarrowComposer() async throws {
         let (_, viewModel, auth) = try await voiceFixture(organization: false)
         #expect(viewModel.canStartVoice && viewModel.canUseAudioInput)

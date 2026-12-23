@@ -104,7 +104,7 @@ final class VoiceConversation {
                 try Task.checkCancellation()
                 guard chat.voice === self else { return }
                 guard chat.offersVoice else { return chat.stopVoice() }
-                try channel.open(endpoint, ticket: opened.ticket, choice: choice) { [weak self] kind, value in
+                try channel.open(endpoint, ticket: opened.ticket, choice: choice, speakers: chat.tellsVoiceSpeakers) { [weak self] kind, value in
                     self?.receive(kind, value)
                 }
                 try await chat.followVoice(opened)
@@ -158,8 +158,18 @@ final class VoiceConversation {
             case .turnPending:
                 turnPending = value as? Bool == true
                 speechChanged()
+            case .parts:
+                guard let told = value as? [[String: Any]] else { return }
+                transcript.tell(told.compactMap { part -> VoiceSpeakers.Heard? in
+                    guard let text = part["text"] as? String else { return nil }
+                    return (speaker: VoiceSpeakers.number(ofLabel: part["speaker"] as? String), text: text)
+                })
+                return
             case .partial, .heard:
+                let alone = !transcript.inCompany
                 if let words = value as? String { transcript.hear(words, final: kind == .heard) }
+                // People talking to each other get no reply from here on.
+                if alone, transcript.inCompany { channel.answerWhenAddressed() }
             case .reply:
                 audio.reset()
                 playing = false

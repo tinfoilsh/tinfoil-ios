@@ -677,6 +677,12 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         return open.onDevice || (account.keyReady && !account.keyLocked && session.features.additionalProperties[Constants.Voice.storedFeature] == true)
     }
 
+    /// The chat service keeps who said each part of a spoken turn apart
+    /// from its words, so a voice conversation can ask who speaks.
+    var tellsVoiceSpeakers: Bool {
+        account.session?.features.additionalProperties[Constants.Voice.Speakers.feature] == true
+    }
+
     func startVoice(choice: VoiceChoice, options: TurnOptions, recorder: AudioRecordingService, onFailure: @escaping (Error) -> Void) {
         guard voice == nil, offersVoice, acceptsTurn, !running, sendBlock == nil, open.failedId == nil else { return }
         let call = VoiceConversation(chat: self, onFailure: onFailure)

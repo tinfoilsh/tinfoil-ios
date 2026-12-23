@@ -6,7 +6,7 @@ import WebKit
 @MainActor
 final class VoiceChannel: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     enum Signal: String {
-        case ready, choice, hearing, turnPending, partial, heard, reply, audio, drain, clear, spoken, finished, failure, closed
+        case ready, choice, hearing, turnPending, partial, parts, heard, reply, audio, drain, clear, spoken, finished, failure, closed
     }
 
     private let world = WKContentWorld.defaultClient
@@ -15,7 +15,7 @@ final class VoiceChannel: NSObject, WKScriptMessageHandler, WKNavigationDelegate
     private var reply: String?
     private var received: ((Signal, Any?) -> Void)?
 
-    func open(_ endpoint: VoiceEndpoint, ticket: String, choice: VoiceChoice, receive: @escaping (Signal, Any?) -> Void) throws {
+    func open(_ endpoint: VoiceEndpoint, ticket: String, choice: VoiceChoice, speakers: Bool, receive: @escaping (Signal, Any?) -> Void) throws {
         guard let resource = Bundle.main.url(forResource: Constants.Voice.clientResource, withExtension: "js"),
               let host = endpoint.url.host else { throw SpeechError.unavailable }
         let source = try String(contentsOf: resource, encoding: .utf8)
@@ -29,8 +29,8 @@ final class VoiceChannel: NSObject, WKScriptMessageHandler, WKNavigationDelegate
         received = receive
         let output = try choice.jsonObject()
         start = { [weak self] in
-            self?.call("return await TinfoilVoice.open(url, key, ticket, output)", arguments: [
-                "url": endpoint.url.absoluteString, "key": endpoint.publicKey, "ticket": ticket, "output": output
+            self?.call("return await TinfoilVoice.open(url, key, ticket, output, speakers)", arguments: [
+                "url": endpoint.url.absoluteString, "key": endpoint.publicKey, "ticket": ticket, "output": output, "speakers": speakers
             ], opening: true)
         }
         let port = endpoint.url.port.map { ":\($0)" } ?? ""
@@ -72,6 +72,10 @@ final class VoiceChannel: NSObject, WKScriptMessageHandler, WKNavigationDelegate
     func choose(_ output: VoiceChoice) {
         guard let fields = try? output.jsonObject() else { return }
         call("TinfoilVoice.choose(output)", arguments: ["output": fields])
+    }
+
+    func answerWhenAddressed() {
+        call("TinfoilVoice.answerWhenAddressed()", arguments: [:])
     }
 
     func playback(_ action: String, milliseconds: Int) {

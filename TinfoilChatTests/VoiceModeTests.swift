@@ -268,4 +268,48 @@ struct VoiceModeTests {
         transcript.speak("Still talking.")
         #expect(transcript.display(updated).last?.timeline?.map(\.id) == ["later-text", "search"])
     }
+
+    @Test func aSecondVoicesFourthWordInARowMakesTheConversationOneOfSeveralPeopleToItsEnd() {
+        var transcript = VoiceTranscript(history: [])
+        transcript.hear("What is the capital of Australia?", final: true)
+        transcript.tell([(speaker: 2, text: "Nobody heard these five words.")])
+        transcript.hear(" ", final: true)
+        transcript.hear("Is it Canberra or Sydney?", final: true)
+        #expect(!transcript.inCompany)
+        transcript.tell([(speaker: 1, text: "I will go."), (speaker: 2, text: "See you there")])
+        transcript.hear("I will go. See you there", final: true)
+        #expect(!transcript.inCompany)
+        transcript.beginReply()
+        transcript.finish(interrupted: false)
+        transcript.tell([(speaker: 2, text: "tomorrow. Bring the")])
+        transcript.hear("tomorrow. Bring the", final: true)
+        #expect(!transcript.inCompany)
+        transcript.tell([(speaker: 2, text: "tickets.")])
+        transcript.hear("tickets.", final: true)
+        #expect(transcript.inCompany)
+        transcript.beginReply()
+        transcript.finish(interrupted: false)
+        transcript.tell([(speaker: 1, text: "Thanks.")])
+        transcript.hear("Thanks.", final: true)
+        #expect(transcript.inCompany)
+    }
+
+    @Test func aTurnOfSeveralPeopleShowsOnceBesideTheChatsCopyInParagraphs() {
+        var transcript = VoiceTranscript(history: [])
+        transcript.tell([(speaker: 1, text: "Did you see the game?")])
+        transcript.hear("Did you see the game?", final: true)
+        transcript.tell([(speaker: 2, text: "Yes, all of it."), (speaker: 1, text: "Tin, who won?")])
+        transcript.hear("Yes, all of it. Tin, who won?", final: true)
+        #expect(transcript.display([]).map(\.content) == ["Did you see the game? Yes, all of it. Tin, who won?"])
+        // The reply's run starts before the reply is announced, and shows the turn.
+        let kept = HarnessMessage(id: "u", role: .named(.user), createdAt: "t", content: "Did you see the game?\n\nYes, all of it.\n\nTin, who won?")
+        #expect(transcript.display([kept]) == [kept])
+        transcript.beginReply()
+        transcript.speak("The home side.")
+        transcript.finish(interrupted: false)
+        let reply = answer("a", "The home side.")
+        #expect(transcript.display([kept, reply]) == [kept, reply])
+        transcript.hear("Thanks", final: false)
+        #expect(transcript.display([kept, reply]).map(\.content) == [kept.content, nil, "Thanks"])
+    }
 }
