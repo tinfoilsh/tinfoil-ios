@@ -106,11 +106,13 @@ enum ControlPlaneQuota {
 
 enum UsagePlan: Equatable, Sendable {
     case max
+    case ultra
     case chat
 
     init?(wireValue: String) {
         switch wireValue {
         case Constants.RateLimit.maxPlan: self = .max
+        case Constants.RateLimit.ultraPlan: self = .ultra
         case Constants.RateLimit.chatPlan: self = .chat
         default: return nil
         }
@@ -119,6 +121,7 @@ enum UsagePlan: Equatable, Sendable {
     var title: String {
         switch self {
         case .max: Constants.RateLimit.maxPlanName
+        case .ultra: Constants.RateLimit.ultraPlanName
         case .chat: Constants.RateLimit.chatUsageTitle
         }
     }
@@ -156,7 +159,7 @@ struct UsageWindow: Equatable, Identifiable, Sendable {
             let hours = windowHours ?? Constants.RateLimit.defaultDayHours
             return Self.hoursLabel(hours)
         case .month:
-            return plan == .max ? "Billing month" : "Calendar month"
+            return Constants.RateLimit.billingMonth
         }
     }
 
@@ -177,11 +180,12 @@ struct UsageWindow: Equatable, Identifiable, Sendable {
         guard let raw = value as? [String: Any],
               let planName = raw["plan"] as? String,
               let plan = UsagePlan(wireValue: planName),
-              allowMax || plan != .max,
-              let entries = raw["windows"] as? [[String: Any]],
-              entries.count == ID.allCases.count else { return nil }
+              allowMax || plan == .chat,
+              let entries = raw["windows"] as? [[String: Any]] else { return nil }
+        let expected: [ID] = plan == .ultra ? [.day, .month] : ID.allCases
+        guard entries.count == expected.count else { return nil }
         var windows: [Self] = []
-        for id in ID.allCases {
+        for id in expected {
             guard let entry = entries.first(where: { $0["id"] as? String == id.rawValue }),
                   let used = entry["used_percent"] as? NSNumber, CFGetTypeID(used) != CFBooleanGetTypeID(),
                   (0...Constants.RateLimit.fullPercent).contains(used.doubleValue),
