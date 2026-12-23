@@ -116,6 +116,17 @@ struct ChatAccessTests {
         #expect(reported.quotas.last?.usageWindows == [])
     }
 
+    @Test func ultraUsesTheBillingMonthWithoutASessionWindow() throws {
+        let budget: [String: Any] = ["plan": "ultra", "windows": [
+            ["id": "month", "used_percent": 15, "resets_at": "2027-01-15T02:00:00Z"],
+            ["id": "day", "used_percent": 75, "resets_at": "2027-01-02T02:00:00Z"]
+        ]]
+        let usage = try #require(UsageWindow.parse(from: budget, allowMax: true))
+        #expect(usage.plan == .ultra)
+        #expect(usage.windows.map { $0.label(for: usage.plan) } == ["24 hours", "Billing month"])
+        #expect(UsageWindow.parse(from: budget, allowMax: false) == nil)
+    }
+
     @Test func standardChatWindowsShowWithoutTheMaxLabelAndWorkspacesRefuseMax() async throws {
         let chatQuota = """
         {"plan":"chat","resets_at":"\(inAnHour)","windows":[
@@ -142,7 +153,7 @@ struct ChatAccessTests {
         #expect(info.usagePlan == .chat)
         #expect(info.usageTitle == "Usage")
         #expect(info.usageWindows.map(\.id) == [.session, .day, .month])
-        #expect(info.usageWindows.map { $0.label(for: .chat) } == ["3 hours", "24 hours", "Calendar month"])
+        #expect(info.usageWindows.map { $0.label(for: .chat) } == ["3 hours", "24 hours", "Billing month"])
         #expect(info.usageWindows.map(\.usedPercent) == [40, 20, 4])
 
         // Organization workspaces never accept a Max plan payload.
