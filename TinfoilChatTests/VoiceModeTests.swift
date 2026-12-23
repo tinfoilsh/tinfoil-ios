@@ -66,6 +66,7 @@ struct VoiceModeTests {
         let audio = VoiceAudio()
         defer { audio.close() }
         var interrupted = false
+        audio.microphoneMuted = true
         try audio.startEngine(engine, send: { _ in }, interrupted: { interrupted = true })
         engine.stop()
         #expect(!engine.isRunning)
@@ -76,6 +77,11 @@ struct VoiceModeTests {
             await Task.yield()
         }
         #expect(engine.isRunning && !interrupted)
+        let speech = Data([1, 2])
+        #expect(audio.microphoneInput(speech) == Data(count: speech.count))
+        audio.close()
+        #expect(!audio.microphoneMuted)
+        #expect(audio.microphoneInput(speech) == speech)
     }
 
     @Test func onlyIdleListeningCountsTowardTheVoiceTimeout() {
