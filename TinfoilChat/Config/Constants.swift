@@ -784,6 +784,17 @@ enum Constants {
         /// The longest name a connector takes.
         static let maxNameLength = 64
         static let unavailableOnDevice = "Plugins work only in chats saved to the cloud."
+
+        enum Announcement {
+            static let metadataKey = "has_seen_connectors_announcement"
+            static let seenURL = URL(string: "\(API.baseURL)/api/app/announcements/connectors/seen")!
+            static let title = "Connectors are here"
+            static let explore = "Explore plugins"
+            static let dismiss = "Dismiss connectors announcement"
+            static let spacing: CGFloat = 8
+            static let dividerHeight: CGFloat = 16
+            static let hitTarget: CGFloat = 44
+        }
     }
 
     /// Deep research: a turn that researches its question on the web at

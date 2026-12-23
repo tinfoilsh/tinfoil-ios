@@ -11,6 +11,7 @@ import TinfoilIcons
 struct ChatListView: View {
     @EnvironmentObject private var authManager: AuthManager
     @Environment(\.accent) private var accent
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let isDarkMode: Bool
     let isLoading: Bool
@@ -23,6 +24,8 @@ struct ChatListView: View {
     @State private var isAtBottom = true
     @State private var isInputExpanded = false
     @State private var showSafeguardsSettings = false
+    @State private var showPlugins = false
+    @State private var announcementUserId: String?
     @State private var isKeyboardVisible = false
     @State private var keyboardHeight: CGFloat = 0
     @State private var scrollTrigger = UUID()
@@ -84,6 +87,16 @@ struct ChatListView: View {
 
     private var messages: [Message] {
         viewModel.messages
+    }
+
+    private var connectorsWelcomeUserId: String? {
+        guard scenePhase == .active, messages.isEmpty, viewModel.currentChat?.id.isEmpty == true,
+              !isShowingChatLoading, viewModel.chatHydrationError == nil, !isCurrentChatReadOnly,
+              !isInputExpanded, !composerHasDraft, viewModel.voiceStatus == nil,
+              !viewModel.showWorkspaceChoice, !viewModel.showCloudSyncOnboarding,
+              viewModel.chatUsesConnectors, viewModel.connectors.usable,
+              let userId = viewModel.currentUserId, userId == viewModel.account?.userId else { return nil }
+        return userId
     }
 
     var body: some View {
@@ -168,6 +181,14 @@ struct ChatListView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
+                if let announcementUserId, announcementUserId == connectorsWelcomeUserId {
+                    ConnectorsAnnouncementCard {
+                        self.announcementUserId = nil
+                        showPlugins = true
+                    } onDismiss: {
+                        self.announcementUserId = nil
+                    }
+                }
                 // A chat that is opening, or failed to, is not a new chat.
                 if !authManager.isAuthenticated && messages.isEmpty && !isShowingChatLoading && viewModel.chatHydrationError == nil
                     && !isInputExpanded && !isKeyboardVisible && !isCurrentChatReadOnly {
@@ -233,6 +254,20 @@ struct ChatListView: View {
             }
             .frame(maxWidth: Constants.UI.composerMaxWidth)
             .frame(maxWidth: .infinity)
+        }
+        .onChange(of: connectorsWelcomeUserId, initial: true) { _, userId in
+            announcementUserId = userId.flatMap { authManager.presentConnectorsAnnouncement(for: $0) ? $0 : nil }
+        }
+        .sheet(isPresented: $showPlugins) {
+            NavigationStack {
+                ConnectorsSettingsView(store: viewModel.connectors, viewModel: viewModel)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showPlugins = false }
+                        }
+                    }
+            }
+            .id(viewModel.workspaceOwnerId)
         }
         .sheet(isPresented: $showSafeguardsSettings) {
             NavigationStack {

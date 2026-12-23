@@ -125,6 +125,16 @@ struct CachedUserDataStore {
     }
 }
 
+struct ConnectorsAnnouncement {
+    // A second chat can open before Clerk refreshes the account's metadata.
+    private var shown = Set<String>()
+
+    mutating func present(for userId: String, metadata: JSON?) -> Bool {
+        guard metadata?[Constants.Connectors.Announcement.metadataKey]?.boolValue != true else { return false }
+        return shown.insert(userId).inserted
+    }
+}
+
 struct SubscriptionRefreshContext: Equatable {
     let userId: String
     let accountLifecycleGeneration: UInt
@@ -139,6 +149,7 @@ class AuthManager: ObservableObject {
     private static let userIdKey = "id"
 
     let safeguards = SafeguardsStore()
+    private var connectorsAnnouncement = ConnectorsAnnouncement()
 
     @Published var isAuthenticated = false {
         didSet {
@@ -193,6 +204,31 @@ class AuthManager: ObservableObject {
                 SentrySDK.capture(error: error)
             }
         }
+    }
+
+    func presentConnectorsAnnouncement(for userId: String) -> Bool {
+        guard isAuthenticated, localUserId == userId, let clerk,
+              let user = clerk.user, user.id == userId, let session = clerk.session,
+              connectorsAnnouncement.present(for: userId, metadata: user.publicMetadata) else { return false }
+
+        let generation = accountLifecycleGeneration
+        Task { @MainActor [weak self] in
+            do {
+                guard let token = try await session.getToken(), !token.isEmpty,
+                      let self, accountLifecycleGeneration == generation, localUserId == userId,
+                      clerk.user?.id == userId, clerk.session?.id == session.id else { return }
+                var request = URLRequest(url: Constants.Connectors.Announcement.seenURL)
+                request.httpMethod = "POST"
+                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                let (_, response) = try await metadataSession.data(for: request)
+                guard (response as? HTTPURLResponse)?.statusCode == 204 else {
+                    throw URLError(.badServerResponse)
+                }
+            } catch {
+                SentrySDK.capture(error: error)
+            }
+        }
+        return true
     }
 
     var hasCompletedVoiceOnboarding: Bool {
