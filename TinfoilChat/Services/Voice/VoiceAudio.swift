@@ -51,13 +51,18 @@ final class VoiceAudio {
     private var complete = false
     private var progress: Task<Void, Never>?
     var report: ((String, Int) -> Void)?
+    private let setInputMuted: (AVAudioInputNode, Bool) -> Void
+
+    init(setInputMuted: @escaping (AVAudioInputNode, Bool) -> Void = { input, muted in
+        if input.isVoiceProcessingEnabled { input.isVoiceProcessingInputMuted = muted }
+    }) {
+        self.setInputMuted = setInputMuted
+    }
 
     var microphoneMuted = false {
         didSet {
             microphone = VoiceSpectrum(sampleRate: Constants.Voice.inputRate)
-            if let input = engine?.inputNode, input.isVoiceProcessingEnabled {
-                input.isVoiceProcessingInputMuted = microphoneMuted
-            }
+            if let input = engine?.inputNode { setInputMuted(input, microphoneMuted) }
         }
     }
 
@@ -117,7 +122,7 @@ final class VoiceAudio {
             tapping = false
         }
         let capture = try VoiceCapture(input: input.outputFormat(forBus: 0))
-        if input.isVoiceProcessingEnabled { input.isVoiceProcessingInputMuted = microphoneMuted }
+        setInputMuted(input, microphoneMuted)
         player.volume = speakerMuted ? 0 : 1
         capture.install(on: input) { [weak self] bytes in
             guard let self, tapping else { return }
