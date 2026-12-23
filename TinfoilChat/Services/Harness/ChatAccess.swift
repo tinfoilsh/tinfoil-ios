@@ -161,6 +161,20 @@ struct UsageWindow: Equatable, Identifiable, Sendable {
         "\(hours) \(hours == 1 ? "hour" : "hours")"
     }
 
+    func usageLabel(locale: Locale = .current) -> String {
+        let format = FloatingPointFormatStyle<Double>.number.locale(locale)
+            .precision(.fractionLength(0...1)).rounded(rule: .toNearestOrAwayFromZero)
+        let step = Constants.RateLimit.percentStep
+        let full = Constants.RateLimit.fullPercent
+        if usedPercent > 0 && usedPercent < step {
+            return "<\(step.formatted(format))% used"
+        }
+        if usedPercent < full && usedPercent > full - step {
+            return ">\((full - step).formatted(format))% used"
+        }
+        return "\(usedPercent.formatted(format))% used"
+    }
+
     var refreshAt: Date? {
         guard id == .month || usedPercent > 0 else { return nil }
         return Date(timeIntervalSince1970: resetsAt.timeIntervalSince1970.rounded(.up))

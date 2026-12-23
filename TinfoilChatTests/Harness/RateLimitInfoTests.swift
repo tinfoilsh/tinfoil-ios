@@ -3,6 +3,19 @@ import Testing
 @testable import TinfoilChat
 
 struct RateLimitInfoTests {
+    @Test func usageLabelsReserveZeroAndFullForExactLimits() {
+        func label(_ percent: Double) -> String {
+            UsageWindow(id: .session, usedPercent: percent, resetsAt: .distantFuture, resetsInFull: true)
+                .usageLabel(locale: Locale(identifier: "en_US"))
+        }
+        #expect(label(0) == "0% used")
+        #expect(label(0.01) == "<0.1% used")
+        #expect(label(0.87) == "0.9% used")
+        #expect(label(42.9) == "42.9% used")
+        #expect(label(99.99) == ">99.9% used")
+        #expect(label(100) == "100% used")
+    }
+
     @Test func onlyUnusedShortMaxWindowsWaitForFirstUse() {
         let reset = Date(timeIntervalSince1970: 1_767_225_600)
         #expect(UsageWindow(id: .session, usedPercent: 0, resetsAt: reset, resetsInFull: false).refreshAt == nil)

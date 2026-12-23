@@ -12,10 +12,10 @@ struct RateLimitUsageView: View {
                     Text(limit.usageTitle)
                         .font(.subheadline.weight(.semibold))
                     ForEach(limit.usageWindows) { window in
-                        let percent = Int(window.usedPercent)
+                        let usage = window.usageLabel()
                         usageBar(window.label(for: usagePlan), fraction: window.usedPercent / Constants.RateLimit.fullPercent,
                                  exhausted: window.usedPercent >= Constants.RateLimit.fullPercent,
-                                 value: "\(percent)% used", accessibilityValue: "\(percent)% used")
+                                 value: usage, accessibilityValue: usage)
                         if window.refreshAt != nil {
                             let date = window.scheduledReset?.formatted(date: .abbreviated, time: .standard)
                             Text(date.map { "Resets \($0)" } ?? "Refills gradually")

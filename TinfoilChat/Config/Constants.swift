@@ -1303,6 +1303,7 @@ enum Constants {
         static let defaultChatSessionHours = 3
         static let defaultDayHours = 24
         static let fullPercent = 100.0
+        static let percentStep = 0.1
 
         /// The window of a subscriber's rolling usage limit, as its copy
         /// names it: "3-hour limit reached".
