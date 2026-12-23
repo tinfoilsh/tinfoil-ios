@@ -12,7 +12,7 @@ struct RateLimitUsageView: View {
                     Text(limit.usageTitle)
                         .font(.subheadline.weight(.semibold))
                     ForEach(limit.usageWindows) { window in
-                        let usage = window.usageLabel()
+                        let usage = "\(window.usedPercentLabel) used"
                         usageBar(window.label(for: usagePlan), fraction: window.usedPercent / Constants.RateLimit.fullPercent,
                                  exhausted: window.usedPercent >= Constants.RateLimit.fullPercent,
                                  value: usage, accessibilityValue: usage)

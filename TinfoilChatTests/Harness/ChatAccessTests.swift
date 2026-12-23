@@ -84,9 +84,9 @@ struct ChatAccessTests {
     @Test func maxWindowsFollowTheCredentialIncludingRefusalsAndCredits() async throws {
         let quota = """
         {"plan":"max","resets_at":"\(inAnHour)","windows":[
-          {"id":"month","used_percent":15,"resets_at":"2027-02-01T00:00:00Z"},
+          {"id":"month","used_percent":0.01,"used_percent_label":"<0.1%","resets_at":"2027-02-01T00:00:00Z"},
           {"id":"session","used_percent":100,"resets_at":"\(inAnHour)"},
-          {"id":"day","used_percent":70.5,"resets_at":"2027-01-15T02:00:00.000001Z","resets_in_full":true}
+          {"id":"day","used_percent":70.52,"used_percent_label":"70.5%","resets_at":"2027-01-15T02:00:00.000001Z","resets_in_full":true}
         ]}
         """
         let plane = ScriptedControlPlane([
@@ -101,7 +101,8 @@ struct ChatAccessTests {
         let info = try #require(reported.quotas.first.flatMap(RateLimitInfo.init))
         #expect(info.exhausted && info.usagePlan == .max && info.usageTitle == "Tinfoil Max")
         #expect(info.usageWindows.map(\.id) == [.session, .day, .month])
-        #expect(info.usageWindows.map(\.usedPercent) == [100, 70.5, 15])
+        #expect(info.usageWindows.map(\.usedPercent) == [100, 70.52, 0.01])
+        #expect(info.usageWindows.map(\.usedPercentLabel) == ["100%", "70.5%", "<0.1%"])
         #expect(info.usageWindows.map { $0.label(for: .max) } == ["5 hours", "24 hours", "Billing month"])
         #expect(info.usageWindows.first?.resetsAt == now.addingTimeInterval(3600))
         #expect(info.usageWindows[0].refreshAt == now.addingTimeInterval(3600))

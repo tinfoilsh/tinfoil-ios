@@ -133,13 +133,15 @@ struct UsageWindow: Equatable, Identifiable, Sendable {
     let id: ID
     let windowHours: Int?
     let usedPercent: Double
+    let usedPercentLabel: String
     let resetsAt: Date
     let resetsInFull: Bool
 
-    init(id: ID, windowHours: Int? = nil, usedPercent: Double, resetsAt: Date, resetsInFull: Bool) {
+    init(id: ID, windowHours: Int? = nil, usedPercent: Double, usedPercentLabel: String? = nil, resetsAt: Date, resetsInFull: Bool) {
         self.id = id
         self.windowHours = windowHours
         self.usedPercent = usedPercent
+        self.usedPercentLabel = usedPercentLabel.flatMap { $0.isEmpty ? nil : $0 } ?? "\(usedPercent.formatted())%"
         self.resetsAt = resetsAt
         self.resetsInFull = resetsInFull
     }
@@ -159,20 +161,6 @@ struct UsageWindow: Equatable, Identifiable, Sendable {
 
     private static func hoursLabel(_ hours: Int) -> String {
         "\(hours) \(hours == 1 ? "hour" : "hours")"
-    }
-
-    func usageLabel(locale: Locale = .current) -> String {
-        let format = FloatingPointFormatStyle<Double>.number.locale(locale)
-            .precision(.fractionLength(0...1)).rounded(rule: .toNearestOrAwayFromZero)
-        let step = Constants.RateLimit.percentStep
-        let full = Constants.RateLimit.fullPercent
-        if usedPercent > 0 && usedPercent < step {
-            return "<\(step.formatted(format))% used"
-        }
-        if usedPercent < full && usedPercent > full - step {
-            return ">\((full - step).formatted(format))% used"
-        }
-        return "\(usedPercent.formatted(format))% used"
     }
 
     var refreshAt: Date? {
@@ -206,7 +194,8 @@ struct UsageWindow: Equatable, Identifiable, Sendable {
             }
             let full = entry["resets_in_full"] as? NSNumber
             let resetsInFull = full.map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false
-            windows.append(Self(id: id, windowHours: windowHours, usedPercent: used.doubleValue, resetsAt: date, resetsInFull: resetsInFull))
+            windows.append(Self(id: id, windowHours: windowHours, usedPercent: used.doubleValue,
+                                usedPercentLabel: entry["used_percent_label"] as? String, resetsAt: date, resetsInFull: resetsInFull))
         }
         return (plan, windows)
     }
