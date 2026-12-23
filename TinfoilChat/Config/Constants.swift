@@ -939,6 +939,18 @@ enum Constants {
         static let clientResource = "tinfoil-voice"
         static let messageHandler = "voice"
 
+        enum Speakers {
+            static let feature = "voiceSpeakers"
+            static let first = 1
+            static let labelPrefix = "Speaker "
+            static let maximumLabelDigits = 3
+            static let sentenceClosers: Set<Character> = [".", "?", "!", "…"]
+            static let afterACloser = sentenceClosers.union(["\"", "'", ")", "]"])
+            /// A voice other than the first counts as another person after
+            /// this many words in a row: a word or two can go to the wrong voice.
+            static let secondVoiceWords = 4
+        }
+
         enum Spectrum {
             static let bandEdgesHz = [90.0, 180, 300, 480, 760, 1_200, 1_900, 3_000, 4_800]
             static let windowSamples = 1_024
