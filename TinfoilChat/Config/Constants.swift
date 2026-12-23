@@ -787,9 +787,9 @@ enum Constants {
 
         enum Announcement {
             static let metadataKey = "has_seen_connectors_announcement"
-            static let title = "Connectors are here"
+            static let title = "Plugins are here"
             static let explore = "Explore plugins"
-            static let dismiss = "Dismiss connectors announcement"
+            static let dismiss = "Dismiss plugins announcement"
             static let spacing: CGFloat = 8
             static let dividerHeight: CGFloat = 16
             static let hitTarget: CGFloat = 44
