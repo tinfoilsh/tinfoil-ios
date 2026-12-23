@@ -57,17 +57,25 @@ struct VoiceModeTests {
         #expect(try renderedPeak() > 0)
     }
 
-    @Test(.timeLimit(.minutes(1))) @MainActor
-    func voiceRestartsCaptureWhenTheAudioRouteSettles() async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false]) @MainActor
+    func voiceRestartsCaptureWhenTheAudioRouteSettles(muted: Bool) async throws {
         let engine = AVAudioEngine()
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: Constants.Audio.sampleRate, channels: 1))
         try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: Constants.Voice.tapFrames)
         try #require(engine.inputNode.setManualRenderingInputPCMFormat(format) { _ in nil })
-        let audio = VoiceAudio()
+        // Offline rendering has no voice-processing unit, so track the mute applied to the input.
+        var inputMuted = !muted
+        let audio = VoiceAudio { input, value in
+            #expect(input === engine.inputNode)
+            inputMuted = value
+        }
         defer { audio.close() }
         var interrupted = false
+        audio.microphoneMuted = muted
         try audio.startEngine(engine, send: { _ in }, interrupted: { interrupted = true })
+        #expect(inputMuted == muted)
         engine.stop()
+        inputMuted = !muted
         #expect(!engine.isRunning)
         NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: engine)
         let maximumYields = 1_000
@@ -76,6 +84,10 @@ struct VoiceModeTests {
             await Task.yield()
         }
         #expect(engine.isRunning && !interrupted)
+        #expect(inputMuted == muted)
+        audio.close()
+        #expect(!inputMuted)
+        #expect(!audio.microphoneMuted)
     }
 
     @Test func onlyIdleListeningCountsTowardTheVoiceTimeout() {
