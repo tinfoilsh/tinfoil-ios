@@ -108,12 +108,20 @@ final class ConnectorStore: ObservableObject {
         usable && listed && !isLoading && errorMessage == nil
     }
 
+    private var githubOffered: Bool {
+        account?.session?.features.additionalProperties[Constants.Connectors.githubFeature] == true
+    }
+
+    func offers(_ entry: ConnectorCatalogEntry) -> Bool {
+        entry.url != Constants.Connectors.githubServer.absoluteString || githubOffered
+    }
+
     func savedPlugin(for entry: ConnectorCatalogEntry) -> Connector? {
         connectors.first { $0.url == entry.url }
     }
 
     func connect(_ entry: ConnectorCatalogEntry) async throws {
-        guard catalogReady else {
+        guard catalogReady, offers(entry) else {
             throw HarnessError(code: HarnessErrorCode.connection, message: "Your saved plugins aren’t available yet. Refresh the list and try again.", action: .retry)
         }
         if let saved = savedPlugin(for: entry) {
@@ -127,6 +135,9 @@ final class ConnectorStore: ObservableObject {
     /// Connects a server, and sends the user to sign in to it when it asks.
     func add(name: String, url: String, onAdded: (String) -> Void = { _ in }) async throws {
         guard let account, usable else { return }
+        if ConnectorCatalog.isGitHub(url) && !githubOffered {
+            throw HarnessError(code: HarnessErrorCode.connection, message: "GitHub is unavailable for this account.", action: .stop)
+        }
         let answer = try await HarnessConnectors.add(account, name: name, url: url)
         guard self.account === account else { return }
         show(answer.connector, adding: true)

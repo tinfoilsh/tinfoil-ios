@@ -71,6 +71,10 @@ struct Connector: Identifiable, Equatable, Sendable {
     /// The server's host, which tells connectors of the same name apart.
     var host: String { URL(string: url)?.host ?? url }
 
+    func permissions(for tool: ConnectorTool) -> [ConnectorToolPermission] {
+        !tool.readOnly && ConnectorCatalog.isGitHub(url) ? [.ask, .off] : ConnectorToolPermission.allCases
+    }
+
     init(_ connector: Components.Schemas.Connector) {
         id = connector.id
         name = connector.name
@@ -78,7 +82,12 @@ struct Connector: Identifiable, Equatable, Sendable {
         enabled = connector.enabled
         connected = connector.status.value1 == .connected
         signIn = connector.signIn
-        tools = connector.tools.map(ConnectorTool.init)
+        let gitHub = ConnectorCatalog.isGitHub(url)
+        tools = connector.tools.map {
+            var tool = ConnectorTool($0)
+            if gitHub && !tool.readOnly && tool.permission == .allow { tool.permission = .ask }
+            return tool
+        }
     }
 }
 
@@ -102,6 +111,14 @@ struct ConnectorCatalogEntry: Identifiable, Equatable, Decodable, Sendable {
 /// The servers the app lists, which need no sign-in or sign the chat
 /// service in without an account made with them in advance.
 enum ConnectorCatalog {
+    static func isGitHub(_ address: String) -> Bool {
+        let server = Constants.Connectors.githubServer
+        guard let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
+        return url.scheme?.lowercased() == server.scheme && url.host?.lowercased() == server.host &&
+            (url.port == nil || url.port == Constants.Connectors.httpsPort) && url.path == server.path &&
+            url.user == nil && url.password == nil && url.query == nil
+    }
+
     static func load() throws -> [ConnectorCatalogEntry] {
         guard let file = Bundle.main.url(forResource: Constants.Connectors.catalogResource, withExtension: "json") else {
             throw CocoaError(.fileNoSuchFile)
@@ -141,6 +158,7 @@ struct ConnectorCallState: Identifiable, Equatable, Sendable {
     var endedAt: Double?
 
     var toolName: String { title.flatMap { $0.isEmpty ? nil : $0 } ?? tool }
+    var canAlwaysAllow: Bool { !ConnectorCatalog.isGitHub(connectorURL) }
 
     /// The id the user's answer names, while the call still waits for it.
     func pendingApprovalId(now: Date = Date()) -> String? {

@@ -124,6 +124,40 @@ struct ConnectorStoreTests {
         }
     }
 
+    @Test func gitHubRequiresTheRegisteredAppAndApprovalForWrites() async throws {
+        let entry = try #require(try ConnectorCatalog.load().first { $0.name == "GitHub" })
+        let unconfigured = try await Fixture.listing([])
+        #expect(!unconfigured.store.offers(entry))
+        let unavailable = await failure { try await unconfigured.store.connect(entry) }
+        #expect(unavailable?.action == .retry)
+        let custom = await failure {
+            try await unconfigured.store.add(name: "Custom", url: "https://api.githubcopilot.com:443/mcp")
+        }
+        #expect(custom?.action == .stop)
+        #expect(await unconfigured.transport.requests.map(\.route) == [.session, .profileGet, .connectorsList])
+
+        var session = connectorsSession
+        session["features"] = ["connectors": true, "githubConnector": true]
+        var saved = connector("github", tools: [
+            ["name": "search_code", "permission": "allow", "readOnly": true],
+            ["name": "issue_write", "permission": "allow"],
+        ])
+        saved["url"] = "https://api.githubcopilot.com/mcp/"
+        let fixture = Fixture(answers: [
+            Answers.json(session), Answers.json([:]), Answers.json(["connectors": [saved]]),
+        ])
+        try await fixture.account.refresh()
+        fixture.store.bind(fixture.account)
+        try await eventually { fixture.store.listed }
+        #expect(fixture.store.offers(entry))
+        let gitHub = try #require(fixture.store.savedPlugin(for: entry))
+        let read = try #require(gitHub.tools.first { $0.name == "search_code" })
+        let write = try #require(gitHub.tools.first { $0.name == "issue_write" })
+        #expect(gitHub.permissions(for: read) == [.allow, .ask, .off])
+        #expect(gitHub.permissions(for: write) == [.ask, .off])
+        #expect(write.permission == .ask)
+    }
+
     @Test func theAccountsConnectorsAreListedWithWhichOfThemChatsCanCall() async throws {
         let tools: [[String: Any]] = [
             ["name": "search_pages", "title": "Search pages", "readOnly": true, "permission": "allow"],

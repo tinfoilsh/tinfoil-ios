@@ -117,7 +117,9 @@ struct ConnectorCallView: View {
     @ViewBuilder
     private var answers: some View {
         answerButton("Allow once", choice: .once, isPrimary: true)
-        answerButton("Always allow", choice: .always, isPrimary: false)
+        if call.canAlwaysAllow {
+            answerButton("Always allow", choice: .always, isPrimary: false)
+        }
         answerButton("Decline", choice: .decline, isPrimary: false)
     }
 

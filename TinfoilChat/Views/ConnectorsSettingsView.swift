@@ -28,11 +28,12 @@ struct ConnectorsSettingsView: View {
 
     /// The listed servers shown: the first of them, or those a search finds.
     private var shownCatalog: [ConnectorCatalogEntry] {
+        let available = catalog.filter(store.offers)
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if query.isEmpty {
-            return Array(catalog.prefix(Constants.Connectors.catalogPreview))
+            return Array(available.prefix(Constants.Connectors.catalogPreview))
         }
-        let found = catalog.filter { $0.matches(query) }
+        let found = available.filter { $0.matches(query) }
         return Array(found.prefix(ConnectorsSettingsLayout.maxSearchResults))
     }
 
@@ -194,7 +195,16 @@ struct ConnectorsSettingsView: View {
                 Text(entry.name)
                     .font(.body)
                     .foregroundColor(.primary)
-                if let subtitle = detail(of: entry) {
+                if entry.url == Constants.Connectors.githubServer.absoluteString {
+                    Text("Changes to issues and pull requests require your approval.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    if saved == nil {
+                        Link("Choose repositories on GitHub", destination: Constants.Connectors.githubRepositories)
+                            .font(.caption)
+                            .buttonStyle(.borderless)
+                    }
+                } else if let subtitle = detail(of: entry) {
                     Text(subtitle)
                         .font(.caption)
                         .foregroundColor(.secondary)
