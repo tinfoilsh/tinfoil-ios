@@ -787,7 +787,6 @@ enum Constants {
 
         enum Announcement {
             static let metadataKey = "has_seen_connectors_announcement"
-            static let seenURL = URL(string: "\(API.baseURL)/api/app/announcements/connectors/seen")!
             static let title = "Connectors are here"
             static let explore = "Explore plugins"
             static let dismiss = "Dismiss connectors announcement"
