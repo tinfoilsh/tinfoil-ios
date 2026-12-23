@@ -133,13 +133,16 @@ struct UsageWindow: Equatable, Identifiable, Sendable {
     let id: ID
     let windowHours: Int?
     let usedPercent: Double
+    let usedPercentLabel: String
     let resetsAt: Date
     let resetsInFull: Bool
 
-    init(id: ID, windowHours: Int? = nil, usedPercent: Double, resetsAt: Date, resetsInFull: Bool) {
+    init(id: ID, windowHours: Int? = nil, usedPercent: Double, usedPercentLabel: String? = nil, resetsAt: Date, resetsInFull: Bool) {
         self.id = id
         self.windowHours = windowHours
         self.usedPercent = usedPercent
+        self.usedPercentLabel = usedPercentLabel.flatMap { $0.isEmpty ? nil : $0 }
+            ?? "\(usedPercent.formatted(.number.precision(.fractionLength(0...))))%"
         self.resetsAt = resetsAt
         self.resetsInFull = resetsInFull
     }
@@ -192,7 +195,8 @@ struct UsageWindow: Equatable, Identifiable, Sendable {
             }
             let full = entry["resets_in_full"] as? NSNumber
             let resetsInFull = full.map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false
-            windows.append(Self(id: id, windowHours: windowHours, usedPercent: used.doubleValue, resetsAt: date, resetsInFull: resetsInFull))
+            windows.append(Self(id: id, windowHours: windowHours, usedPercent: used.doubleValue,
+                                usedPercentLabel: entry["used_percent_label"] as? String, resetsAt: date, resetsInFull: resetsInFull))
         }
         return (plan, windows)
     }
