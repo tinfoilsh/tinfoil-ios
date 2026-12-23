@@ -29,17 +29,29 @@ struct ChatViewMappingTests {
         let content = "Tinfoil.\n\nHow far is\n\nSydney from Canberra?\n\nNo idea."
         let spoken: [[String: Any]] = [
             ["speaker": 2, "text": "Tinfoil."], ["speaker": 1, "text": "How far is"],
-            ["speaker": 2, "text": "Sydney from Canberra?"], ["name": "Ada", "text": "No idea."],
+            ["speaker": 2, "text": "Sydney from Canberra?"], ["speaker": 1, "text": "No idea."],
         ]
         let question = try Self.message(["id": "u", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": content, "spoken": spoken])
         let shown = ChatViewMapping.message(question)
-        // A sentence split between two voices goes to the one who said most of
-        // it, and a part without a number is the first speaker's.
+        // A sentence split between two voices goes to the one who said most of it.
         #expect(shown.spoken == [
             SpokenPart(speaker: 2, text: "Tinfoil. How far is Sydney from Canberra?"),
             SpokenPart(speaker: 1, text: "No idea."),
         ])
         #expect(shown.content == content)
+    }
+
+    @Test func aPartOfNoKnownSpeakerGoesOnWithThePartBeforeIt() throws {
+        let spoken: [[String: Any]] = [["text": "Shall we go?"], ["speaker": 2, "text": "Not this year."], ["name": "Ada", "text": "Maybe the next."]]
+        let question = try Self.message([
+            "id": "u", "role": "user", "createdAt": "2026-01-01T00:00:00Z",
+            "content": "Shall we go?\n\nNot this year.\n\nMaybe the next.", "spoken": spoken,
+        ])
+        // Only with nothing before it is such a part the first speaker's.
+        #expect(ChatViewMapping.message(question).spoken == [
+            SpokenPart(speaker: 1, text: "Shall we go?"),
+            SpokenPart(speaker: 2, text: "Not this year. Maybe the next."),
+        ])
     }
 
     @Test func onlyAQuestionThatHoldsAnotherVoiceShowsItsPartsApart() throws {

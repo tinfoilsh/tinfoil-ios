@@ -73,6 +73,10 @@ struct VoiceSpeakersTests {
             SpokenPart(speaker: 1, text: "Nobody told whose words these are.")
         ])
         #expect(settled((2, " "), (nil, "First words.")) == [SpokenPart(speaker: 1, text: "First words.")])
+        #expect(settled((nil, "Shall we go?"), (2, "Not this year."), (nil, "Maybe the next.")) == [
+            SpokenPart(speaker: 1, text: "Shall we go?"),
+            SpokenPart(speaker: 2, text: "Not this year. Maybe the next."),
+        ])
         #expect(settled().isEmpty)
     }
 

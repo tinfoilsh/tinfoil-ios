@@ -13,8 +13,8 @@ enum SpeakerShade: CaseIterable {
 }
 
 enum VoiceSpeakers {
-    /// Words as the voice service heard them. Those still being heard have
-    /// no speaker yet.
+    /// Words as they were heard or as a chat keeps them, of a speaker who
+    /// may not be known.
     typealias Heard = (speaker: Int?, text: String)
 
     private struct Sentence {
@@ -50,7 +50,8 @@ enum VoiceSpeakers {
     /// Gives each sentence to one speaker. A short turn can come split in the
     /// middle of a sentence: such a sentence goes whole to the speaker who
     /// said most of its words, and the sentences around it stay whose they
-    /// were. Words that have no speaker yet go on with those before them.
+    /// were. Words of no known speaker go on with those before them, and are
+    /// the first speaker's when nothing is before them.
     static func settled(_ heard: [Heard]) -> [SpokenPart] {
         var pieces: [Piece] = []
         var last: Int?

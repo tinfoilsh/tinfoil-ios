@@ -41,7 +41,7 @@ struct VoiceTranscript {
             committed = heard
             partial = ""
             if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                let untold: VoiceSpeakers.Heard = (speaker: Constants.Voice.Speakers.first, text: words)
+                let untold: VoiceSpeakers.Heard = (speaker: nil, text: words)
                 parts += told.isEmpty ? [untold] : told
                 inCompany = inCompany || VoiceSpeakers.hasSecondVoice(parts)
             }

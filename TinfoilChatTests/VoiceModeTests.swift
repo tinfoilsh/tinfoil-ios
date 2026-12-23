@@ -321,6 +321,21 @@ struct VoiceModeTests {
         #expect(next.last?.spoken == nil)
     }
 
+    @Test func aPartOfNoKnownSpeakerBeingHeardGoesOnWithThePartBeforeIt() {
+        var transcript = VoiceTranscript(history: [])
+        transcript.tell([(speaker: nil, text: "Shall we go?"), (speaker: 2, text: "Not this year."), (speaker: nil, text: "Maybe the next.")])
+        transcript.hear("Shall we go? Not this year. Maybe the next.", final: true)
+        // Only with nothing before it is such a part the first speaker's.
+        #expect(transcript.display([]).first?.spoken == [
+            Components.Schemas.SpokenPart(speaker: 1, text: "Shall we go?"),
+            Components.Schemas.SpokenPart(speaker: 2, text: "Not this year. Maybe the next."),
+        ])
+        #expect(transcript.inCompany)
+        // So does a turn none of whose speakers were told.
+        transcript.hear("Or never.", final: true)
+        #expect(transcript.display([]).first?.spoken?.last == Components.Schemas.SpokenPart(speaker: 2, text: "Not this year. Maybe the next. Or never."))
+    }
+
     @Test func wordsBeingHeardGoOnWithTheSpeakerBeforeThemAndOneSpeakerShowsAsToday() {
         var transcript = VoiceTranscript(history: [])
         transcript.tell([(speaker: 1, text: "Shall we go?")])
