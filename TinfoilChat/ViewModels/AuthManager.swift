@@ -217,29 +217,23 @@ class AuthManager: ObservableObject {
     func presentConnectorsAnnouncement(for userId: String) -> Bool {
         guard isAuthenticated, localUserId == userId, let clerk,
               let user = clerk.user, user.id == userId, let session = clerk.session else { return false }
-        let action = connectorsAnnouncement.begin(for: userId, metadata: user.publicMetadata)
+        let action = connectorsAnnouncement.begin(for: userId, metadata: user.unsafeMetadata)
         guard action != .skip else { return false }
 
         let generation = accountLifecycleGeneration
         Task { @MainActor [weak self] in
             guard let self else { return }
-            var saved = false
-            defer {
-                if !saved { connectorsAnnouncement.saveFailed(for: userId) }
+            guard accountLifecycleGeneration == generation, localUserId == userId,
+                  clerk.user?.id == userId, clerk.session?.id == session.id else {
+                connectorsAnnouncement.saveFailed(for: userId)
+                return
             }
             do {
-                guard let token = try await session.getToken(), !token.isEmpty,
-                      accountLifecycleGeneration == generation, localUserId == userId,
-                      clerk.user?.id == userId, clerk.session?.id == session.id else { return }
-                var request = URLRequest(url: Constants.Connectors.Announcement.seenURL)
-                request.httpMethod = "POST"
-                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-                let (_, response) = try await metadataSession.data(for: request)
-                guard (response as? HTTPURLResponse)?.statusCode == 204 else {
-                    throw URLError(.badServerResponse)
-                }
-                saved = true
+                try await user.updateMetadata(unsafeMetadata: .object([
+                    Constants.Connectors.Announcement.metadataKey: .bool(true)
+                ]))
             } catch {
+                connectorsAnnouncement.saveFailed(for: userId)
                 SentrySDK.capture(error: error)
             }
         }
