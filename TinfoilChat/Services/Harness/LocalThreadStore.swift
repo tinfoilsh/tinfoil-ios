@@ -38,7 +38,7 @@ actor DeviceThreadStore: LocalThreadStore {
     private let directory: URL?
     private let encryptor = DeviceEncryptionService.shared
     private var memory: [String: Entry] = [:]
-    private var voiceFile: (id: String, call: UUID, sealed: Data?)?
+    private var voiceFiles: [String: (leases: Set<UUID>, sealed: Data?)] = [:]
     private var summaries: [String: ThreadSummary]?
     /// Writes take turns: one runs while the others wait their turn.
     private var writing = false
@@ -82,7 +82,8 @@ actor DeviceThreadStore: LocalThreadStore {
     }
 
     /// A locked phone can write a protected file but cannot reopen it for
-    /// the next turn. Keep only this conversation's encrypted bytes in use.
+    /// the next turn. Keep only active voice conversations' encrypted bytes
+    /// in use and preload summaries while unlocked.
     func withVoiceThread(_ id: String, operation: @MainActor @Sendable () async throws -> Void) async throws {
         guard let directory else { return try await operation() }
         let call = UUID()
@@ -91,9 +92,20 @@ actor DeviceThreadStore: LocalThreadStore {
         do {
             defer { endTurn() }
             try Task.checkCancellation()
-            voiceFile = (id, call, try sealedThread(directory, id))
+            if var existing = voiceFiles[id] {
+                existing.leases.insert(call)
+                voiceFiles[id] = existing
+            } else {
+                voiceFiles[id] = ([call], try sealedThread(directory, id))
+            }
+            _ = try await loadSummaries()
         }
-        defer { if voiceFile?.call == call { voiceFile = nil } }
+        defer {
+            if var existing = voiceFiles[id] {
+                existing.leases.remove(call)
+                voiceFiles[id] = existing.leases.isEmpty ? nil : existing
+            }
+        }
         try await operation()
     }
 
@@ -140,7 +152,7 @@ actor DeviceThreadStore: LocalThreadStore {
             try Self.remove(file(directory, id))
         }
         memory[id] = nil
-        if voiceFile?.id == id { voiceFile = nil }
+        voiceFiles[id] = nil
         var listed = try await loadSummaries()
         listed[id] = nil
         summaries = listed
@@ -157,7 +169,7 @@ actor DeviceThreadStore: LocalThreadStore {
             }
         }
         memory = [:]
-        voiceFile = nil
+        voiceFiles.removeAll()
         summaries = [:]
         return count
     }
@@ -214,7 +226,7 @@ actor DeviceThreadStore: LocalThreadStore {
     /// read or opened is a failure, not a missing chat.
     private func entry(_ id: String) async throws -> Entry? {
         guard let directory else { return memory[id] }
-        guard let sealed = voiceFile?.id == id ? voiceFile?.sealed : try sealedThread(directory, id) else { return nil }
+        guard let sealed = (voiceFiles[id] != nil ? voiceFiles[id]?.sealed : try sealedThread(directory, id)) else { return nil }
         let envelope = try JSONDecoder().decode(EncryptedData.self, from: sealed)
         return try JSONDecoder().decode(Entry.self, from: try await encryptor.decryptData(envelope))
     }
@@ -228,7 +240,10 @@ actor DeviceThreadStore: LocalThreadStore {
         }
         let sealed = try JSONEncoder().encode(try await encryptor.encryptData(try JSONEncoder().encode(entry)))
         try sealed.write(to: file(directory, id), options: [.atomic, .completeFileProtectionUnlessOpen])
-        if voiceFile?.id == id { voiceFile?.sealed = sealed }
+        if var existing = voiceFiles[id] {
+            existing.sealed = sealed
+            voiceFiles[id] = existing
+        }
     }
 
     /// The summaries of every chat, read from the files once. A chat whose

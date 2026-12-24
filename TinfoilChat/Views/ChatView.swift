@@ -220,7 +220,7 @@ struct ChatContainer: View {
         .onDisappear { viewModel.stopVoice() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             // App is going to background, record the time
-            lastBackgroundTime = viewModel.voiceStatus == nil ? Date() : nil
+            lastBackgroundTime = viewModel.voiceStatus == nil || viewModel.voiceStatus == .connecting ? Date() : nil
             // Ensure any partial drag is reset to avoid a stuck overlay/sliver
             withAnimation(.easeOut(duration: 0.2)) {
                 dragOffset = 0
