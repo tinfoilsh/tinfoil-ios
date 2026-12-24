@@ -7,7 +7,8 @@ struct RateLimitUsageView: View {
 
     var body: some View {
         if let usagePlan = limit.usagePlan, let reset = limit.usageWindows.compactMap(\.refreshAt).min() {
-            TimelineView(.periodic(from: reset, by: Constants.RateLimit.countdownMinute)) { context in
+            let now = Date.now
+            TimelineView(.explicit(reset > now ? [now, reset] : [reset])) { context in
                 VStack(alignment: .leading) {
                     Text(limit.usageTitle)
                         .font(.subheadline.weight(.semibold))
@@ -24,7 +25,7 @@ struct RateLimitUsageView: View {
                         }
                     }
                 }
-                .task(id: context.date >= reset) {
+                .task(id: context.date >= reset ? reset : nil) {
                     if context.date >= reset { await refreshUsage() }
                 }
             }
@@ -58,6 +59,11 @@ struct RateLimitUsageView: View {
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
+            }
+            if let used = limit.requestsUsed {
+                let usage = "\(used) / \(limit.maxRequests)"
+                usageBar("Messages", fraction: Double(used) / Double(limit.maxRequests), exhausted: limit.exhausted,
+                         value: usage, accessibilityValue: "\(used) of \(limit.maxRequests) used")
             }
             if let input = limit.inputTokens {
                 usageBar("Input tokens", budget: input)

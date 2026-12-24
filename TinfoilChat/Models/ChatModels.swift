@@ -636,6 +636,13 @@ struct RateLimitInfo: Equatable {
 
     var hasTokenBudget: Bool { inputTokens != nil || outputTokens != nil }
 
+    var requestsUsed: Int? {
+        guard maxRequests > 0, let remaining else { return nil }
+        return maxRequests - min(maxRequests, max(0, remaining))
+    }
+
+    var hasUsage: Bool { hasTokenBudget || !usageWindows.isEmpty || requestsUsed != nil }
+
     var usageTitle: String {
         if let usagePlan { return usagePlan.title }
         if kind == .freeDaily { return "Daily usage" }
