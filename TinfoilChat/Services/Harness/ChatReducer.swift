@@ -4,6 +4,7 @@ import OpenAPIRuntime
 /// Applies a run's frames to a chat's state, as the protocol's recorded runs
 /// expect every client to.
 enum ChatReducer {
+    private static let bunkerExport = "bunker_export"
     /// A reply's reasoning streams under the reply's id with this suffix.
     private static let reasoningSuffix = "-reasoning"
     /// A tool's activity streams under the tool call's id with this prefix.
@@ -438,9 +439,22 @@ enum ChatReducer {
             change(&timeline[at])
             var messages = messages
             messages[index].timeline = timeline
+            if let file = exportedFile(timeline[at]), message.attachments?.contains(where: { $0.id == file.id }) != true {
+                messages[index].attachments = (message.attachments ?? []) + [file]
+            }
             return messages
         }
         return nil
+    }
+
+    private static func exportedFile(_ block: TimelineBlock) -> Components.Schemas.AttachmentView? {
+        guard block.name == bunkerExport, let result = block.result, let metadata = block.metadata else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let delivered = try? decoder.decode(Components.Schemas.BunkerExportResult.self, from: JSONEncoder().encode(result)),
+              let details = try? decoder.decode(Components.Schemas.BunkerCallMetadata.self, from: JSONEncoder().encode(metadata)),
+              details.attachment?.id == delivered.attachmentId else { return nil }
+        return details.attachment
     }
 
     /// Appends a chunk of a reply's text or reasoning to its timeline.
@@ -508,6 +522,7 @@ enum ChatReducer {
             if let isError = reply.isError { message.isError = isError }
             if let isInterrupted = reply.isInterrupted { message.isInterrupted = isInterrupted }
             if let annotations = reply.annotations { message.annotations = annotations }
+            if let attachments = reply.attachments { message.attachments = attachments }
             if let research = reply.research { message.research = research }
             return message
         }

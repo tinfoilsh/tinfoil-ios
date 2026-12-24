@@ -13,6 +13,24 @@ struct HarnessConformanceTests {
         #expect(try HarnessProtocolFixtures.recordedRuns().count > 0)
     }
 
+    @Test func deliversBunkerFilesOnceBeforeTheReplyFinishes() throws {
+        let run = try #require(try HarnessProtocolFixtures.recordedRuns().first { $0.name == "bunker-files.json" })
+        var state = ChatState()
+        var delivered: Components.Schemas.AttachmentView?
+        for frame in run.frames {
+            state = try ChatReducer.reduce(state, frame)
+            if case .toolCallResult(let event) = frame.event, event.toolCallId == "out" {
+                let files = try #require(state.messages.last?.attachments)
+                #expect(files.map(\.fileName) == ["totals.csv"])
+                delivered = files.first
+                state = try ChatReducer.reduce(state, frame)
+                #expect(state.messages.last?.attachments == files)
+            }
+        }
+        let file = try #require(delivered)
+        #expect(state.messages.last?.attachments == [file])
+    }
+
     @Test(arguments: try HarnessProtocolFixtures.recordedRuns())
     func showsWhatTheRecordingExpects(run: HarnessProtocolFixtures.RecordedRun) throws {
         let state = try run.frames.reduce(ChatState()) { try ChatReducer.reduce($0, $1) }
@@ -34,6 +52,9 @@ struct HarnessConformanceTests {
                 }
                 if let research = message.research {
                     shown["research"] = try JSONSerialization.jsonObject(with: encoder.encode(research))
+                }
+                if let files = message.attachments, !files.isEmpty {
+                    shown["attachments"] = try JSONSerialization.jsonObject(with: encoder.encode(files))
                 }
                 return shown
             },
