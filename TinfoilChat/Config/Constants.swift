@@ -144,6 +144,7 @@ enum Constants {
             static let chevronAnimationDuration = 0.2
             /// How often the time a running step shows moves on.
             static let elapsedTickSeconds: TimeInterval = 1
+            static let minimumShownThoughtSeconds: TimeInterval = 1
             /// The chat service stamps steps in epoch milliseconds.
             static let millisecondsPerSecond: Double = 1_000
             static let boxCornerRadius: CGFloat = 8
