@@ -950,6 +950,10 @@ enum Constants {
         static let playheadInterval: Duration = .milliseconds(50)
         static let clientResource = "tinfoil-voice"
         static let messageHandler = "voice"
+        static let channelQueueLabel = "sh.tinfoil.voice.channel"
+        static let socketOpenState = 1
+        static let socketClosedState = 3
+        static let abnormalCloseCode = 1_006
 
         enum Spectrum {
             static let bandEdgesHz = [90.0, 180, 300, 480, 760, 1_200, 1_900, 3_000, 4_800]

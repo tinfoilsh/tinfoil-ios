@@ -800,6 +800,8 @@ struct ChatSessionTests {
         }
         let voice = try await fixture.session.openVoiceSession(options: TurnOptions())
         await fixture.transport.push(Answers.json(["runId": "run_1"]))
+        // Simulate the follow stream dropping once while locked, then succeeding on rejoin.
+        await fixture.transport.push { _ in throw HarnessError(HarnessErrorBody.unreachable, urlErrorCode: .networkConnectionLost) }
         await fixture.transport.push(researchRun("run_1", reply: "answer", researched: false))
         await fixture.transport.push(Answers.refusal(410, code: "VOICE_SESSION_ENDED", action: "stop"))
         await fixture.transport.hold()
@@ -808,9 +810,12 @@ struct ChatSessionTests {
         locked = true
         await fixture.transport.release()
         try await following.value
-        let request = try #require(await fixture.transport.requests.first { $0.route == .follow })
-        #expect(request.json["key"] as? String == key.base64EncodedString())
-        #expect(request.json["runId"] as? String == "run_1")
+        let follows = await fixture.transport.requests.filter { $0.route == .follow }
+        #expect(follows.count == 2)
+        for request in follows {
+            #expect(request.json["key"] as? String == key.base64EncodedString())
+            #expect(request.json["runId"] as? String == "run_1")
+        }
         #expect(throws: KeychainError.unavailable) { try fixture.account.key() }
     }
 
