@@ -457,10 +457,15 @@ struct MessageView: View, Equatable {
             // A lone step and the run it grows into share an id, so the row
             // stays open as steps join it. A research shows as a run from its
             // first step.
-            runs.append(IdentifiedInlineSegmentRun(
-                id: "work:\(startIndex):\(first.id)",
-                run: work.count > 1 || message.isResearch ? .work(WorkRun(steps: work, isResearch: message.isResearch)) : .step(first)
-            ))
+            let run: InlineSegmentRun
+            if work.count > 1 || message.isResearch {
+                run = .work(WorkRun(steps: work, isResearch: message.isResearch))
+            } else if case .connectorCall(let call) = first {
+                run = .connectorCall(call)
+            } else {
+                run = .step(first)
+            }
+            runs.append(IdentifiedInlineSegmentRun(id: "work:\(startIndex):\(first.id)", run: run))
         }
         func noteWorkStart(_ index: Int) {
             if workStartIndex == nil { workStartIndex = index }
@@ -508,15 +513,21 @@ struct MessageView: View, Equatable {
                     ))
                 }
             case .connectorCall(let callId):
+                guard let call = message.connectorCalls.first(where: { $0.id == callId }) else { continue }
+                if call.status != .failed, call.approval == nil || call.approval == .approved {
+                    flushSearches()
+                    flushFetches()
+                    noteWorkStart(index)
+                    work.append(.connectorCall(call))
+                    continue
+                }
                 // A call stands on its own row, so one that waits for the
                 // user's approval is never folded into a run of steps.
                 flushWork()
-                if let call = message.connectorCalls.first(where: { $0.id == callId }) {
-                    runs.append(IdentifiedInlineSegmentRun(
-                        id: "connector:\(index):\(call.id)",
-                        run: .connectorCall(call)
-                    ))
-                }
+                runs.append(IdentifiedInlineSegmentRun(
+                    id: "connector:\(index):\(call.id)",
+                    run: .connectorCall(call)
+                ))
             }
         }
         flushWork()

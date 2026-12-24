@@ -74,6 +74,8 @@ struct WorkRunTests {
     @Test func thoughtSaysItsDurationInTheSameFormat() {
         #expect(WorkStep.thoughtLabel(duration: 12.7) == "Thought for 12s")
         #expect(WorkStep.thoughtLabel(duration: 213) == "Thought for 3m 33s")
+        #expect(WorkStep.thoughtLabel(duration: 1) == "Thought for 1s")
+        #expect(WorkStep.thoughtLabel(duration: 0.9) == "Thought")
         #expect(WorkStep.thoughtLabel(duration: nil) == "Thought")
     }
 

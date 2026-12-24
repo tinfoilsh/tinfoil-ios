@@ -3,23 +3,39 @@ import Testing
 
 @MainActor
 struct InlineSegmentGroupingTests {
-    private func runs(_ segments: [MessageSegment], research: Bool = false) -> [MessageView.IdentifiedInlineSegmentRun] {
+    private func runs(
+        _ segments: [MessageSegment],
+        research: Bool = false,
+        calls: [ConnectorCallState] = []
+    ) -> [MessageView.IdentifiedInlineSegmentRun] {
         var message = Message(role: .assistant, content: "")
         message.isResearch = research
         message.webSearches = ["first", "second", "third"].map {
             WebSearchInstance(id: $0, query: "query-\($0)", status: .completed, sources: [], reason: nil)
         }
         message.urlFetches = [URLFetchState(id: "page", url: "https://example.com/page", status: .completed)]
-        message.connectorCalls = [ConnectorCallState(
-            id: "call", connectorId: "connector", connectorName: "Fake", connectorURL: "https://mcp.example.test/mcp", tool: "create_page",
-            title: nil, status: .completed, approval: nil, startedAt: nil, endedAt: nil
-        )]
+        message.connectorCalls = calls
         return MessageView.inlineSegmentRuns(from: segments, message: message)
     }
 
-    private func workSteps(_ run: MessageView.IdentifiedInlineSegmentRun?) -> [WorkStep]? {
+    private func call(
+        _ id: String,
+        status: ConnectorCallState.Status = .completed,
+        approval: ConnectorCallState.Approval? = nil
+    ) -> ConnectorCallState {
+        ConnectorCallState(
+            id: id, connectorId: "desktop", connectorName: "Desktop Commander", connectorURL: "https://mcp.example.test/mcp",
+            tool: "read_process_output", title: "Read Process Output", status: status, approval: approval
+        )
+    }
+
+    private func workRun(_ run: MessageView.IdentifiedInlineSegmentRun?) -> WorkRun? {
         guard case .work(let work) = run?.run else { return nil }
-        return work.steps
+        return work
+    }
+
+    private func workSteps(_ run: MessageView.IdentifiedInlineSegmentRun?) -> [WorkStep]? {
+        workRun(run)?.steps
     }
 
     @Test func collapsesSearchesAndThinkingIntoOneWorkRunAcrossWhitespace() {
@@ -95,14 +111,64 @@ struct InlineSegmentGroupingTests {
         }
     }
 
-    @Test func aConnectorCallStandsOnItsOwnRowBetweenWorkRuns() {
+    @Test func repeatedCallsAndShortThoughtsCollapseWithoutLosingTheirOrder() throws {
+        var start = call("start", approval: .approved)
+        start.tool = "start_process"
+        start.title = "Start Terminal Process"
+        start.arguments = #"{"command":"pwd"}"#
+        let calls = [start, call("read"), call("again")]
         let result = runs([
+            .thinking(content: "Start", isThinking: false, duration: 0),
+            .connectorCall(callId: "start"),
+            .text("\n"),
+            .thinking(content: "Check", isThinking: false, duration: 0.4),
+            .connectorCall(callId: "read"),
+            .connectorCall(callId: "again"),
+            .text("Answer"),
+        ], calls: calls)
+        #expect(result.map(\.id) == ["work:0:thinking", "text:6"])
+        let run = try #require(workRun(result.first))
+        #expect(run.steps.map(\.id) == ["thinking", "connector:start", "thinking", "connector:read", "connector:again"])
+        #expect(run.steps.compactMap(\.connector) == calls)
+        #expect(run.summaryLabel == "Used Desktop Commander 3 times")
+    }
+
+    @Test func liveCallSharesTheRunAndKeepsItsIdentityWhenItFinishes() throws {
+        var reading = call("read", status: .running)
+        reading.startedAt = 1_000
+        let segments: [MessageSegment] = [.connectorCall(callId: "read"), .connectorCall(callId: "again")]
+        let lone = runs([segments[0]], calls: [reading])
+        guard case .connectorCall(let card) = lone.first?.run else {
+            Issue.record("Expected the single call to keep its card")
+            return
+        }
+        #expect(card == reading)
+        reading.status = .completed
+        var next = call("again", status: .running)
+        let live = runs(segments, calls: [reading, next])
+        let active = try #require(workRun(live.first))
+        #expect(live.first?.id == lone.first?.id)
+        #expect(active.label(isActive: true) == WorkLabel(text: "Read Process Output · Desktop Commander", tone: .live))
+
+        next.status = .completed
+        next.endedAt = 4_000
+        let finished = runs(segments, calls: [reading, next])
+        let settled = try #require(workRun(finished.first))
+        #expect(finished.first?.id == live.first?.id)
+        #expect(settled.duration == 3)
+        #expect(settled.summaryLabel == "Used Desktop Commander 2 times")
+    }
+
+    @Test func aConnectorCallStandsOnItsOwnRowUntilApproved() {
+        var waiting = call("call", status: .running, approval: .pending(id: "approval", expiresAt: nil))
+        let segments: [MessageSegment] = [
             .thinking(content: "Plan", isThinking: false, duration: 1),
             .webSearch(searchId: "first"),
             .connectorCall(callId: "call"),
             .webSearch(searchId: "second"),
             .urlFetch(fetchId: "page"),
-        ])
+        ]
+        let result = runs(segments, calls: [waiting])
         #expect(result.map(\.id) == ["work:0:thinking", "connector:2:call", "work:3:searches:second"])
         guard result.count == 3,
               let before = workSteps(result[0]),
@@ -111,10 +177,42 @@ struct InlineSegmentGroupingTests {
             Issue.record("Expected a work run on each side of the call, got \(result.map(\.id))")
             return
         }
-        #expect(call.id == "call")
+        #expect(call == waiting)
         // The steps after the call start a run of their own.
         #expect(before.map(\.id) == ["thinking", "searches:first"])
         #expect(after.map(\.id) == ["searches:second", "fetches:page"])
+
+        waiting.approval = .approved
+        let approved = runs(segments, calls: [waiting])
+        #expect(approved.count == 1)
+        #expect(workSteps(approved.first)?.map(\.id) == ["thinking", "searches:first", "connector:call", "searches:second", "fetches:page"])
+    }
+
+    @Test func unsuccessfulCallsRemainVisible() {
+        let unsuccessful = [call("failure", status: .failed), call("declined", approval: .declined), call("expired", approval: .expired)]
+        for failed in unsuccessful {
+            let result = runs([.webSearch(searchId: "first"), .connectorCall(callId: failed.id)], calls: [failed])
+            guard case .connectorCall(let card) = result.last?.run else {
+                Issue.record("Expected a separate card for \(failed.id)")
+                continue
+            }
+            #expect(card == failed)
+        }
+    }
+
+    @Test func differentPluginsShareARunOnlyUntilVisibleContent() throws {
+        var other = call("docs")
+        other.connectorId = "docs"
+        other.connectorName = "Docs"
+        let result = runs([
+            .connectorCall(callId: "read"),
+            .connectorCall(callId: "docs"),
+            .text("Next"),
+            .connectorCall(callId: "again"),
+        ], calls: [call("read"), other, call("again")])
+        #expect(result.count == 3)
+        let first = try #require(workRun(result.first))
+        #expect(first.summaryLabel == "Made 2 calls across 2 plugins")
     }
 
     @Test func loneTraceRowsRenderAsThemselves() {

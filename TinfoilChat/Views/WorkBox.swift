@@ -14,6 +14,7 @@ enum WorkStep: Equatable {
     case thinking(content: String, isThinking: Bool, duration: Double?, startedAt: Double?)
     case webSearches([WebSearchInstance])
     case urlFetches([URLFetchState])
+    case connectorCall(ConnectorCallState)
 
     /// Stable within a run; combine with the run's start index for a
     /// globally unique row id.
@@ -25,6 +26,8 @@ enum WorkStep: Equatable {
             return "searches:\(group.first?.id ?? "")"
         case .urlFetches(let group):
             return "fetches:\(group.first?.id ?? "")"
+        case .connectorCall(let call):
+            return "connector:\(call.id)"
         }
     }
 
@@ -36,7 +39,14 @@ enum WorkStep: Equatable {
             return group.contains { $0.status == .searching }
         case .urlFetches(let group):
             return group.contains { $0.status == .fetching }
+        case .connectorCall(let call):
+            return call.status == .running
         }
+    }
+
+    var connector: ConnectorCallState? {
+        guard case .connectorCall(let call) = self else { return nil }
+        return call
     }
 }
 
@@ -46,6 +56,7 @@ enum WorkActivity: Equatable {
     case thinking
     case searching(query: String?)
     case reading(count: Int)
+    case calling(String)
     /// Every step has settled but the stream hasn't produced answer text yet.
     case idle
 }
@@ -69,7 +80,7 @@ extension WorkStep {
     /// What a finished thought says; one the chat service timed no duration
     /// for shows no time.
     static func thoughtLabel(duration: Double?) -> String {
-        guard let duration else { return "Thought" }
+        guard let duration, duration >= Constants.UI.WorkSteps.minimumShownThoughtSeconds else { return "Thought" }
         return "Thought for \(ElapsedTime.label(duration))"
     }
 
@@ -83,6 +94,8 @@ extension WorkStep {
             return group.compactMap(\.startedAt).min()
         case .urlFetches(let group):
             return group.compactMap(\.startedAt).min()
+        case .connectorCall(let call):
+            return call.startedAt
         }
     }
 
@@ -97,6 +110,8 @@ extension WorkStep {
             return group.compactMap(\.endedAt).max()
         case .urlFetches(let group):
             return group.compactMap(\.endedAt).max()
+        case .connectorCall(let call):
+            return call.endedAt
         }
     }
 
@@ -106,13 +121,19 @@ extension WorkStep {
         case .thinking: return "reasoning"
         case .webSearches: return "searches"
         case .urlFetches: return "links"
+        case .connectorCall: return "arguments"
         }
     }
 
     /// What the step's header says: what it is doing while it runs, and
     /// what it did once it settles. The summaries are the chat service's
     /// live description of a thought or search.
-    func label(isActive: Bool, thinkingSummary: String? = nil, webSearchSummary: String? = nil) -> WorkLabel {
+    func label(
+        isActive: Bool,
+        thinkingSummary: String? = nil,
+        webSearchSummary: String? = nil,
+        showConnectorName: Bool = true
+    ) -> WorkLabel {
         switch self {
         case .thinking(_, _, let duration, _):
             guard isActive else { return WorkLabel(text: Self.thoughtLabel(duration: duration), tone: .settled) }
@@ -141,6 +162,9 @@ extension WorkStep {
                 return WorkLabel(text: "Tried to read \(group.count) link\(group.count == 1 ? "" : "s")", tone: .settled)
             }
             return WorkLabel(text: "Read \(read) link\(read == 1 ? "" : "s")", tone: .settled)
+        case .connectorCall(let call):
+            let name = showConnectorName ? "\(call.toolName) · \(call.connectorName)" : call.toolName
+            return WorkLabel(text: name, tone: isActive ? .live : .settled)
         }
     }
 
@@ -273,6 +297,8 @@ struct WorkRun: Equatable {
             return WorkLabel(text: WorkStep.searchingLabel(summary: webSearchSummary, query: query), tone: .live)
         case .reading(let count):
             return WorkLabel(text: "Reading \(count) link\(count == 1 ? "" : "s")", tone: .live)
+        case .calling(let name):
+            return WorkLabel(text: name, tone: .live)
         case .idle:
             return WorkLabel(text: "Working", tone: .live, shimmers: true)
         }
@@ -287,6 +313,8 @@ struct WorkRun: Equatable {
             return .searching(query: group.last(where: { $0.status == .searching })?.query)
         case .urlFetches(let group):
             return .reading(count: group.count)
+        case .connectorCall:
+            return .calling(last.label(isActive: true).text)
         }
     }
 
@@ -294,13 +322,16 @@ struct WorkRun: Equatable {
     /// first took it: "Thought, searched the web, and read 3 links".
     var summaryLabel: String {
         if isResearch { return researchLabel }
+        let calls = callCount
         var actions: [String] = []
         var hasThought = false
         var hasSearched = false
         var hasRead = false
+        var hasCalled = false
         for step in steps {
             switch step {
-            case .thinking where !hasThought:
+            case .thinking(_, _, let duration, _) where !hasThought:
+                if calls > 0, let duration, duration < Constants.UI.WorkSteps.minimumShownThoughtSeconds { continue }
                 hasThought = true
                 actions.append("thought")
             case .webSearches where !hasSearched:
@@ -309,6 +340,14 @@ struct WorkRun: Equatable {
             case .urlFetches where !hasRead:
                 hasRead = true
                 actions.append(readAction)
+            case .connectorCall(let call) where !hasCalled:
+                hasCalled = true
+                let plugins = pluginCount
+                if plugins == 1 {
+                    actions.append("used \(call.connectorName)" + (calls == 1 ? "" : " \(calls) times"))
+                } else {
+                    actions.append("made \(calls) calls across \(plugins) plugins")
+                }
             default:
                 break
             }
@@ -347,6 +386,8 @@ struct WorkRun: Equatable {
         var counts: [String] = []
         if searches > 0 { counts.append(searches == 1 ? "1 search" : "\(searches) searches") }
         if read > 0 { counts.append(read == 1 ? "1 link read" : "\(read) links read") }
+        let calls = callCount
+        if calls > 0 { counts.append(calls == 1 ? "1 plugin call" : "\(calls) plugin calls") }
         let researched = duration.map { "Researched for \(ElapsedTime.label($0))" } ?? "Researched"
         return counts.isEmpty ? researched : "\(researched): \(counts.joined(separator: ", "))"
     }
@@ -356,6 +397,14 @@ struct WorkRun: Equatable {
             if case .urlFetches(let group) = step { return group }
             return []
         }
+    }
+
+    private var callCount: Int {
+        steps.count { $0.connector != nil }
+    }
+
+    fileprivate var pluginCount: Int {
+        Set(steps.lazy.compactMap { $0.connector?.connectorId }).count
     }
 }
 
@@ -377,6 +426,7 @@ struct WorkHeader: View {
     /// The symbol running work leads with in place of the progress indicator,
     /// if any.
     var runningIcon: TinfoilIcon? = nil
+    var faviconURL: String? = nil
     let onToggle: () -> Void
 
     @State private var shownAt = Date()
@@ -409,6 +459,10 @@ struct WorkHeader: View {
                     } else {
                         StreamingIndicator(isDarkMode: isDarkMode)
                     }
+                }
+                if let faviconURL {
+                    FaviconView(url: faviconURL, isDarkMode: isDarkMode)
+                        .accessibilityHidden(true)
                 }
                 labelText
                 if let elapsed {
@@ -541,6 +595,7 @@ struct WorkBox: View {
             if isExpanded {
                 let footerStatus = summarizeWorkStepsInjection(run.steps, isActive: isActive)
                 let hidePassedFooter = footerStatus == .passed || isActive
+                let showConnectorNames = isActive || run.isResearch || run.pluginCount > 1
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(run.steps.enumerated()), id: \.offset) { index, step in
                         if index > 0 {
@@ -548,7 +603,7 @@ struct WorkBox: View {
                                 .fill(workStepsBorderColor(isDarkMode: isDarkMode))
                                 .frame(height: Constants.UI.WorkSteps.boxBorderWidth)
                         }
-                        stepRow(step, at: index, hidePassedFooter: hidePassedFooter)
+                        stepRow(step, at: index, hidePassedFooter: hidePassedFooter, showConnectorName: showConnectorNames)
                     }
                     if let footerStatus {
                         PromptInjectionFooter(
@@ -565,7 +620,7 @@ struct WorkBox: View {
 
     /// A step of the run: its own header, live while that step runs, which
     /// opens the step's details below it.
-    private func stepRow(_ step: WorkStep, at index: Int, hidePassedFooter: Bool) -> some View {
+    private func stepRow(_ step: WorkStep, at index: Int, hidePassedFooter: Bool, showConnectorName: Bool) -> some View {
         let stepRowId = WorkRun.stepRowId(step, at: index, in: rowId)
         let isStepActive = isStreaming && step.isInFlight
         let isStepExpanded = expansion.isExpanded(stepRowId)
@@ -574,13 +629,15 @@ struct WorkBox: View {
                 label: step.label(
                     isActive: isStepActive,
                     thinkingSummary: isStepActive ? thinkingSummary : nil,
-                    webSearchSummary: isStepActive ? webSearchSummary : nil
+                    webSearchSummary: isStepActive ? webSearchSummary : nil,
+                    showConnectorName: showConnectorName
                 ),
                 isActive: isStepActive,
                 startedAt: step.startedAt,
                 isExpanded: isStepExpanded,
                 detailsName: step.detailsName,
                 isDarkMode: isDarkMode,
+                faviconURL: step.connector?.connectorURL,
                 onToggle: { expansion.toggle(stepRowId) }
             )
             if isStepExpanded {
@@ -654,6 +711,14 @@ private struct WorkStepDetails: View {
         switch step {
         case .thinking(let content, _, _, _):
             ThoughtText(content: content, isDarkMode: isDarkMode)
+        case .connectorCall(let call):
+            if call.arguments.isEmpty {
+                Text("No arguments")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ConnectorCallArguments(arguments: call.arguments)
+            }
         case .webSearches(let group):
             let allPassed = areAllSearchesPassed(group)
             VStack(alignment: .leading, spacing: 0) {
@@ -739,6 +804,8 @@ private extension WorkStep {
             return (layout.boxPadding - layout.searchRowPadding, layout.boxPadding - layout.searchRowPadding)
         case .urlFetches:
             return (layout.boxPadding - layout.linkRowPadding, layout.boxPadding - layout.linkRowPadding)
+        case .connectorCall:
+            return (layout.boxPadding, layout.boxPadding)
         }
     }
 }
