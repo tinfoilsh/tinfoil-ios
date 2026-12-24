@@ -905,9 +905,10 @@ struct SettingsView: View {
                 }
                 .listRowBackground(accent.primary)
             }
-            if chatViewModel.hasPremiumAccess, let limit = chatViewModel.rateLimit, limit.hasTokenBudget || !limit.usageWindows.isEmpty {
+            if let account = chatViewModel.usageAccount, let limit = chatViewModel.rateLimit, limit.hasUsage {
                 RateLimitUsageView(limit: limit) {
-                    await chatViewModel.account?.credentials.renewChatAccess(creditsRanOut: false)
+                    guard chatViewModel.usageAccount === account else { return }
+                    await account.credentials.renewChatAccess(creditsRanOut: false)
                 }
             }
         } header: {
@@ -979,10 +980,6 @@ struct SettingsView: View {
                 accountSection
                 if authManager.isAuthenticated {
                     subscriptionSection
-                        .task(id: chatViewModel.account.map(ObjectIdentifier.init)) {
-                            guard chatViewModel.workspace == nil, authManager.hasActiveSubscription else { return }
-                            await chatViewModel.account?.credentials.renewChatAccess(creditsRanOut: false)
-                        }
                 }
                 chatSettingsSection
                 if let catalog = chatViewModel.voiceCatalog {
@@ -1023,6 +1020,10 @@ struct SettingsView: View {
                 preferencesSection
                 contactSection
                 legalSection
+            }
+            .task(id: chatViewModel.usageAccount.map(ObjectIdentifier.init)) {
+                guard let account = chatViewModel.usageAccount, !Task.isCancelled else { return }
+                await account.credentials.renewChatAccess(creditsRanOut: false)
             }
             .scrollContentBackground(.hidden)
             .background(Color.settingsBackground(for: colorScheme))

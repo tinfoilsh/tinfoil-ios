@@ -219,6 +219,25 @@ private func answeringRun(_ request: HarnessRequest) throws -> HarnessResponse {
 @Suite("Chat session")
 @MainActor
 struct ChatSessionTests {
+    @Test func settingsReadsUsageFromTheSignedInWorkspaceOnly() {
+        let workspace = ChatWorkspace(orgId: "org_team", name: "Team", slug: nil, active: true)
+        let auth = AuthManager()
+        auth.localUserData = ["id": "user-1"]
+        auth.isAuthenticated = true
+        auth.hasActiveSubscription = false
+        let personal = Fixture(userId: "user-1", answers: [])
+        let team = Fixture(userId: "user-1", workspace: workspace.orgId, answers: [])
+        let model = ChatViewModel(session: personal.session)
+        model.authManager = auth
+        #expect(model.usageAccount === personal.account)
+        model.workspace = workspace
+        #expect(model.usageAccount == nil)
+        model.session = team.session
+        #expect(model.usageAccount === team.account)
+        auth.isAuthenticated = false
+        #expect(model.usageAccount == nil)
+    }
+
     private func voiceFixture(
         organization: Bool,
         opening: Bool = false,

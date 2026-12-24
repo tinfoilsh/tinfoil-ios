@@ -77,6 +77,7 @@ struct ChatAccessTests {
         #expect(reported.limits.first?.kind?.value1 == .hourly)
         #expect(reported.limits.first?.inputTokens?.remaining == 990)
         let info = try #require(reported.limits.first.flatMap(RateLimitInfo.init))
+        #expect(info.hasUsage)
         #expect(info.usageTitle == "5-hour usage")
         #expect(info.resetsAt?.timeIntervalSince(now) == 9_000)
     }
@@ -100,6 +101,7 @@ struct ChatAccessTests {
         #expect(refused?.code == HarnessErrorCode.quotaExhausted)
         let info = try #require(reported.quotas.first.flatMap(RateLimitInfo.init))
         #expect(info.exhausted && info.usagePlan == .max && info.usageTitle == "Tinfoil Max")
+        #expect(info.hasUsage)
         #expect(info.usageWindows.map(\.id) == [.session, .day, .month])
         #expect(info.usageWindows.map(\.usedPercent) == [100, 70.52, 0.01])
         #expect(info.usageWindows.map(\.usedPercentLabel) == ["100%", "70.5%", "<0.1%"])
@@ -151,6 +153,7 @@ struct ChatAccessTests {
         _ = try await workspaceAccess.get(identity: "jwt")
         let info = try #require(reported.quotas.first.flatMap(RateLimitInfo.init))
         #expect(info.usagePlan == .chat)
+        #expect(info.hasUsage)
         #expect(info.usageTitle == "Usage")
         #expect(info.usageWindows.map(\.id) == [.session, .day, .month])
         #expect(info.usageWindows.map { $0.label(for: .chat) } == ["3 hours", "24 hours", "Billing month"])

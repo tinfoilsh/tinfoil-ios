@@ -171,6 +171,12 @@ class ChatViewModel: ObservableObject {
 
     var account: HarnessAccount? { session?.account }
 
+    var usageAccount: HarnessAccount? {
+        guard let owner = workspaceOwnerId, let account, account.userId == owner,
+              !account.disposed, workspace?.active != false else { return nil }
+        return account
+    }
+
     // MARK: - Open chat
 
     @Published var activeStorageTab: ChatStorageTab = .cloud
