@@ -92,13 +92,14 @@ actor DeviceThreadStore: LocalThreadStore {
         do {
             defer { endTurn() }
             try Task.checkCancellation()
+            _ = try await loadSummaries()
+            try Task.checkCancellation()
             if var existing = voiceFiles[id] {
                 existing.leases.insert(call)
                 voiceFiles[id] = existing
             } else {
                 voiceFiles[id] = ([call], try sealedThread(directory, id))
             }
-            _ = try await loadSummaries()
         }
         defer {
             if var existing = voiceFiles[id] {
