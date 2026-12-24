@@ -53,8 +53,6 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case keysAddBundle = "/v1/keys/add-bundle"
     case keysRemoveBundle = "/v1/keys/remove-bundle"
     case keysMigrateAll = "/v1/keys/migrate-all"
-    case bunkerKeysCurrent = "/v1/bunker/keys/current"
-    case bunkerEnsure = "/v1/bunker/ensure"
     case turn = "/v1/threads/turn"
     case approve = "/v1/threads/approve"
     case browserResult = "/v1/threads/browser/result"
@@ -129,7 +127,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     /// run is left to the run's own reconnecting.
     var onlyReads: Bool {
         switch self {
-        case .session, .voiceRuns, .changes, .profileGet, .keysCurrent, .bunkerKeysCurrent, .list, .search, .get, .shareStatus, .shareOpen,
+        case .session, .voiceRuns, .changes, .profileGet, .keysCurrent, .list, .search, .get, .shareStatus, .shareOpen,
              .transcript, .attachmentGet, .attachmentGetPublic, .projectsList, .projectsGet,
              .projectDocumentDownload, .artifactsList, .artifactGet, .artifactsThread, .connectorsList, .favicon, .linkMetadata, .remoteImage,
              .importStatus:
