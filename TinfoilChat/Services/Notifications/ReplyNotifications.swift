@@ -8,6 +8,8 @@ enum ReplyNotificationOutcome: Equatable, Sendable {
     /// The reply's run is ending or over as the chat service was asked, so
     /// its reply is about to show and needs no notification.
     case unneeded
+    /// The request may have reached the chat service before its answer was lost.
+    case unconfirmed
     case failed
 }
 
@@ -134,12 +136,21 @@ final class ReplyNotifications: ObservableObject {
             return .confirmed
         } catch {
             if isCurrent() {
+                if tag != nil, Self.answerIsUnknown(error) {
+                    // A push may still arrive. Keep its route until the tag expires.
+                    return .unconfirmed
+                }
                 Self.logger.error("Failed to set up a reply notification: \(error, privacy: .public)")
             }
             // No push will carry the tag, so its chat is not kept.
             if let tag { tags.forget(tag) }
             return .failed
         }
+    }
+
+    private static func answerIsUnknown(_ error: Error) -> Bool {
+        guard let error = error as? HarnessError else { return error is CancellationError || error is URLError }
+        return error.code == HarnessErrorCode.connection || error.code == HarnessErrorCode.invalidResponse
     }
 
     /// Removes this device from the account's devices with the control

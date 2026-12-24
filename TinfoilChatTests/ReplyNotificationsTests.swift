@@ -430,7 +430,7 @@ struct ReplyNotificationOfferTests {
         await reach(offer, .offer)
     }
 
-    @Test(arguments: [ReplyNotificationOutcome.confirmed, .failed])
+    @Test(arguments: [ReplyNotificationOutcome.confirmed, .failed, .unconfirmed])
     func whatCameOfTheOfferShowsForAWhile(outcome: ReplyNotificationOutcome) async {
         let waits = ManualWaits()
         let offer = await offered(run, waits)
@@ -488,13 +488,14 @@ struct ReplyNotificationOfferTests {
         await reach(offer, .hidden)
     }
 
-    @Test func anAccountThatAlwaysAsksIsSetUpForEachRunWithoutAnOffer() async {
+    @Test(arguments: [ReplyNotificationOutcome.confirmed, .unconfirmed])
+    func anAccountThatAlwaysAsksIsSetUpForEachRunWithoutAnOffer(outcome: ReplyNotificationOutcome) async {
         let waits = ManualWaits()
         let offer = ReplyNotificationOffer(wait: waits.wait)
         var setUp: [NotifiableRun] = []
         let automatic: ReplyNotificationOffer.SetUp = { run in
             setUp.append(run)
-            return .confirmed
+            return outcome
         }
         offer.follow(run, offerable: true, automatically: automatic)
         await settle()

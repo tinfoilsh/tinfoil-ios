@@ -102,7 +102,7 @@ final class ReplyNotificationOffer: ObservableObject {
             switch outcome {
             case .confirmed: self?.answer(run, .confirmed)
             case .unneeded: self?.answer(run, .closed)
-            case .failed: self?.answer(run, .failed)
+            case .failed, .unconfirmed: self?.answer(run, .failed)
             }
         }
     }
