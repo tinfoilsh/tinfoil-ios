@@ -60,6 +60,8 @@ struct ControlPlaneNotificationDevices: NotificationDevices {
         let token: String?
         do {
             token = try await session.getToken() ?? session.lastActiveToken?.jwt
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             guard let last = session.lastActiveToken?.jwt else { throw error }
             token = last
