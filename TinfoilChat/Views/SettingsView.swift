@@ -983,9 +983,13 @@ struct SettingsView: View {
                 }
                 chatSettingsSection
                 if let catalog = chatViewModel.voiceCatalog {
-                    Section("Voice conversations") {
+                    Section {
                         VoiceSettingsView(catalog: catalog, viewModel: chatViewModel)
                         .id(catalog)
+                    } header: {
+                        Text("Voice conversations")
+                    } footer: {
+                        Text(Constants.Voice.backgroundNotice)
                     }
                     .listRowBackground(Color.cardSurface(for: colorScheme))
                 }

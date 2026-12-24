@@ -358,7 +358,7 @@ struct ChatSessionTests {
         await model.startAudioRecording()
         #expect(model.isRecording && !model.canRequestVoice)
         #expect(recorder.seconds == TimeInterval(Constants.Audio.Dictation.initialSegmentSeconds))
-        model.stopAudioRecording()
+        model.enterBackground()
         #expect(!model.isRecording && model.isTranscribing)
         #expect(!model.showRateLimitPaywall)
         await fixture.transport.push(Answers.json(["text": "Hello."]))
@@ -792,7 +792,7 @@ struct ChatSessionTests {
         let choice = try #require(VoiceChoice(catalog: catalog))
         fixture.session.startVoice(choice: choice, options: TurnOptions(), recorder: .shared) { _ in Issue.record("A canceled call reported a permission failure") }
         #expect(fixture.session.voice?.status == .connecting)
-        viewModel.stopVoice()
+        viewModel.enterBackground()
         #expect(fixture.session.voice == nil)
         fixture.session.startVoice(choice: choice, options: TurnOptions(), recorder: .shared) { _ in Issue.record("A locked chat requested the microphone") }
         #expect(fixture.session.voice?.status == .connecting)
@@ -800,6 +800,42 @@ struct ChatSessionTests {
         #expect(fixture.session.voice == nil)
         #expect(!viewModel.canRequestVoice && !viewModel.canRecordInCurrentChat)
         #expect(await fixture.transport.requests.allSatisfy { $0.route != .voiceSession })
+    }
+
+    @Test func aStoredVoiceCallFollowsRepliesWithoutReopeningTheLockedKeychain() async throws {
+        let sessionData = signedInSession.merging(["features": ["voice": true, "voiceStored": true]]) { $1 }
+        var locked = false
+        let key = Data(repeating: 7, count: 32)
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(sessionData), Answers.json([:])], keyBytes: {
+            if locked { throw KeychainError.unavailable }
+            return key
+        })
+        try await fixture.account.refresh()
+        await fixture.transport.push { request in
+            try Answers.json([
+                "threadId": request.json["threadId"] as! String, "ticket": "voice-ticket",
+                "sessionId": "session", "instance": "instance-1", "expiresAt": "2027-01-01T00:00:00Z"
+            ])(request)
+        }
+        let voice = try await fixture.session.openVoiceSession(options: TurnOptions())
+        await fixture.transport.push(Answers.json(["runId": "run_1"]))
+        // Simulate the follow stream dropping once while locked, then succeeding on rejoin.
+        await fixture.transport.push { _ in throw HarnessError(HarnessErrorBody.unreachable, urlErrorCode: .networkConnectionLost) }
+        await fixture.transport.push(researchRun("run_1", reply: "answer", researched: false))
+        await fixture.transport.push(Answers.refusal(410, code: "VOICE_SESSION_ENDED", action: "stop"))
+        await fixture.transport.hold()
+        let following = Task { try await fixture.session.followVoice(voice) }
+        await fixture.transport.arrived()
+        locked = true
+        await fixture.transport.release()
+        try await following.value
+        let follows = await fixture.transport.requests.filter { $0.route == .follow }
+        #expect(follows.count == 2)
+        for request in follows {
+            #expect(request.json["key"] as? String == key.base64EncodedString())
+            #expect(request.json["runId"] as? String == "run_1")
+        }
+        #expect(throws: KeychainError.unavailable) { try fixture.account.key() }
     }
 
     @Test(arguments: [true, false])

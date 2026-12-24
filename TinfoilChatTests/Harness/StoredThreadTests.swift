@@ -269,6 +269,30 @@ struct StoredThreadTests {
 
 @Suite("Device thread store")
 struct DeviceThreadStoreTests {
+    @Test func voiceCanReadSuccessiveTurnsWithoutReopeningTheProtectedFile() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = DeviceThreadStore(directory: directory)
+        let original = AttachmentOriginal(base64: "T1JJRw==", mimeType: "image/png")
+        _ = try await store.add(thread("a", at: "2026-01-01T00:00:00Z"), originals: ["a-img": original])
+        let file = try #require(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
+        try await store.withVoiceThread("a") {
+            try FileManager.default.removeItem(at: file)
+            let updated = try await store.update("a") { current in
+                var next = current
+                next?["title"] = .string("Spoken")
+                return next
+            }
+            #expect(updated?.title == "Spoken")
+            let reopened = DeviceThreadStore(directory: directory)
+            #expect(try await reopened.originals("a", attachmentIds: ["a-img"]) == ["a-img": original])
+            try FileManager.default.removeItem(at: file)
+            #expect(try await store.get("a")?.title == "Spoken")
+        }
+        #expect(try await store.get("a") == nil)
+    }
+
     private func thread(_ id: String, at: String) -> StoredThread {
         StoredThread(json: ["id": id, "title": id, "titleState": "generated", "createdAt": at, "model": "auto", "messages": [
             ["id": "\(id)-m", "role": "user", "createdAt": at, "content": "hi", "attachments": [["id": "\(id)-img", "kind": "image", "fileName": "c.png", "mimeType": "image/png"]]],

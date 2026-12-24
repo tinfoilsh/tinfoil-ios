@@ -940,6 +940,7 @@ enum Constants {
         static let realtimePath = "/v1/voice/realtime"
         static let sessionParameter = "session"
         static let onboardingKey = "has_completed_voice_onboarding"
+        static let backgroundNotice = "Voice mode keeps listening when you switch apps or lock the screen. Mute or end the conversation to stop sharing audio."
         static let selectionKey = "tinfoil-voice-selection"
         static let silence: Duration = .seconds(10)
         static let retry: Duration = .seconds(1)
@@ -949,6 +950,10 @@ enum Constants {
         static let playheadInterval: Duration = .milliseconds(50)
         static let clientResource = "tinfoil-voice"
         static let messageHandler = "voice"
+        static let channelQueueLabel = "sh.tinfoil.voice.channel"
+        static let socketOpenState = 1
+        static let socketClosedState = 3
+        static let abnormalCloseCode = 1_006
 
         enum Spectrum {
             static let bandEdgesHz = [90.0, 180, 300, 480, 760, 1_200, 1_900, 3_000, 4_800]

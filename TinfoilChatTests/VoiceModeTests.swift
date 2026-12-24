@@ -1,7 +1,6 @@
 import AVFoundation
 import Foundation
 import Testing
-import WebKit
 @testable import Tinfoil
 @testable import TinfoilChat
 
@@ -128,35 +127,72 @@ struct VoiceModeTests {
         #expect(endpoint.url.absoluteString == "wss://chat.example:8443/v1/voice/realtime?session=id%26extra%3Dvalue")
     }
 
-    @Test @MainActor func theBundledClientStartsItsHandshakeInTheIsolatedWebKitWorld() async throws {
-        let file = try #require(Bundle.main.url(forResource: Constants.Voice.clientResource, withExtension: "js"))
-        let script = try String(contentsOf: file, encoding: .utf8)
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        let page = WKWebView(frame: .zero, configuration: config)
-        _ = try await page.evaluateJavaScript(script, in: nil, contentWorld: .defaultClient)
-        let result = try await page.callAsyncJavaScript("""
-            return await new Promise((resolve, reject) => {
-                globalThis.WebSocket = class {
-                    constructor(url, protocol) {
-                        this.protocol = protocol;
-                        queueMicrotask(() => this.onopen());
-                    }
-                    send(bytes) {
-                        resolve([this.protocol, bytes.length]);
-                        TinfoilVoice.close();
-                    }
-                    close() {}
-                };
-                const key = "302a300506032b656e032100" + "ab".repeat(32);
-                TinfoilVoice.open("wss://chat.example/", key, "test-ticket", {}).catch(reject);
-            });
-            """, arguments: [:], in: nil, contentWorld: .defaultClient)
-        let handshake = try #require(result as? [Any])
-        #expect(handshake.first as? String == "tinfoil-noise-v1")
-        #expect(handshake.last as? Int == 48)
-        let outside = try await page.evaluateJavaScript("typeof TinfoilVoice")
-        #expect(outside as? String == "undefined")
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func theBundledClientStartsItsNoiseHandshakeInProcessOverThePinnedSocket() async throws {
+        final class FakeSocket: VoiceSocket, @unchecked Sendable {
+            var bufferedAmount = 0
+            private let onSend: (Data) -> Void
+            private let onCloseCalled: () -> Void
+
+            init(onSend: @escaping (Data) -> Void, onCloseCalled: @escaping () -> Void) {
+                self.onSend = onSend
+                self.onCloseCalled = onCloseCalled
+            }
+
+            func send(_ data: Data) { onSend(data) }
+            func close() { onCloseCalled() }
+        }
+
+        let origin = try #require(URL(string: "https://chat.example:8443"))
+        let spki = "302a300506032b656e032100" + String(repeating: "ab", count: 32)
+        let key = VerifiedFacts.CryptoMaterial(id: Constants.Voice.keyID, format: Constants.Voice.keyFormat, data: spki)
+        let endpoint = try VoiceEndpoint(origin: origin, sessionId: "bg-call", facts: facts([key]))
+        let (events, deliver) = AsyncStream<(url: URL, subprotocol: String, handshakeLength: Int)>.makeStream()
+        let (closedStream, markClosed) = AsyncStream<Void>.makeStream()
+
+        let channel = VoiceChannel { url, subprotocol, queue, callbacks in
+            let socket = FakeSocket(
+                onSend: { data in
+                    deliver.yield((url, subprotocol, data.count))
+                    deliver.finish()
+                },
+                onCloseCalled: {
+                    markClosed.yield(())
+                    markClosed.finish()
+                }
+            )
+            queue.async { callbacks.onOpen() }
+            return socket
+        }
+
+        let choice = try JSONDecoder().decode(VoiceChoice.self, from: Data(#"{"model":"gpt-oss-120b","voice":"lake","speed":1.0}"#.utf8))
+        var signals: [VoiceChannel.Signal] = []
+        try channel.open(endpoint, ticket: "test-ticket", choice: choice) { kind, _ in
+            signals.append(kind)
+        }
+
+        var first: (url: URL, subprotocol: String, handshakeLength: Int)?
+        for await event in events {
+            first = event
+            break
+        }
+        let opened = try #require(first)
+        #expect(opened.url == endpoint.url)
+        #expect(opened.subprotocol == "tinfoil-noise-v1")
+        #expect(opened.handshakeLength == 48)
+
+        channel.close()
+        for await _ in closedStream { break }
+        #expect(signals.isEmpty)
+    }
+
+    @Test @MainActor func readingPlaybackAfterEngineDetachesDoesNotCrash() throws {
+        let audio = VoiceAudio()
+        #expect(audio.playbackLevels == .zero)
+        audio.clear()
+        #expect(throws: SpeechError.unavailable) {
+            try audio.play(Data(repeating: 1, count: 64))
+        }
     }
 
     @Test func deviceSelectionTracksTheSessionCatalog() throws {

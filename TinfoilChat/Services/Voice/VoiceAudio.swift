@@ -144,6 +144,7 @@ final class VoiceAudio {
     var microphoneLevels: VoiceSpectrum.Levels { microphone.levels }
 
     func play(_ data: Data) throws {
+        guard engine != nil, player.engine != nil else { throw SpeechError.unavailable }
         let samples = try decoder.decode(data).flatMap { $0 } + decoder.takeSamples()
         guard !samples.isEmpty else { return }
         guard let format = AVAudioFormat(standardFormatWithSampleRate: Constants.Voice.outputRate, channels: 1),
@@ -179,7 +180,7 @@ final class VoiceAudio {
 
     private var position: AVAudioFramePosition {
         var position = played
-        if let clock = player.lastRenderTime, let time = player.playerTime(forNodeTime: clock) {
+        if engine != nil, player.engine != nil, let clock = player.lastRenderTime, let time = player.playerTime(forNodeTime: clock) {
             position = max(position, min(scheduled, time.sampleTime))
         }
         return position
