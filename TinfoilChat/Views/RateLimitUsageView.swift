@@ -30,7 +30,7 @@ struct RateLimitUsageView: View {
                 }
             }
         } else if let reset = limit.resetsAt {
-            TimelineView(.periodic(from: reset, by: Constants.RateLimit.countdownMinute)) { context in
+            TimelineView(.periodic(from: .now, by: Constants.RateLimit.countdownMinute)) { context in
                 if reset > context.date {
                     let remaining = Duration.seconds(reset.timeIntervalSince(context.date))
                     usageSummary(countdown: remaining.formatted(.units(
