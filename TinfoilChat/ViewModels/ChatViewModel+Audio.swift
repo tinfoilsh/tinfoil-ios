@@ -2,6 +2,13 @@ import Combine
 import Foundation
 
 extension ChatViewModel {
+    func enterBackground() {
+        speechPlayer.stop()
+        audioRecordingStartId = nil
+        stopAudioRecording()
+        if voiceStatus == .connecting || voiceSetup != nil { stopVoice() }
+    }
+
     // MARK: - Read aloud
 
     func toggleReadAloud(messageId: String) throws {

@@ -940,6 +940,7 @@ enum Constants {
         static let realtimePath = "/v1/voice/realtime"
         static let sessionParameter = "session"
         static let onboardingKey = "has_completed_voice_onboarding"
+        static let backgroundNotice = "Voice mode keeps listening when you switch apps or lock the screen. Mute or end the conversation to stop sharing audio."
         static let selectionKey = "tinfoil-voice-selection"
         static let silence: Duration = .seconds(10)
         static let retry: Duration = .seconds(1)

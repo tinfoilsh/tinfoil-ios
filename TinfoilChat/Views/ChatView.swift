@@ -217,13 +217,10 @@ struct ChatContainer: View {
         .onChange(of: viewModel.isCurrentChatSafeguardFlagged) { _, flagged in
             if flagged { viewModel.stopVoice() }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-            viewModel.stopVoice()
-        }
         .onDisappear { viewModel.stopVoice() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             // App is going to background, record the time
-            lastBackgroundTime = Date()
+            lastBackgroundTime = viewModel.voiceStatus == nil ? Date() : nil
             // Ensure any partial drag is reset to avoid a stuck overlay/sliver
             withAnimation(.easeOut(duration: 0.2)) {
                 dragOffset = 0

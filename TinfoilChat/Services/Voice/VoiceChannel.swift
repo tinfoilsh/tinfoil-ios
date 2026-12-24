@@ -21,6 +21,9 @@ final class VoiceChannel: NSObject, WKScriptMessageHandler, WKNavigationDelegate
         let source = try String(contentsOf: resource, encoding: .utf8)
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        // Native audio owns the microphone, so WebKit sees the voice socket's
+        // offscreen page as idle even while the conversation is active.
+        config.preferences.inactiveSchedulingPolicy = .none
         config.userContentController.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
         config.userContentController.add(self, contentWorld: world, name: Constants.Voice.messageHandler)
         let webView = WKWebView(frame: .zero, configuration: config)
