@@ -1596,6 +1596,15 @@ struct ChatSessionTests {
         #expect(confirmed == .confirmed)
         #expect(tags.target(of: kept) == target)
         #expect(await devices.calls.first == .register(token: "fcm-token", userId: "user-1", replacing: nil))
+        let (lost, pending) = try await notify { _ in
+            throw HarnessError(HarnessErrorBody.unreachable, urlErrorCode: .networkConnectionLost)
+        }
+        #expect(lost == .unconfirmed)
+        #expect(tags.target(of: pending) == target)
+        let (malformed, unknown) = try await notify(answer: Answers.json(200, ""))
+        #expect(malformed == .unconfirmed)
+        #expect(tags.target(of: unknown) == target)
+
         // A run that is ending or over needs no notification, and one the
         // chat service refused will send none: no push carries their tags.
         for (answer, expected) in [
