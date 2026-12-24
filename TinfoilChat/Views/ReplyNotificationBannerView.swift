@@ -24,6 +24,7 @@ struct ReplyNotificationBannerView: View {
         case .offer, .enabling: return Constants.ReplyNotifications.offerMessage
         case .confirmed: return Constants.ReplyNotifications.confirmedMessage
         case .offerAlways: return Constants.ReplyNotifications.offerAlwaysMessage
+        case .unconfirmed: return Constants.ReplyNotifications.unconfirmedMessage
         case .failed: return Constants.ReplyNotifications.failedMessage
         }
     }

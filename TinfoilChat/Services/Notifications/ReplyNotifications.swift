@@ -136,11 +136,11 @@ final class ReplyNotifications: ObservableObject {
             return .confirmed
         } catch {
             if isCurrent() {
+                Self.logger.error("Failed to set up a reply notification: \(error, privacy: .public)")
                 if tag != nil, Self.answerIsUnknown(error) {
                     // A push may still arrive. Keep its route until the tag expires.
                     return .unconfirmed
                 }
-                Self.logger.error("Failed to set up a reply notification: \(error, privacy: .public)")
             }
             // No push will carry the tag, so its chat is not kept.
             if let tag { tags.forget(tag) }

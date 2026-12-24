@@ -32,6 +32,7 @@ final class FirebasePush: NSObject, PushRegistration, MessagingDelegate {
         let configure: @MainActor (MessagingDelegate) -> Void
         let registerAPNs: @MainActor () -> Void
         let registerFCM: @MainActor () async throws -> Void
+        let installationID: @MainActor () async throws -> String
         let unregisterFCM: @MainActor () async throws -> Void
         let deleteInstallation: @MainActor () async throws -> Void
 
@@ -48,6 +49,9 @@ final class FirebasePush: NSObject, PushRegistration, MessagingDelegate {
             registerFCM: {
                 try await Messaging.messaging().register()
             },
+            installationID: {
+                try await Installations.installations().installationID()
+            },
             unregisterFCM: {
                 try await Messaging.messaging().unregister()
             },
@@ -61,9 +65,7 @@ final class FirebasePush: NSObject, PushRegistration, MessagingDelegate {
     private let actions: Actions
     /// The requests waiting for APNs to answer a registration.
     private var apnsWaiters: [CheckedContinuation<Void, Error>] = []
-    /// The registration waiting for MessagingDelegate to deliver the FID.
-    private var registrationWaiter: CheckedContinuation<String, Error>?
-    private var registrationResult: Result<String, Error>?
+    private var registeredInstallationID: String?
     /// The latest of Firebase's registration operations, which run one after
     /// another so an unregistration never overlaps a registration.
     private var operations: Task<Void, Never>?
@@ -146,16 +148,8 @@ final class FirebasePush: NSObject, PushRegistration, MessagingDelegate {
     }
 
     func receiveRegistration(_ installationId: String?) {
-        let result: Result<String, Error> = if let installationId, !installationId.isEmpty {
-            .success(installationId)
-        } else {
-            .failure(RegistrationError.missingInstallationID)
-        }
-        registrationResult = result
-        if let waiter = registrationWaiter {
-            registrationWaiter = nil
-            waiter.resume(with: result)
-        }
+        guard let installationId, !installationId.isEmpty else { return }
+        registeredInstallationID = installationId
     }
 
     private func configure() {
@@ -163,18 +157,19 @@ final class FirebasePush: NSObject, PushRegistration, MessagingDelegate {
     }
 
     private func registerInstallationID() async throws -> String {
-        registrationResult = nil
+        registeredInstallationID = nil
         try await actions.registerFCM()
-        if let result = registrationResult {
-            return try result.get()
+        if let installationID = registeredInstallationID {
+            return installationID
         }
-        return try await withCheckedThrowingContinuation { continuation in
-            if let result = registrationResult {
-                continuation.resume(with: result)
-            } else {
-                registrationWaiter = continuation
-            }
+        // Messaging.register() can hit its cached-FID fast path right after
+        // deferred FirebaseApp.configure() while defaultFCMToken is still nil,
+        // or skip the delegate when a refresh keeps the same FID.
+        let installationID = try await actions.installationID()
+        guard !installationID.isEmpty else {
+            throw RegistrationError.missingInstallationID
         }
+        return installationID
     }
 
     private func startDeletion() {

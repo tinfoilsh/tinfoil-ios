@@ -2,7 +2,7 @@ import Foundation
 
 /// What the offer above the composer shows of the reply streaming.
 enum ReplyNotificationBanner: Equatable {
-    case hidden, offer, enabling, confirmed, failed
+    case hidden, offer, enabling, confirmed, unconfirmed, failed
     /// Confirmed, and offers to always notify.
     case offerAlways
 }
@@ -28,7 +28,7 @@ final class ReplyNotificationOffer: ObservableObject {
     /// What became of a run's offer once the user answered it. A run answered
     /// is not offered again, whatever the answer came to.
     private enum Answer {
-        case enabling, confirmed, failed, closed
+        case enabling, confirmed, unconfirmed, failed, closed
         /// Set up without an offer, until its setup ends.
         case automatic
     }
@@ -102,7 +102,8 @@ final class ReplyNotificationOffer: ObservableObject {
             switch outcome {
             case .confirmed: self?.answer(run, .confirmed)
             case .unneeded: self?.answer(run, .closed)
-            case .failed, .unconfirmed: self?.answer(run, .failed)
+            case .unconfirmed: self?.answer(run, .unconfirmed)
+            case .failed: self?.answer(run, .failed)
             }
         }
     }
@@ -125,7 +126,8 @@ final class ReplyNotificationOffer: ObservableObject {
     private func showAnswer() {
         answerShown?.cancel()
         answerShown = nil
-        guard let run, let answer = answers[run], (answer == .confirmed && !offersAlways) || answer == .failed else { return }
+        guard let run, let answer = answers[run],
+              (answer == .confirmed && !offersAlways) || answer == .unconfirmed || answer == .failed else { return }
         let wait = wait
         answerShown = Task { [weak self] in
             do { try await wait(Constants.ReplyNotifications.answerShownSeconds) } catch { return }
@@ -139,6 +141,7 @@ final class ReplyNotificationOffer: ObservableObject {
             switch answers[run] {
             case .enabling: next = .enabling
             case .confirmed: next = offersAlways ? .offerAlways : .confirmed
+            case .unconfirmed: next = .unconfirmed
             case .failed: next = .failed
             case .closed, .automatic: next = .hidden
             case nil: next = offerable && waited == run ? .offer : .hidden
