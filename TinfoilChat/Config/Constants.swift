@@ -652,7 +652,7 @@ enum Constants {
         static let playStore = "play_store"
         static let appStoreSubscriptionsURL = URL(string: "https://apps.apple.com/account/subscriptions")!
         static let playStoreSubscriptionsURL = URL(string: "https://play.google.com/store/account/subscriptions?sku=sh.tinfoil.chat.premium&package=sh.tinfoil.chat")!
-        static let dashboardURL = URL(string: "https://dash.tinfoil.sh")!
+        static let dashboardURL = URL(string: "https://dash.tinfoil.sh/?tab=billing&account=personal#subscriptions")!
     }
 
     enum Safeguards {
