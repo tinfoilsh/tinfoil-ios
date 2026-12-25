@@ -14,6 +14,7 @@ struct InlineSegmentGroupingTests {
             WebSearchInstance(id: $0, query: "query-\($0)", status: .completed, sources: [], reason: nil)
         }
         message.urlFetches = [URLFetchState(id: "page", url: "https://example.com/page", status: .completed)]
+        message.toolCalls = [GenUIToolCall(id: "widget", name: "render_chart", arguments: "{}")]
         message.connectorCalls = calls
         return MessageView.inlineSegmentRuns(from: segments, message: message)
     }
@@ -100,12 +101,16 @@ struct InlineSegmentGroupingTests {
 
     @Test func widgetsSeparateWorkRunsWhileIntermediateTextFoldsInside() {
         let withWidget = runs([.webSearch(searchId: "first"), .toolCall(toolCallId: "widget"), .webSearch(searchId: "second")])
-        let sizes = withWidget.compactMap { run -> Int? in
-            guard case .step(.webSearches(let group)) = run.run else { return nil }
-            return group.count
+        #expect(withWidget.count == 3)
+        guard case .step(.webSearches(let before)) = withWidget[0].run,
+              case .toolCall(let widget) = withWidget[1].run,
+              case .step(.webSearches(let after)) = withWidget[2].run else {
+            Issue.record("Expected trace, widget, trace rows, got \(withWidget.map(\.id))")
+            return
         }
-        #expect(sizes == [1, 1])
-        #expect(!withWidget.contains { if case .work = $0.run { return true }; return false })
+        #expect(before.map(\.id) == ["first"])
+        #expect(widget.id == "widget")
+        #expect(after.map(\.id) == ["second"])
 
         let withNarration = runs([
             .webSearch(searchId: "first"),

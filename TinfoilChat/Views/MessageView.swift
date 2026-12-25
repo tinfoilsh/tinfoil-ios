@@ -569,6 +569,19 @@ struct MessageView: View, Equatable {
         return runs
     }
 
+    static func rawResponseContent(for message: Message) -> String {
+        if message.thoughts != nil {
+            return message.content.hasPrefix("<think>") ? "" : message.content
+        }
+        if message.content.hasPrefix("<think>") {
+            let tagSuffix = "</think>"
+            if let endTagRange = message.content.range(of: tagSuffix) {
+                return String(message.content[endTagRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return message.content
+    }
+
     static func visibleResponseContent(for message: Message) -> String {
         if let segments = message.segments, !segments.isEmpty {
             let runs = inlineSegmentRuns(from: segments, message: message)
@@ -580,23 +593,13 @@ struct MessageView: View, Equatable {
                 }
             }
             if foldedNarration {
-                let output = runs.compactMap { identified -> String? in
+                return runs.compactMap { identified -> String? in
                     guard case .text(let text, _) = identified.run else { return nil }
                     return text
-                }.joined(separator: "\n\n")
-                if !output.isEmpty { return output }
+                }.joined()
             }
         }
-        if message.thoughts != nil {
-            return message.content.hasPrefix("<think>") ? "" : message.content
-        }
-        if message.content.hasPrefix("<think>") {
-            let tagSuffix = "</think>"
-            if let endTagRange = message.content.range(of: tagSuffix) {
-                return String(message.content[endTagRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-        }
-        return message.content
+        return rawResponseContent(for: message)
     }
 
     /// Whether the indicator below a streaming reply shows: under its text, a
@@ -1593,18 +1596,22 @@ private struct RawContentModalView: View {
         return nil
     }
 
+    private var rawResponseContent: String {
+        MessageView.rawResponseContent(for: message)
+    }
+
     private var responseContent: String {
         MessageView.visibleResponseContent(for: message)
     }
 
     private var fullRawContent: String {
         if let thoughts = thoughtsContent, !thoughts.isEmpty {
-            if !responseContent.isEmpty {
-                return thoughts + "\n\n" + responseContent
+            if !rawResponseContent.isEmpty {
+                return thoughts + "\n\n" + rawResponseContent
             }
             return thoughts
         }
-        return responseContent
+        return rawResponseContent
     }
 
     private var sheetBackground: Color {
@@ -1627,7 +1634,7 @@ private struct RawContentModalView: View {
                         label: showCopyAllFeedback ? "Copied All!" : "Copy All"
                     )
 
-                    if hasThoughts && !responseContent.isEmpty {
+                    if (hasThoughts || responseContent != rawResponseContent) && !responseContent.isEmpty {
                         copyButton(
                             action: copyResponse,
                             icon: showCopyResponseFeedback ? .checkmark : .quote,

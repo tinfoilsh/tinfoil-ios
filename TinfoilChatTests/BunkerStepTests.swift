@@ -256,5 +256,24 @@ struct BunkerStepTests {
         #expect(finalAnswer == "Here are your six charts.")
         #expect(isTrailing)
         #expect(MessageView.visibleResponseContent(for: message) == "Here are your six charts.")
+        #expect(MessageView.rawResponseContent(for: message) == "All six files are written. Checking renders.Here are your six charts.")
+
+        let onlyFolded = assistantMessage(timeline: [
+            toolBlock(
+                id: "b1",
+                name: Constants.Bunker.remoteBashTool,
+                arguments: #"{"script":"python3 plot.py","summary":"Rendering charts"}"#,
+                result: try json(["exitCode": 0, "stdout": "", "stderr": "", "truncated": false])
+            ),
+            TimelineBlock(id: "c1", _type: .init(value1: .content), content: "Mid-work update."),
+            toolBlock(
+                id: "b2",
+                name: Constants.Bunker.viewImageTool,
+                arguments: #"{"path":"chart.png","summary":"Checking chart"}"#,
+                result: try json(["path": "chart.png", "fileName": "chart.png", "size": 1000, "width": 400, "height": 300, "tiles": 1])
+            ),
+        ])
+        #expect(MessageView.visibleResponseContent(for: onlyFolded) == "")
+        #expect(MessageView.rawResponseContent(for: onlyFolded) == "Mid-work update.")
     }
 }
