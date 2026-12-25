@@ -30,6 +30,9 @@ enum ChatViewMapping {
         message.answers = wire.answers ?? []
         message.quote = wire.quote
         message.isResearch = wire.research != nil
+        if role == .user, let spoken = wire.spoken {
+            message.spoken = VoiceSpeakers.apart(spoken.map { (speaker: $0.speaker, text: $0.text) })
+        }
         guard role == .assistant else { return message }
 
         let blocks = wire.timeline ?? []

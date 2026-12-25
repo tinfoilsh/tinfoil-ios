@@ -33,6 +33,8 @@ const pending = new Map<string, Reply>()
 // whether the caller has finished. A second turn can already be transcribing.
 const pendingTurns = new Set<string>()
 const acceptedTurns = new Set<string>()
+// A turn's speakers arrive part by part just before its words.
+const parts = new Map<string, { speaker: string | null, text: string }[]>()
 const notify = (kind: string, value?: unknown) =>
   webkit.messageHandlers.voice.postMessage({ kind, value: value ?? null, reply: reply?.id ?? null })
 
@@ -83,11 +85,21 @@ function receive(event: ServerEvent) {
     case 'conversation.item.input_audio_transcription.delta':
       notify('partial', event.delta)
       break
-    case 'conversation.item.input_audio_transcription.completed':
+    case 'conversation.item.input_audio_transcription.segment':
+      parts.set(event.item_id, [
+        ...parts.get(event.item_id) ?? [], { speaker: event.speaker ?? null, text: event.text },
+      ])
+      break
+    case 'conversation.item.input_audio_transcription.completed': {
+      const told = parts.get(event.item_id)
+      parts.delete(event.item_id)
+      if (told && event.transcript?.trim()) notify('parts', told)
       notify('heard', event.transcript ?? '')
       if (!event.transcript?.trim()) settleTurn(event.item_id)
       break
+    }
     case 'conversation.item.input_audio_transcription.failed':
+      parts.delete(event.item_id)
       notify('heard', '')
       settleTurn(event.item_id)
       break
@@ -151,10 +163,10 @@ function receive(event: ServerEvent) {
   }
 }
 
-export async function open(url: string, key: string, ticket: string, output: Output) {
+export async function open(url: string, key: string, ticket: string, output: Output, speakers = false) {
   connection = new VoiceConnection({
     url, serverKey: sessionKey(key), credential: () => ticket,
-    session: { audio: { input: { turn_detection: turnDetection }, output } },
+    session: { audio: { input: { turn_detection: turnDetection, ...(speakers && { diarization: {} }) }, output } },
     onEvent: receive, onClose: error => { if (connection) notify(error ? 'failure' : 'closed') },
   })
   await connection.open()
@@ -193,5 +205,6 @@ export function close() {
   pending.clear()
   acceptedTurns.clear()
   pendingTurns.clear()
+  parts.clear()
   active?.close()
 }

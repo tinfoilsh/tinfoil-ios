@@ -15,6 +15,8 @@ struct VoiceTranscript {
     private var draft = UUID().uuidString
     private var partial = ""
     private var committed = ""
+    private var told: [VoiceSpeakers.Heard] = []
+    private var parts: [VoiceSpeakers.Heard] = []
     private var createdAt = StoredThread.timestamp(Date())
 
     init(history: [HarnessMessage]) {
@@ -25,11 +27,21 @@ struct VoiceTranscript {
         [committed, partial.trimmingCharacters(in: .whitespacesAndNewlines)].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
+    /// Who said each part of the turn whose words come next.
+    mutating func tell(_ parts: [VoiceSpeakers.Heard]) {
+        told = parts
+    }
+
     mutating func hear(_ words: String, final: Bool) {
         if final {
             partial = words
             committed = heard
             partial = ""
+            if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let untold: VoiceSpeakers.Heard = (speaker: nil, text: words)
+                parts += told.isEmpty ? [untold] : told
+            }
+            told = []
         } else {
             partial += words
         }
@@ -41,6 +53,8 @@ struct VoiceTranscript {
         draft = UUID().uuidString
         committed = ""
         partial = ""
+        told = []
+        parts = []
         createdAt = StoredThread.timestamp(Date())
     }
 
@@ -55,7 +69,9 @@ struct VoiceTranscript {
     }
 
     private var currentQuestion: HarnessMessage {
-        HarnessMessage(id: draft, role: .named(.user), createdAt: createdAt, content: heard)
+        let hearing: VoiceSpeakers.Heard = (speaker: nil, text: partial)
+        let apart = VoiceSpeakers.apart(parts + [hearing]).map { Components.Schemas.SpokenPart(speaker: $0.speaker, text: $0.text) }
+        return HarnessMessage(id: draft, role: .named(.user), createdAt: createdAt, content: heard, spoken: apart.isEmpty ? nil : apart)
     }
 
     func display(_ history: [HarnessMessage], onMatch: (_ live: String, _ stored: String) -> Void = { _, _ in }) -> [HarnessMessage] {

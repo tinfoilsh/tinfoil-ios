@@ -219,7 +219,7 @@ private final class VoiceRuntime: @unchecked Sendable {
         self.emit = emit
     }
 
-    func start(source: String, url: String, key: String, ticket: String, output: [String: Any]) {
+    func start(source: String, url: String, key: String, ticket: String, output: [String: Any], speakers: Bool) {
         guard !closed else { return }
         guard let vm = JSVirtualMachine(), let context = JSContext(virtualMachine: vm) else {
             emit(.failure, nil, nil)
@@ -243,7 +243,7 @@ private final class VoiceRuntime: @unchecked Sendable {
             emit(.failure, nil, nil)
             return
         }
-        guard let promise = voice.invokeMethod("open", withArguments: [url, key, ticket, output]),
+        guard let promise = voice.invokeMethod("open", withArguments: [url, key, ticket, output, speakers]),
               !promise.isUndefined else {
             emit(.failure, nil, nil)
             return
@@ -525,7 +525,7 @@ private final class VoiceRuntime: @unchecked Sendable {
 @MainActor
 final class VoiceChannel {
     enum Signal: String, Sendable {
-        case ready, choice, hearing, turnPending, partial, heard, reply, audio, drain, clear, spoken, finished, failure, closed
+        case ready, choice, hearing, turnPending, partial, parts, heard, reply, audio, drain, clear, spoken, finished, failure, closed
     }
 
     private let socketOpener: VoiceSocketOpener
@@ -541,7 +541,7 @@ final class VoiceChannel {
         self.socketOpener = socketOpener
     }
 
-    func open(_ endpoint: VoiceEndpoint, ticket: String, choice: VoiceChoice, receive: @escaping (Signal, Any?) -> Void) throws {
+    func open(_ endpoint: VoiceEndpoint, ticket: String, choice: VoiceChoice, speakers: Bool, receive: @escaping (Signal, Any?) -> Void) throws {
         guard let resource = Bundle.main.url(forResource: Constants.Voice.clientResource, withExtension: "js"),
               endpoint.url.scheme == "wss", endpoint.url.host != nil else { throw SpeechError.unavailable }
         let source = try String(contentsOf: resource, encoding: .utf8)
@@ -565,7 +565,7 @@ final class VoiceChannel {
         let publicKey = endpoint.publicKey
         nonisolated(unsafe) let initialOutput = output
         queue.async {
-            runtime.start(source: source, url: urlString, key: publicKey, ticket: ticket, output: initialOutput)
+            runtime.start(source: source, url: urlString, key: publicKey, ticket: ticket, output: initialOutput, speakers: speakers)
         }
     }
 

@@ -4,7 +4,9 @@ import { test } from 'node:test'
 import { runInThisContext } from 'node:vm'
 import { generateKeypair, Handshake } from '@tinfoilsh/noise'
 
-test('the bundled client opens a sealed session and follows the native playback clock', async t => {
+const output = { model: 'gpt-oss-120b', voice: 'lake', speed: 1.2 }
+
+async function connect(t, ...settings) {
   const server = generateKeypair()
   const handshake = Handshake.responder({
     protocol: 'Noise_NK_25519_ChaChaPoly_BLAKE2s',
@@ -20,7 +22,6 @@ test('the bundled client opens a sealed session and follows the native playback 
     const data = transport.writeMessage(Uint8Array.of(1, ...payload))
     socket.onmessage({ data: data.slice().buffer })
   }
-  const output = { model: 'gpt-oss-120b', voice: 'lake', speed: 1.2 }
   const url = 'wss://chat.example/v1/voice/realtime?session=conversation'
   const original = globalThis.WebSocket
   let client
@@ -57,9 +58,15 @@ test('the bundled client opens a sealed session and follows the native playback 
   const source = await readFile('../../TinfoilChat/Resources/Voice/tinfoil-voice.js', 'utf8')
   client = runInThisContext(`(() => { ${source}\nreturn TinfoilVoice })()`)
   const spki = '302a300506032b656e032100' + Buffer.from(server.publicKey).toString('hex')
-  await client.open(url, spki, 'test-ticket', output)
+  await client.open(url, spki, 'test-ticket', output, ...settings)
+  return { client, native, sent, incoming }
+}
+
+test('the bundled client opens a sealed session and follows the native playback clock', async t => {
+  const { client, native, sent, incoming } = await connect(t)
   assert.equal(sent[0].credential, 'test-ticket')
   assert.deepEqual(sent[0].session.audio.output, output)
+  assert.equal('diarization' in sent[0].session.audio.input, false)
   client.input('AAABAA==')
   assert.deepEqual(sent[1], { type: 'input_audio_buffer.append', audio: 'AAABAA==' })
   const slower = { ...output, speed: 0.9 }
@@ -159,4 +166,44 @@ test('the bundled client opens a sealed session and follows the native playback 
   assert.equal(native.at(-1).reply, 'new')
   incoming({ type: 'error', error: { code: 'session_ended' } })
   assert.equal(native.at(-1).kind, 'closed')
+})
+
+test('a session that tells speakers apart reports who said each part of a turn', async t => {
+  const { client, native, sent, incoming } = await connect(t, true)
+  assert.deepEqual(sent[0].session.audio.input.diarization, {})
+  const told = () => native.filter(message => message.kind === 'parts' || message.kind === 'heard')
+    .map(message => [message.kind, message.value])
+  const waiting = () => native.filter(message => message.kind === 'turnPending').map(message => message.value)
+  const segment = (item_id, speaker, text) =>
+    incoming({ type: 'conversation.item.input_audio_transcription.segment', item_id, text, ...(speaker && { speaker }) })
+  const transcribed = (item_id, transcript) =>
+    incoming({ type: 'conversation.item.input_audio_transcription.completed', item_id, transcript })
+
+  incoming({ type: 'input_audio_buffer.committed', item_id: 'room' })
+  incoming({ type: 'input_audio_buffer.committed', item_id: 'noise' })
+  segment('room', 'Speaker 1', 'Did you see it?')
+  segment('noise', 'Speaker 2', 'Hm')
+  segment('room', undefined, 'I did.')
+  transcribed('noise', ' ')
+  transcribed('room', 'Did you see it? I did.')
+  assert.deepEqual(told(), [
+    ['heard', ' '],
+    ['parts', [{ speaker: 'Speaker 1', text: 'Did you see it?' }, { speaker: null, text: 'I did.' }]],
+    ['heard', 'Did you see it? I did.'],
+  ])
+  incoming({ type: 'conversation.item.done', item: { type: 'message', role: 'user', id: 'room' } })
+  assert.deepEqual(waiting(), [true])
+  incoming({ type: 'response.skipped', item_id: 'room', reason: 'not_addressed' })
+  assert.deepEqual(waiting(), [true, false])
+
+  incoming({ type: 'input_audio_buffer.committed', item_id: 'unheard' })
+  assert.deepEqual(waiting(), [true, false, true])
+  segment('unheard', 'Speaker 2', 'Lost')
+  incoming({ type: 'conversation.item.input_audio_transcription.failed', item_id: 'unheard' })
+  assert.deepEqual(waiting(), [true, false, true, false])
+  transcribed('unheard', 'Later words')
+  assert.deepEqual(told().slice(3), [['heard', ''], ['heard', 'Later words']])
+
+  // Which turns get a reply is the service's to decide.
+  assert.equal(sent.some(message => 'respond' in (message.session ?? {})), false)
 })

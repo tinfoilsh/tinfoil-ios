@@ -1002,6 +1002,15 @@ enum Constants {
         static let socketClosedState = 3
         static let abnormalCloseCode = 1_006
 
+        enum Speakers {
+            static let feature = "voiceSpeakers"
+            static let first = 1
+            static let labelPrefix = "Speaker "
+            static let maximumLabelDigits = 3
+            static let sentenceClosers: Set<Character> = [".", "?", "!", "…"]
+            static let afterACloser = sentenceClosers.union(["\"", "'", ")", "]"])
+        }
+
         enum Spectrum {
             static let bandEdgesHz = [90.0, 180, 300, 480, 760, 1_200, 1_900, 3_000, 4_800]
             static let windowSamples = 1_024
