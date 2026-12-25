@@ -32,7 +32,7 @@ private func citationStructuredText(
     citationUrls: Set<String>?,
     textSelectionEnabled: Bool
 ) -> some View {
-    StructuredText(markdown: markdown)
+    StructuredText(markdown: markdown, syntaxExtensions: [.colorSwatches])
         .textual.highlighterTheme(isStreaming ? .plain : .default)
         .textual.citations(isStreaming ? [] : (citationUrls ?? []))
         .textual.citationFaviconProvider(citationFaviconData)
