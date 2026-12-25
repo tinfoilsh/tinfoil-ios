@@ -158,6 +158,7 @@ enum Constants {
             static let screeningNoticeSpacing: CGFloat = 5
             static let screeningIconLineHeight: CGFloat = 15
             static let screeningFooterVerticalPadding: CGFloat = 8
+            static let noteOpacity = 0.7
         }
 
         /// The marker above a message, before which the chat's earlier
