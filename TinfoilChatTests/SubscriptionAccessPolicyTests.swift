@@ -160,7 +160,7 @@ struct SubscriptionAccessPolicyTests {
         for metadata in cases {
             #expect(
                 SubscriptionAccessPolicy.manageSubscriptionURL(for: metadata)
-                    == URL(string: "https://dash.tinfoil.sh")!
+                    == URL(string: "https://dash.tinfoil.sh/?tab=billing&account=personal#subscriptions")!
             )
         }
     }
