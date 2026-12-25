@@ -98,17 +98,39 @@ struct InlineSegmentGroupingTests {
         #expect(fetches.map(\.id) == ["page"])
     }
 
-    @Test func visibleTextAndWidgetsSeparateWorkRuns() {
-        let boundaries: [MessageSegment] = [.text("Interim answer"), .toolCall(toolCallId: "widget")]
-        for boundary in boundaries {
-            let result = runs([.webSearch(searchId: "first"), boundary, .webSearch(searchId: "second")])
-            let sizes = result.compactMap { run -> Int? in
-                guard case .step(.webSearches(let group)) = run.run else { return nil }
-                return group.count
-            }
-            #expect(sizes == [1, 1])
-            #expect(!result.contains { if case .work = $0.run { return true }; return false })
+    @Test func widgetsSeparateWorkRunsWhileIntermediateTextFoldsInside() {
+        let withWidget = runs([.webSearch(searchId: "first"), .toolCall(toolCallId: "widget"), .webSearch(searchId: "second")])
+        let sizes = withWidget.compactMap { run -> Int? in
+            guard case .step(.webSearches(let group)) = run.run else { return nil }
+            return group.count
         }
+        #expect(sizes == [1, 1])
+        #expect(!withWidget.contains { if case .work = $0.run { return true }; return false })
+
+        let withNarration = runs([
+            .webSearch(searchId: "first"),
+            .text("Checking another source."),
+            .webSearch(searchId: "second"),
+            .text("Final answer."),
+        ])
+        #expect(withNarration.count == 2)
+        guard let steps = workSteps(withNarration.first),
+              case .text(let answer, let isTrailing) = withNarration.last?.run else {
+            Issue.record("Expected folded work run followed by final text, got \(withNarration.map(\.id))")
+            return
+        }
+        #expect(answer == "Final answer.")
+        #expect(isTrailing)
+        #expect(steps.count == 3)
+        guard case .webSearches(let first) = steps[0],
+              case .note(let note) = steps[1],
+              case .webSearches(let second) = steps[2] else {
+            Issue.record("Unexpected step order: \(steps)")
+            return
+        }
+        #expect(first.map(\.id) == ["first"])
+        #expect(note == "Checking another source.")
+        #expect(second.map(\.id) == ["second"])
     }
 
     @Test func repeatedCallsAndShortThoughtsCollapseWithoutLosingTheirOrder() throws {
@@ -200,19 +222,29 @@ struct InlineSegmentGroupingTests {
         }
     }
 
-    @Test func differentPluginsShareARunOnlyUntilVisibleContent() throws {
+    @Test func differentPluginsFoldIntermediateTextAndSplitAtWidgets() throws {
         var other = call("docs")
         other.connectorId = "docs"
         other.connectorName = "Docs"
-        let result = runs([
+        let folded = runs([
             .connectorCall(callId: "read"),
             .connectorCall(callId: "docs"),
             .text("Next"),
             .connectorCall(callId: "again"),
+            .text("Done"),
         ], calls: [call("read"), other, call("again")])
-        #expect(result.count == 3)
-        let first = try #require(workRun(result.first))
-        #expect(first.summaryLabel == "Made 2 calls across 2 plugins")
+        #expect(folded.count == 2)
+        let first = try #require(workRun(folded.first))
+        #expect(first.summaryLabel == "Made 3 calls across 2 plugins")
+        #expect(first.steps.map(\.id) == ["connector:read", "connector:docs", "note", "connector:again"])
+
+        let pending = call("wait", status: .running, approval: .pending(id: "approval", expiresAt: nil))
+        let beforeApproval = runs([
+            .connectorCall(callId: "read"),
+            .text("Need your approval to continue."),
+            .connectorCall(callId: "wait"),
+        ], calls: [call("read"), pending])
+        #expect(beforeApproval.map(\.id) == ["work:0:connector:read", "text:1", "connector:2:wait"])
     }
 
     @Test func loneTraceRowsRenderAsThemselves() {

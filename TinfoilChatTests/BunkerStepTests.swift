@@ -216,5 +216,45 @@ struct BunkerStepTests {
         ])
         #expect(retriedRun.summaryLabel == "Worked in a Tinfoil Bunker")
         #expect(retriedRun.label(isActive: false).tone == .settled)
+
+        let failedWithNote = WorkRun(steps: [
+            .note("Checking the spreadsheet first."),
+            .bunkerStep(BunkerStepState(id: "fn1", tool: .remoteBash, summary: "Running", status: .failed, failureCode: Constants.Bunker.unavailableCode)),
+        ])
+        #expect(failedWithNote.summaryLabel == "Failed to work in a Tinfoil Bunker")
+        #expect(failedWithNote.label(isActive: false).tone == .failed)
+    }
+
+    @Test func foldsMidWorkNarrationBetweenBunkerStepsAndExcludesItFromVisibleResponse() throws {
+        let message = assistantMessage(timeline: [
+            TimelineBlock(id: "th1", _type: .init(value1: .thinking), content: "Plan charts", complete: true, duration: 2),
+            toolBlock(
+                id: "b1",
+                name: Constants.Bunker.remoteBashTool,
+                arguments: #"{"script":"python3 plot.py","summary":"Rendering charts"}"#,
+                result: try json(["exitCode": 0, "stdout": "", "stderr": "", "truncated": false])
+            ),
+            TimelineBlock(id: "c1", _type: .init(value1: .content), content: "All six files are written. Checking renders."),
+            toolBlock(
+                id: "b2",
+                name: Constants.Bunker.viewImageTool,
+                arguments: #"{"path":"chart.png","summary":"Checking chart"}"#,
+                result: try json(["path": "chart.png", "fileName": "chart.png", "size": 1000, "width": 400, "height": 300, "tiles": 1])
+            ),
+            TimelineBlock(id: "c2", _type: .init(value1: .content), content: "Here are your six charts."),
+        ])
+
+        let runs = MessageView.inlineSegmentRuns(from: message.segments ?? [], message: message)
+        #expect(runs.count == 2)
+        guard case .work(let workRun) = runs.first?.run,
+              case .text(let finalAnswer, let isTrailing) = runs.last?.run else {
+            Issue.record("Expected one work run followed by final answer, got \(runs.map(\.id))")
+            return
+        }
+        #expect(workRun.summaryLabel == "Thought and worked in a Tinfoil Bunker")
+        #expect(workRun.steps.map(\.id) == ["thinking", "bunker:b1", "note", "bunker:b2"])
+        #expect(finalAnswer == "Here are your six charts.")
+        #expect(isTrailing)
+        #expect(MessageView.visibleResponseContent(for: message) == "Here are your six charts.")
     }
 }

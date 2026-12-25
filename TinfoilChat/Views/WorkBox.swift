@@ -16,6 +16,7 @@ enum WorkStep: Equatable {
     case urlFetches([URLFetchState])
     case connectorCall(ConnectorCallState)
     case bunkerStep(BunkerStepState)
+    case note(String)
 
     /// Stable within a run; combine with the run's start index for a
     /// globally unique row id.
@@ -31,6 +32,8 @@ enum WorkStep: Equatable {
             return "connector:\(call.id)"
         case .bunkerStep(let step):
             return "bunker:\(step.id)"
+        case .note:
+            return "note"
         }
     }
 
@@ -46,6 +49,8 @@ enum WorkStep: Equatable {
             return call.status == .running
         case .bunkerStep(let step):
             return step.status == .running
+        case .note:
+            return false
         }
     }
 
@@ -104,6 +109,8 @@ extension WorkStep {
             return call.startedAt
         case .bunkerStep(let step):
             return step.startedAt
+        case .note:
+            return nil
         }
     }
 
@@ -122,6 +129,8 @@ extension WorkStep {
             return call.endedAt
         case .bunkerStep(let step):
             return step.endedAt
+        case .note:
+            return nil
         }
     }
 
@@ -133,6 +142,7 @@ extension WorkStep {
         case .urlFetches: return "links"
         case .connectorCall: return "arguments"
         case .bunkerStep: return "Bunker step details"
+        case .note: return "note"
         }
     }
 
@@ -185,6 +195,8 @@ extension WorkStep {
             case .completed, .stopped: tone = .settled
             }
             return WorkLabel(text: step.headerTitle(alone: alone), tone: tone, shimmers: isActive && step.status == .running)
+        case .note:
+            return WorkLabel(text: "", tone: .settled)
         }
     }
 
@@ -342,6 +354,8 @@ struct WorkRun: Equatable {
             return .calling(last.label(isActive: true).text)
         case .bunkerStep(let step):
             return .workingInBunker(step.headerTitle(alone: false))
+        case .note:
+            return .idle
         }
     }
 
@@ -425,7 +439,11 @@ struct WorkRun: Equatable {
 
     private var allBunkerStepsFailed: Bool {
         let bunker = bunkerSteps
-        return !bunker.isEmpty && bunker.count == steps.count && bunker.allSatisfy { $0.status == .failed }
+        let actionCount = steps.count {
+            if case .note = $0 { return false }
+            return true
+        }
+        return !bunker.isEmpty && bunker.count == actionCount && bunker.allSatisfy { $0.status == .failed }
     }
 
     /// How long a research took, and how many searches it made and links it
@@ -674,36 +692,46 @@ struct WorkBox: View {
 
     /// A step of the run: its own header, live while that step runs, which
     /// opens the step's details below it.
+    @ViewBuilder
     private func stepRow(_ step: WorkStep, at index: Int, hidePassedFooter: Bool, showConnectorName: Bool) -> some View {
-        let stepRowId = WorkRun.stepRowId(step, at: index, in: rowId)
-        let isStepActive = isStreaming && step.isInFlight
-        let isStepExpanded = expansion.isExpanded(stepRowId)
-        return VStack(alignment: .leading, spacing: 0) {
-            WorkHeader(
-                label: step.label(
+        if case .note(let content) = step {
+            LaTeXMarkdownView(content: content, isDarkMode: isDarkMode)
+                .equatable()
+                .opacity(Constants.UI.WorkSteps.noteOpacity)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Constants.UI.WorkSteps.boxPadding)
+                .padding(.vertical, Constants.UI.WorkSteps.boxPadding)
+        } else {
+            let stepRowId = WorkRun.stepRowId(step, at: index, in: rowId)
+            let isStepActive = isStreaming && step.isInFlight
+            let isStepExpanded = expansion.isExpanded(stepRowId)
+            VStack(alignment: .leading, spacing: 0) {
+                WorkHeader(
+                    label: step.label(
+                        isActive: isStepActive,
+                        thinkingSummary: isStepActive ? thinkingSummary : nil,
+                        webSearchSummary: isStepActive ? webSearchSummary : nil,
+                        showConnectorName: showConnectorName
+                    ),
                     isActive: isStepActive,
-                    thinkingSummary: isStepActive ? thinkingSummary : nil,
-                    webSearchSummary: isStepActive ? webSearchSummary : nil,
-                    showConnectorName: showConnectorName
-                ),
-                isActive: isStepActive,
-                startedAt: step.startedAt,
-                isExpanded: isStepExpanded,
-                detailsName: step.detailsName,
-                isDarkMode: isDarkMode,
-                faviconURL: step.connector?.connectorURL,
-                onToggle: { expansion.toggle(stepRowId) }
-            )
-            if isStepExpanded {
-                WorkStepDetails(
-                    step: step,
+                    startedAt: step.startedAt,
+                    isExpanded: isStepExpanded,
+                    detailsName: step.detailsName,
                     isDarkMode: isDarkMode,
-                    hidePassedFooter: hidePassedFooter
+                    faviconURL: step.connector?.connectorURL,
+                    onToggle: { expansion.toggle(stepRowId) }
                 )
-                .padding(.bottom, step.detailsInsets.bottom)
+                if isStepExpanded {
+                    WorkStepDetails(
+                        step: step,
+                        isDarkMode: isDarkMode,
+                        hidePassedFooter: hidePassedFooter
+                    )
+                    .padding(.bottom, step.detailsInsets.bottom)
+                }
             }
+            .padding(.horizontal, Constants.UI.WorkSteps.boxPadding)
         }
-        .padding(.horizontal, Constants.UI.WorkSteps.boxPadding)
     }
 }
 
@@ -775,6 +803,10 @@ private struct WorkStepDetails: View {
             }
         case .bunkerStep(let step):
             BunkerStepDetailsView(step: step, isDarkMode: isDarkMode)
+        case .note(let content):
+            LaTeXMarkdownView(content: content, isDarkMode: isDarkMode)
+                .equatable()
+                .opacity(Constants.UI.WorkSteps.noteOpacity)
         case .webSearches(let group):
             let allPassed = areAllSearchesPassed(group)
             VStack(alignment: .leading, spacing: 0) {
@@ -860,7 +892,7 @@ private extension WorkStep {
             return (layout.boxPadding - layout.searchRowPadding, layout.boxPadding - layout.searchRowPadding)
         case .urlFetches:
             return (layout.boxPadding - layout.linkRowPadding, layout.boxPadding - layout.linkRowPadding)
-        case .connectorCall, .bunkerStep:
+        case .connectorCall, .bunkerStep, .note:
             return (layout.boxPadding, layout.boxPadding)
         }
     }
