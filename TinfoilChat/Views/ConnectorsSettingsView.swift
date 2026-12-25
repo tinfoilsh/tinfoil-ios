@@ -195,16 +195,7 @@ struct ConnectorsSettingsView: View {
                 Text(entry.name)
                     .font(.body)
                     .foregroundColor(.primary)
-                if entry.url == Constants.Connectors.githubServer.absoluteString {
-                    Text("Changes to issues and pull requests require your approval.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    if saved == nil {
-                        Link("Choose repositories on GitHub", destination: Constants.Connectors.githubRepositories)
-                            .font(.caption)
-                            .buttonStyle(.borderless)
-                    }
-                } else if let subtitle = detail(of: entry) {
+                if let subtitle = detail(of: entry) {
                     Text(subtitle)
                         .font(.caption)
                         .foregroundColor(.secondary)

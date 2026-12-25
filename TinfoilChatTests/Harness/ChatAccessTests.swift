@@ -77,6 +77,7 @@ struct ChatAccessTests {
         #expect(reported.limits.first?.kind?.value1 == .hourly)
         #expect(reported.limits.first?.inputTokens?.remaining == 990)
         let info = try #require(reported.limits.first.flatMap(RateLimitInfo.init))
+        #expect(info.hasUsage)
         #expect(info.usageTitle == "5-hour usage")
         #expect(info.resetsAt?.timeIntervalSince(now) == 9_000)
     }
@@ -100,6 +101,7 @@ struct ChatAccessTests {
         #expect(refused?.code == HarnessErrorCode.quotaExhausted)
         let info = try #require(reported.quotas.first.flatMap(RateLimitInfo.init))
         #expect(info.exhausted && info.usagePlan == .max && info.usageTitle == "Tinfoil Max")
+        #expect(info.hasUsage)
         #expect(info.usageWindows.map(\.id) == [.session, .day, .month])
         #expect(info.usageWindows.map(\.usedPercent) == [100, 70.52, 0.01])
         #expect(info.usageWindows.map(\.usedPercentLabel) == ["100%", "70.5%", "<0.1%"])
@@ -114,6 +116,17 @@ struct ChatAccessTests {
         try await access.renew(identity: "jwt")
         #expect(reported.quotas.last.flatMap(RateLimitInfo.init)?.usageTitle == "3-hour usage")
         #expect(reported.quotas.last?.usageWindows == [])
+    }
+
+    @Test func ultraUsesTheBillingMonthWithoutASessionWindow() throws {
+        let budget: [String: Any] = ["plan": "ultra", "windows": [
+            ["id": "month", "used_percent": 15, "resets_at": "2027-01-15T02:00:00Z"],
+            ["id": "day", "used_percent": 75, "resets_at": "2027-01-02T02:00:00Z"]
+        ]]
+        let usage = try #require(UsageWindow.parse(from: budget, allowMax: true))
+        #expect(usage.plan == .ultra)
+        #expect(usage.windows.map { $0.label(for: usage.plan) } == ["24 hours", "Billing month"])
+        #expect(UsageWindow.parse(from: budget, allowMax: false) == nil)
     }
 
     @Test func standardChatWindowsShowWithoutTheMaxLabelAndWorkspacesRefuseMax() async throws {
@@ -140,9 +153,10 @@ struct ChatAccessTests {
         _ = try await workspaceAccess.get(identity: "jwt")
         let info = try #require(reported.quotas.first.flatMap(RateLimitInfo.init))
         #expect(info.usagePlan == .chat)
+        #expect(info.hasUsage)
         #expect(info.usageTitle == "Usage")
         #expect(info.usageWindows.map(\.id) == [.session, .day, .month])
-        #expect(info.usageWindows.map { $0.label(for: .chat) } == ["3 hours", "24 hours", "Calendar month"])
+        #expect(info.usageWindows.map { $0.label(for: .chat) } == ["3 hours", "24 hours", "Billing month"])
         #expect(info.usageWindows.map(\.usedPercent) == [40, 20, 4])
 
         // Organization workspaces never accept a Max plan payload.

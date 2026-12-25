@@ -144,6 +144,7 @@ enum Constants {
             static let chevronAnimationDuration = 0.2
             /// How often the time a running step shows moves on.
             static let elapsedTickSeconds: TimeInterval = 1
+            static let minimumShownThoughtSeconds: TimeInterval = 1
             /// The chat service stamps steps in epoch milliseconds.
             static let millisecondsPerSecond: Double = 1_000
             static let boxCornerRadius: CGFloat = 8
@@ -157,6 +158,7 @@ enum Constants {
             static let screeningNoticeSpacing: CGFloat = 5
             static let screeningIconLineHeight: CGFloat = 15
             static let screeningFooterVerticalPadding: CGFloat = 8
+            static let noteOpacity = 0.7
         }
 
         /// The marker above a message, before which the chat's earlier
@@ -784,6 +786,62 @@ enum Constants {
         /// The longest name a connector takes.
         static let maxNameLength = 64
         static let unavailableOnDevice = "Plugins work only in chats saved to the cloud."
+
+        enum Announcement {
+            static let metadataKey = "has_seen_connectors_announcement"
+            static let title = "Plugins are here"
+            static let explore = "Explore plugins"
+            static let dismiss = "Dismiss plugins announcement"
+            static let spacing: CGFloat = 8
+            static let dividerHeight: CGFloat = 16
+            static let hitTarget: CGFloat = 44
+        }
+    }
+
+    /// Chat Bunker tool calls shown when viewing replies that ran commands,
+    /// exported files, inspected images, or published artifacts in a Bunker.
+    enum Bunker {
+        static let remoteBashTool = "remote_bash"
+        static let exportTool = "bunker_export"
+        static let viewImageTool = "bunker_view_image"
+        static let publishArtifactTool = "bunker_publish_artifact"
+        static let allTools: Set<String> = [remoteBashTool, exportTool, viewImageTool, publishArtifactTool]
+
+        static let callStoppedCode = "BUNKER_CALL_STOPPED"
+        static let callInterruptedCode = "BUNKER_CALL_INTERRUPTED"
+        static let startingCode = "BUNKER_STARTING"
+        static let unavailableCode = "BUNKER_UNAVAILABLE"
+        static let keyMismatchCode = "BUNKER_KEY_MISMATCH"
+        /// Exit codes reported when the Bunker killed a command for timing out
+        /// (124) or exceeding its output bound (137).
+        static let cutOffExitCodes: Set<Int> = [124, 137]
+
+        static let startingTitle = "Starting a Tinfoil Bunker…"
+        static let workingTitle = "Working within a Tinfoil Bunker"
+        static let finishedTitle = "Finished working"
+        static let workedAloneTitle = "Worked in a Tinfoil Bunker"
+        static let workedAction = "worked in a Tinfoil Bunker"
+        static let failedWorkAction = "failed to work in a Tinfoil Bunker"
+        static let stoppedWorkAction = "stopped working in a Tinfoil Bunker"
+        static let stoppedSuffix = " — stopped"
+        static let genericFailureTitle = "This step did not finish"
+        static let startingFailureTitle = "The Tinfoil Bunker is still starting"
+        static let unavailableFailureTitle = "The Tinfoil Bunker could not be reached"
+        static let keyMismatchFailureTitle = "The Tinfoil Bunker could not be opened"
+        static let interruptedFailureTitle = "The connection was lost while this ran"
+
+        static let sectionSpacing: CGFloat = 8
+        static let outputMaxHeight: CGFloat = 200
+        static let outputPadding: CGFloat = 10
+        static let outputCornerRadius: CGFloat = 6
+        static let outcomeSpacing: CGFloat = 8
+        static let outcomeTextSpacing: CGFloat = 2
+        static let outcomeIconSize: CGFloat = 16
+        static let outcomeHorizontalPadding: CGFloat = 10
+        static let outcomeVerticalPadding: CGFloat = 8
+        static let bytesPerKilobyte = 1_024
+        static let bytesPerMegabyte = 1_024 * 1_024
+        static let assistantAttachmentsTopPadding: CGFloat = 8
     }
 
     /// Deep research: a turn that researches its question on the web at
@@ -929,6 +987,7 @@ enum Constants {
         static let realtimePath = "/v1/voice/realtime"
         static let sessionParameter = "session"
         static let onboardingKey = "has_completed_voice_onboarding"
+        static let backgroundNotice = "Voice mode keeps listening when you switch apps or lock the screen. Mute or end the conversation to stop sharing audio."
         static let selectionKey = "tinfoil-voice-selection"
         static let silence: Duration = .seconds(10)
         static let retry: Duration = .seconds(1)
@@ -938,6 +997,10 @@ enum Constants {
         static let playheadInterval: Duration = .milliseconds(50)
         static let clientResource = "tinfoil-voice"
         static let messageHandler = "voice"
+        static let channelQueueLabel = "sh.tinfoil.voice.channel"
+        static let socketOpenState = 1
+        static let socketClosedState = 3
+        static let abnormalCloseCode = 1_006
 
         enum Speakers {
             static let feature = "voiceSpeakers"
@@ -1035,6 +1098,9 @@ enum Constants {
             /// between words.
             static let pauseDecibels: Float = -40
             static let pauseSeconds: TimeInterval = 0.5
+            /// Only discard recordings whose peak stays below -80 dBFS.
+            static let silencePeak: Float = 0.0001
+            static let decodeBufferFrames: UInt32 = 4096
             /// A recording with no pause in it ends at this many times its
             /// length.
             static let longestSegmentFactor: Double = 1.5
@@ -1141,6 +1207,7 @@ enum Constants {
         static let confirmedMessage = "You'll be notified when the reply is ready."
         static let offerAlwaysMessage = "You'll be notified when the reply is ready. Would you like to always be notified?"
         static let failedMessage = "Notifications couldn't be enabled on this device."
+        static let unconfirmedMessage = "Couldn't confirm a notification for this reply."
         static let notifyLabel = "Notify"
         static let notifyAlwaysLabel = "Notify always"
         static let enablingLabel = "Enabling…"
@@ -1312,8 +1379,11 @@ enum Constants {
 
     enum RateLimit {
         static let maxPlan = "max"
+        static let ultraPlan = "ultra"
         static let chatPlan = "chat"
         static let maxPlanName = "Tinfoil Max"
+        static let ultraPlanName = "Tinfoil Ultra"
+        static let billingMonth = "Billing month"
         static let chatUsageTitle = "Usage"
         static let defaultMaxSessionHours = 5
         static let defaultChatSessionHours = 3

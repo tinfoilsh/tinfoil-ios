@@ -437,7 +437,17 @@ final class RunController: ObservableObject {
             guard device != nil || attached() else { return false }
             let follow: RunBody
             do {
-                follow = RunBody(key: try body.keyed ? account.key() : nil, threadId: outcome.threadId, runId: runId)
+                let key: String?
+                if body.keyed {
+                    do {
+                        key = try account.key()
+                    } catch KeychainError.unavailable where body.key != nil {
+                        key = body.key
+                    }
+                } else {
+                    key = nil
+                }
+                follow = RunBody(key: key, threadId: outcome.threadId, runId: runId)
             } catch {
                 if attached() { fail(error) }
                 return false

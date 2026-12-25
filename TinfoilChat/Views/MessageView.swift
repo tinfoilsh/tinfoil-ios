@@ -446,6 +446,7 @@ struct MessageView: View, Equatable {
         var workStartIndex: Int?
         var searchBuffer: [WebSearchInstance] = []
         var fetchBuffer: [URLFetchState] = []
+        var pendingText: [(index: Int, text: String)] = []
 
         func flushSearches() {
             guard !searchBuffer.isEmpty else { return }
@@ -457,38 +458,67 @@ struct MessageView: View, Equatable {
             work.append(.urlFetches(fetchBuffer))
             fetchBuffer.removeAll()
         }
+        func noteWorkStart(_ index: Int) {
+            if workStartIndex == nil { workStartIndex = index }
+        }
+        func absorbPendingText() {
+            guard !pendingText.isEmpty else { return }
+            flushSearches()
+            flushFetches()
+            for entry in pendingText {
+                work.append(.note(entry.text))
+            }
+            pendingText.removeAll()
+        }
+        func flushPendingText() {
+            guard !pendingText.isEmpty else { return }
+            for entry in pendingText {
+                runs.append(IdentifiedInlineSegmentRun(
+                    id: "text:\(entry.index)",
+                    run: .text(entry.text, isTrailing: entry.index == lastTextIndex)
+                ))
+            }
+            pendingText.removeAll()
+        }
         func flushWork() {
             flushSearches()
             flushFetches()
             defer {
                 work.removeAll()
                 workStartIndex = nil
+                flushPendingText()
             }
             guard let startIndex = workStartIndex, let first = work.first else { return }
             // A lone step and the run it grows into share an id, so the row
             // stays open as steps join it. A research shows as a run from its
             // first step.
-            runs.append(IdentifiedInlineSegmentRun(
-                id: "work:\(startIndex):\(first.id)",
-                run: work.count > 1 || message.isResearch ? .work(WorkRun(steps: work, isResearch: message.isResearch)) : .step(first)
-            ))
-        }
-        func noteWorkStart(_ index: Int) {
-            if workStartIndex == nil { workStartIndex = index }
+            let run: InlineSegmentRun
+            if work.count > 1 || message.isResearch {
+                run = .work(WorkRun(steps: work, isResearch: message.isResearch))
+            } else if case .connectorCall(let call) = first {
+                run = .connectorCall(call)
+            } else {
+                run = .step(first)
+            }
+            runs.append(IdentifiedInlineSegmentRun(id: "work:\(startIndex):\(first.id)", run: run))
         }
 
         for (index, segment) in segments.enumerated() {
             switch segment {
             case .text(let text):
                 guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-                flushWork()
-                runs.append(IdentifiedInlineSegmentRun(
-                    id: "text:\(index)",
-                    run: .text(text, isTrailing: index == lastTextIndex)
-                ))
+                if !work.isEmpty || !searchBuffer.isEmpty || !fetchBuffer.isEmpty {
+                    pendingText.append((index, text))
+                } else {
+                    runs.append(IdentifiedInlineSegmentRun(
+                        id: "text:\(index)",
+                        run: .text(text, isTrailing: index == lastTextIndex)
+                    ))
+                }
             case .thinking(let content, let isThinking, let duration, let startedAt):
                 // A closed, empty thought renders nothing and must not split a run.
                 guard isThinking || !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+                absorbPendingText()
                 flushSearches()
                 flushFetches()
                 noteWorkStart(index)
@@ -499,14 +529,16 @@ struct MessageView: View, Equatable {
                     startedAt: startedAt
                 ))
             case .webSearch(let searchId):
-                flushFetches()
                 if let instance = message.webSearches?.first(where: { $0.id == searchId }) {
+                    absorbPendingText()
+                    flushFetches()
                     noteWorkStart(index)
                     searchBuffer.append(instance)
                 }
             case .urlFetch(let fetchId):
-                flushSearches()
                 if let fetch = message.urlFetches.first(where: { $0.id == fetchId }) {
+                    absorbPendingText()
+                    flushSearches()
                     noteWorkStart(index)
                     fetchBuffer.append(fetch)
                 }
@@ -519,19 +551,77 @@ struct MessageView: View, Equatable {
                     ))
                 }
             case .connectorCall(let callId):
+                guard let call = message.connectorCalls.first(where: { $0.id == callId }) else { continue }
+                if call.status != .failed, call.approval == nil || call.approval == .approved {
+                    absorbPendingText()
+                    flushSearches()
+                    flushFetches()
+                    noteWorkStart(index)
+                    work.append(.connectorCall(call))
+                    continue
+                }
                 // A call stands on its own row, so one that waits for the
                 // user's approval is never folded into a run of steps.
                 flushWork()
-                if let call = message.connectorCalls.first(where: { $0.id == callId }) {
-                    runs.append(IdentifiedInlineSegmentRun(
-                        id: "connector:\(index):\(call.id)",
-                        run: .connectorCall(call)
-                    ))
-                }
+                runs.append(IdentifiedInlineSegmentRun(
+                    id: "connector:\(index):\(call.id)",
+                    run: .connectorCall(call)
+                ))
+            case .bunkerStep(let stepId):
+                guard let step = message.bunkerSteps.first(where: { $0.id == stepId }) else { continue }
+                absorbPendingText()
+                flushSearches()
+                flushFetches()
+                noteWorkStart(index)
+                work.append(.bunkerStep(step))
             }
         }
         flushWork()
         return runs
+    }
+
+    static func rawResponseContent(for message: Message) -> String {
+        if message.thoughts != nil {
+            return message.content.hasPrefix("<think>") ? "" : message.content
+        }
+        if message.content.hasPrefix("<think>") {
+            let tagSuffix = "</think>"
+            if let endTagRange = message.content.range(of: tagSuffix) {
+                return String(message.content[endTagRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return message.content
+    }
+
+    static func visibleResponseContent(for message: Message) -> String {
+        if let segments = message.segments, !segments.isEmpty {
+            let runs = inlineSegmentRuns(from: segments, message: message)
+            let foldedNarration = runs.contains { identified in
+                guard case .work(let work) = identified.run else { return false }
+                return work.steps.contains {
+                    if case .note = $0 { return true }
+                    return false
+                }
+            }
+            if foldedNarration {
+                var parts: [String] = []
+                var lastWasText = false
+                for identified in runs {
+                    if case .text(let text, _) = identified.run {
+                        if lastWasText, !parts.isEmpty {
+                            parts[parts.count - 1] += text
+                        } else {
+                            parts.append(text)
+                        }
+                        lastWasText = true
+                    } else {
+                        lastWasText = false
+                    }
+                }
+                return parts.joined(separator: "\n\n")
+            }
+        }
+        return rawResponseContent(for: message)
     }
 
     /// Whether the indicator below a streaming reply shows: under its text, a
@@ -939,6 +1029,16 @@ struct MessageView: View, Equatable {
                     }
                 }
 
+                if message.role == .assistant && !message.attachments.isEmpty {
+                    MessageAttachmentIndicator(
+                        attachments: message.attachments,
+                        isDarkMode: isDarkMode,
+                        alignment: .leading
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, Constants.Bunker.assistantAttachmentsTopPadding)
+                }
+
                 if message.hasUnsupportedGenUI {
                     UnsupportedGenUINoticeView(isDarkMode: isDarkMode)
                         .padding(.top, message.content.isEmpty && message.thoughts == nil ? 0 : 8)
@@ -1238,16 +1338,7 @@ struct MessageView: View, Equatable {
     }
 
     private var responseContent: String {
-        if message.thoughts != nil {
-            return message.content.hasPrefix("<think>") ? "" : message.content
-        }
-        if message.content.hasPrefix("<think>") {
-            let tagSuffix = "</think>"
-            if let endTagRange = message.content.range(of: tagSuffix) {
-                return String(message.content[endTagRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-        }
-        return message.content
+        Self.visibleResponseContent(for: message)
     }
 
     /// Parse message content with <think> tags
@@ -1531,27 +1622,22 @@ private struct RawContentModalView: View {
         return nil
     }
 
+    private var rawResponseContent: String {
+        MessageView.rawResponseContent(for: message)
+    }
+
     private var responseContent: String {
-        if message.thoughts != nil {
-        return message.content.hasPrefix("<think>") ? "" : message.content
-        }
-        if message.content.hasPrefix("<think>") {
-            let tagSuffix = "</think>"
-            if let endTagRange = message.content.range(of: tagSuffix) {
-                return String(message.content[endTagRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-        }
-        return message.content
+        MessageView.visibleResponseContent(for: message)
     }
 
     private var fullRawContent: String {
         if let thoughts = thoughtsContent, !thoughts.isEmpty {
-            if !responseContent.isEmpty {
-                return thoughts + "\n\n" + responseContent
+            if !rawResponseContent.isEmpty {
+                return thoughts + "\n\n" + rawResponseContent
             }
             return thoughts
         }
-        return responseContent
+        return rawResponseContent
     }
 
     private var sheetBackground: Color {
@@ -1574,7 +1660,7 @@ private struct RawContentModalView: View {
                         label: showCopyAllFeedback ? "Copied All!" : "Copy All"
                     )
 
-                    if hasThoughts && !responseContent.isEmpty {
+                    if (hasThoughts || responseContent != rawResponseContent) && !responseContent.isEmpty {
                         copyButton(
                             action: copyResponse,
                             icon: showCopyResponseFeedback ? .checkmark : .quote,

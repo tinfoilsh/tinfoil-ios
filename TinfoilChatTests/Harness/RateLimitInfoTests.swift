@@ -51,6 +51,17 @@ struct RateLimitInfoTests {
         #expect(RateLimitInfo(HarnessRateLimit(kind: .named(.freeDaily), maxRequests: 20, remaining: 3))?.exhausted == false)
     }
 
+    @Test func requestLimitsShowUsageWithoutMistakingAnHourlyRefusalForABudget() throws {
+        var limit = HarnessRateLimit(kind: .named(.freeDaily), maxRequests: 20, remaining: 3)
+        let daily = try #require(RateLimitInfo(limit))
+        #expect(daily.hasUsage)
+        #expect(daily.requestsUsed == 17)
+        limit.remaining = nil
+        #expect(RateLimitInfo(limit)?.hasUsage == false)
+        let refusal = ControlPlaneQuota.hourlyLimitReached(of: nil, resetsAt: nil)
+        #expect(RateLimitInfo(refusal)?.hasUsage == false)
+    }
+
     @Test func usageKeepsEachReportedBudgetAndItsReset() throws {
         let input = Components.Schemas.TokenBudget(max: 1000, used: 100, remaining: 900)
         let output = Components.Schemas.TokenBudget(max: 200, used: 180, remaining: 20)

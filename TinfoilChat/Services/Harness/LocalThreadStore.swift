@@ -7,6 +7,7 @@ import OSLog
 protocol LocalThreadStore: AnyObject, Sendable {
     func list(order: ChatListOrder) async throws -> [ThreadSummary]
     func get(_ id: String) async throws -> StoredThread?
+    func withVoiceThread(_ id: String, operation: @MainActor @Sendable () async throws -> Void) async throws
     /// Reads, changes, and writes one thread at a time, so concurrent runs
     /// of the same chat cannot lose each other's messages. Returning nil
     /// skips the write, as does a chat deleted in the meantime. Originals of
@@ -35,8 +36,9 @@ actor DeviceThreadStore: LocalThreadStore {
     }
 
     private let directory: URL?
-    private let encryptor: ChatEncryptor
+    private let encryptor = DeviceEncryptionService.shared
     private var memory: [String: Entry] = [:]
+    private var voiceFiles: [String: (leases: Set<UUID>, sealed: Data?)] = [:]
     private var summaries: [String: ThreadSummary]?
     /// Writes take turns: one runs while the others wait their turn.
     private var writing = false
@@ -44,9 +46,8 @@ actor DeviceThreadStore: LocalThreadStore {
 
     /// A store on disk under the account's directory, or in memory when
     /// there is none.
-    init(directory: URL?, encryptor: ChatEncryptor = DeviceEncryptionService.shared) {
+    init(directory: URL?) {
         self.directory = directory
-        self.encryptor = encryptor
     }
 
     static func directory(userId: String) throws -> URL {
@@ -78,6 +79,36 @@ actor DeviceThreadStore: LocalThreadStore {
 
     func get(_ id: String) async throws -> StoredThread? {
         try await entry(id).flatMap { StoredThread(data: $0.thread) }
+    }
+
+    /// A locked phone can write a protected file but cannot reopen it for
+    /// the next turn. Keep only active voice conversations' encrypted bytes
+    /// in use and preload summaries while unlocked.
+    func withVoiceThread(_ id: String, operation: @MainActor @Sendable () async throws -> Void) async throws {
+        guard let directory else { return try await operation() }
+        let call = UUID()
+        try await encryptor.prepareForWriting()
+        await takeTurn()
+        do {
+            defer { endTurn() }
+            try Task.checkCancellation()
+            let sealed = voiceFiles[id] != nil ? voiceFiles[id]?.sealed : try sealedThread(directory, id)
+            _ = try await loadSummaries()
+            try Task.checkCancellation()
+            if var existing = voiceFiles[id] {
+                existing.leases.insert(call)
+                voiceFiles[id] = existing
+            } else {
+                voiceFiles[id] = ([call], sealed)
+            }
+        }
+        defer {
+            if var existing = voiceFiles[id] {
+                existing.leases.remove(call)
+                voiceFiles[id] = existing.leases.isEmpty ? nil : existing
+            }
+        }
+        try await operation()
     }
 
     @discardableResult
@@ -123,6 +154,7 @@ actor DeviceThreadStore: LocalThreadStore {
             try Self.remove(file(directory, id))
         }
         memory[id] = nil
+        voiceFiles[id] = nil
         var listed = try await loadSummaries()
         listed[id] = nil
         summaries = listed
@@ -139,6 +171,7 @@ actor DeviceThreadStore: LocalThreadStore {
             }
         }
         memory = [:]
+        voiceFiles.removeAll()
         summaries = [:]
         return count
     }
@@ -170,6 +203,12 @@ actor DeviceThreadStore: LocalThreadStore {
             .appendingPathExtension(Self.threadExtension)
     }
 
+    private func sealedThread(_ directory: URL, _ id: String) throws -> Data? {
+        let url = file(directory, id)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return try Data(contentsOf: url)
+    }
+
     /// The files of the store's directory; none once the directory is gone.
     private static func files(in directory: URL) throws -> [URL] {
         guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
@@ -189,9 +228,7 @@ actor DeviceThreadStore: LocalThreadStore {
     /// read or opened is a failure, not a missing chat.
     private func entry(_ id: String) async throws -> Entry? {
         guard let directory else { return memory[id] }
-        let url = file(directory, id)
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        let sealed = try Data(contentsOf: url)
+        guard let sealed = (voiceFiles[id] != nil ? voiceFiles[id]?.sealed : try sealedThread(directory, id)) else { return nil }
         let envelope = try JSONDecoder().decode(EncryptedData.self, from: sealed)
         return try JSONDecoder().decode(Entry.self, from: try await encryptor.decryptData(envelope))
     }
@@ -205,6 +242,10 @@ actor DeviceThreadStore: LocalThreadStore {
         }
         let sealed = try JSONEncoder().encode(try await encryptor.encryptData(try JSONEncoder().encode(entry)))
         try sealed.write(to: file(directory, id), options: [.atomic, .completeFileProtectionUnlessOpen])
+        if var existing = voiceFiles[id] {
+            existing.sealed = sealed
+            voiceFiles[id] = existing
+        }
     }
 
     /// The summaries of every chat, read from the files once. A chat whose

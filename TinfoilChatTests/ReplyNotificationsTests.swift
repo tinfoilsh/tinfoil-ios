@@ -430,7 +430,7 @@ struct ReplyNotificationOfferTests {
         await reach(offer, .offer)
     }
 
-    @Test(arguments: [ReplyNotificationOutcome.confirmed, .failed])
+    @Test(arguments: [ReplyNotificationOutcome.confirmed, .failed, .unconfirmed])
     func whatCameOfTheOfferShowsForAWhile(outcome: ReplyNotificationOutcome) async {
         let waits = ManualWaits()
         let offer = await offered(run, waits)
@@ -444,7 +444,13 @@ struct ReplyNotificationOfferTests {
         #expect(offer.banner == .enabling)
 
         finish.yield(())
-        await reach(offer, outcome == .confirmed ? .confirmed : .failed)
+        let expected: ReplyNotificationBanner = switch outcome {
+        case .confirmed: .confirmed
+        case .unconfirmed: .unconfirmed
+        case .failed: .failed
+        case .unneeded: .hidden
+        }
+        await reach(offer, expected)
         #expect(asked == run)
         await settle()
         #expect(offer.banner != .hidden)
@@ -488,13 +494,14 @@ struct ReplyNotificationOfferTests {
         await reach(offer, .hidden)
     }
 
-    @Test func anAccountThatAlwaysAsksIsSetUpForEachRunWithoutAnOffer() async {
+    @Test(arguments: [ReplyNotificationOutcome.confirmed, .unconfirmed])
+    func anAccountThatAlwaysAsksIsSetUpForEachRunWithoutAnOffer(outcome: ReplyNotificationOutcome) async {
         let waits = ManualWaits()
         let offer = ReplyNotificationOffer(wait: waits.wait)
         var setUp: [NotifiableRun] = []
         let automatic: ReplyNotificationOffer.SetUp = { run in
             setUp.append(run)
-            return .confirmed
+            return outcome
         }
         offer.follow(run, offerable: true, automatically: automatic)
         await settle()
@@ -598,6 +605,10 @@ struct FirebasePushTests {
                     events.append("registerFCM")
                     weakPush?.receiveRegistration("fid-1")
                 },
+                installationID: {
+                    events.append("installationID")
+                    return "fid-fallback"
+                },
                 unregisterFCM: {
                     events.append("unregisterFCM")
                 },
@@ -644,6 +655,7 @@ struct FirebasePushTests {
                 configure: { _ in },
                 registerAPNs: { firstWeakPush?.apnsRegistered() },
                 registerFCM: { firstWeakPush?.receiveRegistration("fid-1") },
+                installationID: { "fid-fallback" },
                 unregisterFCM: {},
                 deleteInstallation: {
                     firstDeleteAttempts += 1
@@ -672,6 +684,10 @@ struct FirebasePushTests {
                 registerFCM: {
                     events.append("registerFCM")
                     nextWeakPush?.receiveRegistration("fid-2")
+                },
+                installationID: {
+                    events.append("installationID")
+                    return "fid-fallback"
                 },
                 unregisterFCM: {
                     events.append("unregisterFCM")
@@ -714,6 +730,10 @@ struct FirebasePushTests {
                 registerFCM: {
                     events.append("registerFCM")
                     weakPush?.receiveRegistration("fid-2")
+                },
+                installationID: {
+                    events.append("installationID")
+                    return "fid-fallback"
                 },
                 unregisterFCM: {
                     events.append("unregisterFCM")
@@ -758,6 +778,10 @@ struct FirebasePushTests {
                     events.append("registerFCM")
                     weakPush?.receiveRegistration("fid-unexpected")
                 },
+                installationID: {
+                    events.append("installationID")
+                    return "fid-unexpected"
+                },
                 unregisterFCM: { events.append("unregisterFCM") },
                 deleteInstallation: {
                     events.append("deleteInstallation")
@@ -786,6 +810,10 @@ struct FirebasePushTests {
                 configure: { _ in apnsWaitEvents.append("configure") },
                 registerAPNs: { apnsWaitEvents.append("registerAPNs") },
                 registerFCM: { apnsWaitEvents.append("registerFCM") },
+                installationID: {
+                    apnsWaitEvents.append("installationID")
+                    return "fid-unexpected"
+                },
                 unregisterFCM: { apnsWaitEvents.append("unregisterFCM") },
                 deleteInstallation: { apnsWaitEvents.append("deleteInstallation") }
             )
@@ -806,5 +834,53 @@ struct FirebasePushTests {
         #expect(!apnsWaitEvents.contains("registerFCM"))
         #expect(apnsWaitEvents.contains("unregisterFCM"))
         #expect(apnsWaitEvents.contains("deleteInstallation"))
+    }
+
+    @Test(arguments: [true, false])
+    func fallsBackToInstallationIDWhenDelegateReportsNilOrDoesNotFire(deliversNil: Bool) async throws {
+        let (defaults, remove) = try scratchDefaults()
+        defer { remove() }
+
+        weak var weakPush: FirebasePush?
+        let push = FirebasePush(
+            defaults: defaults,
+            actions: FirebasePush.Actions(
+                configure: { _ in },
+                registerAPNs: { weakPush?.apnsRegistered() },
+                registerFCM: {
+                    if deliversNil { weakPush?.receiveRegistration(nil) }
+                },
+                installationID: { "fid-from-installations" },
+                unregisterFCM: {},
+                deleteInstallation: {}
+            )
+        )
+        weakPush = push
+
+        let fid = try await push.token()
+        #expect(fid == "fid-from-installations")
+    }
+
+    @Test func failsWhenNeitherDelegateNorInstallationsProvidesAnID() async throws {
+        let (defaults, remove) = try scratchDefaults()
+        defer { remove() }
+
+        weak var weakPush: FirebasePush?
+        let push = FirebasePush(
+            defaults: defaults,
+            actions: FirebasePush.Actions(
+                configure: { _ in },
+                registerAPNs: { weakPush?.apnsRegistered() },
+                registerFCM: { weakPush?.receiveRegistration(nil) },
+                installationID: { "" },
+                unregisterFCM: {},
+                deleteInstallation: {}
+            )
+        )
+        weakPush = push
+
+        await #expect(throws: Error.self) {
+            _ = try await push.token()
+        }
     }
 }

@@ -128,6 +128,7 @@ struct DecodedBase64ImageView<Placeholder: View>: View {
 struct MessageAttachmentIndicator: View {
     let attachments: [Attachment]
     let isDarkMode: Bool
+    var alignment: HorizontalAlignment = .trailing
     @EnvironmentObject private var viewModel: TinfoilChat.ChatViewModel
 
     private var imageAttachments: [Attachment] {
@@ -139,7 +140,7 @@ struct MessageAttachmentIndicator: View {
     }
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 4) {
+        VStack(alignment: alignment, spacing: 4) {
             if !imageAttachments.isEmpty {
                 imageGrid
             }
@@ -186,7 +187,7 @@ struct MessageAttachmentIndicator: View {
         let size = Constants.Attachments.messageThumbnailSize
         let columns = Constants.Attachments.messageThumbnailColumns
         let rows = imageAttachments.chunked(into: columns)
-        VStack(alignment: .trailing, spacing: 4) {
+        VStack(alignment: alignment, spacing: 4) {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 HStack(spacing: 4) {
                     ForEach(row) { attachment in

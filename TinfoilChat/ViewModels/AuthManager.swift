@@ -125,6 +125,24 @@ struct CachedUserDataStore {
     }
 }
 
+struct ConnectorsAnnouncement {
+    enum Action { case showAndSave, retrySave, skip }
+
+    // A second chat can open before Clerk refreshes the account's metadata.
+    private var shown = Set<String>()
+    private var unsaved = Set<String>()
+
+    mutating func begin(for userId: String, metadata: JSON?) -> Action {
+        guard metadata?[Constants.Connectors.Announcement.metadataKey]?.boolValue != true else { return .skip }
+        if shown.insert(userId).inserted { return .showAndSave }
+        return unsaved.remove(userId) == nil ? .skip : .retrySave
+    }
+
+    mutating func saveFailed(for userId: String) {
+        unsaved.insert(userId)
+    }
+}
+
 struct SubscriptionRefreshContext: Equatable {
     let userId: String
     let accountLifecycleGeneration: UInt
@@ -139,6 +157,7 @@ class AuthManager: ObservableObject {
     private static let userIdKey = "id"
 
     let safeguards = SafeguardsStore()
+    private var connectorsAnnouncement = ConnectorsAnnouncement()
 
     @Published var isAuthenticated = false {
         didSet {
@@ -193,6 +212,32 @@ class AuthManager: ObservableObject {
                 SentrySDK.capture(error: error)
             }
         }
+    }
+
+    func presentConnectorsAnnouncement(for userId: String) -> Bool {
+        guard isAuthenticated, localUserId == userId, let clerk,
+              let user = clerk.user, user.id == userId, let session = clerk.session else { return false }
+        let action = connectorsAnnouncement.begin(for: userId, metadata: user.unsafeMetadata)
+        guard action != .skip else { return false }
+
+        let generation = accountLifecycleGeneration
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            guard accountLifecycleGeneration == generation, localUserId == userId,
+                  clerk.user?.id == userId, clerk.session?.id == session.id else {
+                connectorsAnnouncement.saveFailed(for: userId)
+                return
+            }
+            do {
+                try await user.updateMetadata(unsafeMetadata: .object([
+                    Constants.Connectors.Announcement.metadataKey: .bool(true)
+                ]))
+            } catch {
+                connectorsAnnouncement.saveFailed(for: userId)
+                SentrySDK.capture(error: error)
+            }
+        }
+        return action == .showAndSave
     }
 
     var hasCompletedVoiceOnboarding: Bool {

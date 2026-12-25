@@ -217,7 +217,7 @@ struct ContentView: View {
             }
         }
         .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .background { chatViewModel.speechPlayer.stop() }
+            if newPhase == .background { chatViewModel.enterBackground() }
             updateAppPresentationReadiness()
 
             if newPhase == .active {

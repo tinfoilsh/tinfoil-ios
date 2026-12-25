@@ -219,6 +219,25 @@ private func answeringRun(_ request: HarnessRequest) throws -> HarnessResponse {
 @Suite("Chat session")
 @MainActor
 struct ChatSessionTests {
+    @Test func settingsReadsUsageFromTheSignedInWorkspaceOnly() {
+        let workspace = ChatWorkspace(orgId: "org_team", name: "Team", slug: nil, active: true)
+        let auth = AuthManager()
+        auth.localUserData = ["id": "user-1"]
+        auth.isAuthenticated = true
+        auth.hasActiveSubscription = false
+        let personal = Fixture(userId: "user-1", answers: [])
+        let team = Fixture(userId: "user-1", workspace: workspace.orgId, answers: [])
+        let model = ChatViewModel(session: personal.session)
+        model.authManager = auth
+        #expect(model.usageAccount === personal.account)
+        model.workspace = workspace
+        #expect(model.usageAccount == nil)
+        model.session = team.session
+        #expect(model.usageAccount === team.account)
+        auth.isAuthenticated = false
+        #expect(model.usageAccount == nil)
+    }
+
     private func voiceFixture(
         organization: Bool,
         opening: Bool = false,
@@ -339,7 +358,7 @@ struct ChatSessionTests {
         await model.startAudioRecording()
         #expect(model.isRecording && !model.canRequestVoice)
         #expect(recorder.seconds == TimeInterval(Constants.Audio.Dictation.initialSegmentSeconds))
-        model.stopAudioRecording()
+        model.enterBackground()
         #expect(!model.isRecording && model.isTranscribing)
         #expect(!model.showRateLimitPaywall)
         await fixture.transport.push(Answers.json(["text": "Hello."]))
@@ -782,7 +801,7 @@ struct ChatSessionTests {
         let choice = try #require(VoiceChoice(catalog: catalog))
         fixture.session.startVoice(choice: choice, options: TurnOptions(), recorder: .shared) { _ in Issue.record("A canceled call reported a permission failure") }
         #expect(fixture.session.voice?.status == .connecting)
-        viewModel.stopVoice()
+        viewModel.enterBackground()
         #expect(fixture.session.voice == nil)
         fixture.session.startVoice(choice: choice, options: TurnOptions(), recorder: .shared) { _ in Issue.record("A locked chat requested the microphone") }
         #expect(fixture.session.voice?.status == .connecting)
@@ -790,6 +809,42 @@ struct ChatSessionTests {
         #expect(fixture.session.voice == nil)
         #expect(!viewModel.canRequestVoice && !viewModel.canRecordInCurrentChat)
         #expect(await fixture.transport.requests.allSatisfy { $0.route != .voiceSession })
+    }
+
+    @Test func aStoredVoiceCallFollowsRepliesWithoutReopeningTheLockedKeychain() async throws {
+        let sessionData = signedInSession.merging(["features": ["voice": true, "voiceStored": true]]) { $1 }
+        var locked = false
+        let key = Data(repeating: 7, count: 32)
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(sessionData), Answers.json([:])], keyBytes: {
+            if locked { throw KeychainError.unavailable }
+            return key
+        })
+        try await fixture.account.refresh()
+        await fixture.transport.push { request in
+            try Answers.json([
+                "threadId": request.json["threadId"] as! String, "ticket": "voice-ticket",
+                "sessionId": "session", "instance": "instance-1", "expiresAt": "2027-01-01T00:00:00Z"
+            ])(request)
+        }
+        let voice = try await fixture.session.openVoiceSession(options: TurnOptions())
+        await fixture.transport.push(Answers.json(["runId": "run_1"]))
+        // Simulate the follow stream dropping once while locked, then succeeding on rejoin.
+        await fixture.transport.push { _ in throw HarnessError(HarnessErrorBody.unreachable, urlErrorCode: .networkConnectionLost) }
+        await fixture.transport.push(researchRun("run_1", reply: "answer", researched: false))
+        await fixture.transport.push(Answers.refusal(410, code: "VOICE_SESSION_ENDED", action: "stop"))
+        await fixture.transport.hold()
+        let following = Task { try await fixture.session.followVoice(voice) }
+        await fixture.transport.arrived()
+        locked = true
+        await fixture.transport.release()
+        try await following.value
+        let follows = await fixture.transport.requests.filter { $0.route == .follow }
+        #expect(follows.count == 2)
+        for request in follows {
+            #expect(request.json["key"] as? String == key.base64EncodedString())
+            #expect(request.json["runId"] as? String == "run_1")
+        }
+        #expect(throws: KeychainError.unavailable) { try fixture.account.key() }
     }
 
     @Test(arguments: [true, false])
@@ -1586,6 +1641,15 @@ struct ChatSessionTests {
         #expect(confirmed == .confirmed)
         #expect(tags.target(of: kept) == target)
         #expect(await devices.calls.first == .register(token: "fcm-token", userId: "user-1", replacing: nil))
+        let (lost, pending) = try await notify { _ in
+            throw HarnessError(HarnessErrorBody.unreachable, urlErrorCode: .networkConnectionLost)
+        }
+        #expect(lost == .unconfirmed)
+        #expect(tags.target(of: pending) == target)
+        let (malformed, unknown) = try await notify(answer: Answers.json(200, ""))
+        #expect(malformed == .unconfirmed)
+        #expect(tags.target(of: unknown) == target)
+
         // A run that is ending or over needs no notification, and one the
         // chat service refused will send none: no push carries their tags.
         for (answer, expected) in [

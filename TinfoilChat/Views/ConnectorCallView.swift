@@ -26,6 +26,23 @@ struct ConnectorApproving {
     var answer: (ConnectorApprovalChoice) -> Void
 }
 
+struct ConnectorCallArguments: View {
+    let arguments: String
+
+    var body: some View {
+        let details = Text(verbatim: arguments)
+            .font(.system(.caption, design: .monospaced))
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        ViewThatFits(in: .vertical) {
+            details
+            ScrollView { details }
+        }
+        .frame(maxHeight: ConnectorCallLayout.maxArgumentsHeight)
+    }
+}
+
 /// A call a reply makes to a connector's tool: the connector and the tool,
 /// how the call went and, while it waits for the user's approval, what
 /// answers it.
@@ -65,16 +82,7 @@ struct ConnectorCallView: View {
             .accessibilityElement(children: .combine)
             if asks {
                 if !call.arguments.isEmpty {
-                    let details = Text(verbatim: call.arguments)
-                        .font(.system(.caption, design: .monospaced))
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    ViewThatFits(in: .vertical) {
-                        details
-                        ScrollView { details }
-                    }
-                    .frame(maxHeight: ConnectorCallLayout.maxArgumentsHeight)
+                    ConnectorCallArguments(arguments: call.arguments)
                 }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: ConnectorCallLayout.buttonSpacing) { answers }

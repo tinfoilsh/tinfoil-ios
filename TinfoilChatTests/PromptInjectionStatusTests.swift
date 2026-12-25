@@ -79,11 +79,18 @@ struct PromptInjectionStatusTests {
         #expect(summarizeWorkStepsInjection(passedSteps, isActive: true) == nil)
         #expect(summarizeWorkStepsInjection(passedSteps, isActive: false) == .passed)
 
+        let plugin = WorkStep.connectorCall(ConnectorCallState(
+            id: "read", connectorId: "docs", connectorName: "Docs", connectorURL: "https://docs.example.test/mcp",
+            tool: "read", status: .completed
+        ))
+        #expect(summarizeWorkStepsInjection(passedSteps + [plugin], isActive: false) == nil)
+
         let blockedSteps: [WorkStep] = [
             .webSearches([Self.search(id: "s1")]),
             .urlFetches([Self.fetch(id: "f1"), Self.fetch(id: "f2", status: .blocked, check: .blocked)]),
         ]
         #expect(summarizeWorkStepsInjection(blockedSteps, isActive: false) == .blocked)
+        #expect(summarizeWorkStepsInjection(blockedSteps + [plugin], isActive: false) == .blocked)
 
         let unavailableSteps: [WorkStep] = [
             .thinking(content: "Check", isThinking: false, duration: 1.0, startedAt: nil),

@@ -247,7 +247,7 @@ extension Components {
             internal var message: Swift.String
             /// - Remark: Generated from `#/components/schemas/ErrorBody/action`.
             internal var action: Components.Schemas.ErrorAction
-            /// For QUOTA_EXHAUSTED, the kind of quota: free_daily, hourly, or credits for a chat paid with API credits that can no longer pay.
+            /// For QUOTA_EXHAUSTED, the kind of quota: free_daily, hourly, or credits for a chat paid with API credits that can no longer pay. For CONTEXT_TOO_LARGE, ATTACHMENT_TOO_LARGE, MODEL_UNAVAILABLE or SUBSCRIPTION_REQUIRED, free_chat identifies a free plan restriction. Shorten the full prompt (including history, attachments and tools), choose a model the session offers, or start a new chat instead of compacting.
             ///
             /// - Remark: Generated from `#/components/schemas/ErrorBody/kind`.
             internal var kind: Swift.String?
@@ -277,7 +277,7 @@ extension Components {
             ///   - code:
             ///   - message: A description for logs and developers, in English. Clients choose what to show from the code and action.
             ///   - action:
-            ///   - kind: For QUOTA_EXHAUSTED, the kind of quota: free_daily, hourly, or credits for a chat paid with API credits that can no longer pay.
+            ///   - kind: For QUOTA_EXHAUSTED, the kind of quota: free_daily, hourly, or credits for a chat paid with API credits that can no longer pay. For CONTEXT_TOO_LARGE, ATTACHMENT_TOO_LARGE, MODEL_UNAVAILABLE or SUBSCRIPTION_REQUIRED, free_chat identifies a free plan restriction. Shorten the full prompt (including history, attachments and tools), choose a model the session offers, or start a new chat instead of compacting.
             ///   - retryAfter: Seconds to wait before retrying.
             ///   - resetsAt:
             ///   - status: The status a downstream service answered with.
@@ -585,6 +585,8 @@ extension Components {
             internal var user: Components.Schemas.Session.UserPayload
             /// - Remark: Generated from `#/components/schemas/Session/rateLimit`.
             internal var rateLimit: Components.Schemas.RateLimit
+            /// The models a turn may run on, Auto first. A caller without a subscription is offered neither Auto nor the models reserved for subscribers.
+            ///
             /// - Remark: Generated from `#/components/schemas/Session/models`.
             internal var models: [Components.Schemas.SessionModel]
             /// How hard Auto works, its default level, and each level's labels.
@@ -647,12 +649,16 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Session/auto`.
             internal var auto: Components.Schemas.Session.AutoPayload
+            /// The model a new chat runs on: the first of models that is not deprecated.
+            ///
             /// - Remark: Generated from `#/components/schemas/Session/defaultModel`.
             internal var defaultModel: Swift.String
             /// The widgets a turn may offer the model.
             ///
             /// - Remark: Generated from `#/components/schemas/Session/widgets`.
             internal var widgets: [Swift.String]
+            /// The value of each field a profile leaves out. A session without a subscription picks its defaultModel, as it offers no Auto.
+            ///
             /// - Remark: Generated from `#/components/schemas/Session/profileDefaults`.
             internal var profileDefaults: Components.Schemas.Profile
             /// - Remark: Generated from `#/components/schemas/Session/composer`.
@@ -661,7 +667,7 @@ extension Components {
             internal var presets: [Components.Schemas.Preset]
             /// - Remark: Generated from `#/components/schemas/Session/voiceCatalog`.
             internal var voiceCatalog: Components.Schemas.VoiceCatalog?
-            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker is true while this signed-in caller's turns of stored chats, and its deletes of them, may send bunkerKeys, which offer the replies the account's Bunker and remove the deleted chats' directories from it, as the bunker tag describes. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. voiceSpeakers is true while a spoken conversation whose client has the voice harness tell speakers apart keeps who said what in each question's spoken.
+            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker and bunkerManagedKeys are true when this signed-in caller may send the bunker flag on stored turns. The harness manages both Bunker keys and handles deletion independently. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. voiceSpeakers is true while a spoken conversation whose client has the voice harness tell speakers apart keeps who said what in each question's spoken. githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App.
             ///
             /// - Remark: Generated from `#/components/schemas/Session/features`.
             internal struct FeaturesPayload: Codable, Hashable, Sendable {
@@ -681,7 +687,7 @@ extension Components {
                     try encoder.encodeAdditionalProperties(additionalProperties)
                 }
             }
-            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker is true while this signed-in caller's turns of stored chats, and its deletes of them, may send bunkerKeys, which offer the replies the account's Bunker and remove the deleted chats' directories from it, as the bunker tag describes. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. voiceSpeakers is true while a spoken conversation whose client has the voice harness tell speakers apart keeps who said what in each question's spoken.
+            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker and bunkerManagedKeys are true when this signed-in caller may send the bunker flag on stored turns. The harness manages both Bunker keys and handles deletion independently. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. voiceSpeakers is true while a spoken conversation whose client has the voice harness tell speakers apart keeps who said what in each question's spoken. githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App.
             ///
             /// - Remark: Generated from `#/components/schemas/Session/features`.
             internal var features: Components.Schemas.Session.FeaturesPayload
@@ -691,15 +697,15 @@ extension Components {
             ///   - _protocol: The versions of this document the harness speaks. A client knows its own as the info.version of the document it was built from.
             ///   - user:
             ///   - rateLimit:
-            ///   - models:
+            ///   - models: The models a turn may run on, Auto first. A caller without a subscription is offered neither Auto nor the models reserved for subscribers.
             ///   - auto: How hard Auto works, its default level, and each level's labels.
-            ///   - defaultModel:
+            ///   - defaultModel: The model a new chat runs on: the first of models that is not deprecated.
             ///   - widgets: The widgets a turn may offer the model.
-            ///   - profileDefaults:
+            ///   - profileDefaults: The value of each field a profile leaves out. A session without a subscription picks its defaultModel, as it offers no Auto.
             ///   - composer:
             ///   - presets:
             ///   - voiceCatalog:
-            ///   - features: Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker is true while this signed-in caller's turns of stored chats, and its deletes of them, may send bunkerKeys, which offer the replies the account's Bunker and remove the deleted chats' directories from it, as the bunker tag describes. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. voiceSpeakers is true while a spoken conversation whose client has the voice harness tell speakers apart keeps who said what in each question's spoken.
+            ///   - features: Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker and bunkerManagedKeys are true when this signed-in caller may send the bunker flag on stored turns. The harness manages both Bunker keys and handles deletion independently. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. voiceSpeakers is true while a spoken conversation whose client has the voice harness tell speakers apart keeps who said what in each question's spoken. githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App.
             internal init(
                 _protocol: Components.Schemas.Session._ProtocolPayload,
                 user: Components.Schemas.Session.UserPayload,
@@ -1422,17 +1428,82 @@ extension Components {
                 case expiresIn = "expires_in"
             }
         }
-        /// A piece of a spoken turn's reply, as a chat completions stream sends it. The last event of a reply names why it finished, or the error that ended it.
+        /// A piece of a spoken turn's reply, as a chat completions stream sends it, or the voice that what follows it is read with. The last event of a reply names why it finished, or the error that ended it.
         ///
         /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent`.
         internal enum VoiceReplyEvent: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1`.
             internal struct Case1Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/ChoicesPayload`.
+                /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/audio`.
+                internal struct AudioPayload: Codable, Hashable, Sendable {
+                    /// The voice the reply's model changed its own to, as the voice harness's session names one.
+                    ///
+                    /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/audio/output`.
+                    internal struct OutputPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/audio/output/model`.
+                        internal var model: Swift.String
+                        /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/audio/output/voice`.
+                        internal var voice: Swift.String
+                        /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/audio/output/speed`.
+                        internal var speed: Swift.Double
+                        /// Creates a new `OutputPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - model:
+                        ///   - voice:
+                        ///   - speed:
+                        internal init(
+                            model: Swift.String,
+                            voice: Swift.String,
+                            speed: Swift.Double
+                        ) {
+                            self.model = model
+                            self.voice = voice
+                            self.speed = speed
+                        }
+                        internal enum CodingKeys: String, CodingKey {
+                            case model
+                            case voice
+                            case speed
+                        }
+                    }
+                    /// The voice the reply's model changed its own to, as the voice harness's session names one.
+                    ///
+                    /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/audio/output`.
+                    internal var output: Components.Schemas.VoiceReplyEvent.Case1Payload.AudioPayload.OutputPayload
+                    /// Creates a new `AudioPayload`.
+                    ///
+                    /// - Parameters:
+                    ///   - output: The voice the reply's model changed its own to, as the voice harness's session names one.
+                    internal init(output: Components.Schemas.VoiceReplyEvent.Case1Payload.AudioPayload.OutputPayload) {
+                        self.output = output
+                    }
+                    internal enum CodingKeys: String, CodingKey {
+                        case output
+                    }
+                }
+                /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/audio`.
+                internal var audio: Components.Schemas.VoiceReplyEvent.Case1Payload.AudioPayload
+                /// Creates a new `Case1Payload`.
+                ///
+                /// - Parameters:
+                ///   - audio:
+                internal init(audio: Components.Schemas.VoiceReplyEvent.Case1Payload.AudioPayload) {
+                    self.audio = audio
+                }
+                internal enum CodingKeys: String, CodingKey {
+                    case audio
+                }
+            }
+            /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1`.
+            case case1(Components.Schemas.VoiceReplyEvent.Case1Payload)
+            /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case2`.
+            internal struct Case2Payload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case2/ChoicesPayload`.
                 internal struct ChoicesPayloadPayload: Codable, Hashable, Sendable {
-                    /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/ChoicesPayload/delta`.
+                    /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case2/ChoicesPayload/delta`.
                     internal struct DeltaPayload: Codable, Hashable, Sendable {
-                        /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/ChoicesPayload/delta/content`.
+                        /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case2/ChoicesPayload/delta/content`.
                         internal var content: Swift.String?
                         /// Creates a new `DeltaPayload`.
                         ///
@@ -1445,22 +1516,22 @@ extension Components {
                             case content
                         }
                     }
-                    /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/ChoicesPayload/delta`.
-                    internal var delta: Components.Schemas.VoiceReplyEvent.Case1Payload.ChoicesPayloadPayload.DeltaPayload
-                    /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/ChoicesPayload/finish_reason`.
+                    /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case2/ChoicesPayload/delta`.
+                    internal var delta: Components.Schemas.VoiceReplyEvent.Case2Payload.ChoicesPayloadPayload.DeltaPayload
+                    /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case2/ChoicesPayload/finish_reason`.
                     internal enum FinishReasonPayload: String, Codable, Hashable, Sendable, CaseIterable {
                         case stop = "stop"
                     }
-                    /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/ChoicesPayload/finish_reason`.
-                    internal var finishReason: Components.Schemas.VoiceReplyEvent.Case1Payload.ChoicesPayloadPayload.FinishReasonPayload?
+                    /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case2/ChoicesPayload/finish_reason`.
+                    internal var finishReason: Components.Schemas.VoiceReplyEvent.Case2Payload.ChoicesPayloadPayload.FinishReasonPayload?
                     /// Creates a new `ChoicesPayloadPayload`.
                     ///
                     /// - Parameters:
                     ///   - delta:
                     ///   - finishReason:
                     internal init(
-                        delta: Components.Schemas.VoiceReplyEvent.Case1Payload.ChoicesPayloadPayload.DeltaPayload,
-                        finishReason: Components.Schemas.VoiceReplyEvent.Case1Payload.ChoicesPayloadPayload.FinishReasonPayload? = nil
+                        delta: Components.Schemas.VoiceReplyEvent.Case2Payload.ChoicesPayloadPayload.DeltaPayload,
+                        finishReason: Components.Schemas.VoiceReplyEvent.Case2Payload.ChoicesPayloadPayload.FinishReasonPayload? = nil
                     ) {
                         self.delta = delta
                         self.finishReason = finishReason
@@ -1470,30 +1541,30 @@ extension Components {
                         case finishReason = "finish_reason"
                     }
                 }
-                /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/choices`.
-                internal typealias ChoicesPayload = [Components.Schemas.VoiceReplyEvent.Case1Payload.ChoicesPayloadPayload]
-                /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1/choices`.
-                internal var choices: Components.Schemas.VoiceReplyEvent.Case1Payload.ChoicesPayload
-                /// Creates a new `Case1Payload`.
+                /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case2/choices`.
+                internal typealias ChoicesPayload = [Components.Schemas.VoiceReplyEvent.Case2Payload.ChoicesPayloadPayload]
+                /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case2/choices`.
+                internal var choices: Components.Schemas.VoiceReplyEvent.Case2Payload.ChoicesPayload
+                /// Creates a new `Case2Payload`.
                 ///
                 /// - Parameters:
                 ///   - choices:
-                internal init(choices: Components.Schemas.VoiceReplyEvent.Case1Payload.ChoicesPayload) {
+                internal init(choices: Components.Schemas.VoiceReplyEvent.Case2Payload.ChoicesPayload) {
                     self.choices = choices
                 }
                 internal enum CodingKeys: String, CodingKey {
                     case choices
                 }
             }
-            /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case1`.
-            case case1(Components.Schemas.VoiceReplyEvent.Case1Payload)
             /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case2`.
-            internal struct Case2Payload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case2/error`.
+            case case2(Components.Schemas.VoiceReplyEvent.Case2Payload)
+            /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case3`.
+            internal struct Case3Payload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case3/error`.
                 internal struct _ErrorPayload: Codable, Hashable, Sendable {
-                    /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case2/error/code`.
+                    /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case3/error/code`.
                     internal var code: Swift.String
-                    /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case2/error/message`.
+                    /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case3/error/message`.
                     internal var message: Swift.String
                     /// Creates a new `_ErrorPayload`.
                     ///
@@ -1512,21 +1583,21 @@ extension Components {
                         case message
                     }
                 }
-                /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case2/error`.
-                internal var error: Components.Schemas.VoiceReplyEvent.Case2Payload._ErrorPayload
-                /// Creates a new `Case2Payload`.
+                /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case3/error`.
+                internal var error: Components.Schemas.VoiceReplyEvent.Case3Payload._ErrorPayload
+                /// Creates a new `Case3Payload`.
                 ///
                 /// - Parameters:
                 ///   - error:
-                internal init(error: Components.Schemas.VoiceReplyEvent.Case2Payload._ErrorPayload) {
+                internal init(error: Components.Schemas.VoiceReplyEvent.Case3Payload._ErrorPayload) {
                     self.error = error
                 }
                 internal enum CodingKeys: String, CodingKey {
                     case error
                 }
             }
-            /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case2`.
-            case case2(Components.Schemas.VoiceReplyEvent.Case2Payload)
+            /// - Remark: Generated from `#/components/schemas/VoiceReplyEvent/case3`.
+            case case3(Components.Schemas.VoiceReplyEvent.Case3Payload)
             internal init(from decoder: any Swift.Decoder) throws {
                 var errors: [any Swift.Error] = []
                 do {
@@ -1537,6 +1608,12 @@ extension Components {
                 }
                 do {
                     self = .case2(try .init(from: decoder))
+                    return
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self = .case3(try .init(from: decoder))
                     return
                 } catch {
                     errors.append(error)
@@ -1553,6 +1630,8 @@ extension Components {
                     try value.encode(to: encoder)
                 case let .case2(value):
                     try value.encode(to: encoder)
+                case let .case3(value):
+                    try value.encode(to: encoder)
                 }
             }
         }
@@ -1564,12 +1643,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Turn/key`.
             internal var key: Swift.String?
-            /// With features.bunkerManagedKeys, offer the Bunker tools on this stored turn. Only a tool call starts the Bunker. Omit bunkerKeys.
+            /// With features.bunkerManagedKeys, offer the Bunker tools on this stored turn. Only a Bunker tool call starts the Bunker.
             ///
             /// - Remark: Generated from `#/components/schemas/Turn/bunker`.
             internal var bunker: Swift.Bool?
-            /// - Remark: Generated from `#/components/schemas/Turn/bunkerKeys`.
-            internal var bunkerKeys: Components.Schemas.BunkerKeys?
             /// A nonce. A turn sent again with it is answered with the run it started.
             ///
             /// - Remark: Generated from `#/components/schemas/Turn/clientRequestId`.
@@ -1665,8 +1742,7 @@ extension Components {
             ///
             /// - Parameters:
             ///   - key: The account's content key, base64. Absent for device chats and signed-out callers.
-            ///   - bunker: With features.bunkerManagedKeys, offer the Bunker tools on this stored turn. Only a tool call starts the Bunker. Omit bunkerKeys.
-            ///   - bunkerKeys:
+            ///   - bunker: With features.bunkerManagedKeys, offer the Bunker tools on this stored turn. Only a Bunker tool call starts the Bunker.
             ///   - clientRequestId: A nonce. A turn sent again with it is answered with the run it started.
             ///   - threadId:
             ///   - kind: send when absent.
@@ -1688,7 +1764,6 @@ extension Components {
             internal init(
                 key: Swift.String? = nil,
                 bunker: Swift.Bool? = nil,
-                bunkerKeys: Components.Schemas.BunkerKeys? = nil,
                 clientRequestId: Swift.String,
                 threadId: Components.Schemas.Identifier,
                 kind: Components.Schemas.Turn.KindPayload? = nil,
@@ -1710,7 +1785,6 @@ extension Components {
             ) {
                 self.key = key
                 self.bunker = bunker
-                self.bunkerKeys = bunkerKeys
                 self.clientRequestId = clientRequestId
                 self.threadId = threadId
                 self.kind = kind
@@ -1733,7 +1807,6 @@ extension Components {
             internal enum CodingKeys: String, CodingKey {
                 case key
                 case bunker
-                case bunkerKeys
                 case clientRequestId
                 case threadId
                 case kind
@@ -3841,6 +3914,8 @@ extension Components {
             internal var message: Swift.String
             /// - Remark: Generated from `#/components/schemas/RunErrorEvent/action`.
             internal var action: Components.Schemas.ErrorAction
+            /// As on a refusal, free_chat identifies a free plan restriction.
+            ///
             /// - Remark: Generated from `#/components/schemas/RunErrorEvent/kind`.
             internal var kind: Swift.String?
             /// - Remark: Generated from `#/components/schemas/RunErrorEvent/retryAfter`.
@@ -3867,7 +3942,7 @@ extension Components {
             ///   - code:
             ///   - message:
             ///   - action:
-            ///   - kind:
+            ///   - kind: As on a refusal, free_chat identifies a free plan restriction.
             ///   - retryAfter:
             ///   - resetsAt:
             ///   - status:
@@ -4948,7 +5023,7 @@ extension Components {
                 case completionTokens
             }
         }
-        /// One step of a reply, text, reasoning, or a tool call. What a tool returned is kept as it came. A remote_bash call's arguments are RemoteBashArguments, and its result RemoteBashResult, and a bunker_export call's BunkerExportArguments and BunkerExportResult; either that did not run has a BunkerToolFailure as its result. A Bunker call's metadata is BunkerCallMetadata.
+        /// One step of a reply, text, reasoning, or a tool call. What a tool returned is kept as it came. A remote_bash call's arguments are RemoteBashArguments and its result RemoteBashResult, a bunker_export call's BunkerExportArguments and BunkerExportResult, a bunker_view_image call's BunkerViewImageArguments and BunkerViewImageResult, and a bunker_publish_artifact call's BunkerPublishArtifactArguments and BunkerPublishArtifactResult; any that did not run has a BunkerToolFailure as its result. A Bunker call's metadata is BunkerCallMetadata.
         ///
         /// - Remark: Generated from `#/components/schemas/Block`.
         internal struct Block: Codable, Hashable, Sendable {
@@ -6067,7 +6142,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Attachment/base64`.
             internal var base64: Swift.String?
-            /// An imported image's original, only in an import's lines. A client keeps it apart from the chat.
+            /// An imported attachment's original, only in an import's lines. A client keeps it apart from the chat.
             ///
             /// - Remark: Generated from `#/components/schemas/Attachment/originalBase64`.
             internal var originalBase64: Swift.String?
@@ -6086,7 +6161,7 @@ extension Components {
             ///   - description:
             ///   - pages:
             ///   - base64: The copy of an image models read.
-            ///   - originalBase64: An imported image's original, only in an import's lines. A client keeps it apart from the chat.
+            ///   - originalBase64: An imported attachment's original, only in an import's lines. A client keeps it apart from the chat.
             ///   - original:
             internal init(
                 id: Swift.String,
@@ -7179,89 +7254,50 @@ extension Components {
                 case original
             }
         }
-        /// A chat account's Bunker keys, which the client that first creates its Bunker generates, and which last until the account starts fresh. owner seeds the Ed25519 key the harness signs in to the Bunker with; workspace unlocks the Bunker's volume. The harness uses them for the request, or the run, that sends them, and keeps none.
+        /// The public arguments of a shared remote_bash, bunker_export, bunker_view_image, or bunker_publish_artifact step.
         ///
-        /// - Remark: Generated from `#/components/schemas/BunkerKeys`.
-        internal struct BunkerKeys: Codable, Hashable, Sendable {
-            /// 32 random bytes, base64.
-            ///
-            /// - Remark: Generated from `#/components/schemas/BunkerKeys/owner`.
-            internal var owner: Swift.String
-            /// 32 random bytes, base64.
-            ///
-            /// - Remark: Generated from `#/components/schemas/BunkerKeys/workspace`.
-            internal var workspace: Swift.String
-            /// Creates a new `BunkerKeys`.
+        /// - Remark: Generated from `#/components/schemas/BunkerSharedArguments`.
+        internal struct BunkerSharedArguments: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/BunkerSharedArguments/summary`.
+            internal var summary: Swift.String
+            /// Creates a new `BunkerSharedArguments`.
             ///
             /// - Parameters:
-            ///   - owner: 32 random bytes, base64.
-            ///   - workspace: 32 random bytes, base64.
-            internal init(
-                owner: Swift.String,
-                workspace: Swift.String
-            ) {
-                self.owner = owner
-                self.workspace = workspace
+            ///   - summary:
+            internal init(summary: Swift.String) {
+                self.summary = summary
             }
             internal enum CodingKeys: String, CodingKey {
-                case owner
-                case workspace
+                case summary
             }
         }
-        /// Where a Bunker is. A client treats a value it does not know as starting.
-        ///
-        /// - Remark: Generated from `#/components/schemas/BunkerStatus`.
-        internal struct BunkerStatus: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/BunkerStatus/value1`.
-            internal enum Value1Payload: String, Codable, Hashable, Sendable, CaseIterable {
-                case starting = "starting"
-                case running = "running"
-                case stopped = "stopped"
-                case failed = "failed"
-            }
-            /// - Remark: Generated from `#/components/schemas/BunkerStatus/value1`.
-            internal var value1: Components.Schemas.BunkerStatus.Value1Payload?
-            /// - Remark: Generated from `#/components/schemas/BunkerStatus/value2`.
-            internal var value2: Swift.String?
-            /// Creates a new `BunkerStatus`.
+        /// - Remark: Generated from `#/components/schemas/BunkerVerification`.
+        internal struct BunkerVerification: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/BunkerVerification/configDigest`.
+            internal var configDigest: Swift.String
+            /// - Remark: Generated from `#/components/schemas/BunkerVerification/release`.
+            internal var release: Swift.String
+            /// - Remark: Generated from `#/components/schemas/BunkerVerification/verifiedAt`.
+            internal var verifiedAt: Foundation.Date
+            /// Creates a new `BunkerVerification`.
             ///
             /// - Parameters:
-            ///   - value1:
-            ///   - value2:
+            ///   - configDigest:
+            ///   - release:
+            ///   - verifiedAt:
             internal init(
-                value1: Components.Schemas.BunkerStatus.Value1Payload? = nil,
-                value2: Swift.String? = nil
+                configDigest: Swift.String,
+                release: Swift.String,
+                verifiedAt: Foundation.Date
             ) {
-                self.value1 = value1
-                self.value2 = value2
+                self.configDigest = configDigest
+                self.release = release
+                self.verifiedAt = verifiedAt
             }
-            internal init(from decoder: any Swift.Decoder) throws {
-                var errors: [any Swift.Error] = []
-                do {
-                    self.value1 = try decoder.decodeFromSingleValueContainer()
-                } catch {
-                    errors.append(error)
-                }
-                do {
-                    self.value2 = try decoder.decodeFromSingleValueContainer()
-                } catch {
-                    errors.append(error)
-                }
-                try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
-                    [
-                        self.value1,
-                        self.value2
-                    ],
-                    type: Self.self,
-                    codingPath: decoder.codingPath,
-                    errors: errors
-                )
-            }
-            internal func encode(to encoder: any Swift.Encoder) throws {
-                try encoder.encodeFirstNonNilValueToSingleValueContainer([
-                    self.value1,
-                    self.value2
-                ])
+            internal enum CodingKeys: String, CodingKey {
+                case configDigest
+                case release
+                case verifiedAt
             }
         }
         /// The arguments of a remote_bash call, which a reply offered the Bunker makes to run a command in the chat's directory in the Bunker. A client shows the call as a step that reads summary, running until the call's result and then done, or failed when the result is a BunkerToolFailure. A command that exits with a code other than 0 ran, and is done. A client may show the script and its output to the chat's owner, and never renders them in a shared chat.
@@ -7340,41 +7376,12 @@ extension Components {
                 case notCopied
             }
         }
-        /// The metadata of a remote_bash or bunker_export call's TOOL_CALL_RESULT, kept as the block's metadata, which the model never reads. bunker is present once the call's run reached a Bunker it verified: configDigest is the lowercase hex SHA-256 of the Bunker's whole configuration, which the harness verified as a sandbox release's and its attestation proved, release the tag of that sandbox release, and verifiedAt when the run's connection verified it. An export's also carries its attachment, as BunkerExportResult describes.
+        /// The metadata of a remote_bash, bunker_export, bunker_view_image, or bunker_publish_artifact call's TOOL_CALL_RESULT, kept as the block's metadata, which the model never reads. bunker is present once the call's run reached a Bunker it verified: configDigest is the lowercase hex SHA-256 of the Bunker's whole configuration, which the harness verified as a sandbox release's and its attestation proved, release the tag of that sandbox release, and verifiedAt when the run's connection verified it. An export's also carries its attachment, as BunkerExportResult describes.
         ///
         /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata`.
         internal struct BunkerCallMetadata: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata/bunker`.
-            internal struct BunkerPayload: Codable, Hashable, Sendable {
-                /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata/bunker/configDigest`.
-                internal var configDigest: Swift.String
-                /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata/bunker/release`.
-                internal var release: Swift.String
-                /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata/bunker/verifiedAt`.
-                internal var verifiedAt: Foundation.Date
-                /// Creates a new `BunkerPayload`.
-                ///
-                /// - Parameters:
-                ///   - configDigest:
-                ///   - release:
-                ///   - verifiedAt:
-                internal init(
-                    configDigest: Swift.String,
-                    release: Swift.String,
-                    verifiedAt: Foundation.Date
-                ) {
-                    self.configDigest = configDigest
-                    self.release = release
-                    self.verifiedAt = verifiedAt
-                }
-                internal enum CodingKeys: String, CodingKey {
-                    case configDigest
-                    case release
-                    case verifiedAt
-                }
-            }
-            /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata/bunker`.
-            internal var bunker: Components.Schemas.BunkerCallMetadata.BunkerPayload?
+            internal var bunker: Components.Schemas.BunkerVerification?
             /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata/attachment`.
             internal var attachment: Components.Schemas.AttachmentView?
             /// Creates a new `BunkerCallMetadata`.
@@ -7383,7 +7390,7 @@ extension Components {
             ///   - bunker:
             ///   - attachment:
             internal init(
-                bunker: Components.Schemas.BunkerCallMetadata.BunkerPayload? = nil,
+                bunker: Components.Schemas.BunkerVerification? = nil,
                 attachment: Components.Schemas.AttachmentView? = nil
             ) {
                 self.bunker = bunker
@@ -7394,7 +7401,7 @@ extension Components {
                 case attachment
             }
         }
-        /// The result of a remote_bash or bunker_export call that did not run or did not finish, as the model reads it: its arguments were missing, the Bunker was starting or could not be reached, the command ran out of time, the reply was stopped, or the file could not be read, found or stored. code is BUNKER_STARTING or BUNKER_UNAVAILABLE when that is why; BUNKER_CALL_INTERRUPTED for a command whose connection was lost while it ran, which may have partly run and is not run again; BUNKER_CALL_STOPPED for a call abandoned because the user stopped the reply; BUNKER_KEY_MISMATCH when the turn's Bunker keys are not the ones the Bunker was created with, so the client fetches /v1/bunker/keys/current before its next turn; and absent otherwise. A client shows the call as failed, or as stopped for BUNKER_CALL_STOPPED, and treats a code it does not know as absent.
+        /// The result of a remote_bash, bunker_export, bunker_view_image, or bunker_publish_artifact call that did not run or did not finish, as the model reads it: its arguments were missing, the Bunker was starting or could not be reached, the command ran out of time, the reply was stopped, or the file could not be read, found or stored. code is BUNKER_STARTING or BUNKER_UNAVAILABLE when that is why; BUNKER_CALL_INTERRUPTED for a command whose connection was lost while it ran, which may have partly run and is not run again; BUNKER_CALL_STOPPED for a call abandoned because the user stopped the reply; BUNKER_KEY_MISMATCH when the stored keys do not open the Bunker; and absent otherwise. A client shows the call as failed, or as stopped for BUNKER_CALL_STOPPED, and treats a code it does not know as absent.
         ///
         /// - Remark: Generated from `#/components/schemas/BunkerToolFailure`.
         internal struct BunkerToolFailure: Codable, Hashable, Sendable {
@@ -7448,7 +7455,7 @@ extension Components {
                 case summary
             }
         }
-        /// The result of a bunker_export call that ran, as the model reads it. The file is an attachment of the reply that made the call, among the reply's attachments once the run has stored it, whose original is the file. Its content is, as an upload's, an image's copy for display (kind image, with a thumbnail), or a file's text, or for a file that is not text a note saying to download the original; it downloads through /v1/attachments/get by the chat's id and attachmentId. The call's TOOL_CALL_RESULT carries the attachment as the reply will list it in its metadata, as {attachment: AttachmentView}, which a client adds to the reply's attachments as it arrives; the run's RUN_FINISHED lists it in its metadata's messages, and the reply's view lists it from then on.
+        /// The result of a bunker_export call that ran, as the model reads it. The file is an attachment of the reply that made the call, among the reply's attachments once the run has stored it, whose original is the file. Its content is, as an upload's, an image's copy for display (kind image, with a thumbnail), or a file's text, or for a file that is not text a note saying to download the original; it downloads through /v1/attachments/get by the chat's id and attachmentId. The call's TOOL_CALL_RESULT carries the attachment as the reply will list it in its metadata, as {attachment: AttachmentView}. Match the toolCallId to the reply, add the attachment once by id, then use the committed reply's attachments from RUN_FINISHED or RUN_ERROR when present. On reload use MessageView.attachments. A failed export has no attachment. Download the original with original: true.
         ///
         /// - Remark: Generated from `#/components/schemas/BunkerExportResult`.
         internal struct BunkerExportResult: Codable, Hashable, Sendable {
@@ -7478,6 +7485,232 @@ extension Components {
             internal enum CodingKeys: String, CodingKey {
                 case attachmentId
                 case fileName
+                case size
+            }
+        }
+        /// The arguments of a bunker_view_image call, which loads an image file from the chat's directory in the Bunker for the model to inspect on the next step without attaching it to the reply or storing its bytes in history. A client shows it as remote_bash's, by its summary.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerViewImageArguments`.
+        internal struct BunkerViewImageArguments: Codable, Hashable, Sendable {
+            /// The image file's path within the chat's directory, or a mounted read-only project file under /workspace/project/.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerViewImageArguments/path`.
+            internal var path: Swift.String
+            /// What image is being inspected, in a few plain words.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerViewImageArguments/summary`.
+            internal var summary: Swift.String
+            /// Creates a new `BunkerViewImageArguments`.
+            ///
+            /// - Parameters:
+            ///   - path: The image file's path within the chat's directory, or a mounted read-only project file under /workspace/project/.
+            ///   - summary: What image is being inspected, in a few plain words.
+            internal init(
+                path: Swift.String,
+                summary: Swift.String
+            ) {
+                self.path = path
+                self.summary = summary
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case path
+                case summary
+            }
+        }
+        /// The result of a bunker_view_image call that ran, as the model reads it. The converted JPEG tile(s) are passed to the vision model only for the immediately following step and are never stored in the chat or shared.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerViewImageResult`.
+        internal struct BunkerViewImageResult: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/BunkerViewImageResult/path`.
+            internal var path: Swift.String
+            /// - Remark: Generated from `#/components/schemas/BunkerViewImageResult/fileName`.
+            internal var fileName: Swift.String
+            /// The source image file's size in bytes.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerViewImageResult/size`.
+            internal var size: Swift.Int
+            /// Rendered image width in pixels when shown as one image.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerViewImageResult/width`.
+            internal var width: Swift.Int?
+            /// Rendered image height in pixels when shown as one image.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerViewImageResult/height`.
+            internal var height: Swift.Int?
+            /// Number of JPEG tiles sent to the model.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerViewImageResult/tiles`.
+            internal var tiles: Swift.Int
+            /// Creates a new `BunkerViewImageResult`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - fileName:
+            ///   - size: The source image file's size in bytes.
+            ///   - width: Rendered image width in pixels when shown as one image.
+            ///   - height: Rendered image height in pixels when shown as one image.
+            ///   - tiles: Number of JPEG tiles sent to the model.
+            internal init(
+                path: Swift.String,
+                fileName: Swift.String,
+                size: Swift.Int,
+                width: Swift.Int? = nil,
+                height: Swift.Int? = nil,
+                tiles: Swift.Int
+            ) {
+                self.path = path
+                self.fileName = fileName
+                self.size = size
+                self.width = width
+                self.height = height
+                self.tiles = tiles
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case path
+                case fileName
+                case size
+                case width
+                case height
+                case tiles
+            }
+        }
+        /// The arguments of a bunker_publish_artifact call, which reads a UTF-8 text file from the chat's directory in the Bunker and emits a standard render_artifact_preview block so every client renders the inline artifact preview card and persists the versioned artifact.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments`.
+        internal struct BunkerPublishArtifactArguments: Codable, Hashable, Sendable {
+            /// The UTF-8 text file's path within the chat's directory.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments/path`.
+            internal var path: Swift.String
+            /// Title shown on the artifact card.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments/title`.
+            internal var title: Swift.String
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments/kind`.
+            internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case html = "html"
+                case markdown = "markdown"
+                case svg = "svg"
+                case mermaid = "mermaid"
+                case code = "code"
+            }
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments/kind`.
+            internal var kind: Components.Schemas.BunkerPublishArtifactArguments.KindPayload
+            /// What is being published, in a few plain words.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments/summary`.
+            internal var summary: Swift.String
+            /// Programming language for kind code.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments/language`.
+            internal var language: Swift.String?
+            /// Optional display filename for kind code.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments/filename`.
+            internal var filename: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments/description`.
+            internal var description: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments/footer`.
+            internal var footer: Swift.String?
+            /// Existing artifact id to revise.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments/artifactId`.
+            internal var artifactId: Swift.String?
+            /// Creates a new `BunkerPublishArtifactArguments`.
+            ///
+            /// - Parameters:
+            ///   - path: The UTF-8 text file's path within the chat's directory.
+            ///   - title: Title shown on the artifact card.
+            ///   - kind:
+            ///   - summary: What is being published, in a few plain words.
+            ///   - language: Programming language for kind code.
+            ///   - filename: Optional display filename for kind code.
+            ///   - description:
+            ///   - footer:
+            ///   - artifactId: Existing artifact id to revise.
+            internal init(
+                path: Swift.String,
+                title: Swift.String,
+                kind: Components.Schemas.BunkerPublishArtifactArguments.KindPayload,
+                summary: Swift.String,
+                language: Swift.String? = nil,
+                filename: Swift.String? = nil,
+                description: Swift.String? = nil,
+                footer: Swift.String? = nil,
+                artifactId: Swift.String? = nil
+            ) {
+                self.path = path
+                self.title = title
+                self.kind = kind
+                self.summary = summary
+                self.language = language
+                self.filename = filename
+                self.description = description
+                self.footer = footer
+                self.artifactId = artifactId
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case path
+                case title
+                case kind
+                case summary
+                case language
+                case filename
+                case description
+                case footer
+                case artifactId
+            }
+        }
+        /// The result of a bunker_publish_artifact call that published an artifact preview.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactResult`.
+        internal struct BunkerPublishArtifactResult: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactResult/artifactId`.
+            internal var artifactId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactResult/title`.
+            internal var title: Swift.String
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactResult/kind`.
+            internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case html = "html"
+                case markdown = "markdown"
+                case svg = "svg"
+                case mermaid = "mermaid"
+                case code = "code"
+            }
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactResult/kind`.
+            internal var kind: Components.Schemas.BunkerPublishArtifactResult.KindPayload
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactResult/path`.
+            internal var path: Swift.String
+            /// The source file's size in bytes.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactResult/size`.
+            internal var size: Swift.Int
+            /// Creates a new `BunkerPublishArtifactResult`.
+            ///
+            /// - Parameters:
+            ///   - artifactId:
+            ///   - title:
+            ///   - kind:
+            ///   - path:
+            ///   - size: The source file's size in bytes.
+            internal init(
+                artifactId: Swift.String,
+                title: Swift.String,
+                kind: Components.Schemas.BunkerPublishArtifactResult.KindPayload,
+                path: Swift.String,
+                size: Swift.Int
+            ) {
+                self.artifactId = artifactId
+                self.title = title
+                self.kind = kind
+                self.path = path
+                self.size = size
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case artifactId
+                case title
+                case kind
+                case path
                 case size
             }
         }
@@ -8587,7 +8820,7 @@ extension Components {
             internal var content: Swift.String?
             /// - Remark: Generated from `#/components/schemas/ProjectDocument/thumbnailBase64`.
             internal var thumbnailBase64: Swift.String?
-            /// Whether the uploaded file is kept, which /v1/projects/documents/download returns. A document stored before files were kept, or restored from a backup, has only its text.
+            /// Whether the uploaded file is kept, which /v1/projects/documents/download returns. A document stored or backed up without its file has only its text.
             ///
             /// - Remark: Generated from `#/components/schemas/ProjectDocument/hasFile`.
             internal var hasFile: Swift.Bool?
@@ -8605,7 +8838,7 @@ extension Components {
             ///   - sizeBytes:
             ///   - content:
             ///   - thumbnailBase64:
-            ///   - hasFile: Whether the uploaded file is kept, which /v1/projects/documents/download returns. A document stored before files were kept, or restored from a backup, has only its text.
+            ///   - hasFile: Whether the uploaded file is kept, which /v1/projects/documents/download returns. A document stored or backed up without its file has only its text.
             ///   - createdAt:
             ///   - updatedAt:
             internal init(
@@ -9293,7 +9526,7 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/schemas/ImportLine`.
         internal struct ImportLine: Codable, Hashable, Sendable {
-            /// A device chat. Its images' attachments carry the archive's original as originalBase64.
+            /// A device chat. Attachments carry available originals as originalBase64.
             ///
             /// - Remark: Generated from `#/components/schemas/ImportLine/thread`.
             internal var thread: Components.Schemas.ThreadRecord?
@@ -9329,7 +9562,7 @@ extension Components {
             /// Creates a new `ImportLine`.
             ///
             /// - Parameters:
-            ///   - thread: A device chat. Its images' attachments carry the archive's original as originalBase64.
+            ///   - thread: A device chat. Attachments carry available originals as originalBase64.
             ///   - done:
             ///   - error:
             internal init(

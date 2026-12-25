@@ -31,6 +31,10 @@ actor DeviceEncryptionService: ChatEncryptor {
 
     // MARK: - ChatEncryptor
 
+    func prepareForWriting() throws {
+        _ = try getOrCreateKey()
+    }
+
     func encryptData(_ data: Data) async throws -> EncryptedData {
         let key = try getOrCreateKey()
         return try AESGCMHelper.seal(data, using: key)

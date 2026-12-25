@@ -188,7 +188,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// end: the chat is a signed-in account's stored chat. A compaction
     /// streams no reply, and a turn queued behind a run has not started one.
     var notifiableRun: NotifiableRun? {
-        guard account.userId != nil, !open.onDevice, let threadId = open.id, let runId = state.runId,
+        guard voice == nil, account.userId != nil, !open.onDevice, let threadId = open.id, let runId = state.runId,
               state.status == .streaming, !state.stopping, !state.compactTurn else { return nil }
         return NotifiableRun(threadId: threadId, runId: runId)
     }
@@ -723,8 +723,24 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     }
 
     func followVoice(_ opened: VoiceSession) async throws {
+        guard open.id == opened.threadId, offersVoice else { return }
+        if open.local, !open.temporary {
+            try await device.withVoiceThread(opened.threadId) {
+                try await self.followVoiceRuns(opened)
+            }
+        } else {
+            try await followVoiceRuns(opened)
+        }
+    }
+
+    private func followVoiceRuns(_ opened: VoiceSession) async throws {
+        guard !Task.isCancelled, open.id == opened.threadId, offersVoice else { return }
         var after: String?
         let shown = controller.track()
+        // Read the stored chat's key while unlocked. The call is canceled
+        // when the account loses the key or the user leaves this chat.
+        let store = openStore()
+        let key = try store.runKey()
         while !Task.isCancelled, shown(), open.id == opened.threadId, offersVoice {
             let runId: String?
             do {
@@ -739,7 +755,11 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             guard !Task.isCancelled, shown(), offersVoice else { return }
             after = runId
             await account.client.locate(threadId: opened.threadId, instance: opened.instance)
-            let (body, run) = try await openStore().follow(opened.threadId, runId: runId)
+            let (body, run) = if let key {
+                (RunBody(key: key, threadId: opened.threadId, runId: runId), DeviceRun?.none)
+            } else {
+                try await store.follow(opened.threadId, runId: runId)
+            }
             guard !Task.isCancelled, shown(), offersVoice else { return }
             await controller.run(.follow, body, options: RunOptions(device: run, quiet: true))
         }

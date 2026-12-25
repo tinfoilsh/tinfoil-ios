@@ -15,7 +15,7 @@ enum ChatViewMapping {
     /// reasoning ends once the reply goes on to text or a tool call.
     /// shownAs is the id the message's row was first shown with, when a turn
     /// replaced the message's own.
-    static func message(_ wire: HarnessMessage, streaming: Bool = false, shownAs id: String? = nil) -> Message {
+    static func message(_ wire: HarnessMessage, streaming: Bool = false, shownAs id: String? = nil, shared: Bool = false) -> Message {
         let role: MessageRole = wire.role.value1 == .user ? .user : .assistant
         var message = Message(id: id ?? wire.id, role: role, content: wire.content ?? "", timestamp: ChatAccessCache.date(of: wire.createdAt) ?? .distantPast)
         message.modelDisplayName = wire.modelDisplayName
@@ -41,6 +41,14 @@ enum ChatViewMapping {
         var fetches: [URLFetchState] = []
         var toolCalls: [GenUIToolCall] = []
         var connectorCalls: [ConnectorCallState] = []
+        var bunkerSteps: [BunkerStepState] = []
+        let stoppedBunkerFrom: Int = {
+            guard wire.isInterrupted == true, !streaming else { return blocks.count }
+            return (blocks.lastIndex { !isBunkerCall($0) } ?? -1) + 1
+        }()
+        let firstBunkerCallIndex: Int? = blocks.contains { isBunkerCall($0) && $0.result != nil }
+            ? nil
+            : blocks.firstIndex(where: isBunkerCall)
         // The sources of every search and page read, in the order found.
         var found: [WebSearchSource] = []
         var thoughts = ""
@@ -71,6 +79,19 @@ enum ChatViewMapping {
                     let callId = block.toolCallId ?? block.id
                     connectorCalls.append(connectorCall(call, id: callId, block: block, streaming: streaming))
                     segments.append(.connectorCall(callId: callId))
+                    continue
+                }
+                if let tool = BunkerStepState.Tool(toolName: block.name) {
+                    let step = bunkerStep(
+                        tool: tool,
+                        block: block,
+                        streaming: streaming,
+                        cutByStop: index >= stoppedBunkerFrom,
+                        isStarting: index == firstBunkerCallIndex,
+                        shared: shared
+                    )
+                    bunkerSteps.append(step)
+                    segments.append(.bunkerStep(stepId: step.id))
                     continue
                 }
                 guard isShownTool(block.name) else { continue }
@@ -142,6 +163,7 @@ enum ChatViewMapping {
         message.urlFetches = fetches
         message.toolCalls = toolCalls
         message.connectorCalls = connectorCalls
+        message.bunkerSteps = bunkerSteps
         if wire.research != nil {
             // A research lists every source it searched and read, and those
             // its report cites, once each.
@@ -201,6 +223,138 @@ enum ChatViewMapping {
         case .failed: return .failed
         case .running: return streaming ? .running : .failed
         }
+    }
+
+    private static func isBunkerCall(_ block: TimelineBlock) -> Bool {
+        block._type.value1 == .toolCall && block.name.map { Constants.Bunker.allTools.contains($0) } == true
+    }
+
+    private static func decodeJSON<T: Decodable>(_ raw: String?, as type: T.Type) -> T? {
+        guard let raw, let data = raw.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
+    private static func decodeResult<T: Decodable>(_ result: Components.Schemas.Json?, as type: T.Type) -> T? {
+        guard let result else { return nil }
+        let data: Data?
+        if let string = result.value as? String {
+            data = string.data(using: .utf8)
+        } else {
+            data = try? JSONEncoder().encode(result)
+        }
+        guard let data else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
+    private static func trimmedSummary(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private static func bunkerStep(
+        tool: BunkerStepState.Tool,
+        block: TimelineBlock,
+        streaming: Bool,
+        cutByStop: Bool,
+        isStarting: Bool,
+        shared: Bool
+    ) -> BunkerStepState {
+        let failure = decodeResult(block.result, as: Components.Schemas.BunkerToolFailure.self)
+        let bashResult = tool == .remoteBash ? decodeResult(block.result, as: Components.Schemas.RemoteBashResult.self) : nil
+        let status: BunkerStepState.Status
+        if block.result == nil {
+            if streaming {
+                status = .running
+            } else if shared && block.complete != false && !cutByStop {
+                status = .completed
+            } else {
+                status = .stopped
+            }
+        } else if let failure {
+            let stopped = failure.code == Constants.Bunker.callStoppedCode || (cutByStop && failure.code == nil)
+            status = stopped ? .stopped : .failed
+        } else if let bashResult, Constants.Bunker.cutOffExitCodes.contains(bashResult.exitCode) {
+            status = .failed
+        } else {
+            status = .completed
+        }
+
+        var summary = trimmedSummary(decodeJSON(block.arguments, as: Components.Schemas.BunkerSharedArguments.self)?.summary)
+        var script: String?
+        var output: BunkerStepState.CommandOutput?
+        var path: String?
+        var saved: BunkerStepState.SavedFile?
+        var viewed: BunkerStepState.ViewedImage?
+        var published: BunkerStepState.PublishedArtifact?
+
+        switch tool {
+        case .remoteBash:
+            if let args = decodeJSON(block.arguments, as: Components.Schemas.RemoteBashArguments.self) {
+                summary = summary ?? trimmedSummary(args.summary)
+                script = args.script
+            }
+            if let bashResult {
+                output = BunkerStepState.CommandOutput(
+                    exitCode: bashResult.exitCode,
+                    stdout: bashResult.stdout,
+                    stderr: bashResult.stderr,
+                    truncated: bashResult.truncated
+                )
+            }
+        case .export:
+            if let args = decodeJSON(block.arguments, as: Components.Schemas.BunkerExportArguments.self) {
+                summary = summary ?? trimmedSummary(args.summary)
+                path = args.path
+            }
+            if let res = decodeResult(block.result, as: Components.Schemas.BunkerExportResult.self) {
+                saved = BunkerStepState.SavedFile(attachmentId: res.attachmentId, fileName: res.fileName, size: res.size)
+            }
+        case .viewImage:
+            if let args = decodeJSON(block.arguments, as: Components.Schemas.BunkerViewImageArguments.self) {
+                summary = summary ?? trimmedSummary(args.summary)
+                path = args.path
+            }
+            if let res = decodeResult(block.result, as: Components.Schemas.BunkerViewImageResult.self) {
+                viewed = BunkerStepState.ViewedImage(
+                    fileName: res.fileName,
+                    size: res.size,
+                    width: res.width,
+                    height: res.height,
+                    tiles: res.tiles
+                )
+            }
+        case .publishArtifact:
+            if let args = decodeJSON(block.arguments, as: Components.Schemas.BunkerPublishArtifactArguments.self) {
+                summary = summary ?? trimmedSummary(args.summary)
+                path = args.path
+            }
+            if let res = decodeResult(block.result, as: Components.Schemas.BunkerPublishArtifactResult.self) {
+                published = BunkerStepState.PublishedArtifact(
+                    artifactId: res.artifactId,
+                    title: res.title,
+                    kind: res.kind.rawValue,
+                    size: res.size
+                )
+            }
+        }
+
+        return BunkerStepState(
+            id: block.toolCallId ?? block.id,
+            tool: tool,
+            summary: summary,
+            status: status,
+            isStarting: status == .running && isStarting,
+            failureCode: status == .failed ? failure?.code : nil,
+            script: script,
+            output: output,
+            path: path,
+            saved: saved,
+            viewed: viewed,
+            published: published,
+            startedAt: block.startedAt,
+            endedAt: block.endedAt
+        )
     }
 
     private static func connectorCall(_ call: Components.Schemas.ConnectorCall, id: String, block: TimelineBlock, streaming: Bool) -> ConnectorCallState {
