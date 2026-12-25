@@ -160,3 +160,99 @@ test('the bundled client opens a sealed session and follows the native playback 
   incoming({ type: 'error', error: { code: 'session_ended' } })
   assert.equal(native.at(-1).kind, 'closed')
 })
+
+test('the bundled client comes back after the network takes its connection', async t => {
+  const server = generateKeypair()
+  const native = []
+  const sockets = []
+  const output = { model: 'gpt-oss-120b', voice: 'lake', speed: 1.2 }
+  const url = 'wss://chat.example/v1/voice/realtime?session=conversation'
+  const original = globalThis.WebSocket
+  let client
+  t.after(() => {
+    client?.close()
+    globalThis.WebSocket = original
+    delete globalThis.webkit
+  })
+  globalThis.webkit = { messageHandlers: { voice: { postMessage: value => native.push(value) } } }
+  // Each socket is a channel of its own, as each session of the service is.
+  globalThis.WebSocket = class {
+    readyState = 1
+    bufferedAmount = 0
+    sent = []
+    handshake = Handshake.responder({
+      protocol: 'Noise_NK_25519_ChaChaPoly_BLAKE2s',
+      prologue: new TextEncoder().encode('tinfoil realtime session v1'),
+      staticPrivateKey: server.privateKey,
+    })
+    constructor(address) {
+      assert.equal(address, url)
+      sockets.push(this)
+      queueMicrotask(() => this.onopen())
+    }
+    send(bytes) {
+      if (!this.transport) {
+        this.handshake.readMessage(bytes)
+        const data = this.handshake.writeMessage()
+        this.transport = this.handshake.intoTransport()
+        this.onmessage({ data: data.slice().buffer })
+        return
+      }
+      const frame = this.transport.readMessage(bytes)
+      this.sent.push(JSON.parse(new TextDecoder().decode(frame.slice(1))))
+      if (this.sent.length === 1) this.incoming({ type: 'session.created', session: { audio: { output } } })
+    }
+    incoming(event) {
+      const payload = new TextEncoder().encode(JSON.stringify(event))
+      const data = this.transport.writeMessage(Uint8Array.of(1, ...payload))
+      this.onmessage({ data: data.slice().buffer })
+    }
+    close() { this.readyState = 3 }
+  }
+  const source = await readFile('../../TinfoilChat/Resources/Voice/tinfoil-voice.js', 'utf8')
+  client = runInThisContext(`(() => { ${source}\nreturn TinfoilVoice })()`)
+  const spki = '302a300506032b656e032100' + Buffer.from(server.publicKey).toString('hex')
+  await client.open(url, spki, 'test-ticket', output)
+  const [first] = sockets
+  const told = from => native.slice(from).map(({ kind, value }) => [kind, value])
+  const slower = { ...output, speed: 0.9 }
+  client.choose(slower)
+  const question = { id: 'q1', type: 'message', role: 'user', status: 'completed', content: [{ type: 'input_audio', transcript: 'Tell me' }] }
+  first.incoming({ type: 'conversation.item.done', item: question })
+  first.incoming({ type: 'response.created', response: { id: 'reply' } })
+  first.incoming({ type: 'response.output_audio.delta', response_id: 'reply', item_id: 'a', delta: 'AAABAA==' })
+  client.playback('reply', 'started', 0)
+  first.incoming({ type: 'input_audio_buffer.committed', item_id: 'q2' })
+
+  // The network takes the connection: the reply is cut, nothing is being
+  // heard, and the app is told the session is away.
+  const lost = native.length
+  first.onclose({ code: 1006 })
+  assert.deepEqual(told(lost), [['clear', null], ['turnPending', false], ['hearing', false], ['returning', true]])
+  client.input('AAABAA==')
+  while (native.at(-1).kind !== 'returning' || native.at(-1).value) await new Promise(resolve => setTimeout(resolve, 5))
+  const [, second] = sockets
+  assert.equal(sockets.length, 2)
+  assert.equal(first.sent.at(-1).type, 'playback.started')
+  // The session that comes back is given the ticket, the settings and the
+  // conversation again, and none of the audio sent meanwhile.
+  assert.equal(second.sent[0].credential, 'test-ticket')
+  assert.deepEqual(second.sent[0].session.audio.output, output)
+  assert.deepEqual(second.sent.slice(1), [
+    { type: 'session.update', session: { audio: { output: slower } } },
+    { type: 'conversation.item.create', item: question },
+  ])
+
+  // It is told nothing of the lost reply's playback, which ends for the app.
+  const count = second.sent.length
+  client.playback('reply', 'cleared', 300)
+  assert.equal(second.sent.length, count)
+  assert.deepEqual(native.at(-1), { kind: 'finished', value: true, reply: null })
+  client.input('AAABAA==')
+  assert.deepEqual(second.sent.at(-1), { type: 'input_audio_buffer.append', audio: 'AAABAA==' })
+
+  // A session the service refuses is not opened again: the call ends.
+  second.onclose({ code: 1008 })
+  assert.equal(native.at(-1).kind, 'failure')
+  assert.equal(sockets.length, 2)
+})

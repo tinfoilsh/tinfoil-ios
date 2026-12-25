@@ -13,6 +13,11 @@ const turnDetection = {
   max_hold_ms: 20_000,
   max_pause_ms: 8_000,
 } as const
+// How many times in a row the session is opened again when the network takes
+// its connection, before the call ends. The chat service keeps a session for
+// fifteen seconds after its client's connection closed, and the tries fall
+// within that: at once, then after one, two and four seconds.
+const returns = 4
 const initialLettersPerSecond = 17
 const millisecondsPerSecond = 1000
 const bytesPerSample = Int16Array.BYTES_PER_ELEMENT
@@ -26,6 +31,9 @@ type Reply = {
   text: string
   playback: 'silent' | 'queued' | 'draining' | 'clearing' | 'ended'
   interrupted?: boolean
+  // The session that wrote the reply was lost: the one that came back is
+  // told nothing of its playback.
+  lost?: boolean
 }
 let reply: Reply | undefined
 const pending = new Map<string, Reply>()
@@ -60,6 +68,24 @@ function finish(target: Reply) {
   if (target !== reply || target.interrupted === undefined || pending.has(target.id)) return
   reply = undefined
   notify('finished', target.interrupted)
+}
+
+// The session that comes back knows nothing of the reply and the turns of
+// the one the network took: the reply ends where it was cut.
+function lose() {
+  const cut = reply
+  if (cut) {
+    cut.lost = cut.interrupted = true
+    if (pending.has(cut.id)) clear(cut)
+    else finish(cut)
+  }
+  for (const target of pending.values()) target.lost = true
+  acceptedTurns.clear()
+  if (pendingTurns.size) {
+    pendingTurns.clear()
+    notify('turnPending', false)
+  }
+  notify('hearing', false)
 }
 
 function receive(event: ServerEvent) {
@@ -155,6 +181,11 @@ export async function open(url: string, key: string, ticket: string, output: Out
   connection = new VoiceConnection({
     url, serverKey: sessionKey(key), credential: () => ticket,
     session: { audio: { input: { turn_detection: turnDetection }, output } },
+    returns,
+    onReturning: away => {
+      if (away) lose()
+      notify('returning', away)
+    },
     onEvent: receive, onClose: error => { if (connection) notify(error ? 'failure' : 'closed') },
   })
   await connection.open()
@@ -172,7 +203,8 @@ export function playback(id: string, action: 'started' | 'progress' | 'stopped' 
   const target = pending.get(id)
   if (!target) return
   const response_id = target.id
-  if (action === 'started') connection?.send({ type: 'playback.started', response_id })
+  const told = target.lost ? undefined : connection
+  if (action === 'started') told?.send({ type: 'playback.started', response_id })
   const text = ms > 0 && target === reply ? target.words.at(ms).map(item => item.text).join(' ') : ''
   if (text.length > target.text.length) {
     target.text = text
@@ -181,7 +213,7 @@ export function playback(id: string, action: 'started' | 'progress' | 'stopped' 
   if (action === 'stopped' || action === 'cleared') {
     pending.delete(id)
     target.playback = 'ended'
-    connection?.send({ type: `playback.${action}`, response_id, audio_end_ms: ms })
+    told?.send({ type: `playback.${action}`, response_id, audio_end_ms: ms })
     finish(target)
   }
 }
