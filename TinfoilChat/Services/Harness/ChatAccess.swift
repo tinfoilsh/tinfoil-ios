@@ -111,7 +111,7 @@ enum UsagePlan: Equatable, Sendable {
 
     init?(wireValue: String) {
         switch wireValue {
-        case Constants.RateLimit.maxPlan: self = .max
+        case Constants.RateLimit.maxPlan, Constants.RateLimit.proPlan: self = .max
         case Constants.RateLimit.ultraPlan: self = .ultra
         case Constants.RateLimit.chatPlan: self = .chat
         default: return nil
