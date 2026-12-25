@@ -245,16 +245,26 @@ test('the bundled client comes back after the network takes its connection and k
     { type: 'conversation.item.create', item: question },
   ])
 
-  // The lost reply ends for the app once its playback was cut.
+  // The session that came back numbers its replies as the lost one did. The
+  // app knows its reply by another name, and what it reports late of the
+  // lost reply's playback is not passed on as the new reply's.
+  second.incoming({ type: 'response.created', response: { id: 'reply' } })
+  assert.deepEqual(native.at(-1), { kind: 'reply', value: null, reply: 'reply#1' })
+  second.incoming({ type: 'response.output_audio.delta', response_id: 'reply', item_id: 'b', delta: 'AAABAA==' })
+  const count = second.sent.length
   client.playback('reply', 'cleared', 300)
-  assert.deepEqual(native.at(-1), { kind: 'finished', value: true, reply: null })
+  assert.equal(second.sent.length, count)
+  client.playback('reply#1', 'started', 0)
+  assert.deepEqual(second.sent.at(-1), { type: 'playback.started', response_id: 'reply' })
   client.input('AAABAA==')
   assert.deepEqual(second.sent.at(-1), { type: 'input_audio_buffer.append', audio: 'AAABAA==' })
 
   // A reply that fails ends like one that was cut, and an event's error
   // ends nothing: the call goes on.
-  second.incoming({ type: 'response.created', response: { id: 'again' } })
-  second.incoming({ type: 'response.done', response: { id: 'again', status: 'failed' } })
+  second.incoming({ type: 'response.done', response: { id: 'reply', status: 'failed' } })
+  assert.equal(native.at(-1).kind, 'clear')
+  client.playback('reply#1', 'cleared', 10)
+  assert.deepEqual(second.sent.at(-1), { type: 'playback.cleared', response_id: 'reply', audio_end_ms: 10 })
   assert.deepEqual(native.at(-1), { kind: 'finished', value: true, reply: null })
   const quiet = native.length
   second.incoming({ type: 'error', error: { code: 'invalid_event', message: 'no such reply' } })

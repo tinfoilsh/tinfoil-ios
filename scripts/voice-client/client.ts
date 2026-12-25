@@ -28,19 +28,27 @@ let connection: VoiceConnection | undefined
 let speed: number
 type Reply = {
   id: string
+  // What the app knows the reply by: a session that comes back numbers its
+  // replies from one again, and the app may still be playing one of the
+  // lost session that had the same id.
+  key: string
+  // How many times the session had come back when the reply was written.
+  session: number
   words: SpokenText
   text: string
   playback: 'silent' | 'queued' | 'draining' | 'clearing' | 'ended'
   interrupted?: boolean
 }
 let reply: Reply | undefined
+let returned = 0
+const keyOf = (id: string) => (returned ? `${id}#${returned}` : id)
 const pending = new Map<string, Reply>()
 // The service may hold a turn longer than the idle timeout while deciding
 // whether the caller has finished. A second turn can already be transcribing.
 const pendingTurns = new Set<string>()
 const acceptedTurns = new Set<string>()
 const notify = (kind: string, value?: unknown) =>
-  webkit.messageHandlers.voice.postMessage({ kind, value: value ?? null, reply: reply?.id ?? null })
+  webkit.messageHandlers.voice.postMessage({ kind, value: value ?? null, reply: reply?.key ?? null })
 
 function settleTurn(id: string) {
   acceptedTurns.delete(id)
@@ -50,7 +58,7 @@ function settleTurn(id: string) {
 function clear(target: Reply) {
   if (target.playback === 'clearing') return
   target.playback = 'clearing'
-  pending.set(target.id, target)
+  pending.set(target.key, target)
   notify('clear')
 }
 
@@ -63,7 +71,7 @@ function drain(target: Reply) {
 
 // The server can finish writing while the device still has audio queued.
 function finish(target: Reply) {
-  if (target !== reply || target.interrupted === undefined || pending.has(target.id)) return
+  if (target !== reply || target.interrupted === undefined || pending.has(target.key)) return
   reply = undefined
   notify('finished', target.interrupted)
 }
@@ -75,9 +83,10 @@ function lose() {
   const cut = reply
   if (cut && cut.interrupted === undefined) {
     cut.interrupted = true
-    if (pending.has(cut.id)) clear(cut)
+    if (pending.has(cut.key)) clear(cut)
     else finish(cut)
   }
+  returned++
   acceptedTurns.clear()
   if (pendingTurns.size) {
     pendingTurns.clear()
@@ -125,9 +134,11 @@ function receive(event: ServerEvent) {
       settleTurn(event.item_id)
       break
     case 'response.created':
-      if (reply && pending.has(reply.id)) clear(reply)
+      if (reply && pending.has(reply.key)) clear(reply)
       reply = {
         id: event.response.id,
+        key: keyOf(event.response.id),
+        session: returned,
         words: new SpokenText(initialLettersPerSecond * speed / millisecondsPerSecond),
         text: '',
         playback: 'silent',
@@ -144,7 +155,7 @@ function receive(event: ServerEvent) {
       if (reply?.id !== event.response_id || !event.delta) break
       if (reply.playback !== 'silent' && reply.playback !== 'queued') break
       reply.playback = 'queued'
-      pending.set(reply.id, reply)
+      pending.set(reply.key, reply)
       reply.words.addAudio(atob(event.delta).length * millisecondsPerSecond / (bytesPerSample * OUTPUT_SAMPLE_RATE))
       notify('audio', event.delta)
       break
@@ -157,7 +168,7 @@ function receive(event: ServerEvent) {
       break
     case 'playback.clear':
       if (reply?.id === event.response_id) clear(reply)
-      else if (!pending.has(event.response_id))
+      else if (!pending.has(keyOf(event.response_id)))
         connection?.send({ type: 'playback.cleared', response_id: event.response_id, audio_end_ms: 0 })
       break
     case 'response.done':
@@ -165,7 +176,7 @@ function receive(event: ServerEvent) {
       // A reply that failed ends like one that was cut short: the call goes
       // on, and the chat shows what became of the reply's run.
       reply.interrupted = event.response.status !== 'completed'
-      if (reply.interrupted && pending.has(reply.id)) clear(reply)
+      if (reply.interrupted && pending.has(reply.key)) clear(reply)
       else drain(reply)
       finish(reply)
       break
@@ -201,20 +212,22 @@ export function choose(output: Output) {
   connection?.send({ type: 'session.update', session: { audio: { output } } })
 }
 
-export function playback(id: string, action: 'started' | 'progress' | 'stopped' | 'cleared', ms: number) {
-  const target = pending.get(id)
+export function playback(key: string, action: 'started' | 'progress' | 'stopped' | 'cleared', ms: number) {
+  const target = pending.get(key)
   if (!target) return
   const response_id = target.id
-  if (action === 'started') connection?.send({ type: 'playback.started', response_id })
+  // The session that came back is told nothing of a lost session's reply.
+  const told = target.session === returned ? connection : undefined
+  if (action === 'started') told?.send({ type: 'playback.started', response_id })
   const text = ms > 0 && target === reply ? target.words.at(ms).map(item => item.text).join(' ') : ''
   if (text.length > target.text.length) {
     target.text = text
     notify('spoken', text)
   }
   if (action === 'stopped' || action === 'cleared') {
-    pending.delete(id)
+    pending.delete(key)
     target.playback = 'ended'
-    connection?.send({ type: `playback.${action}`, response_id, audio_end_ms: ms })
+    told?.send({ type: `playback.${action}`, response_id, audio_end_ms: ms })
     finish(target)
   }
 }
