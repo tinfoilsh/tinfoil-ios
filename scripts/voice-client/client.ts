@@ -164,14 +164,18 @@ function receive(event: ServerEvent) {
       break
     case 'response.done':
       if (reply?.id !== event.response.id) break
-      if (event.response.status === 'failed') return notify('failure')
+      // A reply that failed ends like one that was cut short: the call goes
+      // on, and the chat shows what became of the reply's run.
       reply.interrupted = event.response.status !== 'completed'
       if (reply.interrupted && pending.has(reply.id)) clear(reply)
       else drain(reply)
       finish(reply)
       break
     case 'error':
-      notify(event.error.code === 'session_ended' ? 'closed' : 'failure')
+      // Only the end of the session ends the call: any other error is of
+      // one event, and the session goes on.
+      if (event.error.code !== 'session_ended') break
+      notify('closed')
       close()
       break
   }

@@ -161,7 +161,7 @@ test('the bundled client opens a sealed session and follows the native playback 
   assert.equal(native.at(-1).kind, 'closed')
 })
 
-test('the bundled client comes back after the network takes its connection', async t => {
+test('the bundled client comes back after the network takes its connection and keeps the call through a failed reply', async t => {
   const server = generateKeypair()
   const native = []
   const sockets = []
@@ -250,6 +250,17 @@ test('the bundled client comes back after the network takes its connection', asy
   assert.deepEqual(native.at(-1), { kind: 'finished', value: true, reply: null })
   client.input('AAABAA==')
   assert.deepEqual(second.sent.at(-1), { type: 'input_audio_buffer.append', audio: 'AAABAA==' })
+
+  // A reply that fails ends like one that was cut, and an event's error
+  // ends nothing: the call goes on.
+  second.incoming({ type: 'response.created', response: { id: 'again' } })
+  second.incoming({ type: 'response.done', response: { id: 'again', status: 'failed' } })
+  assert.deepEqual(native.at(-1), { kind: 'finished', value: true, reply: null })
+  const quiet = native.length
+  second.incoming({ type: 'error', error: { code: 'invalid_event', message: 'no such reply' } })
+  assert.equal(native.length, quiet)
+  client.input('AAABAA==')
+  assert.equal(second.sent.at(-1).type, 'input_audio_buffer.append')
 
   // A session the service refuses is not opened again: the call ends.
   second.onclose({ code: 1008 })
