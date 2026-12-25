@@ -797,6 +797,52 @@ enum Constants {
         }
     }
 
+    /// Chat Bunker tool calls shown when viewing replies that ran commands,
+    /// exported files, inspected images, or published artifacts in a Bunker.
+    enum Bunker {
+        static let remoteBashTool = "remote_bash"
+        static let exportTool = "bunker_export"
+        static let viewImageTool = "bunker_view_image"
+        static let publishArtifactTool = "bunker_publish_artifact"
+        static let allTools: Set<String> = [remoteBashTool, exportTool, viewImageTool, publishArtifactTool]
+
+        static let callStoppedCode = "BUNKER_CALL_STOPPED"
+        static let callInterruptedCode = "BUNKER_CALL_INTERRUPTED"
+        static let startingCode = "BUNKER_STARTING"
+        static let unavailableCode = "BUNKER_UNAVAILABLE"
+        static let keyMismatchCode = "BUNKER_KEY_MISMATCH"
+        /// Exit codes reported when the Bunker killed a command for timing out
+        /// (124) or exceeding its output bound (137).
+        static let cutOffExitCodes: Set<Int> = [124, 137]
+
+        static let startingTitle = "Starting a Tinfoil Bunker…"
+        static let workingTitle = "Working within a Tinfoil Bunker"
+        static let finishedTitle = "Finished working"
+        static let workedAloneTitle = "Worked in a Tinfoil Bunker"
+        static let workedAction = "worked in a Tinfoil Bunker"
+        static let failedWorkAction = "failed to work in a Tinfoil Bunker"
+        static let stoppedWorkAction = "stopped working in a Tinfoil Bunker"
+        static let stoppedSuffix = " — stopped"
+        static let genericFailureTitle = "This step did not finish"
+        static let startingFailureTitle = "The Tinfoil Bunker is still starting"
+        static let unavailableFailureTitle = "The Tinfoil Bunker could not be reached"
+        static let keyMismatchFailureTitle = "The Tinfoil Bunker could not be opened"
+        static let interruptedFailureTitle = "The connection was lost while this ran"
+
+        static let sectionSpacing: CGFloat = 8
+        static let outputMaxHeight: CGFloat = 200
+        static let outputPadding: CGFloat = 10
+        static let outputCornerRadius: CGFloat = 6
+        static let outcomeSpacing: CGFloat = 8
+        static let outcomeTextSpacing: CGFloat = 2
+        static let outcomeIconSize: CGFloat = 16
+        static let outcomeHorizontalPadding: CGFloat = 10
+        static let outcomeVerticalPadding: CGFloat = 8
+        static let bytesPerKilobyte = 1_024
+        static let bytesPerMegabyte = 1_024 * 1_024
+        static let assistantAttachmentsTopPadding: CGFloat = 8
+    }
+
     /// Deep research: a turn that researches its question on the web at
     /// length before it answers with a report.
     enum Research {

@@ -4980,7 +4980,7 @@ extension Components {
                 case completionTokens
             }
         }
-        /// One step of a reply, text, reasoning, or a tool call. What a tool returned is kept as it came. A remote_bash call's arguments are RemoteBashArguments, and its result RemoteBashResult, and a bunker_export call's BunkerExportArguments and BunkerExportResult; either that did not run has a BunkerToolFailure as its result. A Bunker call's metadata is BunkerCallMetadata.
+        /// One step of a reply, text, reasoning, or a tool call. What a tool returned is kept as it came. A remote_bash call's arguments are RemoteBashArguments and its result RemoteBashResult, a bunker_export call's BunkerExportArguments and BunkerExportResult, a bunker_view_image call's BunkerViewImageArguments and BunkerViewImageResult, and a bunker_publish_artifact call's BunkerPublishArtifactArguments and BunkerPublishArtifactResult; any that did not run has a BunkerToolFailure as its result. A Bunker call's metadata is BunkerCallMetadata.
         ///
         /// - Remark: Generated from `#/components/schemas/Block`.
         internal struct Block: Codable, Hashable, Sendable {
@@ -7205,7 +7205,7 @@ extension Components {
                 case original
             }
         }
-        /// The public arguments of a shared remote_bash or bunker_export step.
+        /// The public arguments of a shared remote_bash, bunker_export, bunker_view_image, or bunker_publish_artifact step.
         ///
         /// - Remark: Generated from `#/components/schemas/BunkerSharedArguments`.
         internal struct BunkerSharedArguments: Codable, Hashable, Sendable {
@@ -7327,7 +7327,7 @@ extension Components {
                 case notCopied
             }
         }
-        /// The metadata of a remote_bash or bunker_export call's TOOL_CALL_RESULT, kept as the block's metadata, which the model never reads. bunker is present once the call's run reached a Bunker it verified: configDigest is the lowercase hex SHA-256 of the Bunker's whole configuration, which the harness verified as a sandbox release's and its attestation proved, release the tag of that sandbox release, and verifiedAt when the run's connection verified it. An export's also carries its attachment, as BunkerExportResult describes.
+        /// The metadata of a remote_bash, bunker_export, bunker_view_image, or bunker_publish_artifact call's TOOL_CALL_RESULT, kept as the block's metadata, which the model never reads. bunker is present once the call's run reached a Bunker it verified: configDigest is the lowercase hex SHA-256 of the Bunker's whole configuration, which the harness verified as a sandbox release's and its attestation proved, release the tag of that sandbox release, and verifiedAt when the run's connection verified it. An export's also carries its attachment, as BunkerExportResult describes.
         ///
         /// - Remark: Generated from `#/components/schemas/BunkerCallMetadata`.
         internal struct BunkerCallMetadata: Codable, Hashable, Sendable {
@@ -7352,7 +7352,7 @@ extension Components {
                 case attachment
             }
         }
-        /// The result of a remote_bash or bunker_export call that did not run or did not finish, as the model reads it: its arguments were missing, the Bunker was starting or could not be reached, the command ran out of time, the reply was stopped, or the file could not be read, found or stored. code is BUNKER_STARTING or BUNKER_UNAVAILABLE when that is why; BUNKER_CALL_INTERRUPTED for a command whose connection was lost while it ran, which may have partly run and is not run again; BUNKER_CALL_STOPPED for a call abandoned because the user stopped the reply; BUNKER_KEY_MISMATCH when the stored keys do not open the Bunker; and absent otherwise. A client shows the call as failed, or as stopped for BUNKER_CALL_STOPPED, and treats a code it does not know as absent.
+        /// The result of a remote_bash, bunker_export, bunker_view_image, or bunker_publish_artifact call that did not run or did not finish, as the model reads it: its arguments were missing, the Bunker was starting or could not be reached, the command ran out of time, the reply was stopped, or the file could not be read, found or stored. code is BUNKER_STARTING or BUNKER_UNAVAILABLE when that is why; BUNKER_CALL_INTERRUPTED for a command whose connection was lost while it ran, which may have partly run and is not run again; BUNKER_CALL_STOPPED for a call abandoned because the user stopped the reply; BUNKER_KEY_MISMATCH when the stored keys do not open the Bunker; and absent otherwise. A client shows the call as failed, or as stopped for BUNKER_CALL_STOPPED, and treats a code it does not know as absent.
         ///
         /// - Remark: Generated from `#/components/schemas/BunkerToolFailure`.
         internal struct BunkerToolFailure: Codable, Hashable, Sendable {
@@ -7436,6 +7436,232 @@ extension Components {
             internal enum CodingKeys: String, CodingKey {
                 case attachmentId
                 case fileName
+                case size
+            }
+        }
+        /// The arguments of a bunker_view_image call, which loads an image file from the chat's directory in the Bunker for the model to inspect on the next step without attaching it to the reply or storing its bytes in history. A client shows it as remote_bash's, by its summary.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerViewImageArguments`.
+        internal struct BunkerViewImageArguments: Codable, Hashable, Sendable {
+            /// The image file's path within the chat's directory, or a mounted read-only project file under /workspace/project/.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerViewImageArguments/path`.
+            internal var path: Swift.String
+            /// What image is being inspected, in a few plain words.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerViewImageArguments/summary`.
+            internal var summary: Swift.String
+            /// Creates a new `BunkerViewImageArguments`.
+            ///
+            /// - Parameters:
+            ///   - path: The image file's path within the chat's directory, or a mounted read-only project file under /workspace/project/.
+            ///   - summary: What image is being inspected, in a few plain words.
+            internal init(
+                path: Swift.String,
+                summary: Swift.String
+            ) {
+                self.path = path
+                self.summary = summary
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case path
+                case summary
+            }
+        }
+        /// The result of a bunker_view_image call that ran, as the model reads it. The converted JPEG tile(s) are passed to the vision model only for the immediately following step and are never stored in the chat or shared.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerViewImageResult`.
+        internal struct BunkerViewImageResult: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/BunkerViewImageResult/path`.
+            internal var path: Swift.String
+            /// - Remark: Generated from `#/components/schemas/BunkerViewImageResult/fileName`.
+            internal var fileName: Swift.String
+            /// The source image file's size in bytes.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerViewImageResult/size`.
+            internal var size: Swift.Int
+            /// Rendered image width in pixels when shown as one image.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerViewImageResult/width`.
+            internal var width: Swift.Int?
+            /// Rendered image height in pixels when shown as one image.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerViewImageResult/height`.
+            internal var height: Swift.Int?
+            /// Number of JPEG tiles sent to the model.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerViewImageResult/tiles`.
+            internal var tiles: Swift.Int
+            /// Creates a new `BunkerViewImageResult`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - fileName:
+            ///   - size: The source image file's size in bytes.
+            ///   - width: Rendered image width in pixels when shown as one image.
+            ///   - height: Rendered image height in pixels when shown as one image.
+            ///   - tiles: Number of JPEG tiles sent to the model.
+            internal init(
+                path: Swift.String,
+                fileName: Swift.String,
+                size: Swift.Int,
+                width: Swift.Int? = nil,
+                height: Swift.Int? = nil,
+                tiles: Swift.Int
+            ) {
+                self.path = path
+                self.fileName = fileName
+                self.size = size
+                self.width = width
+                self.height = height
+                self.tiles = tiles
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case path
+                case fileName
+                case size
+                case width
+                case height
+                case tiles
+            }
+        }
+        /// The arguments of a bunker_publish_artifact call, which reads a UTF-8 text file from the chat's directory in the Bunker and emits a standard render_artifact_preview block so every client renders the inline artifact preview card and persists the versioned artifact.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments`.
+        internal struct BunkerPublishArtifactArguments: Codable, Hashable, Sendable {
+            /// The UTF-8 text file's path within the chat's directory.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments/path`.
+            internal var path: Swift.String
+            /// Title shown on the artifact card.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments/title`.
+            internal var title: Swift.String
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments/kind`.
+            internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case html = "html"
+                case markdown = "markdown"
+                case svg = "svg"
+                case mermaid = "mermaid"
+                case code = "code"
+            }
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments/kind`.
+            internal var kind: Components.Schemas.BunkerPublishArtifactArguments.KindPayload
+            /// What is being published, in a few plain words.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments/summary`.
+            internal var summary: Swift.String
+            /// Programming language for kind code.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments/language`.
+            internal var language: Swift.String?
+            /// Optional display filename for kind code.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments/filename`.
+            internal var filename: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments/description`.
+            internal var description: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments/footer`.
+            internal var footer: Swift.String?
+            /// Existing artifact id to revise.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactArguments/artifactId`.
+            internal var artifactId: Swift.String?
+            /// Creates a new `BunkerPublishArtifactArguments`.
+            ///
+            /// - Parameters:
+            ///   - path: The UTF-8 text file's path within the chat's directory.
+            ///   - title: Title shown on the artifact card.
+            ///   - kind:
+            ///   - summary: What is being published, in a few plain words.
+            ///   - language: Programming language for kind code.
+            ///   - filename: Optional display filename for kind code.
+            ///   - description:
+            ///   - footer:
+            ///   - artifactId: Existing artifact id to revise.
+            internal init(
+                path: Swift.String,
+                title: Swift.String,
+                kind: Components.Schemas.BunkerPublishArtifactArguments.KindPayload,
+                summary: Swift.String,
+                language: Swift.String? = nil,
+                filename: Swift.String? = nil,
+                description: Swift.String? = nil,
+                footer: Swift.String? = nil,
+                artifactId: Swift.String? = nil
+            ) {
+                self.path = path
+                self.title = title
+                self.kind = kind
+                self.summary = summary
+                self.language = language
+                self.filename = filename
+                self.description = description
+                self.footer = footer
+                self.artifactId = artifactId
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case path
+                case title
+                case kind
+                case summary
+                case language
+                case filename
+                case description
+                case footer
+                case artifactId
+            }
+        }
+        /// The result of a bunker_publish_artifact call that published an artifact preview.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactResult`.
+        internal struct BunkerPublishArtifactResult: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactResult/artifactId`.
+            internal var artifactId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactResult/title`.
+            internal var title: Swift.String
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactResult/kind`.
+            internal enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case html = "html"
+                case markdown = "markdown"
+                case svg = "svg"
+                case mermaid = "mermaid"
+                case code = "code"
+            }
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactResult/kind`.
+            internal var kind: Components.Schemas.BunkerPublishArtifactResult.KindPayload
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactResult/path`.
+            internal var path: Swift.String
+            /// The source file's size in bytes.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerPublishArtifactResult/size`.
+            internal var size: Swift.Int
+            /// Creates a new `BunkerPublishArtifactResult`.
+            ///
+            /// - Parameters:
+            ///   - artifactId:
+            ///   - title:
+            ///   - kind:
+            ///   - path:
+            ///   - size: The source file's size in bytes.
+            internal init(
+                artifactId: Swift.String,
+                title: Swift.String,
+                kind: Components.Schemas.BunkerPublishArtifactResult.KindPayload,
+                path: Swift.String,
+                size: Swift.Int
+            ) {
+                self.artifactId = artifactId
+                self.title = title
+                self.kind = kind
+                self.path = path
+                self.size = size
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case artifactId
+                case title
+                case kind
+                case path
                 case size
             }
         }

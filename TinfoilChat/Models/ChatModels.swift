@@ -220,6 +220,7 @@ enum MessageSegment: Equatable {
     case urlFetch(fetchId: String)
     case toolCall(toolCallId: String)
     case connectorCall(callId: String)
+    case bunkerStep(stepId: String)
 }
 
 private struct DynamicCodingKey: CodingKey {
@@ -416,6 +417,8 @@ struct Message: Identifiable, Equatable {
     var toolCalls: [GenUIToolCall] = []
     /// The calls the reply made to the tools of the account's connectors.
     var connectorCalls: [ConnectorCallState] = []
+    /// The steps the reply ran in the chat's Tinfoil Bunker.
+    var bunkerSteps: [BunkerStepState] = []
     /// The chat service's live summaries of the step the reply streams: the
     /// reasoning it is thinking through, and the search or page read under
     /// way.
@@ -470,6 +473,8 @@ struct Message: Identifiable, Equatable {
                 || webSearchState != nil
                 || !urlFetches.isEmpty
                 || !toolCalls.isEmpty
+                || !bunkerSteps.isEmpty
+                || !attachments.isEmpty
                 || annotations?.isEmpty == false
         )
     }
@@ -477,7 +482,7 @@ struct Message: Identifiable, Equatable {
     /// True when a continuation request would show the model something to
     /// resume: text or tool calls. Thoughts alone are not always sent back.
     var hasContinuableResponse: Bool {
-        role == .assistant && (!content.isEmpty || !toolCalls.isEmpty || !connectorCalls.isEmpty)
+        role == .assistant && (!content.isEmpty || !toolCalls.isEmpty || !connectorCalls.isEmpty || !bunkerSteps.isEmpty)
     }
 }
 

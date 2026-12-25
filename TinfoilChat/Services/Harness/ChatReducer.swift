@@ -4,7 +4,6 @@ import OpenAPIRuntime
 /// Applies a run's frames to a chat's state, as the protocol's recorded runs
 /// expect every client to.
 enum ChatReducer {
-    private static let bunkerExport = "bunker_export"
     /// A reply's reasoning streams under the reply's id with this suffix.
     private static let reasoningSuffix = "-reasoning"
     /// A tool's activity streams under the tool call's id with this prefix.
@@ -448,7 +447,7 @@ enum ChatReducer {
     }
 
     private static func exportedFile(_ block: TimelineBlock) -> Components.Schemas.AttachmentView? {
-        guard block.name == bunkerExport, let result = block.result, let metadata = block.metadata else { return nil }
+        guard block.name == Constants.Bunker.exportTool, let result = block.result, let metadata = block.metadata else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         guard let delivered = try? decoder.decode(Components.Schemas.BunkerExportResult.self, from: JSONEncoder().encode(result)),

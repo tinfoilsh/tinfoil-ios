@@ -1329,6 +1329,8 @@ class ObservableMessageWrapper: ObservableObject {
                             self.message.webSearches != message.webSearches ||
                             self.message.toolCalls != message.toolCalls ||
                             self.message.connectorCalls != message.connectorCalls ||
+                            self.message.bunkerSteps != message.bunkerSteps ||
+                            self.message.attachments != message.attachments ||
                             self.message.thinkingSummary != message.thinkingSummary ||
                             self.message.webSearchSummary != message.webSearchSummary ||
                             self.message.annotations != message.annotations ||
