@@ -100,7 +100,8 @@ struct ChatAccessTests {
         let refused = await failure { _ = try await access.get(identity: "jwt") }
         #expect(refused?.code == HarnessErrorCode.quotaExhausted)
         let info = try #require(reported.quotas.first.flatMap(RateLimitInfo.init))
-        #expect(info.exhausted && info.usagePlan == .max && info.usageTitle == "Tinfoil Max")
+        #expect(info.exhausted && info.usagePlan == .max && info.usageTitle == "Tinfoil Pro")
+        #expect(UsagePlan(wireValue: "pro") == .max)
         #expect(info.hasUsage)
         #expect(info.usageWindows.map(\.id) == [.session, .day, .month])
         #expect(info.usageWindows.map(\.usedPercent) == [100, 70.52, 0.01])
