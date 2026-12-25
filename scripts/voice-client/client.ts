@@ -15,9 +15,10 @@ const turnDetection = {
 } as const
 // How many times in a row the session is opened again when the network takes
 // its connection, before the call ends. The chat service keeps a session for
-// fifteen seconds after its client's connection closed, and the tries fall
-// within that: at once, then after one, two and four seconds.
-const returns = 4
+// fifteen seconds after its client's connection closed, and three tries end
+// within fifteen seconds: at once, then after one and two seconds, each with
+// four seconds to open.
+const returns = 3
 const initialLettersPerSecond = 17
 const millisecondsPerSecond = 1000
 const bytesPerSample = Int16Array.BYTES_PER_ELEMENT
@@ -31,9 +32,6 @@ type Reply = {
   text: string
   playback: 'silent' | 'queued' | 'draining' | 'clearing' | 'ended'
   interrupted?: boolean
-  // The session that wrote the reply was lost: the one that came back is
-  // told nothing of its playback.
-  lost?: boolean
 }
 let reply: Reply | undefined
 const pending = new Map<string, Reply>()
@@ -70,16 +68,16 @@ function finish(target: Reply) {
   notify('finished', target.interrupted)
 }
 
-// The session that comes back knows nothing of the reply and the turns of
-// the one the network took: the reply ends where it was cut.
+// The session that comes back knows nothing of the turns of the one the
+// network took, nor of a reply that one was still writing, which ends where
+// it was cut. A reply it had finished plays to its end.
 function lose() {
   const cut = reply
-  if (cut) {
-    cut.lost = cut.interrupted = true
+  if (cut && cut.interrupted === undefined) {
+    cut.interrupted = true
     if (pending.has(cut.id)) clear(cut)
     else finish(cut)
   }
-  for (const target of pending.values()) target.lost = true
   acceptedTurns.clear()
   if (pendingTurns.size) {
     pendingTurns.clear()
@@ -207,8 +205,7 @@ export function playback(id: string, action: 'started' | 'progress' | 'stopped' 
   const target = pending.get(id)
   if (!target) return
   const response_id = target.id
-  const told = target.lost ? undefined : connection
-  if (action === 'started') told?.send({ type: 'playback.started', response_id })
+  if (action === 'started') connection?.send({ type: 'playback.started', response_id })
   const text = ms > 0 && target === reply ? target.words.at(ms).map(item => item.text).join(' ') : ''
   if (text.length > target.text.length) {
     target.text = text
@@ -217,7 +214,7 @@ export function playback(id: string, action: 'started' | 'progress' | 'stopped' 
   if (action === 'stopped' || action === 'cleared') {
     pending.delete(id)
     target.playback = 'ended'
-    told?.send({ type: `playback.${action}`, response_id, audio_end_ms: ms })
+    connection?.send({ type: `playback.${action}`, response_id, audio_end_ms: ms })
     finish(target)
   }
 }

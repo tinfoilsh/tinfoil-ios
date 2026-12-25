@@ -8,7 +8,7 @@
     "test": "node --test client.test.mjs"
   },
   "dependencies": {
-    "tinfoil-voice": "https://raw.githubusercontent.com/tinfoilsh/tinfoil-webapp/9f48af34dc46bb6a272985da96aac0cf81035a87/vendor/tinfoil-voice-0.0.0-2d7d92cc.tgz"
+    "tinfoil-voice": "https://raw.githubusercontent.com/tinfoilsh/tinfoil-webapp/faebc30d5665cd44c16ebd5674c217a37659f89c/vendor/tinfoil-voice-0.0.0-f2cace46.tgz"
   },
   "devDependencies": {
     "@tinfoilsh/noise": "https://github.com/tinfoilsh/noise/releases/download/v0.1.0-rc.1/tinfoilsh-noise-0.1.0-rc.1.tgz",

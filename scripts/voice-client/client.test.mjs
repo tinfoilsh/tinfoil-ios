@@ -230,7 +230,9 @@ test('the bundled client comes back after the network takes its connection and k
   first.onclose({ code: 1006 })
   assert.deepEqual(told(lost), [['clear', null], ['turnPending', false], ['hearing', false], ['returning', true]])
   client.input('AAABAA==')
-  while (native.at(-1).kind !== 'returning' || native.at(-1).value) await new Promise(resolve => setTimeout(resolve, 5))
+  const back = () => native.at(-1).kind === 'returning' && !native.at(-1).value
+  for (let waited = 0; !back() && waited < 200; waited++) await new Promise(resolve => setTimeout(resolve, 5))
+  assert.ok(back(), 'the session did not come back')
   const [, second] = sockets
   assert.equal(sockets.length, 2)
   assert.equal(first.sent.at(-1).type, 'playback.started')
@@ -243,10 +245,8 @@ test('the bundled client comes back after the network takes its connection and k
     { type: 'conversation.item.create', item: question },
   ])
 
-  // It is told nothing of the lost reply's playback, which ends for the app.
-  const count = second.sent.length
+  // The lost reply ends for the app once its playback was cut.
   client.playback('reply', 'cleared', 300)
-  assert.equal(second.sent.length, count)
   assert.deepEqual(native.at(-1), { kind: 'finished', value: true, reply: null })
   client.input('AAABAA==')
   assert.deepEqual(second.sent.at(-1), { type: 'input_audio_buffer.append', audio: 'AAABAA==' })
