@@ -275,5 +275,25 @@ struct BunkerStepTests {
         ])
         #expect(MessageView.visibleResponseContent(for: onlyFolded) == "")
         #expect(MessageView.rawResponseContent(for: onlyFolded) == "Mid-work update.")
+
+        let separatedOutputs = assistantMessage(timeline: [
+            TimelineBlock(id: "lead", _type: .init(value1: .content), content: "Intro."),
+            toolBlock(
+                id: "b1",
+                name: Constants.Bunker.remoteBashTool,
+                arguments: #"{"script":"python3 plot.py","summary":"Rendering charts"}"#,
+                result: try json(["exitCode": 0, "stdout": "", "stderr": "", "truncated": false])
+            ),
+            TimelineBlock(id: "mid", _type: .init(value1: .content), content: "Checking renders."),
+            toolBlock(
+                id: "b2",
+                name: Constants.Bunker.viewImageTool,
+                arguments: #"{"path":"chart.png","summary":"Checking chart"}"#,
+                result: try json(["path": "chart.png", "fileName": "chart.png", "size": 1000, "width": 400, "height": 300, "tiles": 1])
+            ),
+            TimelineBlock(id: "end1", _type: .init(value1: .content), content: "Final "),
+            TimelineBlock(id: "end2", _type: .init(value1: .content), content: "answer."),
+        ])
+        #expect(MessageView.visibleResponseContent(for: separatedOutputs) == "Intro.\n\nFinal answer.")
     }
 }

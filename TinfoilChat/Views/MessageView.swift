@@ -593,10 +593,21 @@ struct MessageView: View, Equatable {
                 }
             }
             if foldedNarration {
-                return runs.compactMap { identified -> String? in
-                    guard case .text(let text, _) = identified.run else { return nil }
-                    return text
-                }.joined()
+                var parts: [String] = []
+                var lastWasText = false
+                for identified in runs {
+                    if case .text(let text, _) = identified.run {
+                        if lastWasText, !parts.isEmpty {
+                            parts[parts.count - 1] += text
+                        } else {
+                            parts.append(text)
+                        }
+                        lastWasText = true
+                    } else {
+                        lastWasText = false
+                    }
+                }
+                return parts.joined(separator: "\n\n")
             }
         }
         return rawResponseContent(for: message)

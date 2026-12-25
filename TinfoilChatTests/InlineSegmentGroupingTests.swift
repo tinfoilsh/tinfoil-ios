@@ -101,8 +101,8 @@ struct InlineSegmentGroupingTests {
 
     @Test func widgetsSeparateWorkRunsWhileIntermediateTextFoldsInside() {
         let withWidget = runs([.webSearch(searchId: "first"), .toolCall(toolCallId: "widget"), .webSearch(searchId: "second")])
-        #expect(withWidget.count == 3)
-        guard case .step(.webSearches(let before)) = withWidget[0].run,
+        guard withWidget.count == 3,
+              case .step(.webSearches(let before)) = withWidget[0].run,
               case .toolCall(let widget) = withWidget[1].run,
               case .step(.webSearches(let after)) = withWidget[2].run else {
             Issue.record("Expected trace, widget, trace rows, got \(withWidget.map(\.id))")
