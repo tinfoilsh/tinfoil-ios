@@ -15,7 +15,7 @@ enum ChatViewMapping {
     /// reasoning ends once the reply goes on to text or a tool call.
     /// shownAs is the id the message's row was first shown with, when a turn
     /// replaced the message's own.
-    static func message(_ wire: HarnessMessage, streaming: Bool = false, shownAs id: String? = nil) -> Message {
+    static func message(_ wire: HarnessMessage, streaming: Bool = false, shownAs id: String? = nil, shared: Bool = false) -> Message {
         let role: MessageRole = wire.role.value1 == .user ? .user : .assistant
         var message = Message(id: id ?? wire.id, role: role, content: wire.content ?? "", timestamp: ChatAccessCache.date(of: wire.createdAt) ?? .distantPast)
         message.modelDisplayName = wire.modelDisplayName
@@ -84,7 +84,8 @@ enum ChatViewMapping {
                         block: block,
                         streaming: streaming,
                         cutByStop: index >= stoppedBunkerFrom,
-                        isStarting: index == firstBunkerCallIndex
+                        isStarting: index == firstBunkerCallIndex,
+                        shared: shared
                     )
                     bunkerSteps.append(step)
                     segments.append(.bunkerStep(stepId: step.id))
@@ -253,13 +254,20 @@ enum ChatViewMapping {
         block: TimelineBlock,
         streaming: Bool,
         cutByStop: Bool,
-        isStarting: Bool
+        isStarting: Bool,
+        shared: Bool
     ) -> BunkerStepState {
         let failure = decodeResult(block.result, as: Components.Schemas.BunkerToolFailure.self)
         let bashResult = tool == .remoteBash ? decodeResult(block.result, as: Components.Schemas.RemoteBashResult.self) : nil
         let status: BunkerStepState.Status
         if block.result == nil {
-            status = streaming ? .running : .stopped
+            if streaming {
+                status = .running
+            } else if shared && block.complete != false && !cutByStop {
+                status = .completed
+            } else {
+                status = .stopped
+            }
         } else if let failure {
             let stopped = failure.code == Constants.Bunker.callStoppedCode || (cutByStop && failure.code == nil)
             status = stopped ? .stopped : .failed

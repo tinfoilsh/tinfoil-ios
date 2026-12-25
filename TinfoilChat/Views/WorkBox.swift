@@ -308,7 +308,10 @@ struct WorkRun: Equatable {
     /// What the run's header says: what it is doing now while it is live,
     /// and what it did once it settles.
     func label(isActive: Bool, thinkingSummary: String? = nil, webSearchSummary: String? = nil) -> WorkLabel {
-        guard isActive else { return WorkLabel(text: summaryLabel, tone: .settled) }
+        guard isActive else {
+            let tone: WorkLabel.Tone = allBunkerStepsFailed ? .failed : .settled
+            return WorkLabel(text: summaryLabel, tone: tone)
+        }
         if isResearch { return WorkLabel(text: "Researching…", tone: .live, shimmers: true) }
         switch liveActivity {
         case .thinking:
@@ -375,7 +378,7 @@ struct WorkRun: Equatable {
                 }
             case .bunkerStep where !hasWorkedInBunker:
                 hasWorkedInBunker = true
-                actions.append(Constants.Bunker.workedAction)
+                actions.append(bunkerAction)
             default:
                 break
             }
@@ -400,6 +403,29 @@ struct WorkRun: Equatable {
         let read = fetches.filter { $0.status == .completed }.count
         if read > 0 { return read == 1 ? "read a link" : "read \(read) links" }
         return fetches.count == 1 ? "tried to read a link" : "tried to read \(fetches.count) links"
+    }
+
+    private var bunkerSteps: [BunkerStepState] {
+        steps.compactMap { step in
+            if case .bunkerStep(let bunker) = step { return bunker }
+            return nil
+        }
+    }
+
+    private var bunkerAction: String {
+        let bunker = bunkerSteps
+        if bunker.contains(where: { $0.status == .completed }) {
+            return Constants.Bunker.workedAction
+        }
+        if bunker.contains(where: { $0.status == .failed }) {
+            return Constants.Bunker.failedWorkAction
+        }
+        return Constants.Bunker.stoppedWorkAction
+    }
+
+    private var allBunkerStepsFailed: Bool {
+        let bunker = bunkerSteps
+        return !bunker.isEmpty && bunker.count == steps.count && bunker.allSatisfy { $0.status == .failed }
     }
 
     /// How long a research took, and how many searches it made and links it

@@ -34,7 +34,8 @@ struct BunkerStepTests {
     private func assistantMessage(
         timeline: [TimelineBlock],
         isInterrupted: Bool? = nil,
-        streaming: Bool = false
+        streaming: Bool = false,
+        shared: Bool = false
     ) -> Message {
         let wire = HarnessMessage(
             id: "reply-1",
@@ -43,7 +44,7 @@ struct BunkerStepTests {
             timeline: timeline,
             isInterrupted: isInterrupted
         )
-        return ChatViewMapping.message(wire, streaming: streaming)
+        return ChatViewMapping.message(wire, streaming: streaming, shared: shared)
     }
 
     @Test func mapsAllFourBunkerToolsWithStructuredDetails() throws {
@@ -183,5 +184,37 @@ struct BunkerStepTests {
         #expect(workRun.steps.count == 3)
         #expect(workRun.summaryLabel == "Thought and worked in a Tinfoil Bunker")
         #expect(summarizeWorkStepsInjection(workRun.steps, isActive: false) == nil)
+    }
+
+    @Test func preservesFailedStoppedAndSharedBunkerStepOutcomesInRunSummary() throws {
+        let shared = assistantMessage(
+            timeline: [
+                toolBlock(id: "sh1", name: Constants.Bunker.viewImageTool, arguments: #"{"summary":"Checking chart"}"#),
+                toolBlock(id: "sh2", name: Constants.Bunker.publishArtifactTool, arguments: #"{"summary":"Publishing dashboard"}"#),
+            ],
+            shared: true
+        )
+        #expect(shared.bunkerSteps.map(\.status) == [.completed, .completed])
+
+        let failedRun = WorkRun(steps: [
+            .bunkerStep(BunkerStepState(id: "f1", tool: .remoteBash, summary: "Running", status: .failed, failureCode: Constants.Bunker.unavailableCode)),
+            .bunkerStep(BunkerStepState(id: "f2", tool: .export, summary: "Exporting", status: .failed, failureCode: Constants.Bunker.unavailableCode)),
+        ])
+        #expect(failedRun.summaryLabel == "Failed to work in a Tinfoil Bunker")
+        #expect(failedRun.label(isActive: false).tone == .failed)
+
+        let stoppedRun = WorkRun(steps: [
+            .bunkerStep(BunkerStepState(id: "s1", tool: .remoteBash, summary: "Running", status: .stopped)),
+            .bunkerStep(BunkerStepState(id: "s2", tool: .export, summary: "Exporting", status: .stopped)),
+        ])
+        #expect(stoppedRun.summaryLabel == "Stopped working in a Tinfoil Bunker")
+        #expect(stoppedRun.label(isActive: false).tone == .settled)
+
+        let retriedRun = WorkRun(steps: [
+            .bunkerStep(BunkerStepState(id: "r1", tool: .remoteBash, summary: "First try", status: .failed)),
+            .bunkerStep(BunkerStepState(id: "r2", tool: .remoteBash, summary: "Second try", status: .completed)),
+        ])
+        #expect(retriedRun.summaryLabel == "Worked in a Tinfoil Bunker")
+        #expect(retriedRun.label(isActive: false).tone == .settled)
     }
 }

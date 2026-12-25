@@ -820,6 +820,8 @@ enum Constants {
         static let finishedTitle = "Finished working"
         static let workedAloneTitle = "Worked in a Tinfoil Bunker"
         static let workedAction = "worked in a Tinfoil Bunker"
+        static let failedWorkAction = "failed to work in a Tinfoil Bunker"
+        static let stoppedWorkAction = "stopped working in a Tinfoil Bunker"
         static let stoppedSuffix = " — stopped"
         static let genericFailureTitle = "This step did not finish"
         static let startingFailureTitle = "The Tinfoil Bunker is still starting"
