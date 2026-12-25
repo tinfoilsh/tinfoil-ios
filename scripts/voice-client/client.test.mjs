@@ -204,7 +204,6 @@ test('a session that tells speakers apart reports who said each part of a turn',
   transcribed('unheard', 'Later words')
   assert.deepEqual(told().slice(3), [['heard', ''], ['heard', 'Later words']])
 
-  const before = sent.length
-  client.answerWhenAddressed()
-  assert.deepEqual(sent.slice(before), [{ type: 'session.update', session: { respond: 'when_addressed' } }])
+  // Which turns get a reply is the service's to decide.
+  assert.equal(sent.some(message => 'respond' in (message.session ?? {})), false)
 })

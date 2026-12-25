@@ -88,14 +88,6 @@ enum VoiceSpeakers {
         return parts.contains { $0.speaker > Constants.Voice.Speakers.first } ? parts : []
     }
 
-    /// Whether a voice other than the conversation's first said enough in a
-    /// row to count as another person in the room.
-    static func hasSecondVoice(_ heard: [Heard]) -> Bool {
-        settled(heard).contains {
-            $0.speaker > Constants.Voice.Speakers.first && words(in: $0.text) >= Constants.Voice.Speakers.secondVoiceWords
-        }
-    }
-
     private static func words(in text: String) -> Int {
         text.split(whereSeparator: \.isWhitespace).count
     }

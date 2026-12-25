@@ -166,10 +166,7 @@ final class VoiceConversation {
                 })
                 return
             case .partial, .heard:
-                let alone = !transcript.inCompany
                 if let words = value as? String { transcript.hear(words, final: kind == .heard) }
-                // People talking to each other get no reply from here on.
-                if alone, transcript.inCompany { channel.answerWhenAddressed() }
             case .reply:
                 audio.reset()
                 playing = false

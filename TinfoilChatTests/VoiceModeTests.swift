@@ -305,31 +305,6 @@ struct VoiceModeTests {
         #expect(transcript.display(updated).last?.timeline?.map(\.id) == ["later-text", "search"])
     }
 
-    @Test func aSecondVoicesFourthWordInARowMakesTheConversationOneOfSeveralPeopleToItsEnd() {
-        var transcript = VoiceTranscript(history: [])
-        transcript.hear("What is the capital of Australia?", final: true)
-        transcript.tell([(speaker: 2, text: "Nobody heard these five words.")])
-        transcript.hear(" ", final: true)
-        transcript.hear("Is it Canberra or Sydney?", final: true)
-        #expect(!transcript.inCompany)
-        transcript.tell([(speaker: 1, text: "I will go."), (speaker: 2, text: "See you there")])
-        transcript.hear("I will go. See you there", final: true)
-        #expect(!transcript.inCompany)
-        transcript.beginReply()
-        transcript.finish(interrupted: false)
-        transcript.tell([(speaker: 2, text: "tomorrow. Bring the")])
-        transcript.hear("tomorrow. Bring the", final: true)
-        #expect(!transcript.inCompany)
-        transcript.tell([(speaker: 2, text: "tickets.")])
-        transcript.hear("tickets.", final: true)
-        #expect(transcript.inCompany)
-        transcript.beginReply()
-        transcript.finish(interrupted: false)
-        transcript.tell([(speaker: 1, text: "Thanks.")])
-        transcript.hear("Thanks.", final: true)
-        #expect(transcript.inCompany)
-    }
-
     @Test func aTurnOfSeveralPeopleShowsOnceBesideTheChatsCopyInParagraphs() {
         var transcript = VoiceTranscript(history: [])
         transcript.tell([(speaker: 1, text: "Did you see the game?")])
@@ -366,7 +341,6 @@ struct VoiceModeTests {
             Components.Schemas.SpokenPart(speaker: 1, text: "Shall we go?"),
             Components.Schemas.SpokenPart(speaker: 2, text: "Not this year. Maybe the next."),
         ])
-        #expect(transcript.inCompany)
         // So does a turn none of whose speakers were told.
         transcript.hear("Or never.", final: true)
         #expect(transcript.display([]).first?.spoken?.last == Components.Schemas.SpokenPart(speaker: 2, text: "Not this year. Maybe the next. Or never."))

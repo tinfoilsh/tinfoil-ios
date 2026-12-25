@@ -1009,9 +1009,6 @@ enum Constants {
             static let maximumLabelDigits = 3
             static let sentenceClosers: Set<Character> = [".", "?", "!", "…"]
             static let afterACloser = sentenceClosers.union(["\"", "'", ")", "]"])
-            /// A voice other than the first counts as another person after
-            /// this many words in a row: a word or two can go to the wrong voice.
-            static let secondVoiceWords = 4
         }
 
         enum Spectrum {

@@ -180,11 +180,6 @@ export function choose(output: Output) {
   connection?.send({ type: 'session.update', session: { audio: { output } } })
 }
 
-// Several people are in the room: what they say to each other gets no reply.
-export function answerWhenAddressed() {
-  connection?.send({ type: 'session.update', session: { respond: 'when_addressed' } })
-}
-
 export function playback(id: string, action: 'started' | 'progress' | 'stopped' | 'cleared', ms: number) {
   const target = pending.get(id)
   if (!target) return

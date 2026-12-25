@@ -7,10 +7,6 @@ struct VoiceSpeakersTests {
         VoiceSpeakers.settled(heard.map { (speaker: $0.0, text: $0.1) })
     }
 
-    private func hasSecondVoice(_ heard: (Int?, String)...) -> Bool {
-        VoiceSpeakers.hasSecondVoice(heard.map { (speaker: $0.0, text: $0.1) })
-    }
-
     @Test func eachSpeakerGetsOnePartForWhatTheySaidInARow() {
         let parts = settled(
             (2, "Hey. Are you still coming for dinner tonight?"),
@@ -78,18 +74,6 @@ struct VoiceSpeakersTests {
             SpokenPart(speaker: 2, text: "Not this year. Maybe the next."),
         ])
         #expect(settled().isEmpty)
-    }
-
-    @Test func aSecondVoiceCountsFromItsFourthWordInARow() {
-        #expect(!hasSecondVoice((1, "I will go."), (2, "Okay.")))
-        #expect(!hasSecondVoice((1, "I will go."), (2, "See you tomorrow.")))
-        #expect(hasSecondVoice((1, "I will go."), (2, "See you there tomorrow.")))
-        #expect(hasSecondVoice((1, "What is the capital of Australia?"), (2, "Hey. Are you still coming for dinner tonight?")))
-        #expect(hasSecondVoice((1, "I will go."), (2, "See you"), (nil, "there tomorrow.")))
-        // A few words inside another speaker's sentence are that speaker's.
-        #expect(!hasSecondVoice((1, "Could you"), (2, "tell me what time"), (1, "it is in Paris right now?")))
-        #expect(!hasSecondVoice((1, "Tell me about the weather in Paris today.")))
-        #expect(!hasSecondVoice((nil, "Tell me about the weather in Paris today.")))
     }
 
     @Test func onlyTurnsWithAnotherVoiceShowTheirPartsApart() {

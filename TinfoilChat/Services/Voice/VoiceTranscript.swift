@@ -17,9 +17,6 @@ struct VoiceTranscript {
     private var committed = ""
     private var told: [VoiceSpeakers.Heard] = []
     private var parts: [VoiceSpeakers.Heard] = []
-    /// A second person was heard. The conversation stays one of several
-    /// people until it ends.
-    private(set) var inCompany = false
     private var createdAt = StoredThread.timestamp(Date())
 
     init(history: [HarnessMessage]) {
@@ -43,7 +40,6 @@ struct VoiceTranscript {
             if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 let untold: VoiceSpeakers.Heard = (speaker: nil, text: words)
                 parts += told.isEmpty ? [untold] : told
-                inCompany = inCompany || VoiceSpeakers.hasSecondVoice(parts)
             }
             told = []
         } else {

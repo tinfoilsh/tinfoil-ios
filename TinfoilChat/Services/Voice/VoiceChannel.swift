@@ -263,11 +263,6 @@ private final class VoiceRuntime: @unchecked Sendable {
         voice.invokeMethod("choose", withArguments: [output])
     }
 
-    func answerWhenAddressed() {
-        guard !closed, let voice = context?.objectForKeyedSubscript("TinfoilVoice") else { return }
-        voice.invokeMethod("answerWhenAddressed", withArguments: [])
-    }
-
     func playback(id: String, action: String, milliseconds: Int) {
         guard !closed, let voice = context?.objectForKeyedSubscript("TinfoilVoice") else { return }
         voice.invokeMethod("playback", withArguments: [id, action, milliseconds])
@@ -587,13 +582,6 @@ final class VoiceChannel {
         nonisolated(unsafe) let payload = fields
         queue.async {
             runtime.choose(payload)
-        }
-    }
-
-    func answerWhenAddressed() {
-        guard let queue, let runtime else { return }
-        queue.async {
-            runtime.answerWhenAddressed()
         }
     }
 
