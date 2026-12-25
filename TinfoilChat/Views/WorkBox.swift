@@ -15,6 +15,7 @@ enum WorkStep: Equatable {
     case webSearches([WebSearchInstance])
     case urlFetches([URLFetchState])
     case connectorCall(ConnectorCallState)
+    case bunkerStep(BunkerStepState)
 
     /// Stable within a run; combine with the run's start index for a
     /// globally unique row id.
@@ -28,6 +29,8 @@ enum WorkStep: Equatable {
             return "fetches:\(group.first?.id ?? "")"
         case .connectorCall(let call):
             return "connector:\(call.id)"
+        case .bunkerStep(let step):
+            return "bunker:\(step.id)"
         }
     }
 
@@ -41,6 +44,8 @@ enum WorkStep: Equatable {
             return group.contains { $0.status == .fetching }
         case .connectorCall(let call):
             return call.status == .running
+        case .bunkerStep(let step):
+            return step.status == .running
         }
     }
 
@@ -57,6 +62,7 @@ enum WorkActivity: Equatable {
     case searching(query: String?)
     case reading(count: Int)
     case calling(String)
+    case workingInBunker(String)
     /// Every step has settled but the stream hasn't produced answer text yet.
     case idle
 }
@@ -96,6 +102,8 @@ extension WorkStep {
             return group.compactMap(\.startedAt).min()
         case .connectorCall(let call):
             return call.startedAt
+        case .bunkerStep(let step):
+            return step.startedAt
         }
     }
 
@@ -112,6 +120,8 @@ extension WorkStep {
             return group.compactMap(\.endedAt).max()
         case .connectorCall(let call):
             return call.endedAt
+        case .bunkerStep(let step):
+            return step.endedAt
         }
     }
 
@@ -122,6 +132,7 @@ extension WorkStep {
         case .webSearches: return "searches"
         case .urlFetches: return "links"
         case .connectorCall: return "arguments"
+        case .bunkerStep: return "Bunker step details"
         }
     }
 
@@ -132,7 +143,8 @@ extension WorkStep {
         isActive: Bool,
         thinkingSummary: String? = nil,
         webSearchSummary: String? = nil,
-        showConnectorName: Bool = true
+        showConnectorName: Bool = true,
+        alone: Bool = false
     ) -> WorkLabel {
         switch self {
         case .thinking(_, _, let duration, _):
@@ -165,6 +177,14 @@ extension WorkStep {
         case .connectorCall(let call):
             let name = showConnectorName ? "\(call.toolName) · \(call.connectorName)" : call.toolName
             return WorkLabel(text: name, tone: isActive ? .live : .settled)
+        case .bunkerStep(let step):
+            let tone: WorkLabel.Tone
+            switch step.status {
+            case .running: tone = isActive ? .live : .settled
+            case .failed: tone = .failed
+            case .completed, .stopped: tone = .settled
+            }
+            return WorkLabel(text: step.headerTitle(alone: alone), tone: tone, shimmers: isActive && step.status == .running)
         }
     }
 
@@ -299,6 +319,8 @@ struct WorkRun: Equatable {
             return WorkLabel(text: "Reading \(count) link\(count == 1 ? "" : "s")", tone: .live)
         case .calling(let name):
             return WorkLabel(text: name, tone: .live)
+        case .workingInBunker(let title):
+            return WorkLabel(text: title, tone: .live, shimmers: true)
         case .idle:
             return WorkLabel(text: "Working", tone: .live, shimmers: true)
         }
@@ -315,6 +337,8 @@ struct WorkRun: Equatable {
             return .reading(count: group.count)
         case .connectorCall:
             return .calling(last.label(isActive: true).text)
+        case .bunkerStep(let step):
+            return .workingInBunker(step.headerTitle(alone: false))
         }
     }
 
@@ -328,6 +352,7 @@ struct WorkRun: Equatable {
         var hasSearched = false
         var hasRead = false
         var hasCalled = false
+        var hasWorkedInBunker = false
         for step in steps {
             switch step {
             case .thinking(_, _, let duration, _) where !hasThought:
@@ -348,6 +373,9 @@ struct WorkRun: Equatable {
                 } else {
                     actions.append("made \(calls) calls across \(plugins) plugins")
                 }
+            case .bunkerStep where !hasWorkedInBunker:
+                hasWorkedInBunker = true
+                actions.append(Constants.Bunker.workedAction)
             default:
                 break
             }
@@ -532,7 +560,7 @@ struct WorkStepBox: View {
         let isExpanded = expansion.isExpanded(rowId)
         VStack(alignment: .leading, spacing: 0) {
             WorkHeader(
-                label: step.label(isActive: isActive, thinkingSummary: thinkingSummary, webSearchSummary: webSearchSummary),
+                label: step.label(isActive: isActive, thinkingSummary: thinkingSummary, webSearchSummary: webSearchSummary, alone: true),
                 isActive: isActive,
                 startedAt: step.startedAt,
                 isExpanded: isExpanded,
@@ -719,6 +747,8 @@ private struct WorkStepDetails: View {
             } else {
                 ConnectorCallArguments(arguments: call.arguments)
             }
+        case .bunkerStep(let step):
+            BunkerStepDetailsView(step: step, isDarkMode: isDarkMode)
         case .webSearches(let group):
             let allPassed = areAllSearchesPassed(group)
             VStack(alignment: .leading, spacing: 0) {
@@ -804,7 +834,7 @@ private extension WorkStep {
             return (layout.boxPadding - layout.searchRowPadding, layout.boxPadding - layout.searchRowPadding)
         case .urlFetches:
             return (layout.boxPadding - layout.linkRowPadding, layout.boxPadding - layout.linkRowPadding)
-        case .connectorCall:
+        case .connectorCall, .bunkerStep:
             return (layout.boxPadding, layout.boxPadding)
         }
     }

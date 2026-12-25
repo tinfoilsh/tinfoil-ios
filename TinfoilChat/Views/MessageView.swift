@@ -528,6 +528,12 @@ struct MessageView: View, Equatable {
                     id: "connector:\(index):\(call.id)",
                     run: .connectorCall(call)
                 ))
+            case .bunkerStep(let stepId):
+                guard let step = message.bunkerSteps.first(where: { $0.id == stepId }) else { continue }
+                flushSearches()
+                flushFetches()
+                noteWorkStart(index)
+                work.append(.bunkerStep(step))
             }
         }
         flushWork()
@@ -933,6 +939,16 @@ struct MessageView: View, Equatable {
                             }
                         }
                     }
+                }
+
+                if message.role == .assistant && !message.attachments.isEmpty {
+                    MessageAttachmentIndicator(
+                        attachments: message.attachments,
+                        isDarkMode: isDarkMode,
+                        alignment: .leading
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, Constants.Bunker.assistantAttachmentsTopPadding)
                 }
 
                 if message.hasUnsupportedGenUI {

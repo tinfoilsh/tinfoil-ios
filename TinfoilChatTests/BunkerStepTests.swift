@@ -1,0 +1,187 @@
+import Foundation
+import OpenAPIRuntime
+import Testing
+@testable import TinfoilChat
+
+@MainActor
+struct BunkerStepTests {
+    private func json(_ object: Any) throws -> Components.Schemas.Json {
+        let data = try JSONSerialization.data(withJSONObject: object)
+        return try JSONDecoder().decode(Components.Schemas.Json.self, from: data)
+    }
+
+    private func toolBlock(
+        id: String,
+        name: String,
+        arguments: String? = nil,
+        result: Components.Schemas.Json? = nil,
+        startedAt: Double? = nil,
+        endedAt: Double? = nil
+    ) -> TimelineBlock {
+        TimelineBlock(
+            id: id,
+            _type: .init(value1: .toolCall),
+            toolCallId: id,
+            name: name,
+            arguments: arguments,
+            complete: true,
+            result: result,
+            startedAt: startedAt,
+            endedAt: endedAt
+        )
+    }
+
+    private func assistantMessage(
+        timeline: [TimelineBlock],
+        isInterrupted: Bool? = nil,
+        streaming: Bool = false
+    ) -> Message {
+        let wire = HarnessMessage(
+            id: "reply-1",
+            role: .init(value1: .assistant),
+            createdAt: "2026-12-25T00:00:00Z",
+            timeline: timeline,
+            isInterrupted: isInterrupted
+        )
+        return ChatViewMapping.message(wire, streaming: streaming)
+    }
+
+    @Test func mapsAllFourBunkerToolsWithStructuredDetails() throws {
+        let message = assistantMessage(timeline: [
+            toolBlock(
+                id: "bash1",
+                name: Constants.Bunker.remoteBashTool,
+                arguments: #"{"script":"wc -l sales.csv","summary":"  Counting rows  "}"#,
+                result: try json(["exitCode": 2, "stdout": "12\n", "stderr": "warn\n", "truncated": true]),
+                startedAt: 100,
+                endedAt: 200
+            ),
+            toolBlock(
+                id: "view1",
+                name: Constants.Bunker.viewImageTool,
+                arguments: #"{"path":"plots/chart.png","summary":"Checking chart"}"#,
+                result: try json(["path": "plots/chart.png", "fileName": "chart.png", "size": 2048, "width": 800, "height": 600, "tiles": 1]),
+                startedAt: 200,
+                endedAt: 300
+            ),
+            toolBlock(
+                id: "pub1",
+                name: Constants.Bunker.publishArtifactTool,
+                arguments: #"{"path":"dashboard.html","title":"Q4 Dashboard","kind":"html","summary":"Publishing dashboard"}"#,
+                result: try json(["artifactId": "abcdef0123456789", "title": "Q4 Dashboard", "kind": "html", "path": "dashboard.html", "size": 4096]),
+                startedAt: 300,
+                endedAt: 400
+            ),
+            toolBlock(
+                id: "exp1",
+                name: Constants.Bunker.exportTool,
+                arguments: #"{"path":"summary.csv","summary":"Exporting CSV"}"#,
+                result: try json(["attachmentId": "att_1", "fileName": "summary.csv", "size": 512]),
+                startedAt: 400,
+                endedAt: 500
+            ),
+        ])
+
+        #expect(message.bunkerSteps.count == 4)
+        #expect(message.segments == [
+            .bunkerStep(stepId: "bash1"),
+            .bunkerStep(stepId: "view1"),
+            .bunkerStep(stepId: "pub1"),
+            .bunkerStep(stepId: "exp1"),
+        ])
+
+        let bash = message.bunkerSteps[0]
+        #expect(bash.tool == .remoteBash)
+        #expect(bash.summary == "Counting rows")
+        #expect(bash.status == .completed)
+        #expect(bash.script == "wc -l sales.csv")
+        #expect(bash.output == .init(exitCode: 2, stdout: "12\n", stderr: "warn\n", truncated: true))
+
+        let view = message.bunkerSteps[1]
+        #expect(view.tool == .viewImage)
+        #expect(view.status == .completed)
+        #expect(view.viewed == .init(fileName: "chart.png", size: 2048, width: 800, height: 600, tiles: 1))
+
+        let pub = message.bunkerSteps[2]
+        #expect(pub.tool == .publishArtifact)
+        #expect(pub.status == .completed)
+        #expect(pub.published == .init(artifactId: "abcdef0123456789", title: "Q4 Dashboard", kind: "html", size: 4096))
+
+        let exp = message.bunkerSteps[3]
+        #expect(exp.tool == .export)
+        #expect(exp.status == .completed)
+        #expect(exp.saved == .init(attachmentId: "att_1", fileName: "summary.csv", size: 512))
+    }
+
+    @Test func classifiesRunningStartingCutOffFailedAndStoppedStatuses() throws {
+        let starting = assistantMessage(
+            timeline: [
+                toolBlock(id: "s1", name: Constants.Bunker.remoteBashTool, arguments: #"{"script":"ls","summary":"Listing files"}"#),
+            ],
+            streaming: true
+        )
+        #expect(starting.bunkerSteps.first?.status == .running)
+        #expect(starting.bunkerSteps.first?.isStarting == true)
+
+        let outcomes = assistantMessage(
+            timeline: [
+                toolBlock(
+                    id: "timeout",
+                    name: Constants.Bunker.remoteBashTool,
+                    arguments: #"{"script":"sleep 999","summary":"Timed out"}"#,
+                    result: try json(["exitCode": 124, "stdout": "", "stderr": "", "truncated": false])
+                ),
+                toolBlock(
+                    id: "down",
+                    name: Constants.Bunker.remoteBashTool,
+                    arguments: #"{"script":"ls","summary":"Unavailable"}"#,
+                    result: try json(["error": "down", "code": Constants.Bunker.unavailableCode])
+                ),
+                toolBlock(
+                    id: "stopped_code",
+                    name: Constants.Bunker.remoteBashTool,
+                    arguments: #"{"script":"ls","summary":"Stopped"}"#,
+                    result: try json(["error": "stopped", "code": Constants.Bunker.callStoppedCode])
+                ),
+                toolBlock(
+                    id: "cut_by_stop",
+                    name: Constants.Bunker.exportTool,
+                    arguments: #"{"path":"a.csv","summary":"Cut off"}"#
+                ),
+            ],
+            isInterrupted: true
+        )
+        #expect(outcomes.bunkerSteps.map(\.status) == [.failed, .failed, .stopped, .stopped])
+        #expect(outcomes.bunkerSteps[1].failureCode == Constants.Bunker.unavailableCode)
+        #expect(outcomes.bunkerSteps[1].failureMessage == Constants.Bunker.unavailableFailureTitle)
+    }
+
+    @Test func foldsConsecutiveBunkerStepsIntoWorkRunAndIgnoresInPromptInjectionSummary() throws {
+        let message = assistantMessage(timeline: [
+            TimelineBlock(id: "th1", _type: .init(value1: .thinking), content: "Plan", complete: true, duration: 2),
+            toolBlock(
+                id: "b1",
+                name: Constants.Bunker.remoteBashTool,
+                arguments: #"{"script":"python3 plot.py","summary":"Rendering chart"}"#,
+                result: try json(["exitCode": 0, "stdout": "", "stderr": "", "truncated": false])
+            ),
+            toolBlock(
+                id: "b2",
+                name: Constants.Bunker.viewImageTool,
+                arguments: #"{"path":"chart.png","summary":"Checking chart"}"#,
+                result: try json(["path": "chart.png", "fileName": "chart.png", "size": 1000, "width": 400, "height": 300, "tiles": 1])
+            ),
+            TimelineBlock(id: "c1", _type: .init(value1: .content), content: "Here is the chart."),
+        ])
+
+        let runs = MessageView.inlineSegmentRuns(from: message.segments ?? [], message: message)
+        #expect(runs.count == 2)
+        guard case .work(let workRun) = runs.first?.run else {
+            Issue.record("Expected grouped WorkRun, got \(runs.map(\.id))")
+            return
+        }
+        #expect(workRun.steps.count == 3)
+        #expect(workRun.summaryLabel == "Thought and worked in a Tinfoil Bunker")
+        #expect(summarizeWorkStepsInjection(workRun.steps, isActive: false) == nil)
+    }
+}
