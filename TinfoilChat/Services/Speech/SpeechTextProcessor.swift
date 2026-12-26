@@ -5,7 +5,7 @@ import Foundation
 /// anything to read.
 enum SpeechTextProcessor {
     static func source(for message: Message) -> String {
-        if let foldedOutput = MessageView.foldedOutputContent(for: message) {
+        if let foldedOutput = message.foldedOutputContent() {
             return foldedOutput
         }
         if !message.content.isEmpty { return message.content }

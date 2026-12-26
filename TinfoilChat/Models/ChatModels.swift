@@ -484,6 +484,87 @@ struct Message: Identifiable, Equatable {
     var hasContinuableResponse: Bool {
         role == .assistant && (!content.isEmpty || !toolCalls.isEmpty || !connectorCalls.isEmpty || !bunkerSteps.isEmpty)
     }
+
+    /// Returns the unfolded response text when intermediate narration appeared
+    /// between trace steps, or nil when no narration was folded.
+    func foldedOutputContent() -> String? {
+        guard let segments, !segments.isEmpty else { return nil }
+        var inWork = false
+        var pendingText: [String] = []
+        var folded = false
+        var parts: [String] = []
+        var lastWasText = false
+
+        func appendText(_ text: String) {
+            if lastWasText, !parts.isEmpty {
+                parts[parts.count - 1] += text
+            } else {
+                parts.append(text)
+            }
+            lastWasText = true
+        }
+
+        func flushPendingText() {
+            for text in pendingText {
+                appendText(text)
+            }
+            pendingText.removeAll()
+        }
+
+        func enterTraceStep() {
+            if !pendingText.isEmpty {
+                folded = true
+                pendingText.removeAll()
+            }
+            inWork = true
+            lastWasText = false
+        }
+
+        for segment in segments {
+            switch segment {
+            case .text(let text):
+                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+                if inWork {
+                    pendingText.append(text)
+                } else {
+                    appendText(text)
+                }
+            case .thinking(let content, let isThinking, _, _):
+                guard isThinking || !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+                enterTraceStep()
+            case .webSearch(let searchId):
+                if webSearches?.contains(where: { $0.id == searchId }) == true {
+                    enterTraceStep()
+                }
+            case .urlFetch(let fetchId):
+                if urlFetches.contains(where: { $0.id == fetchId }) {
+                    enterTraceStep()
+                }
+            case .bunkerStep(let stepId):
+                if bunkerSteps.contains(where: { $0.id == stepId }) {
+                    enterTraceStep()
+                }
+            case .connectorCall(let callId):
+                guard let call = connectorCalls.first(where: { $0.id == callId }) else { continue }
+                if call.status != .failed, call.approval == nil || call.approval == .approved {
+                    enterTraceStep()
+                } else {
+                    flushPendingText()
+                    inWork = false
+                    lastWasText = false
+                }
+            case .toolCall(let toolCallId):
+                flushPendingText()
+                inWork = false
+                if toolCalls.contains(where: { $0.id == toolCallId }) {
+                    lastWasText = false
+                }
+            }
+        }
+        flushPendingText()
+        guard folded else { return nil }
+        return parts.joined(separator: "\n\n")
+    }
 }
 
 /// A compaction marker as the views show it: the summary the model reads in
