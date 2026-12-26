@@ -583,34 +583,7 @@ struct MessageView: View, Equatable {
     }
 
     static func visibleResponseContent(for message: Message) -> String {
-        if let segments = message.segments, !segments.isEmpty {
-            let runs = inlineSegmentRuns(from: segments, message: message)
-            let foldedNarration = runs.contains { identified in
-                guard case .work(let work) = identified.run else { return false }
-                return work.steps.contains {
-                    if case .note = $0 { return true }
-                    return false
-                }
-            }
-            if foldedNarration {
-                var parts: [String] = []
-                var lastWasText = false
-                for identified in runs {
-                    if case .text(let text, _) = identified.run {
-                        if lastWasText, !parts.isEmpty {
-                            parts[parts.count - 1] += text
-                        } else {
-                            parts.append(text)
-                        }
-                        lastWasText = true
-                    } else {
-                        lastWasText = false
-                    }
-                }
-                return parts.joined(separator: "\n\n")
-            }
-        }
-        return rawResponseContent(for: message)
+        message.foldedOutputContent() ?? rawResponseContent(for: message)
     }
 
     /// Whether the indicator below a streaming reply shows: under its text, a
