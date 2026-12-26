@@ -234,7 +234,7 @@ struct StreamErrorPresentation: Equatable {
         let resets = resetTime(error, occurredAt: occurredAt)
         return StreamErrorPresentation(
             .rateLimit, "Deep research limit reached",
-            "You can start one deep research an hour.\(resets.map { " You can start another at \($0)." } ?? "")"
+            "You can start another Deep Research request \(resets.map { "at \($0)" } ?? "later"). Turn off Deep Research to keep chatting."
         )
     }
 
