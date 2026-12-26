@@ -31,12 +31,14 @@ final class VoiceConversation {
     private var playing = false
     private var turnPending = false
     private var thinking = false
+    /// The network took the session's connection and the client is opening it again.
+    private var returning = false
     private var pendingChoice: VoiceChoice?
     private(set) var choice: VoiceChoice?
     private(set) var transcript: VoiceTranscript
 
     var status: Status {
-        if !ready { return .connecting }
+        if !ready || returning { return .connecting }
         if hearing { return .hearing }
         if playing { return .speaking }
         return turnPending || thinking ? .thinking : .listening
@@ -180,6 +182,9 @@ final class VoiceConversation {
             case .finished:
                 thinking = false
                 transcript.finish(interrupted: value as? Bool == true)
+                speechChanged()
+            case .returning:
+                returning = value as? Bool == true
                 speechChanged()
             case .closed:
                 chat.stopVoice()
