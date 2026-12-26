@@ -1370,8 +1370,6 @@ enum Constants {
         static let proPlan = "pro"
         static let ultraPlan = "ultra"
         static let chatPlan = "chat"
-        static let maxPlanName = "Tinfoil Pro"
-        static let ultraPlanName = "Tinfoil Ultra"
         static let billingMonth = "Billing month"
         static let chatUsageTitle = "Usage"
         static let defaultMaxSessionHours = 5
