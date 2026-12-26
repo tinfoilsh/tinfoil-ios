@@ -12,7 +12,7 @@ struct RateLimitInfoTests {
         }
     }
 
-    @Test func onlyUnusedShortMaxWindowsWaitForFirstUse() {
+    @Test func onlyUnusedShortProWindowsWaitForFirstUse() {
         let reset = Date(timeIntervalSince1970: 1_767_225_600)
         #expect(UsageWindow(id: .session, usedPercent: 0, resetsAt: reset, resetsInFull: false).refreshAt == nil)
         #expect(UsageWindow(id: .day, usedPercent: 0, resetsAt: reset, resetsInFull: false).refreshAt == nil)
@@ -32,7 +32,7 @@ struct RateLimitInfoTests {
                     ["id": "month", "used_percent": 1, "resets_at": reset, "resets_in_full": true],
                 ],
             ]
-            #expect(UsageWindow.parse(from: payload, allowMax: true) == nil)
+            #expect(UsageWindow.parse(from: payload, allowAgentPlans: true) == nil)
         }
     }
 

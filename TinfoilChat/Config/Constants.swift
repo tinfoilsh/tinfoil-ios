@@ -1366,13 +1366,13 @@ enum Constants {
     }
 
     enum RateLimit {
-        static let maxPlan = "max"
+        static let legacyProPlan = "max"
         static let proPlan = "pro"
         static let ultraPlan = "ultra"
         static let chatPlan = "chat"
         static let billingMonth = "Billing month"
         static let chatUsageTitle = "Usage"
-        static let defaultMaxSessionHours = 5
+        static let defaultProSessionHours = 5
         static let defaultChatSessionHours = 3
         static let defaultDayHours = 24
         static let fullPercent = 100.0
