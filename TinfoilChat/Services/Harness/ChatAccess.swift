@@ -114,7 +114,7 @@ struct UsagePlan: Equatable, Sendable {
 
     init?(wireValue: String, name: String?) {
         switch wireValue {
-        case Constants.RateLimit.proPlan, Constants.RateLimit.legacyProPlan: id = .pro
+        case Constants.RateLimit.proPlan: id = .pro
         case Constants.RateLimit.ultraPlan: id = .ultra
         case Constants.RateLimit.chatPlan: id = .chat
         default: return nil
