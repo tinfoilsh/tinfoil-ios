@@ -420,7 +420,7 @@ struct MessageView: View, Equatable {
         let run: InlineSegmentRun
     }
 
-    static func inlineSegmentRuns(from segments: [MessageSegment], message: Message) -> [IdentifiedInlineSegmentRun] {
+    nonisolated static func inlineSegmentRuns(from segments: [MessageSegment], message: Message) -> [IdentifiedInlineSegmentRun] {
         let lastTextIndex: Int? = {
             for i in segments.indices.reversed() {
                 if case .text(let text) = segments[i],
@@ -569,7 +569,7 @@ struct MessageView: View, Equatable {
         return runs
     }
 
-    static func rawResponseContent(for message: Message) -> String {
+    nonisolated static func rawResponseContent(for message: Message) -> String {
         if message.thoughts != nil {
             return message.content.hasPrefix("<think>") ? "" : message.content
         }
@@ -582,35 +582,36 @@ struct MessageView: View, Equatable {
         return message.content
     }
 
-    static func visibleResponseContent(for message: Message) -> String {
-        if let segments = message.segments, !segments.isEmpty {
-            let runs = inlineSegmentRuns(from: segments, message: message)
-            let foldedNarration = runs.contains { identified in
-                guard case .work(let work) = identified.run else { return false }
-                return work.steps.contains {
-                    if case .note = $0 { return true }
-                    return false
-                }
-            }
-            if foldedNarration {
-                var parts: [String] = []
-                var lastWasText = false
-                for identified in runs {
-                    if case .text(let text, _) = identified.run {
-                        if lastWasText, !parts.isEmpty {
-                            parts[parts.count - 1] += text
-                        } else {
-                            parts.append(text)
-                        }
-                        lastWasText = true
-                    } else {
-                        lastWasText = false
-                    }
-                }
-                return parts.joined(separator: "\n\n")
+    nonisolated static func foldedOutputContent(for message: Message) -> String? {
+        guard let segments = message.segments, !segments.isEmpty else { return nil }
+        let runs = inlineSegmentRuns(from: segments, message: message)
+        let foldedNarration = runs.contains { identified in
+            guard case .work(let work) = identified.run else { return false }
+            return work.steps.contains {
+                if case .note = $0 { return true }
+                return false
             }
         }
-        return rawResponseContent(for: message)
+        guard foldedNarration else { return nil }
+        var parts: [String] = []
+        var lastWasText = false
+        for identified in runs {
+            if case .text(let text, _) = identified.run {
+                if lastWasText, !parts.isEmpty {
+                    parts[parts.count - 1] += text
+                } else {
+                    parts.append(text)
+                }
+                lastWasText = true
+            } else {
+                lastWasText = false
+            }
+        }
+        return parts.joined(separator: "\n\n")
+    }
+
+    nonisolated static func visibleResponseContent(for message: Message) -> String {
+        foldedOutputContent(for: message) ?? rawResponseContent(for: message)
     }
 
     /// Whether the indicator below a streaming reply shows: under its text, a
