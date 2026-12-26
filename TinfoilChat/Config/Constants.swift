@@ -1371,9 +1371,8 @@ enum Constants {
         static let chatPlan = "chat"
         static let billingMonth = "Billing month"
         static let chatUsageTitle = "Usage"
-        static let defaultProSessionHours = 5
-        static let defaultChatSessionHours = 3
-        static let defaultDayHours = 24
+        static let sessionWindowLabel = "Session"
+        static let dayWindowLabel = "Day"
         static let fullPercent = 100.0
 
         /// The window of a subscriber's rolling usage limit, as its copy
