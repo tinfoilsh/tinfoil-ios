@@ -615,10 +615,11 @@ struct HarnessAccountTests {
         let (account, _) = makeAccount(userId: "user-1", answers: [])
         let hourly = HarnessRateLimit(kind: .named(.hourly))
         let windows = UsageWindow.ID.allCases.map { UsageWindow(id: $0, usedPercent: 50, resetsAt: .distantFuture, resetsInFull: true) }
-        account.reportMintedRateLimit(ChatQuota(hourly, usagePlan: .max, usageWindows: windows))
+        let plan = try #require(UsagePlan(wireValue: "max", name: "Tinfoil Plus"))
+        account.reportMintedRateLimit(ChatQuota(hourly, usagePlan: plan, usageWindows: windows))
         account.reportRateLimit(HarnessRateLimit(kind: .named(.hourly), inputTokens: .init(max: 100, used: 30, remaining: 70)))
         account.reportUsage(.init(promptTokens: 5, completionTokens: 3, totalTokens: 8))
-        #expect(account.quota?.usagePlan == .max)
+        #expect(account.quota?.usagePlan == plan)
         #expect(account.quota?.usageWindows == windows)
         #expect(account.rateLimit == hourly)
         account.reportMintedRateLimit(ChatQuota(hourly))

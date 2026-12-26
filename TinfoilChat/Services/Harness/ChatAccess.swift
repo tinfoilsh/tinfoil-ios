@@ -104,25 +104,26 @@ enum ControlPlaneQuota {
     }
 }
 
-enum UsagePlan: Equatable, Sendable {
-    case max
-    case ultra
-    case chat
-
-    init?(wireValue: String) {
-        switch wireValue {
-        case Constants.RateLimit.maxPlan, Constants.RateLimit.proPlan: self = .max
-        case Constants.RateLimit.ultraPlan: self = .ultra
-        case Constants.RateLimit.chatPlan: self = .chat
-        default: return nil
-        }
+struct UsagePlan: Equatable, Sendable {
+    enum ID: Sendable {
+        case max, ultra, chat
     }
 
-    var title: String {
-        switch self {
-        case .max: Constants.RateLimit.maxPlanName
-        case .ultra: Constants.RateLimit.ultraPlanName
-        case .chat: Constants.RateLimit.chatUsageTitle
+    let id: ID
+    let title: String
+
+    init?(wireValue: String, name: String?) {
+        switch wireValue {
+        case Constants.RateLimit.maxPlan, Constants.RateLimit.proPlan: id = .max
+        case Constants.RateLimit.ultraPlan: id = .ultra
+        case Constants.RateLimit.chatPlan: id = .chat
+        default: return nil
+        }
+
+        if id != .chat, let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            title = name
+        } else {
+            title = Constants.RateLimit.chatUsageTitle
         }
     }
 }
@@ -153,7 +154,7 @@ struct UsageWindow: Equatable, Identifiable, Sendable {
     func label(for plan: UsagePlan) -> String {
         switch id {
         case .session:
-            let hours = windowHours ?? (plan == .max ? Constants.RateLimit.defaultMaxSessionHours : Constants.RateLimit.defaultChatSessionHours)
+            let hours = windowHours ?? (plan.id == .max ? Constants.RateLimit.defaultMaxSessionHours : Constants.RateLimit.defaultChatSessionHours)
             return Self.hoursLabel(hours)
         case .day:
             let hours = windowHours ?? Constants.RateLimit.defaultDayHours
@@ -178,11 +179,11 @@ struct UsageWindow: Equatable, Identifiable, Sendable {
 
     static func parse(from value: Any?, allowMax: Bool) -> (plan: UsagePlan, windows: [Self])? {
         guard let raw = value as? [String: Any],
-              let planName = raw["plan"] as? String,
-              let plan = UsagePlan(wireValue: planName),
-              allowMax || plan == .chat,
+              let planID = raw["plan"] as? String,
+              let plan = UsagePlan(wireValue: planID, name: raw["plan_name"] as? String),
+              allowMax || plan.id == .chat,
               let entries = raw["windows"] as? [[String: Any]] else { return nil }
-        let expected: [ID] = plan == .ultra ? [.day, .month] : ID.allCases
+        let expected: [ID] = plan.id == .ultra ? [.day, .month] : ID.allCases
         guard entries.count == expected.count else { return nil }
         var windows: [Self] = []
         for id in expected {
