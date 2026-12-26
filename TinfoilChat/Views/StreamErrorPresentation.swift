@@ -31,7 +31,7 @@ struct StreamErrorPresentation: Equatable {
     /// Whether the card offers the service's own message as details. A free
     /// plan limit's card says all the user needs, and offers only the
     /// upgrade.
-    var showsDetails: Bool { kind != .freePlan }
+    let showsDetails: Bool
 
     /// Whether retrying sends the user's message again, as after a
     /// connection that failed before the service answered.
@@ -49,8 +49,9 @@ struct StreamErrorPresentation: Equatable {
             ? Self.requestedCompaction
             : Self.classify(error, occurredAt: occurredAt, firstMessage: firstMessage)
         kind = classified.kind
-        title = classified.title
-        suggestion = classified.suggestion
+        title = error.display?.title ?? classified.title
+        suggestion = error.display?.suggestion ?? classified.suggestion
+        showsDetails = error.display == nil && classified.showsDetails
         retryAfter = error.retryAfter
     }
 
@@ -58,6 +59,7 @@ struct StreamErrorPresentation: Equatable {
         self.kind = kind
         self.title = title
         self.suggestion = suggestion
+        showsDetails = kind != .freePlan
         retryAfter = nil
     }
 

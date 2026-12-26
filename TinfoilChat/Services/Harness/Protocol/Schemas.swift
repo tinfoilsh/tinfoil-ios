@@ -232,6 +232,31 @@ extension Components {
                 case error
             }
         }
+        /// Plain text written by the harness for the error card. When present, show this title and suggestion instead of generic copy and omit duplicate diagnostic details. Code, action and retryAfter still determine behavior.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ErrorDisplay`.
+        internal struct ErrorDisplay: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ErrorDisplay/title`.
+            internal var title: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ErrorDisplay/suggestion`.
+            internal var suggestion: Swift.String
+            /// Creates a new `ErrorDisplay`.
+            ///
+            /// - Parameters:
+            ///   - title:
+            ///   - suggestion:
+            internal init(
+                title: Swift.String,
+                suggestion: Swift.String
+            ) {
+                self.title = title
+                self.suggestion = suggestion
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case title
+                case suggestion
+            }
+        }
         /// Why a request or a run failed. A client may handle a code it knows in
         /// its own way, and handles every other code by its action, so a code
         /// added after the client was released is still handled.
@@ -245,6 +270,8 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ErrorBody/message`.
             internal var message: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ErrorBody/display`.
+            internal var display: Components.Schemas.ErrorDisplay?
             /// - Remark: Generated from `#/components/schemas/ErrorBody/action`.
             internal var action: Components.Schemas.ErrorAction
             /// For QUOTA_EXHAUSTED, the kind of quota: free_daily, hourly, or credits for a chat paid with API credits that can no longer pay. For CONTEXT_TOO_LARGE, ATTACHMENT_TOO_LARGE, MODEL_UNAVAILABLE or SUBSCRIPTION_REQUIRED, free_chat identifies a free plan restriction. Shorten the full prompt (including history, attachments and tools), choose a model the session offers, or start a new chat instead of compacting.
@@ -276,6 +303,7 @@ extension Components {
             /// - Parameters:
             ///   - code:
             ///   - message: A description for logs and developers, in English. Clients choose what to show from the code and action.
+            ///   - display:
             ///   - action:
             ///   - kind: For QUOTA_EXHAUSTED, the kind of quota: free_daily, hourly, or credits for a chat paid with API credits that can no longer pay. For CONTEXT_TOO_LARGE, ATTACHMENT_TOO_LARGE, MODEL_UNAVAILABLE or SUBSCRIPTION_REQUIRED, free_chat identifies a free plan restriction. Shorten the full prompt (including history, attachments and tools), choose a model the session offers, or start a new chat instead of compacting.
             ///   - retryAfter: Seconds to wait before retrying.
@@ -287,6 +315,7 @@ extension Components {
             internal init(
                 code: Components.Schemas.ErrorCode,
                 message: Swift.String,
+                display: Components.Schemas.ErrorDisplay? = nil,
                 action: Components.Schemas.ErrorAction,
                 kind: Swift.String? = nil,
                 retryAfter: Swift.Int? = nil,
@@ -298,6 +327,7 @@ extension Components {
             ) {
                 self.code = code
                 self.message = message
+                self.display = display
                 self.action = action
                 self.kind = kind
                 self.retryAfter = retryAfter
@@ -310,6 +340,7 @@ extension Components {
             internal enum CodingKeys: String, CodingKey {
                 case code
                 case message
+                case display
                 case action
                 case kind
                 case retryAfter
@@ -3912,6 +3943,8 @@ extension Components {
             internal var code: Components.Schemas.ErrorCode
             /// - Remark: Generated from `#/components/schemas/RunErrorEvent/message`.
             internal var message: Swift.String
+            /// - Remark: Generated from `#/components/schemas/RunErrorEvent/display`.
+            internal var display: Components.Schemas.ErrorDisplay?
             /// - Remark: Generated from `#/components/schemas/RunErrorEvent/action`.
             internal var action: Components.Schemas.ErrorAction
             /// As on a refusal, free_chat identifies a free plan restriction.
@@ -3941,6 +3974,7 @@ extension Components {
             ///   - runId:
             ///   - code:
             ///   - message:
+            ///   - display:
             ///   - action:
             ///   - kind: As on a refusal, free_chat identifies a free plan restriction.
             ///   - retryAfter:
@@ -3957,6 +3991,7 @@ extension Components {
                 runId: Swift.String? = nil,
                 code: Components.Schemas.ErrorCode,
                 message: Swift.String,
+                display: Components.Schemas.ErrorDisplay? = nil,
                 action: Components.Schemas.ErrorAction,
                 kind: Swift.String? = nil,
                 retryAfter: Swift.Int? = nil,
@@ -3973,6 +4008,7 @@ extension Components {
                 self.runId = runId
                 self.code = code
                 self.message = message
+                self.display = display
                 self.action = action
                 self.kind = kind
                 self.retryAfter = retryAfter
@@ -3990,6 +4026,7 @@ extension Components {
                 case runId
                 case code
                 case message
+                case display
                 case action
                 case kind
                 case retryAfter
