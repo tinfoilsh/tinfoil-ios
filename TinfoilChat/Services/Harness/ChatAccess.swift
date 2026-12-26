@@ -151,14 +151,11 @@ struct UsageWindow: Equatable, Identifiable, Sendable {
         self.resetsInFull = resetsInFull
     }
 
-    func label(for plan: UsagePlan) -> String {
+    var label: String {
         switch id {
-        case .session:
-            let hours = windowHours ?? (plan.id == .pro ? Constants.RateLimit.defaultProSessionHours : Constants.RateLimit.defaultChatSessionHours)
-            return Self.hoursLabel(hours)
-        case .day:
-            let hours = windowHours ?? Constants.RateLimit.defaultDayHours
-            return Self.hoursLabel(hours)
+        case .session, .day:
+            if let windowHours { return Self.hoursLabel(windowHours) }
+            return id == .session ? Constants.RateLimit.sessionWindowLabel : Constants.RateLimit.dayWindowLabel
         case .month:
             return Constants.RateLimit.billingMonth
         }

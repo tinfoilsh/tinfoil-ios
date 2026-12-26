@@ -107,7 +107,7 @@ struct ChatAccessTests {
         #expect(info.usageWindows.map(\.id) == [.session, .day, .month])
         #expect(info.usageWindows.map(\.usedPercent) == [100, 70.52, 0.01])
         #expect(info.usageWindows.map(\.usedPercentLabel) == ["100%", "70.5%", "<0.1%"])
-        #expect(info.usageWindows.map { $0.label(for: plan) } == ["5 hours", "24 hours", "Billing month"])
+        #expect(info.usageWindows.map(\.label) == ["Session", "Day", "Billing month"])
         #expect(info.usageWindows.first?.resetsAt == now.addingTimeInterval(3600))
         #expect(info.usageWindows[0].refreshAt == now.addingTimeInterval(3600))
         #expect(info.usageWindows[0].scheduledReset == nil)
@@ -124,12 +124,12 @@ struct ChatAccessTests {
     @Test func ultraUsesTheBillingMonthWithoutASessionWindow() throws {
         var budget: [String: Any] = ["plan": "ultra", "plan_name": " Tinfoil Premier ", "windows": [
             ["id": "month", "used_percent": 15, "resets_at": "2027-01-15T02:00:00Z"],
-            ["id": "day", "used_percent": 75, "resets_at": "2027-01-02T02:00:00Z"]
+            ["id": "day", "window_hours": 36, "used_percent": 75, "resets_at": "2027-01-02T02:00:00Z"]
         ]]
         let usage = try #require(UsageWindow.parse(from: budget, allowAgentPlans: true))
         #expect(usage.plan.id == .ultra)
         #expect(usage.plan.title == "Tinfoil Premier")
-        #expect(usage.windows.map { $0.label(for: usage.plan) } == ["24 hours", "Billing month"])
+        #expect(usage.windows.map(\.label) == ["36 hours", "Billing month"])
         #expect(UsageWindow.parse(from: budget, allowAgentPlans: false) == nil)
         for name in [nil, " \n", 123] as [Any?] {
             budget["plan_name"] = name
@@ -167,7 +167,7 @@ struct ChatAccessTests {
         #expect(info.hasUsage)
         #expect(info.usageTitle == "Usage")
         #expect(info.usageWindows.map(\.id) == [.session, .day, .month])
-        #expect(info.usageWindows.map { $0.label(for: plan) } == ["3 hours", "24 hours", "Billing month"])
+        #expect(info.usageWindows.map(\.label) == ["3 hours", "24 hours", "Billing month"])
         #expect(info.usageWindows.map(\.usedPercent) == [40, 20, 4])
 
         // Organization workspaces never accept a Max plan payload.
