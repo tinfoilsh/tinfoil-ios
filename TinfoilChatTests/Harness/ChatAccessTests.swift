@@ -82,10 +82,9 @@ struct ChatAccessTests {
         #expect(info.resetsAt?.timeIntervalSince(now) == 9_000)
     }
 
-    @Test(arguments: ["pro", "max"])
-    func proWindowsFollowTheCredentialIncludingRefusalsAndCredits(planID: String) async throws {
+    @Test func proWindowsFollowTheCredentialIncludingRefusalsAndCredits() async throws {
         let quota = """
-        {"plan":"\(planID)","plan_name":"Tinfoil Plus","resets_at":"\(inAnHour)","windows":[
+        {"plan":"pro","plan_name":"Tinfoil Plus","resets_at":"\(inAnHour)","windows":[
           {"id":"month","used_percent":0.01,"used_percent_label":"<0.1%","resets_at":"2027-02-01T00:00:00Z"},
           {"id":"session","used_percent":100,"resets_at":"\(inAnHour)"},
           {"id":"day","used_percent":70.52,"used_percent_label":"70.5%","resets_at":"2027-01-15T02:00:00.000001Z","resets_in_full":true}

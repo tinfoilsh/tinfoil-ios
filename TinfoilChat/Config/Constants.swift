@@ -1366,7 +1366,6 @@ enum Constants {
     }
 
     enum RateLimit {
-        static let legacyProPlan = "max"
         static let proPlan = "pro"
         static let ultraPlan = "ultra"
         static let chatPlan = "chat"
