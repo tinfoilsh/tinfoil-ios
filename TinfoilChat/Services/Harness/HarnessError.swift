@@ -6,6 +6,7 @@ import Foundation
 struct HarnessErrorBody: Equatable, Sendable {
     var code: String
     var message: String
+    var display: Components.Schemas.ErrorDisplay?
     var action: ErrorAction
     /// For QUOTA_EXHAUSTED, the kind of quota: free_daily or hourly.
     var kind: String?
@@ -95,7 +96,7 @@ struct HarnessErrorBody: Equatable, Sendable {
 
 extension HarnessErrorBody: Decodable {
     private enum CodingKeys: String, CodingKey {
-        case code, message, action, kind, retryAfter, resetsAt, status, keyId, upstreamCode, rateLimit
+        case code, message, display, action, kind, retryAfter, resetsAt, status, keyId, upstreamCode, rateLimit
     }
 
     /// Reads an error as the harness sends it. One without the code, message
@@ -106,6 +107,7 @@ extension HarnessErrorBody: Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         code = try container.decode(String.self, forKey: .code)
         message = try container.decode(String.self, forKey: .message)
+        display = try container.decodeIfPresent(Components.Schemas.ErrorDisplay.self, forKey: .display)
         action = ErrorAction.of(try container.decode(String.self, forKey: .action))
         kind = try container.decodeIfPresent(String.self, forKey: .kind)
         retryAfter = try container.decodeIfPresent(Int.self, forKey: .retryAfter)
