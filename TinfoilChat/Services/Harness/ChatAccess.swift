@@ -106,7 +106,7 @@ enum ControlPlaneQuota {
 
 struct UsagePlan: Equatable, Sendable {
     enum ID: Sendable {
-        case max, ultra, chat
+        case pro, ultra, chat
     }
 
     let id: ID
@@ -114,7 +114,7 @@ struct UsagePlan: Equatable, Sendable {
 
     init?(wireValue: String, name: String?) {
         switch wireValue {
-        case Constants.RateLimit.maxPlan, Constants.RateLimit.proPlan: id = .max
+        case Constants.RateLimit.proPlan, Constants.RateLimit.legacyProPlan: id = .pro
         case Constants.RateLimit.ultraPlan: id = .ultra
         case Constants.RateLimit.chatPlan: id = .chat
         default: return nil
@@ -154,7 +154,7 @@ struct UsageWindow: Equatable, Identifiable, Sendable {
     func label(for plan: UsagePlan) -> String {
         switch id {
         case .session:
-            let hours = windowHours ?? (plan.id == .max ? Constants.RateLimit.defaultMaxSessionHours : Constants.RateLimit.defaultChatSessionHours)
+            let hours = windowHours ?? (plan.id == .pro ? Constants.RateLimit.defaultProSessionHours : Constants.RateLimit.defaultChatSessionHours)
             return Self.hoursLabel(hours)
         case .day:
             let hours = windowHours ?? Constants.RateLimit.defaultDayHours
@@ -177,11 +177,11 @@ struct UsageWindow: Equatable, Identifiable, Sendable {
         id == .month || resetsInFull ? refreshAt : nil
     }
 
-    static func parse(from value: Any?, allowMax: Bool) -> (plan: UsagePlan, windows: [Self])? {
+    static func parse(from value: Any?, allowAgentPlans: Bool) -> (plan: UsagePlan, windows: [Self])? {
         guard let raw = value as? [String: Any],
               let planID = raw["plan"] as? String,
               let plan = UsagePlan(wireValue: planID, name: raw["plan_name"] as? String),
-              allowMax || plan.id == .chat,
+              allowAgentPlans || plan.id == .chat,
               let entries = raw["windows"] as? [[String: Any]] else { return nil }
         let expected: [ID] = plan.id == .ultra ? [.day, .month] : ID.allCases
         guard entries.count == expected.count else { return nil }
@@ -517,7 +517,7 @@ actor ChatAccessCache {
 
     private func report(_ limit: HarnessRateLimit, from value: [String: Any]) {
         if limit.kind?.value1 == .hourly,
-           let parsed = UsageWindow.parse(from: value["rate_limit"], allowMax: workspace == nil) {
+           let parsed = UsageWindow.parse(from: value["rate_limit"], allowAgentPlans: workspace == nil) {
             onRateLimit(ChatQuota(limit, usagePlan: parsed.plan, usageWindows: parsed.windows))
         } else {
             onRateLimit(ChatQuota(limit))

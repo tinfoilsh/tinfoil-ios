@@ -82,9 +82,10 @@ struct ChatAccessTests {
         #expect(info.resetsAt?.timeIntervalSince(now) == 9_000)
     }
 
-    @Test func maxWindowsFollowTheCredentialIncludingRefusalsAndCredits() async throws {
+    @Test(arguments: ["pro", "max"])
+    func proWindowsFollowTheCredentialIncludingRefusalsAndCredits(planID: String) async throws {
         let quota = """
-        {"plan":"max","plan_name":"Tinfoil Plus","resets_at":"\(inAnHour)","windows":[
+        {"plan":"\(planID)","plan_name":"Tinfoil Plus","resets_at":"\(inAnHour)","windows":[
           {"id":"month","used_percent":0.01,"used_percent_label":"<0.1%","resets_at":"2027-02-01T00:00:00Z"},
           {"id":"session","used_percent":100,"resets_at":"\(inAnHour)"},
           {"id":"day","used_percent":70.52,"used_percent_label":"70.5%","resets_at":"2027-01-15T02:00:00.000001Z","resets_in_full":true}
@@ -101,7 +102,7 @@ struct ChatAccessTests {
         #expect(refused?.code == HarnessErrorCode.quotaExhausted)
         let info = try #require(reported.quotas.first.flatMap(RateLimitInfo.init))
         let plan = try #require(info.usagePlan)
-        #expect(info.exhausted && plan.id == .max && info.usageTitle == "Tinfoil Plus")
+        #expect(info.exhausted && plan.id == .pro && info.usageTitle == "Tinfoil Plus")
         #expect(UsagePlan(wireValue: "pro", name: "Tinfoil Plus") == plan)
         #expect(info.hasUsage)
         #expect(info.usageWindows.map(\.id) == [.session, .day, .month])
@@ -126,20 +127,20 @@ struct ChatAccessTests {
             ["id": "month", "used_percent": 15, "resets_at": "2027-01-15T02:00:00Z"],
             ["id": "day", "used_percent": 75, "resets_at": "2027-01-02T02:00:00Z"]
         ]]
-        let usage = try #require(UsageWindow.parse(from: budget, allowMax: true))
+        let usage = try #require(UsageWindow.parse(from: budget, allowAgentPlans: true))
         #expect(usage.plan.id == .ultra)
         #expect(usage.plan.title == "Tinfoil Premier")
         #expect(usage.windows.map { $0.label(for: usage.plan) } == ["24 hours", "Billing month"])
-        #expect(UsageWindow.parse(from: budget, allowMax: false) == nil)
+        #expect(UsageWindow.parse(from: budget, allowAgentPlans: false) == nil)
         for name in [nil, " \n", 123] as [Any?] {
             budget["plan_name"] = name
-            let unnamed = try #require(UsageWindow.parse(from: budget, allowMax: true))
+            let unnamed = try #require(UsageWindow.parse(from: budget, allowAgentPlans: true))
             #expect(unnamed.plan.title == "Usage")
             #expect(unnamed.windows == usage.windows)
         }
     }
 
-    @Test func standardChatWindowsShowWithoutTheMaxLabelAndWorkspacesRefuseMax() async throws {
+    @Test func workspacesShowChatWindowsAndRefusePersonalProUsage() async throws {
         let chatQuota = """
         {"plan":"chat","plan_name":"Tinfoil Chat","resets_at":"\(inAnHour)","windows":[
           {"id":"month","used_percent":4,"resets_at":"2027-02-01T00:00:00Z","resets_in_full":true},
@@ -147,8 +148,8 @@ struct ChatAccessTests {
           {"id":"day","window_hours":24,"used_percent":20,"resets_at":"2027-01-15T02:00:00Z","resets_in_full":true}
         ]}
         """
-        let maxQuota = """
-        {"plan":"max","resets_at":"\(inAnHour)","windows":[
+        let proQuota = """
+        {"plan":"pro","resets_at":"\(inAnHour)","windows":[
           {"id":"session","used_percent":10,"resets_at":"\(inAnHour)","resets_in_full":true},
           {"id":"day","used_percent":5,"resets_at":"2027-01-15T02:00:00Z","resets_in_full":true},
           {"id":"month","used_percent":1,"resets_at":"2027-02-01T00:00:00Z","resets_in_full":true}
@@ -156,7 +157,7 @@ struct ChatAccessTests {
         """
         let plane = ScriptedControlPlane([
             answer(200, #"{"key":"ws_chat","expires_at":"\#(inAnHour)","rate_limit":\#(chatQuota)}"#),
-            answer(200, #"{"key":"ws_max","expires_at":"\#(inAnHour)","rate_limit":\#(maxQuota)}"#),
+            answer(200, #"{"key":"ws_pro","expires_at":"\#(inAnHour)","rate_limit":\#(proQuota)}"#),
         ])
         let reported = Reported()
         let workspaceAccess = cache(plane, workspace: "org_acme", reported: reported)

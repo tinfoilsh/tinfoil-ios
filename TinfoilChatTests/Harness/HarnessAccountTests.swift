@@ -611,11 +611,11 @@ struct HarnessAccountTests {
         #expect(account.rateLimit == hourly)
     }
 
-    @Test func onlyTheControlPlaneCanReplaceSharedMaxUsage() throws {
+    @Test func onlyTheControlPlaneCanReplaceSharedProUsage() throws {
         let (account, _) = makeAccount(userId: "user-1", answers: [])
         let hourly = HarnessRateLimit(kind: .named(.hourly))
         let windows = UsageWindow.ID.allCases.map { UsageWindow(id: $0, usedPercent: 50, resetsAt: .distantFuture, resetsInFull: true) }
-        let plan = try #require(UsagePlan(wireValue: "max", name: "Tinfoil Plus"))
+        let plan = try #require(UsagePlan(wireValue: "pro", name: "Tinfoil Plus"))
         account.reportMintedRateLimit(ChatQuota(hourly, usagePlan: plan, usageWindows: windows))
         account.reportRateLimit(HarnessRateLimit(kind: .named(.hourly), inputTokens: .init(max: 100, used: 30, remaining: 70)))
         account.reportUsage(.init(promptTokens: 5, completionTokens: 3, totalTokens: 8))
