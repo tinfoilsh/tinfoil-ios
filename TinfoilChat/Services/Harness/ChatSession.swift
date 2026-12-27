@@ -1063,6 +1063,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         if let pending = controller.pending {
             var input = pending.input
             do { input.key = try threads.runKey() } catch { report(error); return false }
+            input.bunker = threads.bunkerInput()
             if let run = pending.run { controller.begin(run) }
             return await controller.run(.turn, .turn(input), options: RunOptions(device: pending.run))
         }
@@ -1176,6 +1177,11 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     var offersConnectors: Bool {
         account.session?.features.additionalProperties[Constants.Connectors.feature] == true
             && account.cloud && !open.onDevice
+    }
+
+    /// Whether the open chat's turns may run inside the account's Bunker.
+    var offersBunker: Bool {
+        account.offersBunker && !open.onDevice
     }
 
     func setResearch(_ enabled: Bool) {

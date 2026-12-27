@@ -2440,6 +2440,9 @@ class ChatViewModel: ObservableObject {
     /// Whether the open chat's replies may call the account's connectors.
     var chatUsesConnectors: Bool { session?.offersConnectors == true }
 
+    /// Whether the open chat's turns may use the account's Tinfoil Bunker.
+    var chatUsesBunker: Bool { session?.offersBunker == true }
+
     /// The user's answers to the calls that wait for their approval, as they
     /// are sent, by call.
     @Published private var connectorApprovals: [String: ConnectorApprovalState] = [:]

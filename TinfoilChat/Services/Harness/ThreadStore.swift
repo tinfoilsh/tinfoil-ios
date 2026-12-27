@@ -86,6 +86,8 @@ protocol ThreadStore: AnyObject {
     func speech(_ threadId: String, messageId: String) async throws -> HarnessResponse
     /// The key a turn and its run carry; reading it may refuse.
     func runKey() throws -> String?
+    /// Whether turns of this store offer the Bunker tools.
+    func bunkerInput() -> Bool?
     /// A turn of the chat: the fields every turn has, and the action's own.
     func prepareTurn(_ threadId: String, defaults: Turn, fields: TurnFields, key: String?, settings: TurnSettings) async throws -> PreparedTurn?
     /// A run of the chat that may still be live, and the instance holding it.
@@ -298,9 +300,14 @@ final class CloudThreads: ThreadStore {
         try account.key()
     }
 
+    func bunkerInput() -> Bool? {
+        account.offersBunker ? true : nil
+    }
+
     func prepareTurn(_ threadId: String, defaults: Turn, fields: TurnFields, key: String?, settings: TurnSettings) async throws -> PreparedTurn? {
         var input = fields.applied(to: defaults)
         input.key = key
+        input.bunker = bunkerInput()
         input.threadId = threadId
         // The harness starts a stored chat with the default prompt when its
         // first turn names none, and keeps a first turn's choice, null too.
@@ -541,6 +548,8 @@ final class DeviceThreads: ThreadStore {
     }
 
     func runKey() throws -> String? { nil }
+
+    func bunkerInput() -> Bool? { nil }
 
     /// A turn carries the thread and the profile instead of the content key,
     /// which it never uses. The harness makes a new chat from its first

@@ -801,6 +801,10 @@ enum Constants {
     /// Chat Bunker tool calls shown when viewing replies that ran commands,
     /// exported files, inspected images, or published artifacts in a Bunker.
     enum Bunker {
+        static let feature = "bunker"
+        static let managedKeysFeature = "bunkerManagedKeys"
+        static let securityURL = URL(string: "https://docs.tinfoil.sh/bunkers/security")!
+
         static let remoteBashTool = "remote_bash"
         static let exportTool = "bunker_export"
         static let viewImageTool = "bunker_view_image"
@@ -842,6 +846,44 @@ enum Constants {
         static let bytesPerKilobyte = 1_024
         static let bytesPerMegabyte = 1_024 * 1_024
         static let assistantAttachmentsTopPadding: CGFloat = 8
+
+        enum Announcement {
+            static let metadataKey = "has_seen_bunker_announcement"
+            static let bannerResource = "bunker-agent"
+            static let bannerExtension = "gif"
+            static let bannerAspectRatio: CGFloat = 1280.0 / 560.0
+            static let bannerAccessibilityLabel = "Pixel art Tinfoil agent walking to a private computer desk"
+            static let eyebrow = "New in Tinfoil Chat"
+            static let title = "Introducing Tinfoil Bunkers"
+            static let body = "Your chats now come with a private computer inside an attested enclave. Upload files, run code, analyze data, build charts, and export finished deliverables without leaving your conversation."
+            static let workspaceHighlight = "Private workspace per chat"
+            static let isolatedHighlight = "Isolated with no internet access"
+            static let verifiedHighlight = "Verified before every use"
+            static let primaryButton = "Get started"
+            static let learnMore = "Learn how Tinfoil Bunkers are secured"
+            static let closeLabel = "Close"
+
+            static let contentPadding: CGFloat = 24
+            static let sectionSpacing: CGFloat = 16
+            static let headerSpacing: CGFloat = 8
+            static let highlightSpacing: CGFloat = 10
+            static let highlightIconSpacing: CGFloat = 10
+            static let highlightIconSize: CGFloat = 16
+            static let eyebrowIconSize: CGFloat = 14
+            static let eyebrowSpacing: CGFloat = 6
+            static let footerSpacing: CGFloat = 12
+            static let linkIconSpacing: CGFloat = 4
+            static let linkIconSize: CGFloat = 12
+            static let closeButtonSize: CGFloat = 34
+            static let closeButtonHitTarget: CGFloat = 44
+            static let closeButtonInset: CGFloat = 10
+            static let closeButtonCornerRadius: CGFloat = 10
+            static let closeButtonOpacity: Double = 0.9
+            static let closeButtonBorderOpacity: Double = 0.12
+            static let closeButtonBorderWidth: CGFloat = 1
+            static let primaryButtonVerticalPadding: CGFloat = 14
+            static let maxContentWidth: CGFloat = 512
+        }
     }
 
     /// Deep research: a turn that researches its question on the web at

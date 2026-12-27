@@ -44,6 +44,15 @@ final class HarnessAccount: ObservableObject {
     /// The harness stores this account's chats and settings. Without cloud
     /// sync, and for a signed-out caller, both stay on this device.
     @Published private(set) var cloud: Bool
+
+    /// Whether this account's stored chats may work in its Bunker: only with
+    /// cloud sync, and while the session offers both the Bunker and
+    /// harness-managed Bunker keys.
+    var offersBunker: Bool {
+        cloud
+            && session?.features.additionalProperties[Constants.Bunker.feature] == true
+            && session?.features.additionalProperties[Constants.Bunker.managedKeysFeature] == true
+    }
     @Published private(set) var error: String?
     /// The account's quota as the session and its runs last reported it.
     @Published private(set) var quota: ChatQuota?

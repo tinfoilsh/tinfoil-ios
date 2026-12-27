@@ -104,11 +104,13 @@ struct Turn: Encodable, Equatable, Sendable {
     var widgets: [String]?
     /// A compaction summarizes the chat's latest exchange too.
     var compactLatest: Bool?
+    /// Offer the Bunker tools on this stored turn.
+    var bunker: Bool?
     var options: TurnOptions?
 
     private enum CodingKeys: String, CodingKey {
         case key, clientRequestId, threadId, kind, ephemeral, local, thread, profile, projectId, presetId
-        case content, quote, messageId, toolCallId, attachments, widgets, compactLatest, options
+        case content, quote, messageId, toolCallId, attachments, widgets, compactLatest, bunker, options
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -130,14 +132,16 @@ struct Turn: Encodable, Equatable, Sendable {
         try container.encodeIfPresent(attachments, forKey: .attachments)
         try container.encodeIfPresent(widgets, forKey: .widgets)
         try container.encodeIfPresent(compactLatest, forKey: .compactLatest)
+        try container.encodeIfPresent(bunker, forKey: .bunker)
         try container.encodeIfPresent(options, forKey: .options)
     }
 
-    /// The turn without its content key, as it is sent again to reconnect;
-    /// the key is added again when it is.
+    /// The turn without its content key or Bunker flag, as it is sent again to
+    /// reconnect; both are evaluated again when it is.
     var resend: Turn {
         var copy = self
         copy.key = nil
+        copy.bunker = nil
         return copy
     }
 }
