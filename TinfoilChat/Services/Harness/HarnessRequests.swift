@@ -259,6 +259,8 @@ struct ThreadUpdateRequest: Encodable, Equatable, Sendable {
     var model: String?
     var presetId: Nullable<String>?
     var webSearchEnabled: Bool?
+    var reasoningEffort: Nullable<String>?
+    var thinkingEnabled: Nullable<Bool>?
     var pinned: Bool?
     var projectId: Nullable<String>?
     /// A device chat, sent whole or from its latest compaction marker on,
@@ -268,7 +270,7 @@ struct ThreadUpdateRequest: Encodable, Equatable, Sendable {
     var profile: ProfileFieldsInput?
 
     private enum CodingKeys: String, CodingKey {
-        case key, id, title, model, presetId, webSearchEnabled, pinned, projectId, local, thread, profile
+        case key, id, title, model, presetId, webSearchEnabled, reasoningEffort, thinkingEnabled, pinned, projectId, local, thread, profile
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -279,6 +281,8 @@ struct ThreadUpdateRequest: Encodable, Equatable, Sendable {
         try container.encodeIfPresent(model, forKey: .model)
         try container.encodeIfPresent(presetId, forKey: .presetId)
         try container.encodeIfPresent(webSearchEnabled, forKey: .webSearchEnabled)
+        try container.encodeIfPresent(reasoningEffort, forKey: .reasoningEffort)
+        try container.encodeIfPresent(thinkingEnabled, forKey: .thinkingEnabled)
         try container.encodeIfPresent(pinned, forKey: .pinned)
         try container.encodeIfPresent(projectId, forKey: .projectId)
         try container.encodeIfPresent(local, forKey: .local)

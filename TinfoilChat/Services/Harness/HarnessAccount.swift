@@ -53,6 +53,12 @@ final class HarnessAccount: ObservableObject {
             && session?.features.additionalProperties[Constants.Bunker.feature] == true
             && session?.features.additionalProperties[Constants.Bunker.managedKeysFeature] == true
     }
+
+    /// Whether saved prompts keep thinking and reasoning effort overrides:
+    /// always on device, and in cloud sync while the harness offers it.
+    var supportsPromptPresetReasoning: Bool {
+        !cloud || session?.features.additionalProperties[Constants.PromptLibrary.reasoningFeature] == true
+    }
     @Published private(set) var error: String?
     /// The account's quota as the session and its runs last reported it.
     @Published private(set) var quota: ChatQuota?

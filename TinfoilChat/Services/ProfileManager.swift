@@ -46,6 +46,8 @@ struct SyncedPromptPreset: Codable, Equatable {
     /// chat. Nil means "leave the chat as is".
     var model: String?
     var webSearchEnabled: Bool?
+    var thinkingEnabled: Bool?
+    var reasoningEffort: String?
 
     init(
         id: String,
@@ -55,7 +57,9 @@ struct SyncedPromptPreset: Codable, Equatable {
         createdAt: Double,
         updatedAt: Double,
         model: String? = nil,
-        webSearchEnabled: Bool? = nil
+        webSearchEnabled: Bool? = nil,
+        thinkingEnabled: Bool? = nil,
+        reasoningEffort: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -65,6 +69,8 @@ struct SyncedPromptPreset: Codable, Equatable {
         self.updatedAt = updatedAt
         self.model = model
         self.webSearchEnabled = webSearchEnabled
+        self.thinkingEnabled = thinkingEnabled
+        self.reasoningEffort = reasoningEffort
     }
 
     init(_ preset: Components.Schemas.CustomPreset) {
@@ -76,6 +82,8 @@ struct SyncedPromptPreset: Codable, Equatable {
         updatedAt = Self.millis(preset.updatedAt)
         model = preset.model
         webSearchEnabled = preset.webSearchEnabled
+        thinkingEnabled = preset.thinkingEnabled
+        reasoningEffort = preset.reasoningEffort
     }
 
     /// A timestamp as a client wrote it: epoch milliseconds, or a date.
@@ -97,9 +105,12 @@ struct PromptPresetChanges: Equatable {
     var systemPrompt: String?
     var model: String??
     var webSearchEnabled: Bool??
+    var thinkingEnabled: Bool??
+    var reasoningEffort: String??
 
     var isEmpty: Bool {
         name == nil && description == nil && systemPrompt == nil && model == nil && webSearchEnabled == nil
+            && thinkingEnabled == nil && reasoningEffort == nil
     }
 }
 
@@ -312,6 +323,12 @@ class ProfileManager: ObservableObject {
 
     // MARK: - Prompt Presets
 
+    /// Whether the active account's saved prompts can store thinking and
+    /// reasoning effort overrides.
+    var canOverridePresetReasoning: Bool {
+        account?.supportsPromptPresetReasoning ?? false
+    }
+
     /// All presets surfaced in the prompt library: built-ins followed by the
     /// user's custom presets.
     var allPromptPresets: [PromptPreset] {
@@ -337,7 +354,9 @@ class ProfileManager: ObservableObject {
         description: String,
         systemPrompt: String,
         model: String? = nil,
-        webSearchEnabled: Bool? = nil
+        webSearchEnabled: Bool? = nil,
+        thinkingEnabled: Bool? = nil,
+        reasoningEffort: String? = nil
     ) -> PromptPreset {
         let now = Date().timeIntervalSince1970 * 1000
         let preset = SyncedPromptPreset(
@@ -348,7 +367,9 @@ class ProfileManager: ObservableObject {
             createdAt: now,
             updatedAt: now,
             model: model,
-            webSearchEnabled: webSearchEnabled
+            webSearchEnabled: webSearchEnabled,
+            thinkingEnabled: thinkingEnabled,
+            reasoningEffort: reasoningEffort
         )
         customPromptPresets.append(preset)
         edit(PromptEdits(save: [(try? preset.jsonObject()) ?? [:]]))
@@ -380,6 +401,14 @@ class ProfileManager: ObservableObject {
         if let webSearchEnabled = changes.webSearchEnabled {
             customPromptPresets[index].webSearchEnabled = webSearchEnabled
             update["webSearchEnabled"] = webSearchEnabled.map { $0 as Any } ?? NSNull()
+        }
+        if let thinkingEnabled = changes.thinkingEnabled {
+            customPromptPresets[index].thinkingEnabled = thinkingEnabled
+            update["thinkingEnabled"] = thinkingEnabled.map { $0 as Any } ?? NSNull()
+        }
+        if let reasoningEffort = changes.reasoningEffort {
+            customPromptPresets[index].reasoningEffort = reasoningEffort
+            update["reasoningEffort"] = reasoningEffort.map { $0 as Any } ?? NSNull()
         }
         customPromptPresets[index].updatedAt = updatedAt
         edit(PromptEdits(update: [update]))
@@ -460,12 +489,15 @@ class ProfileManager: ObservableObject {
     @discardableResult
     func duplicatePromptPreset(id: String) -> PromptPreset? {
         guard let source = promptPreset(for: id) else { return nil }
+        let keepsReasoning = account?.supportsPromptPresetReasoning ?? true
         return createPromptPreset(
             name: "\(source.name) (copy)",
             description: source.description,
             systemPrompt: source.systemPrompt,
             model: source.model,
-            webSearchEnabled: source.webSearchEnabled
+            webSearchEnabled: source.webSearchEnabled,
+            thinkingEnabled: keepsReasoning ? source.thinkingEnabled : nil,
+            reasoningEffort: keepsReasoning ? source.reasoningEffort : nil
         )
     }
 

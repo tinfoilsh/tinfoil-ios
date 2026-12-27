@@ -8,7 +8,7 @@ import Foundation
 struct StoredThread: Equatable, Sendable {
     /// The user's settings of a chat, which a change through the harness
     /// keeps when a run's thread is stored meanwhile.
-    static let userSettings = ["title", "titleState", "model", "presetId", "webSearchEnabled"]
+    static let userSettings = ["title", "titleState", "model", "presetId", "webSearchEnabled", "reasoningEffort", "thinkingEnabled"]
 
     private(set) var fields: [String: JSONValue]
 
@@ -77,6 +77,8 @@ struct StoredThread: Equatable, Sendable {
     var model: String { fields["model"]?.stringValue ?? "" }
     var presetId: String? { fields["presetId"]?.stringValue }
     var webSearchEnabled: Bool { fields["webSearchEnabled"]?.boolValue ?? true }
+    var reasoningEffort: String? { fields["reasoningEffort"]?.stringValue }
+    var thinkingEnabled: Bool? { fields["thinkingEnabled"]?.boolValue }
     var flagged: Bool { fields["flagged"]?.boolValue ?? false }
     /// Absent for a record this device made before its first run, or an
     /// older client kept; present once the harness returned the record.
@@ -160,6 +162,8 @@ struct StoredThread: Equatable, Sendable {
             projectId: nil,
             model: model,
             webSearchEnabled: webSearchEnabled,
+            reasoningEffort: reasoningEffort,
+            thinkingEnabled: thinkingEnabled,
             pinned: false,
             contextUsage: contextUsage,
             activeRun: nil,
@@ -183,6 +187,8 @@ struct StoredThread: Equatable, Sendable {
             projectId: nil,
             model: summary.model,
             webSearchEnabled: summary.webSearchEnabled,
+            reasoningEffort: summary.reasoningEffort,
+            thinkingEnabled: summary.thinkingEnabled,
             pinned: false,
             contextUsage: summary.contextUsage.map {
                 ThreadWindow.ContextUsagePayload(usedTokens: $0.usedTokens, limitTokens: $0.limitTokens, percentage: $0.percentage)
