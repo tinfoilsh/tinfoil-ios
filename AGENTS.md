@@ -2,6 +2,10 @@
 
 The chat harness's wire types come from `harness-protocol/openapi.yaml` through the generated `TinfoilChat/Services/Harness/Protocol/`; `HarnessProtocol.swift` only names them. Never hand-write a harness response, record or event type, or edit the generated files: run `scripts/sync-harness-protocol.sh <harness checkout>` to copy the protocol and its recorded runs from the harness and generate the types again. Every request to the harness goes through `HarnessClient`, which verifies the enclave and seals each body to it. A harness error with a code this client has no handling for is handled by its `action`; every error this client creates names one too.
 
+# Harness-Owned Configuration
+
+Anything shared across chat clients that can be configured or served by the harness — such as the system prompt, models, voices, presets, the connector catalog, limits, defaults, and feature flags — must come from the harness rather than being hardcoded or bundled in this client.
+
 # Feature Announcements
 
 Record whether a signed-in user has seen a feature announcement or popup in Clerk `unsafeMetadata`, never in `publicMetadata`, the harness profile, or `UserDefaults`. Share the same snake_case boolean key across web, iOS, and Android (`has_seen_<feature>_announcement`), defined as a named constant in `Constants`.

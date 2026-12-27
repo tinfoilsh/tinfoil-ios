@@ -20,7 +20,6 @@ struct ConnectorsSettingsView: View {
     @ObservedObject var store: ConnectorStore
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
 
-    @State private var catalog: [ConnectorCatalogEntry] = []
     @State private var searchText = ""
     @State private var connectingId: String?
     @State private var actionError: String?
@@ -28,7 +27,7 @@ struct ConnectorsSettingsView: View {
 
     /// The listed servers shown: the first of them, or those a search finds.
     private var shownCatalog: [ConnectorCatalogEntry] {
-        let available = catalog.filter(store.offers)
+        let available = store.catalog.filter(store.offers)
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if query.isEmpty {
             return Array(available.prefix(Constants.Connectors.catalogPreview))
@@ -73,14 +72,15 @@ struct ConnectorsSettingsView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(Color.settingsBackground(for: colorScheme))
-        .refreshable { await store.refresh() }
+        .refreshable {
+            await store.refresh()
+            await store.loadCatalog(force: true)
+        }
         .navigationTitle(Constants.Connectors.label)
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            if catalog.isEmpty {
-                catalog = (try? ConnectorCatalog.load()) ?? []
-            }
             await store.refresh()
+            await store.loadCatalog()
         }
         .alert("Couldn't Connect", isPresented: Binding(
             get: { actionError != nil },
@@ -175,12 +175,28 @@ struct ConnectorsSettingsView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
-            ForEach(shown) { entry in
-                catalogRow(entry)
-            }
-            if shown.isEmpty && !catalog.isEmpty {
-                Text("No matching plugins.")
-                    .foregroundColor(.secondary)
+            if let catalogError = store.catalogError {
+                VStack(alignment: .leading, spacing: ConnectorsSettingsLayout.errorSpacing) {
+                    Text(catalogError)
+                    Button("Try Again") {
+                        Task { await store.loadCatalog(force: true) }
+                    }
+                    .disabled(store.isLoadingCatalog)
+                }
+            } else if store.isLoadingCatalog && store.catalog.isEmpty {
+                HStack {
+                    Spacer()
+                    ProgressView()
+                    Spacer()
+                }
+            } else {
+                ForEach(shown) { entry in
+                    catalogRow(entry)
+                }
+                if shown.isEmpty && !store.catalog.isEmpty {
+                    Text("No matching plugins.")
+                        .foregroundColor(.secondary)
+                }
             }
         } header: {
             Text("Add a Plugin")

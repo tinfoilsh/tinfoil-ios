@@ -125,7 +125,14 @@ struct ConnectorStoreTests {
     }
 
     @Test func gitHubRequiresTheRegisteredAppAndApprovalForWrites() async throws {
-        let entry = try #require(try ConnectorCatalog.load().first { $0.name == "GitHub" })
+        let entry = ConnectorCatalogEntry(
+            id: "github",
+            name: "GitHub",
+            url: Constants.Connectors.githubServer.absoluteString,
+            vendor: "GitHub",
+            website: "https://github.com/",
+            categories: ["Developer tools"]
+        )
         let unconfigured = try await Fixture.listing([])
         #expect(!unconfigured.store.offers(entry))
         let unavailable = await failure { try await unconfigured.store.connect(entry) }
@@ -156,6 +163,39 @@ struct ConnectorStoreTests {
         #expect(gitHub.permissions(for: read) == [.allow, .ask, .off])
         #expect(gitHub.permissions(for: write) == [.ask, .off])
         #expect(write.permission == .ask)
+    }
+
+    @Test func loadsTheConnectorCatalogFromTheHarnessAndRetriesOnFailure() async throws {
+        var session = connectorsSession
+        session["features"] = ["connectors": true, "connectorCatalog": true]
+        let biomcp: [String: Any] = [
+            "id": "biomcp",
+            "name": "BioMCP (PubMed & Clinical Trials)",
+            "url": "https://biomcp.tinfoil.sh/mcp",
+            "vendor": "Tinfoil",
+            "website": "https://biomcp.org/",
+            "description": "Search PubMed and ClinicalTrials.gov.",
+            "categories": ["Health & life sciences"],
+        ]
+        let fixture = Fixture(answers: [
+            Answers.json(session),
+            Answers.json([:]),
+            Answers.json(["connectors": []]),
+            Answers.refusal(503, code: HarnessErrorCode.connection, action: "retry"),
+            Answers.json(["connectors": [biomcp]]),
+        ])
+        try await fixture.account.refresh()
+        fixture.store.bind(fixture.account)
+        try await eventually { fixture.store.listed }
+
+        await fixture.store.loadCatalog()
+        #expect(fixture.store.catalog.isEmpty)
+        #expect(fixture.store.catalogError != nil)
+
+        await fixture.store.loadCatalog(force: true)
+        #expect(fixture.store.catalogError == nil)
+        #expect(fixture.store.catalog.map { $0.id } == ["biomcp"])
+        #expect(fixture.store.catalog.first?.matches("PubMed") == true)
     }
 
     @Test func theAccountsConnectorsAreListedWithWhichOfThemChatsCanCall() async throws {
