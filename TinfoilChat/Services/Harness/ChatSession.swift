@@ -1178,6 +1178,11 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             && account.cloud && !open.onDevice
     }
 
+    /// Whether the open chat's turns may run inside the account's Bunker.
+    var offersBunker: Bool {
+        account.offersBunker && !open.onDevice
+    }
+
     func setResearch(_ enabled: Bool) {
         patch { $0.research = enabled }
     }

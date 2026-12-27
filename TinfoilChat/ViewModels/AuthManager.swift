@@ -125,15 +125,25 @@ struct CachedUserDataStore {
     }
 }
 
-struct ConnectorsAnnouncement {
+struct FeatureAnnouncement {
     enum Action { case showAndSave, retrySave, skip }
+
+    let metadataKey: String
 
     // A second chat can open before Clerk refreshes the account's metadata.
     private var shown = Set<String>()
     private var unsaved = Set<String>()
 
+    init(metadataKey: String) {
+        self.metadataKey = metadataKey
+    }
+
+    func willShow(for userId: String, metadata: JSON?) -> Bool {
+        metadata?[metadataKey]?.boolValue != true && !shown.contains(userId)
+    }
+
     mutating func begin(for userId: String, metadata: JSON?) -> Action {
-        guard metadata?[Constants.Connectors.Announcement.metadataKey]?.boolValue != true else { return .skip }
+        guard metadata?[metadataKey]?.boolValue != true else { return .skip }
         if shown.insert(userId).inserted { return .showAndSave }
         return unsaved.remove(userId) == nil ? .skip : .retrySave
     }
@@ -157,7 +167,8 @@ class AuthManager: ObservableObject {
     private static let userIdKey = "id"
 
     let safeguards = SafeguardsStore()
-    private var connectorsAnnouncement = ConnectorsAnnouncement()
+    private var connectorsAnnouncement = FeatureAnnouncement(metadataKey: Constants.Connectors.Announcement.metadataKey)
+    private var bunkerAnnouncement = FeatureAnnouncement(metadataKey: Constants.Bunker.Announcement.metadataKey)
 
     @Published var isAuthenticated = false {
         didSet {
@@ -215,25 +226,47 @@ class AuthManager: ObservableObject {
     }
 
     func presentConnectorsAnnouncement(for userId: String) -> Bool {
+        presentAnnouncement(\.connectorsAnnouncement, for: userId)
+    }
+
+    func presentBunkerAnnouncement(for userId: String) -> Bool {
+        presentAnnouncement(\.bunkerAnnouncement, for: userId)
+    }
+
+    func retryBunkerAnnouncementSaveIfNeeded(for userId: String) {
+        _ = presentAnnouncement(\.bunkerAnnouncement, for: userId)
+    }
+
+    func willShowBunkerAnnouncement(for userId: String) -> Bool {
+        guard isAuthenticated, localUserId == userId, let clerk,
+              let user = clerk.user, user.id == userId, clerk.session != nil else { return false }
+        return bunkerAnnouncement.willShow(for: userId, metadata: user.unsafeMetadata)
+    }
+
+    private func presentAnnouncement(
+        _ announcement: ReferenceWritableKeyPath<AuthManager, FeatureAnnouncement>,
+        for userId: String
+    ) -> Bool {
         guard isAuthenticated, localUserId == userId, let clerk,
               let user = clerk.user, user.id == userId, let session = clerk.session else { return false }
-        let action = connectorsAnnouncement.begin(for: userId, metadata: user.unsafeMetadata)
+        let action = self[keyPath: announcement].begin(for: userId, metadata: user.unsafeMetadata)
         guard action != .skip else { return false }
+        let metadataKey = self[keyPath: announcement].metadataKey
 
         let generation = accountLifecycleGeneration
         Task { @MainActor [weak self] in
             guard let self else { return }
             guard accountLifecycleGeneration == generation, localUserId == userId,
                   clerk.user?.id == userId, clerk.session?.id == session.id else {
-                connectorsAnnouncement.saveFailed(for: userId)
+                self[keyPath: announcement].saveFailed(for: userId)
                 return
             }
             do {
                 try await user.updateMetadata(unsafeMetadata: .object([
-                    Constants.Connectors.Announcement.metadataKey: .bool(true)
+                    metadataKey: .bool(true)
                 ]))
             } catch {
-                connectorsAnnouncement.saveFailed(for: userId)
+                self[keyPath: announcement].saveFailed(for: userId)
                 SentrySDK.capture(error: error)
             }
         }

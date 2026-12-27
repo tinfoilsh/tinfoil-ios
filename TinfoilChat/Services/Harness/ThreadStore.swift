@@ -301,6 +301,7 @@ final class CloudThreads: ThreadStore {
     func prepareTurn(_ threadId: String, defaults: Turn, fields: TurnFields, key: String?, settings: TurnSettings) async throws -> PreparedTurn? {
         var input = fields.applied(to: defaults)
         input.key = key
+        input.bunker = account.offersBunker ? true : nil
         input.threadId = threadId
         // The harness starts a stored chat with the default prompt when its
         // first turn names none, and keeps a first turn's choice, null too.
