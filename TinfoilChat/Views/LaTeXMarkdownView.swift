@@ -74,10 +74,7 @@ private struct SegmentView: View {
             // Skip during streaming to avoid catastrophic regex backtracking on incomplete citations
             let strippedText = isStreaming
                 ? text
-                : LaTeXMarkdownView.rewriteAnnotatedLinks(
-                    in: LaTeXMarkdownView.stripCitations(from: text),
-                    citationUrls: citationUrls
-                )
+                : LaTeXMarkdownView.stripCitations(from: text)
             citationStructuredText(
                 strippedText,
                 isStreaming: isStreaming,
@@ -268,98 +265,6 @@ struct LaTeXMarkdownView: View, Equatable {
             citationUrls: citationUrls,
             textSelectionEnabled: textSelectionEnabled
         )
-    }
-
-    /// Rewrite standard markdown links whose URL matches an annotated web-search
-    /// citation so the link text becomes the host domain. Mirrors the visual
-    /// treatment legacy `#cite-` citations get via `stripCitations`, keeping
-    /// inline citations consistent when the backend emits citations as plain
-    /// markdown links.
-    static func rewriteAnnotatedLinks(in text: String, citationUrls: Set<String>?) -> String {
-        guard let citationUrls, !citationUrls.isEmpty, !text.isEmpty else { return text }
-        let chars = Array(text.unicodeScalars)
-        let count = chars.count
-        var result = String.UnicodeScalarView()
-        result.reserveCapacity(count)
-        var i = 0
-
-        while i < count {
-            guard chars[i] == "[" else {
-                result.append(chars[i])
-                i += 1
-                continue
-            }
-
-            // Scan link text up to a matching `]` (allowing nested `[`/`]`).
-            var j = i + 1
-            var textDepth = 1
-            while j < count && textDepth > 0 {
-                let c = chars[j]
-                if c == "\\" && j + 1 < count {
-                    j += 2
-                    continue
-                }
-                if c == "[" { textDepth += 1 }
-                else if c == "]" { textDepth -= 1; if textDepth == 0 { break } }
-                else if c == "\n" { break }
-                j += 1
-            }
-            guard j < count, chars[j] == "]", j + 1 < count, chars[j + 1] == "(" else {
-                result.append(chars[i])
-                i += 1
-                continue
-            }
-
-            // Scan href up to a matching `)` (allowing one level of nested parens).
-            var k = j + 2
-            var hrefDepth = 1
-            while k < count && hrefDepth > 0 {
-                let c = chars[k]
-                if c == "\\" && k + 1 < count {
-                    k += 2
-                    continue
-                }
-                if c == "(" { hrefDepth += 1 }
-                else if c == ")" { hrefDepth -= 1; if hrefDepth == 0 { break } }
-                else if c == "\n" { break }
-                k += 1
-            }
-            guard k < count, chars[k] == ")" else {
-                result.append(chars[i])
-                i += 1
-                continue
-            }
-
-            var hrefView = String.UnicodeScalarView()
-            for idx in (j + 2)..<k { hrefView.append(chars[idx]) }
-            let href = String(hrefView).trimmingCharacters(in: .whitespacesAndNewlines)
-
-            // Skip angle-bracketed autolinks: <https://...>
-            let bareHref: String
-            if href.hasPrefix("<") && href.hasSuffix(">") && href.count >= 2 {
-                bareHref = String(href.dropFirst().dropLast())
-            } else {
-                bareHref = href
-            }
-
-            if citationUrls.contains(bareHref) {
-                let domain: String
-                if let parsed = URL(string: bareHref), let host = parsed.host {
-                    domain = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-                } else {
-                    domain = bareHref
-                }
-                for c in "[\(domain)](\(bareHref))".unicodeScalars {
-                    result.append(c)
-                }
-                i = k + 1
-            } else {
-                for idx in i...k { result.append(chars[idx]) }
-                i = k + 1
-            }
-        }
-
-        return String(result)
     }
 
     /// Strip citation markers from markdown text.
