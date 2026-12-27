@@ -705,6 +705,14 @@ enum Constants {
         static let reasoningFeature = "promptPresetReasoning"
     }
 
+    enum Projects {
+        static let exportFeature = "projectExport"
+        static let exportFormat = "project"
+        static let exportOptionsField = "options"
+        static let exportDefaultSlug = "project"
+        static let exportFileSuffix = "-export.zip"
+    }
+
     /// The questions the welcome screen suggests asking, and the button
     /// beside them that opens the prompt library.
     enum SuggestedQuestions {

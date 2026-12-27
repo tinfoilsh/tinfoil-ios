@@ -269,6 +269,15 @@ final class HarnessAccount: ObservableObject {
         return data
     }
 
+    func download(_ route: HarnessRoute, form: MultipartForm, keyless: Bool = false) async throws -> (data: Data, response: HarnessResponse) {
+        try await confirmWorkspace(before: route)
+        let generation = keyGeneration
+        let response = try await client.download(route, form: form)
+        let data = try await response.collect()
+        try guardKey(generation, keyless: keyless)
+        return (data, response)
+    }
+
     /// A request whose answer streams, such as speech.
     func stream(_ route: HarnessRoute, _ body: some Encodable, keyless: Bool = false) async throws -> HarnessResponse {
         try await confirmWorkspace(before: route)
