@@ -347,24 +347,33 @@ extension ChatViewModel {
     /// Exports the active project's chats, documents, and artifacts into a
     /// temporary ZIP archive for the share sheet.
     func exportActiveProject() async -> ExportedFile? {
-        guard let session, canExportProject, let project = activeProject else { return nil }
+        guard !isAccountTeardownInProgress,
+              !isSwitchingWorkspace,
+              let session,
+              canExportProject,
+              let project = activeProject else { return nil }
         projectError = nil
         do {
-            let (data, fileName) = try await HarnessProjects.exportProject(
+            let file = try await HarnessProjects.exportProject(
                 session.account,
                 projectId: project.id,
-                fallbackName: project.name
+                projectName: project.name
             )
-            let file = try await Task.detached(priority: .userInitiated) {
-                try ExportedFile.write(data, named: fileName)
-            }.value
-            guard self.session === session, activeProject?.id == project.id else {
+            guard !isAccountTeardownInProgress,
+                  !isSwitchingWorkspace,
+                  self.session === session,
+                  canExportProject,
+                  activeProject?.id == project.id else {
                 file.remove()
                 return nil
             }
             return file
         } catch {
-            if self.session === session, activeProject?.id == project.id, !(error is CancellationError) {
+            if !isAccountTeardownInProgress,
+               !isSwitchingWorkspace,
+               self.session === session,
+               activeProject?.id == project.id,
+               !(error is CancellationError) {
                 projectError = error.localizedDescription
             }
             return nil

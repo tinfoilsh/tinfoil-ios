@@ -649,8 +649,27 @@ struct PromptEditorView: View {
         guard !trimmedName.isEmpty, !wrappedPrompt.isEmpty else { return }
 
         let canOverrideReasoning = chatViewModel.canOverridePresetReasoning
-        let savedThinking = canOverrideReasoning && showsThinkingPicker ? thinkingEnabled : nil
-        let savedEffort = canOverrideReasoning && showsReasoningEffortPicker && savedThinking != false ? reasoningEffort : nil
+        let modelChanged = opened.map { $0.model != model } ?? true
+        let savedThinking: Bool? = if canOverrideReasoning {
+            if !modelChanged && !showsThinkingPicker {
+                opened?.thinkingEnabled
+            } else {
+                showsThinkingPicker ? thinkingEnabled : nil
+            }
+        } else {
+            nil
+        }
+        let savedEffort: String? = if canOverrideReasoning {
+            if !modelChanged && !showsReasoningEffortPicker {
+                opened?.reasoningEffort
+            } else if showsReasoningEffortPicker && (!showsThinkingPicker || savedThinking != false) {
+                reasoningEffort
+            } else {
+                nil
+            }
+        } else {
+            nil
+        }
 
         switch target {
         case .create:

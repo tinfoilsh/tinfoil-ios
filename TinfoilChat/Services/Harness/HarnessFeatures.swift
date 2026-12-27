@@ -117,12 +117,12 @@ enum HarnessProjects {
     }
 
     /// Exports a project's chats, documents, and artifacts as a ZIP archive
-    /// through `/v1/export`.
+    /// through `/v1/export`, streaming the archive directly to a protected file.
     static func exportProject(
         _ account: HarnessAccount,
         projectId: String,
-        fallbackName: String? = nil
-    ) async throws -> (data: Data, fileName: String) {
+        projectName: String? = nil
+    ) async throws -> ExportedFile {
         let options = ProjectExportOptions(
             format: Constants.Projects.exportFormat,
             projectId: projectId,
@@ -132,101 +132,14 @@ enum HarnessProjects {
         let form = MultipartForm(fields: [
             Constants.Projects.exportOptionsField: String(decoding: encoded, as: UTF8.self),
         ])
-        let (data, response) = try await account.download(.export, form: form)
-        let fileName = Self.exportFileName(
-            from: response.header("content-disposition"),
-            fallbackName: fallbackName ?? projectId
-        )
-        return (data, fileName)
+        let fileName = Self.exportFileName(for: projectName ?? projectId)
+        return try await account.streamToFile(.export, form: form, named: fileName)
     }
 
-    /// Extracts the download filename from a `Content-Disposition` header, or
-    /// builds a safe `<slug>-export.zip` fallback from `fallbackName`.
-    nonisolated static func exportFileName(from contentDisposition: String?, fallbackName: String) -> String {
-        if let contentDisposition, let parsed = parseContentDispositionFileName(contentDisposition) {
-            let component = (parsed as NSString).lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !component.isEmpty, component != ".", component != "..", component != "/" {
-                return component
-            }
-        }
-        return "\(sanitizedExportSlug(from: fallbackName))\(Constants.Projects.exportFileSuffix)"
-    }
-
-    private nonisolated static func parseContentDispositionFileName(_ header: String) -> String? {
-        var parts: [String] = []
-        var current = ""
-        var inQuotes = false
-        var escaped = false
-        for character in header {
-            if escaped {
-                current.append(character)
-                escaped = false
-                continue
-            }
-            if inQuotes, character == "\\" {
-                current.append(character)
-                escaped = true
-                continue
-            }
-            if character == "\"" {
-                inQuotes.toggle()
-                current.append(character)
-                continue
-            }
-            if character == ";", !inQuotes {
-                parts.append(current)
-                current = ""
-            } else {
-                current.append(character)
-            }
-        }
-        parts.append(current)
-
-        var extended: String?
-        var plain: String?
-        for rawPart in parts {
-            let part = rawPart.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let equals = part.firstIndex(of: "=") else { continue }
-            let key = part[..<equals].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let value = part[part.index(after: equals)...].trimmingCharacters(in: .whitespacesAndNewlines)
-            if key == "filename*" {
-                let rawValue = unquoted(value)
-                let encoded: String
-                if let firstTick = rawValue.firstIndex(of: "'"),
-                   let secondTick = rawValue[rawValue.index(after: firstTick)...].firstIndex(of: "'") {
-                    encoded = String(rawValue[rawValue.index(after: secondTick)...])
-                } else {
-                    encoded = rawValue
-                }
-                if let decoded = encoded.removingPercentEncoding, !decoded.isEmpty {
-                    extended = decoded
-                }
-            } else if key == "filename" {
-                let candidate = unquoted(value)
-                if !candidate.isEmpty {
-                    plain = candidate
-                }
-            }
-        }
-        return extended ?? plain
-    }
-
-    private nonisolated static func unquoted(_ value: String) -> String {
-        guard value.count >= 2, value.hasPrefix("\""), value.hasSuffix("\"") else { return value }
-        let inner = value.dropFirst().dropLast()
-        var result = ""
-        var escaped = false
-        for character in inner {
-            if escaped {
-                result.append(character)
-                escaped = false
-            } else if character == "\\" {
-                escaped = true
-            } else {
-                result.append(character)
-            }
-        }
-        return result
+    /// Builds a safe local `<slug>-export.zip` filename from the decrypted
+    /// project name so private project names never travel in HTTP headers.
+    nonisolated static func exportFileName(for projectName: String) -> String {
+        "\(sanitizedExportSlug(from: projectName))\(Constants.Projects.exportFileSuffix)"
     }
 
     private nonisolated static func sanitizedExportSlug(from name: String) -> String {

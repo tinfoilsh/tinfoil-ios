@@ -99,47 +99,14 @@ struct ProjectExportTests {
         return try #require(try JSONSerialization.jsonObject(with: raw) as? [String: Any])
     }
 
-    @Test func contentDispositionFilenameExtractionAndFallbacks() {
-        #expect(
-            HarnessProjects.exportFileName(
-                from: #"attachment; filename="q4-roadmap-export.zip""#,
-                fallbackName: "Q4 Roadmap"
-            ) == "q4-roadmap-export.zip"
-        )
-        #expect(
-            HarnessProjects.exportFileName(
-                from: "attachment; filename=notes-export.zip",
-                fallbackName: "Notes"
-            ) == "notes-export.zip"
-        )
-        #expect(
-            HarnessProjects.exportFileName(
-                from: #"attachment; filename="fallback.zip"; filename*=UTF-8''Caf%C3%A9%20Plan-export.zip"#,
-                fallbackName: "Cafe"
-            ) == "Café Plan-export.zip"
-        )
-        #expect(
-            HarnessProjects.exportFileName(
-                from: #"attachment; filename="../../escape.zip""#,
-                fallbackName: "Safe"
-            ) == "escape.zip"
-        )
-        #expect(
-            HarnessProjects.exportFileName(
-                from: #"attachment; filename="""#,
-                fallbackName: "My Research / Plan!"
-            ) == "my-research-plan-export.zip"
-        )
-        #expect(
-            HarnessProjects.exportFileName(
-                from: nil,
-                fallbackName: "   "
-            ) == "project-export.zip"
-        )
+    @Test func exportFileNameDerivesSafeSlugFromProjectName() {
+        #expect(HarnessProjects.exportFileName(for: "Q4 Roadmap") == "q4-roadmap-export.zip")
+        #expect(HarnessProjects.exportFileName(for: "My Research / Plan!") == "my-research-plan-export.zip")
+        #expect(HarnessProjects.exportFileName(for: "   ") == "project-export.zip")
     }
 
     @Test @MainActor
-    func exportProjectSendsMultipartOptionsAndExtractsHeaderFilename() async throws {
+    func exportProjectStreamsArchiveToFileAndDerivesLocalFilename() async throws {
         let (account, _, transport, _, _) = Self.makeFixture(answers: [
             Answers.json(Self.sessionPayload(features: ["projectExport": true])),
             Answers.json([:]),
@@ -148,7 +115,7 @@ struct ProjectExportTests {
                     status: 200,
                     headers: [
                         "content-type": "application/zip",
-                        "content-disposition": #"attachment; filename="alpha-project-export.zip""#,
+                        "content-disposition": #"attachment; filename="tinfoil-project-export.zip""#,
                     ],
                     sealed: true,
                     body: Self.zipMagic
@@ -157,9 +124,10 @@ struct ProjectExportTests {
         ])
         try await account.refresh()
 
-        let result = try await HarnessProjects.exportProject(account, projectId: "proj-42", fallbackName: "Alpha Project")
-        #expect(result.data == Self.zipMagic)
-        #expect(result.fileName == "alpha-project-export.zip")
+        let file = try await HarnessProjects.exportProject(account, projectId: "proj-42", projectName: "Alpha Project")
+        defer { file.remove() }
+        #expect(try Data(contentsOf: file.url) == Self.zipMagic)
+        #expect(file.url.lastPathComponent == "alpha-project-export.zip")
 
         let request = try #require(await transport.requests.last { $0.route == .export })
         let options = try Self.optionsJSON(from: request)
@@ -223,5 +191,12 @@ struct ProjectExportTests {
         let failed = await viewModel.exportActiveProject()
         #expect(failed == nil)
         #expect(viewModel.projectError == "refused")
+
+        // Export is refused while account teardown is active.
+        viewModel.projectError = nil
+        viewModel.isAccountTeardownInProgress = true
+        let duringTeardown = await viewModel.exportActiveProject()
+        #expect(duringTeardown == nil)
+        #expect(viewModel.projectError == nil)
     }
 }

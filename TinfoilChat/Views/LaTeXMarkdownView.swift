@@ -189,8 +189,8 @@ struct LaTeXMarkdownView: View, Equatable {
     let isStreaming: Bool
     let textSelectionEnabled: Bool
     // URLs the router annotated as web-search citations for the current message.
-    // Any standard markdown link whose href matches one of these URLs is rewritten
-    // to [domain](url) so it matches the visual style of legacy #cite- citations.
+    // Passed to Textual's `.textual.citations` modifier so matching links render
+    // as inline citation chips while preserving their markdown link titles.
     let citationUrls: Set<String>?
     @Environment(\.chatFont) private var chatFont
 

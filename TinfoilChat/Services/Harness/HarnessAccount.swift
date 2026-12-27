@@ -269,13 +269,26 @@ final class HarnessAccount: ObservableObject {
         return data
     }
 
-    func download(_ route: HarnessRoute, form: MultipartForm, keyless: Bool = false) async throws -> (data: Data, response: HarnessResponse) {
+    func streamToFile(
+        _ route: HarnessRoute,
+        form: MultipartForm,
+        named fileName: String,
+        keyless: Bool = false
+    ) async throws -> ExportedFile {
         try await confirmWorkspace(before: route)
         let generation = keyGeneration
         let response = try await client.download(route, form: form)
-        let data = try await response.collect()
         try guardKey(generation, keyless: keyless)
-        return (data, response)
+        let file = try await Task.detached(priority: .userInitiated) {
+            try await ExportedFile.write(response.body, named: fileName)
+        }.value
+        do {
+            try guardKey(generation, keyless: keyless)
+        } catch {
+            file.remove()
+            throw error
+        }
+        return file
     }
 
     /// A request whose answer streams, such as speech.
