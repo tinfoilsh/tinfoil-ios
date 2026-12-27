@@ -267,8 +267,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/tinfoilsh/textual",
       "state" : {
-        "revision" : "daee5afdd37e38ed1984cea23b3d363a4c337d85",
-        "version" : "0.0.19"
+        "revision" : "df4c37fd4c200b9108761ecb6a15cd306e7f0aa7",
+        "version" : "0.0.20"
       }
     },
     {

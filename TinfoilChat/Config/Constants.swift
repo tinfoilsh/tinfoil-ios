@@ -315,6 +315,15 @@ enum Constants {
         /// How much smaller than the text around it Textual's GitHub style
         /// sets inline code, which a reply set in a bundled font repeats.
         static let inlineCodeFontScale: CGFloat = 0.85
+        static let displayMathFontSize: CGFloat = 18
+
+        enum InlineMath {
+            static let drawingFontSize: CGFloat = 24
+            static let drawingInset: CGFloat = 1
+            static let cacheCostLimitBytes = 8 * 1_024 * 1_024
+            static let invalidCacheLimit = 256
+            static let maximumPixels = 512 * 1_024
+        }
     }
 
     enum Observability {
