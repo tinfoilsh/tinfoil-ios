@@ -1,5 +1,9 @@
 import Foundation
 
+private struct ConnectorCatalogListing: Decodable {
+    var connectors: [Components.Schemas.ConnectorCatalogEntry]
+}
+
 private struct ConnectorListing: Decodable {
     var connectors: [Components.Schemas.Connector]
 }
@@ -35,6 +39,11 @@ private struct ConnectorUpdateRequest: Encodable {
 /// enclave, and what their tools may do in its chats.
 @MainActor
 enum HarnessConnectors {
+    static func catalog(_ account: HarnessAccount) async throws -> [Components.Schemas.ConnectorCatalogEntry] {
+        let listing: ConnectorCatalogListing = try await account.post(.connectorsCatalog, keyless: true)
+        return listing.connectors
+    }
+
     static func list(_ account: HarnessAccount) async throws -> [Components.Schemas.Connector] {
         let listing: ConnectorListing = try await account.post(.connectorsList)
         return listing.connectors

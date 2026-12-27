@@ -779,8 +779,8 @@ enum Constants {
         static let githubServer = URL(string: "https://api.githubcopilot.com/mcp/")!
         static let httpsPort = 443
         static let githubRepositories = URL(string: "https://github.com/apps/tinfoil-chat-connector/installations/new")!
-        /// The bundled list of servers to connect, without its extension.
-        static let catalogResource = "connector-catalog"
+        /// The session feature the chat service offers the connector catalog under.
+        static let catalogFeature = "connectorCatalog"
         /// How many listed servers show before a search narrows them.
         static let catalogPreview = 24
         /// The longest name a connector takes.
