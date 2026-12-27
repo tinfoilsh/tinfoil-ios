@@ -336,6 +336,50 @@ extension ChatViewModel {
 
     private static let documentWithoutFileMessage = "This document has no file or text to download."
 
+    /// Whether the active project can be exported as a ZIP archive.
+    var canExportProject: Bool {
+        hasPremiumAccess
+            && account?.cloud == true
+            && account?.keyReady == true
+            && account?.session?.features.additionalProperties[Constants.Projects.exportFeature] == true
+    }
+
+    /// Exports the active project's chats, documents, and artifacts into a
+    /// temporary ZIP archive for the share sheet.
+    func exportActiveProject() async -> ExportedFile? {
+        guard !isAccountTeardownInProgress,
+              !isSwitchingWorkspace,
+              let session,
+              canExportProject,
+              let project = activeProject else { return nil }
+        projectError = nil
+        do {
+            let file = try await HarnessProjects.exportProject(
+                session.account,
+                projectId: project.id,
+                projectName: project.name
+            )
+            guard !isAccountTeardownInProgress,
+                  !isSwitchingWorkspace,
+                  self.session === session,
+                  canExportProject,
+                  activeProject?.id == project.id else {
+                file.remove()
+                return nil
+            }
+            return file
+        } catch {
+            if !isAccountTeardownInProgress,
+               !isSwitchingWorkspace,
+               self.session === session,
+               activeProject?.id == project.id,
+               !(error is CancellationError) {
+                projectError = error.localizedDescription
+            }
+            return nil
+        }
+    }
+
     /// Reads the open project's documents again, as when another device
     /// added, replaced or deleted one. Only the latest read can publish.
     func refreshProjectDocuments() async {

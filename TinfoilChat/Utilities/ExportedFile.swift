@@ -44,6 +44,42 @@ struct ExportedFile: Identifiable, Equatable {
         return ExportedFile(url: url)
     }
 
+    static func write(
+        _ stream: AsyncThrowingStream<Data, Error>,
+        named name: String,
+        in exportsDirectory: URL = exportsDirectory
+    ) async throws -> ExportedFile {
+        let directory = exportsDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        var didFinish = false
+        defer {
+            if !didFinish {
+                try? FileManager.default.removeItem(at: directory)
+            }
+        }
+        try FileManager.default.createDirectory(
+            at: directory,
+            withIntermediateDirectories: true,
+            attributes: [.protectionKey: FileProtectionType.complete]
+        )
+        let url = directory.appendingPathComponent(fileName(name), isDirectory: false)
+        try Data().write(to: url, options: [.withoutOverwriting, .completeFileProtection])
+        let handle = try FileHandle(forWritingTo: url)
+        do {
+            for try await chunk in stream {
+                try Task.checkCancellation()
+                if !chunk.isEmpty {
+                    try handle.write(contentsOf: chunk)
+                }
+            }
+            try handle.close()
+        } catch {
+            try? handle.close()
+            throw error
+        }
+        didFinish = true
+        return ExportedFile(url: url)
+    }
+
     /// Removes the file, with its directory.
     func remove() {
         try? FileManager.default.removeItem(at: url.deletingLastPathComponent())

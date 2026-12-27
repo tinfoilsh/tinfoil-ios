@@ -1014,8 +1014,14 @@ struct MessageInputView: View {
             ReasoningEffortSelector(
                 supportsEffort: viewModel.currentModel.supportsReasoningEffort,
                 supportsToggle: viewModel.currentModel.supportsThinkingToggle,
-                reasoningEffort: $viewModel.reasoningEffort,
-                thinkingEnabled: $viewModel.thinkingEnabled
+                reasoningEffort: Binding(
+                    get: { viewModel.effectiveReasoningEffort },
+                    set: { viewModel.setReasoningEffort($0) }
+                ),
+                thinkingEnabled: Binding(
+                    get: { viewModel.effectiveThinkingEnabled },
+                    set: { viewModel.setThinkingEnabled($0) }
+                )
             )
             .padding(.leading, 4)
         }

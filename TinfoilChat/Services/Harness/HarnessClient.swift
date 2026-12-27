@@ -122,6 +122,12 @@ actor HarnessClient {
         try await request(route, json: body).collect()
     }
 
+    /// Sends a multipart form whose answer the caller reads with its headers,
+    /// such as an exported archive.
+    func download(_ route: HarnessRoute, form: MultipartForm) async throws -> HarnessResponse {
+        try await request(route, body: form.body, contentType: form.contentType)
+    }
+
     /// Sends a request whose answer the caller reads as it arrives, such as
     /// read-aloud audio.
     func stream(_ route: HarnessRoute, _ body: some Encodable) async throws -> HarnessResponse {
@@ -350,6 +356,18 @@ struct MultipartForm {
 
     let body: Data
     let contentType: String
+
+    init(fields: [String: String]) {
+        let boundary = "tinfoil-" + UUID().uuidString
+        var body = Data()
+        func line(_ text: String) { body.append(Data(text.utf8)) }
+        for (name, value) in fields.sorted(by: { $0.key < $1.key }) {
+            line("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(Self.quoted(name))\"\r\n\r\n\(value)\r\n")
+        }
+        line("--\(boundary)--\r\n")
+        self.body = body
+        contentType = "multipart/form-data; boundary=\(boundary)"
+    }
 
     init(fields: [String: String], file: Data, fileName: String, mimeType: String, fileField: String = "file", original: Original? = nil) {
         let boundary = "tinfoil-" + UUID().uuidString

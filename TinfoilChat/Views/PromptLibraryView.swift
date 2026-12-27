@@ -380,7 +380,13 @@ struct PromptDetailView: View {
             if !preset.isBuiltIn {
                 Section {
                     LabeledContent("Model", value: modelLabel(for: preset.model))
-                    LabeledContent("Web search", value: webSearchLabel(for: preset.webSearchEnabled))
+                    LabeledContent("Web search", value: toggleLabel(for: preset.webSearchEnabled))
+                    if showsThinkingRow(for: preset) {
+                        LabeledContent("Thinking", value: toggleLabel(for: preset.thinkingEnabled))
+                    }
+                    if showsReasoningEffortRow(for: preset) {
+                        LabeledContent("Reasoning effort", value: reasoningEffortLabel(for: preset.reasoningEffort))
+                    }
                 } header: {
                     Text("Chat Settings")
                 }
@@ -430,9 +436,32 @@ struct PromptDetailView: View {
         return chatViewModel.findSelectableModel(id: modelId)?.displayName ?? modelId
     }
 
-    private func webSearchLabel(for enabled: Bool?) -> String {
+    private func toggleLabel(for enabled: Bool?) -> String {
         guard let enabled else { return Constants.PromptLibrary.noOverrideLabel }
         return enabled ? "On" : "Off"
+    }
+
+    private func reasoningEffortLabel(for effort: String?) -> String {
+        guard let effort else { return Constants.PromptLibrary.noOverrideLabel }
+        return ReasoningEffort(rawValue: effort)?.displayLabel ?? effort
+    }
+
+    private func showsThinkingRow(for preset: PromptPreset) -> Bool {
+        if preset.thinkingEnabled != nil { return true }
+        guard chatViewModel.canOverridePresetReasoning else { return false }
+        guard let modelId = preset.model else { return true }
+        if modelId == AutoModel.id { return false }
+        guard let model = chatViewModel.findSelectableModel(id: modelId) else { return true }
+        return !model.isAuto && model.supportsThinkingToggle
+    }
+
+    private func showsReasoningEffortRow(for preset: PromptPreset) -> Bool {
+        if preset.reasoningEffort != nil { return true }
+        guard chatViewModel.canOverridePresetReasoning, preset.thinkingEnabled != false else { return false }
+        guard let modelId = preset.model else { return true }
+        if modelId == AutoModel.id { return false }
+        guard let model = chatViewModel.findSelectableModel(id: modelId) else { return true }
+        return !model.isAuto && model.supportsReasoningEffort
     }
 }
 
@@ -465,6 +494,10 @@ struct PromptEditorView: View {
     @State private var model: String?
     /// Web search choice, or nil for no override.
     @State private var webSearchEnabled: Bool?
+    /// Thinking toggle choice, or nil for no override.
+    @State private var thinkingEnabled: Bool?
+    /// Reasoning effort choice, or nil for no override.
+    @State private var reasoningEffort: String?
     /// The preset as the editor opened it, so saving sends only what changed.
     @State private var opened: PromptPreset?
 
@@ -472,6 +505,26 @@ struct PromptEditorView: View {
     /// the same list the chat's model picker shows.
     private var modelOptions: [ModelType] {
         chatViewModel.selectableModels
+    }
+
+    private var selectedModel: ModelType? {
+        model.flatMap { chatViewModel.findSelectableModel(id: $0) }
+    }
+
+    private var showsThinkingPicker: Bool {
+        guard chatViewModel.canOverridePresetReasoning else { return false }
+        guard let model else { return true }
+        if model == AutoModel.id { return false }
+        guard let selected = selectedModel else { return true }
+        return !selected.isAuto && selected.supportsThinkingToggle
+    }
+
+    private var showsReasoningEffortPicker: Bool {
+        guard chatViewModel.canOverridePresetReasoning else { return false }
+        guard let model else { return true }
+        if model == AutoModel.id { return false }
+        guard let selected = selectedModel else { return true }
+        return !selected.isAuto && selected.supportsReasoningEffort
     }
 
     private var isEditing: Bool {
@@ -513,10 +566,27 @@ struct PromptEditorView: View {
                         Text("On").tag(Bool?.some(true))
                         Text("Off").tag(Bool?.some(false))
                     }
+                    if showsThinkingPicker {
+                        Picker("Thinking", selection: $thinkingEnabled) {
+                            Text(Constants.PromptLibrary.noOverrideLabel).tag(Bool?.none)
+                            Text("On").tag(Bool?.some(true))
+                            Text("Off").tag(Bool?.some(false))
+                        }
+                    }
+                    if showsReasoningEffortPicker {
+                        Picker("Reasoning effort", selection: $reasoningEffort) {
+                            Text(Constants.PromptLibrary.noOverrideLabel).tag(String?.none)
+                            ForEach(ReasoningEffort.allCases, id: \.self) { effort in
+                                Text(effort.displayLabel).tag(String?.some(effort.rawValue))
+                            }
+                        }
+                        .disabled(thinkingEnabled == false)
+                        .accessibilityHint(thinkingEnabled == false ? "Unavailable while thinking is off" : "")
+                    }
                 } header: {
                     Text("Chat Settings")
                 } footer: {
-                    Text("Applied to the chat when this prompt is selected. You can still change either afterwards.")
+                    Text("Applied to the chat when this prompt is selected. You can still change these afterwards.")
                         .font(.caption)
                 }
                 .listRowBackground(Color.cardSurface(for: colorScheme))
@@ -549,6 +619,13 @@ struct PromptEditorView: View {
                 }
             }
             .onAppear(perform: loadExisting)
+            .onChange(of: model) { _, _ in
+                if !showsThinkingPicker { thinkingEnabled = nil }
+                if !showsReasoningEffortPicker { reasoningEffort = nil }
+            }
+            .onChange(of: thinkingEnabled) { _, enabled in
+                if enabled == false { reasoningEffort = nil }
+            }
         }
     }
 
@@ -561,6 +638,8 @@ struct PromptEditorView: View {
         systemPrompt = stripSystemTags(preset.systemPrompt)
         model = preset.model
         webSearchEnabled = preset.webSearchEnabled
+        thinkingEnabled = preset.thinkingEnabled
+        reasoningEffort = preset.thinkingEnabled == false ? nil : preset.reasoningEffort
     }
 
     private func save() {
@@ -569,6 +648,29 @@ struct PromptEditorView: View {
         let wrappedPrompt = ensureSystemTags(systemPrompt)
         guard !trimmedName.isEmpty, !wrappedPrompt.isEmpty else { return }
 
+        let canOverrideReasoning = chatViewModel.canOverridePresetReasoning
+        let modelChanged = opened.map { $0.model != model } ?? true
+        let savedThinking: Bool? = if canOverrideReasoning {
+            if !modelChanged && !showsThinkingPicker {
+                opened?.thinkingEnabled
+            } else {
+                showsThinkingPicker ? thinkingEnabled : nil
+            }
+        } else {
+            nil
+        }
+        let savedEffort: String? = if canOverrideReasoning {
+            if !modelChanged && !showsReasoningEffortPicker {
+                opened?.reasoningEffort
+            } else if showsReasoningEffortPicker && (!showsThinkingPicker || savedThinking != false) {
+                reasoningEffort
+            } else {
+                nil
+            }
+        } else {
+            nil
+        }
+
         switch target {
         case .create:
             profileManager.createPromptPreset(
@@ -576,7 +678,9 @@ struct PromptEditorView: View {
                 description: trimmedDescription,
                 systemPrompt: wrappedPrompt,
                 model: model,
-                webSearchEnabled: webSearchEnabled
+                webSearchEnabled: webSearchEnabled,
+                thinkingEnabled: savedThinking,
+                reasoningEffort: savedEffort
             )
         case .edit(let presetId):
             var changes = PromptPresetChanges()
@@ -585,6 +689,10 @@ struct PromptEditorView: View {
             if systemPrompt != opened.map({ stripSystemTags($0.systemPrompt) }) { changes.systemPrompt = wrappedPrompt }
             if opened.map({ $0.model != model }) ?? true { changes.model = .some(model) }
             if opened.map({ $0.webSearchEnabled != webSearchEnabled }) ?? true { changes.webSearchEnabled = .some(webSearchEnabled) }
+            if canOverrideReasoning {
+                if opened.map({ $0.thinkingEnabled != savedThinking }) ?? true { changes.thinkingEnabled = .some(savedThinking) }
+                if opened.map({ $0.reasoningEffort != savedEffort }) ?? true { changes.reasoningEffort = .some(savedEffort) }
+            }
             profileManager.updatePromptPreset(id: presetId, changes)
         }
         dismiss()

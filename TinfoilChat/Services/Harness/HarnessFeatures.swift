@@ -47,6 +47,13 @@ private struct ProjectDocumentRequest: Encodable {
     var documentId: String
 }
 
+/// Multipart `options` payload sent to `/v1/export` for a single project.
+private struct ProjectExportOptions: Encodable {
+    var format: String
+    var projectId: String
+    var key: String?
+}
+
 private struct Deleted: Decodable {
     var deleted: Int
 }
@@ -107,6 +114,48 @@ enum HarnessProjects {
 
     static func deleteDocument(_ account: HarnessAccount, projectId: String, documentId: String) async throws {
         let _: RawJSON = try await account.post(.projectDocumentDelete, ProjectDocumentRequest(projectId: projectId, documentId: documentId))
+    }
+
+    /// Exports a project's chats, documents, and artifacts as a ZIP archive
+    /// through `/v1/export`, streaming the archive directly to a protected file.
+    static func exportProject(
+        _ account: HarnessAccount,
+        projectId: String,
+        projectName: String? = nil
+    ) async throws -> ExportedFile {
+        let options = ProjectExportOptions(
+            format: Constants.Projects.exportFormat,
+            projectId: projectId,
+            key: try account.key()
+        )
+        let encoded = try JSONEncoder().encode(options)
+        let form = MultipartForm(fields: [
+            Constants.Projects.exportOptionsField: String(decoding: encoded, as: UTF8.self),
+        ])
+        let fileName = Self.exportFileName(for: projectName ?? projectId)
+        return try await account.streamToFile(.export, form: form, named: fileName)
+    }
+
+    /// Builds a safe local `<slug>-export.zip` filename from the decrypted
+    /// project name so private project names never travel in HTTP headers.
+    nonisolated static func exportFileName(for projectName: String) -> String {
+        "\(sanitizedExportSlug(from: projectName))\(Constants.Projects.exportFileSuffix)"
+    }
+
+    private nonisolated static func sanitizedExportSlug(from name: String) -> String {
+        var slug = ""
+        var lastWasDash = false
+        for scalar in name.lowercased().unicodeScalars {
+            if (scalar >= "a" && scalar <= "z") || (scalar >= "0" && scalar <= "9") {
+                slug.unicodeScalars.append(scalar)
+                lastWasDash = false
+            } else if !slug.isEmpty && !lastWasDash {
+                slug.append("-")
+                lastWasDash = true
+            }
+        }
+        while slug.hasSuffix("-") { slug.removeLast() }
+        return slug.isEmpty ? Constants.Projects.exportDefaultSlug : slug
     }
 }
 

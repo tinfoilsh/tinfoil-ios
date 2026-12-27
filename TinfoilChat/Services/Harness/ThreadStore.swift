@@ -7,6 +7,8 @@ struct ThreadPatch: Equatable, Sendable {
     var model: String?
     var presetId: Nullable<String>?
     var webSearchEnabled: Bool?
+    var reasoningEffort: Nullable<String>?
+    var thinkingEnabled: Nullable<Bool>?
     var pinned: Bool?
     var projectId: Nullable<String>?
 }
@@ -197,6 +199,7 @@ private func summaryOf(_ window: ThreadWindow) -> ThreadSummary {
     ThreadSummary(
         id: window.id, title: window.title, titleState: window.titleState, createdAt: window.createdAt, updatedAt: window.updatedAt,
         activityAt: window.activityAt, projectId: window.projectId, model: window.model, webSearchEnabled: window.webSearchEnabled,
+        reasoningEffort: window.reasoningEffort, thinkingEnabled: window.thinkingEnabled,
         pinned: window.pinned,
         contextUsage: window.contextUsage.map { ThreadSummary.ContextUsagePayload(usedTokens: $0.usedTokens, limitTokens: $0.limitTokens, percentage: $0.percentage) },
         activeRun: window.activeRun.map { ThreadSummary.ActiveRunPayload(runId: $0.runId, expiresAt: $0.expiresAt, instance: $0.instance) },
@@ -245,7 +248,8 @@ final class CloudThreads: ThreadStore {
         let update = updates
         let summary: ThreadSummary = try await account.post(.update, ThreadUpdateRequest(
             id: threadId, title: patch.title, model: patch.model, presetId: patch.presetId,
-            webSearchEnabled: patch.webSearchEnabled, pinned: patch.pinned, projectId: patch.projectId
+            webSearchEnabled: patch.webSearchEnabled, reasoningEffort: patch.reasoningEffort,
+            thinkingEnabled: patch.thinkingEnabled, pinned: patch.pinned, projectId: patch.projectId
         ))
         if update > latestListed[threadId, default: 0] {
             latestListed[threadId] = update
@@ -467,7 +471,9 @@ final class DeviceThreads: ThreadStore {
         let profile = account.profile
         let changed = try await change(threadId, .update) { sent in
             ThreadUpdateRequest(
-                id: threadId, title: patch.title, model: patch.model, presetId: patch.presetId, webSearchEnabled: patch.webSearchEnabled,
+                id: threadId, title: patch.title, model: patch.model, presetId: patch.presetId,
+                webSearchEnabled: patch.webSearchEnabled, reasoningEffort: patch.reasoningEffort,
+                thinkingEnabled: patch.thinkingEnabled,
                 local: true, thread: sendable(sent), profile: ProfileFieldsInput(profile)
             )
         }

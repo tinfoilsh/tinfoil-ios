@@ -700,6 +700,17 @@ enum Constants {
         /// Label for an unset per-preset model or web search override, shown
         /// in the editor pickers and the detail view.
         static let noOverrideLabel = "No override set"
+        /// The session feature under which saved prompts keep thinking and
+        /// reasoning effort overrides, applied to a chat when selected.
+        static let reasoningFeature = "promptPresetReasoning"
+    }
+
+    enum Projects {
+        static let exportFeature = "projectExport"
+        static let exportFormat = "project"
+        static let exportOptionsField = "options"
+        static let exportDefaultSlug = "project"
+        static let exportFileSuffix = "-export.zip"
     }
 
     /// The questions the welcome screen suggests asking, and the button
