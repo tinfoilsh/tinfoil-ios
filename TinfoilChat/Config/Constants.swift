@@ -909,11 +909,55 @@ enum Constants {
     /// Deep research: a turn that researches its question on the web at
     /// length before it answers with a report.
     enum Research {
+        static let feature = "research"
+        static let steerFeature = "researchSteer"
+        static let defaultVersion = 3
         static let label = "Deep Research"
         static let icon: TinfoilIcon = .webSearch
         /// What VoiceOver says of the label under a question that asked for
         /// deep research.
         static let questionAccessibilityLabel = "Asked for deep research"
+
+        static let webDownloadTool = "web_download"
+        static let researchSubtopicsTool = "research_subtopics"
+        static let researchSteerTool = "research_steer"
+
+        static let subtopicsDetailsName = "subtopic details"
+        static let steerDetailsName = "steering instruction"
+
+        static let researchingSubtopicsTitle = "Researching subtopics"
+        static let researchedSubtopicsTitle = "Researched subtopics"
+        static let failedSubtopicsTitle = "Subtopic research failed"
+        static let stoppedSubtopicsSuffix = " — stopped"
+        static let progressHeading = "Progress"
+        static let steerPrefix = "Steered: "
+        static let steeringTitle = "Steering research"
+        static let steeredTitle = "Steered research"
+        static let steerPreviewMaxLength = 96
+
+        static let steerPlaceholder = "Steer research…"
+        static let steerActionLabel = "Steer"
+        static let steerAccessibilityLabel = "Steer research"
+        static let steerQueuedAccessibilityLabel = "Steer research with queued message"
+        static let steerSendingStatus = "Sending steering update…"
+        static let steerPendingStatus = "Applies on next research step"
+        static let steerFailureTitle = "Couldn't Steer Research"
+
+        static let sectionSpacing: CGFloat = 8
+        static let taskRowSpacing: CGFloat = 8
+        static let taskTextSpacing: CGFloat = 2
+        static let taskHorizontalPadding: CGFloat = 10
+        static let taskVerticalPadding: CGFloat = 8
+        static let taskCornerRadius: CGFloat = 6
+        static let taskIconSize: CGFloat = 14
+        static let progressMaxHeight: CGFloat = 160
+        static let progressPadding: CGFloat = 10
+        static let progressLineSpacing: CGFloat = 4
+        static let queueActionSpacing: CGFloat = 6
+        static let queueSteerHorizontalPadding: CGFloat = 8
+        static let queueSteerVerticalPadding: CGFloat = 4
+        static let queueSteerCornerRadius: CGFloat = 8
+        static let queueSteerFontSize: CGFloat = 12
     }
 
     enum Context {

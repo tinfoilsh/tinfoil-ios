@@ -563,10 +563,65 @@ struct MessageView: View, Equatable {
                 flushFetches()
                 noteWorkStart(index)
                 work.append(.bunkerStep(step))
+            case .researchSubtopics(let stepId):
+                guard let step = message.researchSubtopics.first(where: { $0.id == stepId }) else { continue }
+                absorbPendingText()
+                flushSearches()
+                flushFetches()
+                noteWorkStart(index)
+                work.append(.researchSubtopics(step))
+            case .researchSteer(let stepId):
+                guard let step = message.researchSteers.first(where: { $0.id == stepId }) else { continue }
+                absorbPendingText()
+                flushSearches()
+                flushFetches()
+                noteWorkStart(index)
+                work.append(.researchSteer(step))
             }
         }
         flushWork()
+        if message.isResearch {
+            return coalesceResearchWorkRuns(runs)
+        }
         return runs
+    }
+
+    private static func coalesceResearchWorkRuns(_ runs: [IdentifiedInlineSegmentRun]) -> [IdentifiedInlineSegmentRun] {
+        let workIndices = runs.indices.filter {
+            if case .work = runs[$0].run { return true }
+            return false
+        }
+        guard workIndices.count > 1, let firstWorkIndex = workIndices.first else { return runs }
+        var combined: [WorkStep] = []
+        var kept: [IdentifiedInlineSegmentRun] = []
+        for (index, entry) in runs.enumerated() {
+            if case .work(let workRun) = entry.run {
+                for step in workRun.steps {
+                    if case .webSearches(let nextGroup) = step,
+                       case .webSearches(let prevGroup) = combined.last {
+                        combined[combined.count - 1] = .webSearches(prevGroup + nextGroup)
+                    } else if case .urlFetches(let nextGroup) = step,
+                              case .urlFetches(let prevGroup) = combined.last {
+                        combined[combined.count - 1] = .urlFetches(prevGroup + nextGroup)
+                    } else {
+                        combined.append(step)
+                    }
+                }
+                if index == firstWorkIndex {
+                    kept.append(entry)
+                }
+            } else {
+                kept.append(entry)
+            }
+        }
+        let targetId = runs[firstWorkIndex].id
+        if let position = kept.firstIndex(where: { $0.id == targetId }) {
+            kept[position] = IdentifiedInlineSegmentRun(
+                id: targetId,
+                run: .work(WorkRun(steps: combined, isResearch: true))
+            )
+        }
+        return kept
     }
 
     static func rawResponseContent(for message: Message) -> String {

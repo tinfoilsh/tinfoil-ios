@@ -8,7 +8,10 @@ enum ChatViewMapping {
 
     private static func isShownTool(_ name: String?) -> Bool {
         guard let name else { return false }
-        return name == searchTool || name == fetchTool || name.hasPrefix(harnessWidgetPrefix)
+        return name == searchTool
+            || name == fetchTool
+            || name == Constants.Research.webDownloadTool
+            || name.hasPrefix(harnessWidgetPrefix)
     }
 
     /// A message as the view shows it. A reply thinks only in its last block:
@@ -39,6 +42,8 @@ enum ChatViewMapping {
         var toolCalls: [GenUIToolCall] = []
         var connectorCalls: [ConnectorCallState] = []
         var bunkerSteps: [BunkerStepState] = []
+        var subtopicSteps: [ResearchSubtopicsState] = []
+        var steerSteps: [ResearchSteerState] = []
         let stoppedBunkerFrom: Int = {
             guard wire.isInterrupted == true, !streaming else { return blocks.count }
             return (blocks.lastIndex { !isBunkerCall($0) } ?? -1) + 1
@@ -91,8 +96,27 @@ enum ChatViewMapping {
                     segments.append(.bunkerStep(stepId: step.id))
                     continue
                 }
+                if block.name == Constants.Research.researchSubtopicsTool {
+                    let step = researchSubtopicsStep(
+                        block: block,
+                        streaming: streaming,
+                        cutByStop: wire.isInterrupted == true && !streaming && last,
+                        shared: shared
+                    )
+                    subtopicSteps.append(step)
+                    segments.append(.researchSubtopics(stepId: step.id))
+                    continue
+                }
+                if block.name == Constants.Research.researchSteerTool {
+                    let step = researchSteerStep(block: block, streaming: streaming)
+                    steerSteps.append(step)
+                    segments.append(.researchSteer(stepId: step.id))
+                    continue
+                }
                 guard isShownTool(block.name) else { continue }
-                if block.name == searchTool || block.name == fetchTool { found += block.display?.sources.map(source) ?? [] }
+                if block.name == searchTool || block.name == fetchTool || block.name == Constants.Research.webDownloadTool {
+                    found += block.display?.sources.map(source) ?? []
+                }
                 let toolCallId = block.toolCallId ?? block.id
                 let status = toolStatus(block, streaming: streaming)
                 if block.name == searchTool {
@@ -107,17 +131,27 @@ enum ChatViewMapping {
                         startedAt: block.startedAt, endedAt: block.endedAt
                     ))
                     segments.append(.webSearch(searchId: block.id))
-                } else if block.name == fetchTool {
+                } else if block.name == fetchTool || block.name == Constants.Research.webDownloadTool {
+                    let isDownload = block.name == Constants.Research.webDownloadTool
                     let urls = fetchedUrls(block)
                     guard !urls.isEmpty else { continue }
                     let unread = unreadUrls(block.result)
                     let failedChecks = failedFetchChecks(block.display?.failed)
                     let sourceChecks = sourceFetchChecks(block.display?.sources)
                     let batchInjection = promptInjectionSummary(block.display?.promptInjection)
-                    for (position, url) in urls.enumerated() {
+                    let resultFinalURL = ((block.result?.value as? [String: Any])?["finalUrl"] as? String)
+                        .flatMap { $0.isEmpty ? nil : $0 }
+                    for (position, rawURL) in urls.enumerated() {
                         let id = position == 0 ? toolCallId : "\(toolCallId)-\(position)"
-                        let failedCheck: PromptInjectionCheckStatus? = failedChecks[url] ?? nil
-                        let isFailed = failedChecks.keys.contains(url) || unread.contains(url)
+                        let failedCheck: PromptInjectionCheckStatus? = failedChecks[rawURL] ?? nil
+                        let isFailed = failedChecks.keys.contains(rawURL) || unread.contains(rawURL)
+                        let resolvedURL: String
+                        if isDownload, status == .completed, !isFailed,
+                           let finalURL = block.display?.sources.first?.url ?? resultFinalURL, !finalURL.isEmpty {
+                            resolvedURL = finalURL
+                        } else {
+                            resolvedURL = rawURL
+                        }
                         let fetchStatus: URLFetchStatus
                         let injectionCheck: PromptInjectionCheckStatus?
                         if status == .running {
@@ -131,11 +165,15 @@ enum ChatViewMapping {
                             injectionCheck = failedCheck
                         } else {
                             fetchStatus = .completed
-                            injectionCheck = sourceChecks[url]
+                            injectionCheck = sourceChecks[resolvedURL] ?? sourceChecks[rawURL]
                         }
+                        let matchingSources = isDownload
+                            ? block.display?.sources.map(source)
+                            : block.display?.sources.filter { $0.url == resolvedURL }.map(source)
                         fetches.append(URLFetchState(
-                            id: id, url: url, status: fetchStatus,
-                            sources: block.display?.sources.filter { $0.url == url }.map(source),
+                            id: id, url: resolvedURL, status: fetchStatus,
+                            isDownload: isDownload,
+                            sources: matchingSources,
                             injectionCheck: injectionCheck,
                             startedAt: block.startedAt, endedAt: block.endedAt
                         ))
@@ -161,6 +199,8 @@ enum ChatViewMapping {
         message.toolCalls = toolCalls
         message.connectorCalls = connectorCalls
         message.bunkerSteps = bunkerSteps
+        message.researchSubtopics = subtopicSteps
+        message.researchSteers = steerSteps
         if wire.research != nil {
             // A research lists every source it searched and read, and those
             // its report cites, once each.
@@ -190,6 +230,7 @@ enum ChatViewMapping {
               let last = state.messages.last, let block = last.timeline?.last, block._type.value1 == .toolCall else { return "" }
         if block.name == searchTool, let query = block.display?.query { return "Searching the web: \(query)" }
         if block.name == fetchTool, let url = block.display?.url ?? block.display?.sources.first?.url { return "Reading \(url)" }
+        if block.name == Constants.Research.webDownloadTool, let url = block.display?.url ?? block.display?.sources.first?.url { return "Downloading \(url)" }
         return ""
     }
 
@@ -213,13 +254,22 @@ enum ChatViewMapping {
     /// call it reports nothing of yet runs while its reply streams; one
     /// still running once the reply stopped was cut off.
     private static func toolStatus(_ block: TimelineBlock, streaming: Bool) -> ToolStatus {
-        guard let status = block.display?.status else { return streaming ? .running : .failed }
-        // A status this client does not know shows as completed.
-        switch status.value1 {
-        case .completed, nil: return .completed
-        case .failed: return .failed
-        case .running: return streaming ? .running : .failed
+        if let status = block.display?.status {
+            // A status this client does not know shows as completed.
+            switch status.value1 {
+            case .completed, nil: return .completed
+            case .failed: return .failed
+            case .running: return streaming ? .running : .failed
+            }
         }
+        if let result = block.result {
+            if let object = result.value as? [String: Any],
+               let error = object["error"], !(error is NSNull) {
+                return .failed
+            }
+            return .completed
+        }
+        return streaming ? .running : .failed
     }
 
     private static func isBunkerCall(_ block: TimelineBlock) -> Bool {
@@ -247,6 +297,168 @@ enum ChatViewMapping {
         guard let raw else { return nil }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private struct SubtopicsArgumentsPayload: Decodable {
+        struct TaskInput: Decodable {
+            var id: String?
+            var title: String?
+            var question: String?
+        }
+        var tasks: [TaskInput]?
+    }
+
+    private struct SubtopicsResultPayload: Decodable {
+        struct TaskOutcome: Decodable {
+            var id: String?
+            var title: String?
+            var status: String?
+            var searches: Int?
+            var pagesRead: Int?
+            var commandsRun: Int?
+            var error: String?
+        }
+        var tasks: [TaskOutcome]?
+        var error: String?
+    }
+
+    private struct SteerArgumentsPayload: Decodable {
+        var content: String?
+    }
+
+    private static func researchSubtopicsStep(
+        block: TimelineBlock,
+        streaming: Bool,
+        cutByStop: Bool,
+        shared: Bool
+    ) -> ResearchSubtopicsState {
+        let argTasks = decodeJSON(block.arguments, as: SubtopicsArgumentsPayload.self)?.tasks ?? []
+        let resultPayload = decodeResult(block.result, as: SubtopicsResultPayload.self)
+        let progressNotes = (block.progress ?? [])
+            .compactMap { ($0.value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let topError = trimmedSummary(resultPayload?.error)
+
+        let status: ResearchSubtopicsState.Status
+        let tasks: [ResearchSubtopicTask]
+
+        if block.result == nil {
+            if streaming {
+                status = .running
+            } else if shared && block.complete != false && !cutByStop {
+                status = .completed
+            } else {
+                status = .stopped
+            }
+            let defaultTaskStatus: ResearchSubtopicTask.Status = {
+                switch status {
+                case .running: return .running
+                case .completed: return .completed
+                case .failed: return .failed
+                case .stopped: return .stopped
+                }
+            }()
+            tasks = argTasks.enumerated().map { index, task in
+                let title = trimmedSummary(task.title) ?? trimmedSummary(task.question) ?? "Subtopic \(index + 1)"
+                let taskStatus: ResearchSubtopicTask.Status
+                if defaultTaskStatus == .running {
+                    let completedPrefix = "[\(title)] completed ("
+                    let failedPrefix = "[\(title)] failed ("
+                    if progressNotes.contains(where: { $0.hasPrefix(completedPrefix) }) {
+                        taskStatus = .completed
+                    } else if progressNotes.contains(where: { $0.hasPrefix(failedPrefix) }) {
+                        taskStatus = .failed
+                    } else {
+                        taskStatus = .running
+                    }
+                } else {
+                    taskStatus = defaultTaskStatus
+                }
+                return ResearchSubtopicTask(
+                    id: trimmedSummary(task.id) ?? "task-\(index)",
+                    title: title,
+                    question: trimmedSummary(task.question),
+                    status: taskStatus
+                )
+            }
+        } else if topError != nil && (resultPayload?.tasks ?? []).isEmpty {
+            status = .failed
+            tasks = argTasks.enumerated().map { index, task in
+                ResearchSubtopicTask(
+                    id: trimmedSummary(task.id) ?? "task-\(index)",
+                    title: trimmedSummary(task.title) ?? trimmedSummary(task.question) ?? "Subtopic \(index + 1)",
+                    question: trimmedSummary(task.question),
+                    status: .failed
+                )
+            }
+        } else {
+            let outcomes = resultPayload?.tasks ?? []
+            if outcomes.isEmpty {
+                tasks = argTasks.enumerated().map { index, task in
+                    ResearchSubtopicTask(
+                        id: trimmedSummary(task.id) ?? "task-\(index)",
+                        title: trimmedSummary(task.title) ?? trimmedSummary(task.question) ?? "Subtopic \(index + 1)",
+                        question: trimmedSummary(task.question),
+                        status: .completed
+                    )
+                }
+            } else {
+                tasks = outcomes.enumerated().map { index, outcome in
+                    let outcomeId = trimmedSummary(outcome.id)
+                    let matched = argTasks.first { input in
+                        guard let inputId = trimmedSummary(input.id), let outcomeId else { return false }
+                        return inputId == outcomeId
+                    } ?? (argTasks.indices.contains(index) ? argTasks[index] : nil)
+                    let taskStatus: ResearchSubtopicTask.Status
+                    switch outcome.status {
+                    case "failed":
+                        taskStatus = .failed
+                    case "running":
+                        taskStatus = streaming ? .running : .stopped
+                    default:
+                        taskStatus = .completed
+                    }
+                    return ResearchSubtopicTask(
+                        id: outcomeId ?? trimmedSummary(matched?.id) ?? "task-\(index)",
+                        title: trimmedSummary(outcome.title) ?? trimmedSummary(matched?.title) ?? trimmedSummary(matched?.question) ?? "Subtopic \(index + 1)",
+                        question: trimmedSummary(matched?.question),
+                        status: taskStatus,
+                        searches: outcome.searches ?? 0,
+                        pagesRead: outcome.pagesRead ?? 0,
+                        commandsRun: outcome.commandsRun ?? 0,
+                        error: trimmedSummary(outcome.error)
+                    )
+                }
+            }
+            if !tasks.isEmpty && tasks.allSatisfy({ $0.status == .failed }) {
+                status = .failed
+            } else if tasks.contains(where: { $0.status == .running }) {
+                status = .running
+            } else {
+                status = .completed
+            }
+        }
+
+        return ResearchSubtopicsState(
+            id: block.toolCallId ?? block.id,
+            status: status,
+            tasks: tasks,
+            progressNotes: progressNotes,
+            error: topError,
+            startedAt: block.startedAt,
+            endedAt: block.endedAt
+        )
+    }
+
+    private static func researchSteerStep(block: TimelineBlock, streaming: Bool) -> ResearchSteerState {
+        let content = trimmedSummary(decodeJSON(block.arguments, as: SteerArgumentsPayload.self)?.content) ?? ""
+        return ResearchSteerState(
+            id: block.toolCallId ?? block.id,
+            content: content,
+            isApplied: block.result != nil || !streaming,
+            startedAt: block.startedAt,
+            endedAt: block.endedAt
+        )
     }
 
     private static func bunkerStep(

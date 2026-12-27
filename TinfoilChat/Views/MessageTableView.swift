@@ -1330,6 +1330,8 @@ class ObservableMessageWrapper: ObservableObject {
                             self.message.toolCalls != message.toolCalls ||
                             self.message.connectorCalls != message.connectorCalls ||
                             self.message.bunkerSteps != message.bunkerSteps ||
+                            self.message.researchSubtopics != message.researchSubtopics ||
+                            self.message.researchSteers != message.researchSteers ||
                             self.message.attachments != message.attachments ||
                             self.message.thinkingSummary != message.thinkingSummary ||
                             self.message.webSearchSummary != message.webSearchSummary ||
