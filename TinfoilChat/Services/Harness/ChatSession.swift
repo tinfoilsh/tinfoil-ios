@@ -1106,18 +1106,40 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
 
     /// Delivers a live steering instruction to the open chat's active deep
     /// research run without canceling the run.
-    func steerResearch(_ content: String, clientRequestId: String = UUID().uuidString.lowercased()) async throws {
+    func steerResearch(
+        _ content: String,
+        in targetThreadId: String? = nil,
+        runId targetRunId: String? = nil,
+        clientRequestId: String = UUID().uuidString.lowercased()
+    ) async throws {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             throw HarnessError(code: HarnessErrorCode.badRequest, message: "Enter a steering instruction.", action: .stop)
         }
-        guard offersResearchSteer, state.isSteerableResearchRun,
-              let threadId = open.id,
-              let runId = state.runId ?? state.snapshot.thread?.activeRun?.runId else {
+        guard offersResearchSteer else {
             throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This research is not accepting steering updates.", action: .reload)
         }
+        let threadId: String
+        let runId: String
+        if let targetThreadId, let targetRunId {
+            if open.id == targetThreadId {
+                guard state.isSteerableResearchRun else {
+                    throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This research is not accepting steering updates.", action: .reload)
+                }
+            }
+            threadId = targetThreadId
+            runId = targetRunId
+        } else {
+            guard state.isSteerableResearchRun,
+                  let openId = open.id,
+                  let activeRunId = state.runId ?? state.snapshot.thread?.activeRun?.runId else {
+                throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This research is not accepting steering updates.", action: .reload)
+            }
+            threadId = openId
+            runId = activeRunId
+        }
         try await controller.steerResearch(SteerInput(
-            key: try openStore().runKey(),
+            key: try storeOf(threadId).runKey(),
             threadId: threadId,
             runId: runId,
             clientRequestId: clientRequestId,
@@ -1252,8 +1274,10 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         try await controller.sendQueued(RunRequest(key: try openStore().runKey(), threadId: open.id ?? "", queueId: queueId))
     }
 
-    func removeQueued(_ queueId: String) async throws {
-        try await controller.removeQueued(RunRequest(key: try openStore().runKey(), threadId: open.id ?? "", queueId: queueId))
+    func removeQueued(_ queueId: String, in targetThreadId: String? = nil) async throws {
+        let threadId = targetThreadId ?? open.id ?? ""
+        let key = try targetThreadId.map { try storeOf($0).runKey() } ?? openStore().runKey()
+        try await controller.removeQueued(RunRequest(key: key, threadId: threadId, queueId: queueId))
     }
 
     // MARK: - Settings of the open chat

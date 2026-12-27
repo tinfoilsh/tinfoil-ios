@@ -274,6 +274,7 @@ struct ChatListView: View {
                     MessageQueueView(
                         queue: viewModel.queuedMessages,
                         pendingSteers: viewModel.activePendingResearchSteers,
+                        steeringQueueIds: viewModel.steeringQueueIds,
                         canSteerResearch: viewModel.canSteerResearch,
                         isDarkMode: isDarkMode,
                         onSteer: { viewModel.steerQueuedMessage(id: $0) },

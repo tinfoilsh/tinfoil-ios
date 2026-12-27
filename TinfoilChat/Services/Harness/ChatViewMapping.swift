@@ -342,6 +342,35 @@ enum ChatViewMapping {
         let status: ResearchSubtopicsState.Status
         let tasks: [ResearchSubtopicTask]
 
+        func fallbackTasks(
+            status defaultStatus: ResearchSubtopicTask.Status,
+            inferFromProgress: Bool = false
+        ) -> [ResearchSubtopicTask] {
+            argTasks.enumerated().map { index, task in
+                let title = trimmedSummary(task.title) ?? trimmedSummary(task.question) ?? "Subtopic \(index + 1)"
+                let taskStatus: ResearchSubtopicTask.Status
+                if inferFromProgress && defaultStatus == .running {
+                    let completedPrefix = "[\(title)] completed ("
+                    let failedPrefix = "[\(title)] failed ("
+                    if progressNotes.contains(where: { $0.hasPrefix(completedPrefix) }) {
+                        taskStatus = .completed
+                    } else if progressNotes.contains(where: { $0.hasPrefix(failedPrefix) }) {
+                        taskStatus = .failed
+                    } else {
+                        taskStatus = .running
+                    }
+                } else {
+                    taskStatus = defaultStatus
+                }
+                return ResearchSubtopicTask(
+                    id: trimmedSummary(task.id) ?? "task-\(index)",
+                    title: title,
+                    question: trimmedSummary(task.question),
+                    status: taskStatus
+                )
+            }
+        }
+
         if block.result == nil {
             if streaming {
                 status = .running
@@ -358,50 +387,14 @@ enum ChatViewMapping {
                 case .stopped: return .stopped
                 }
             }()
-            tasks = argTasks.enumerated().map { index, task in
-                let title = trimmedSummary(task.title) ?? trimmedSummary(task.question) ?? "Subtopic \(index + 1)"
-                let taskStatus: ResearchSubtopicTask.Status
-                if defaultTaskStatus == .running {
-                    let completedPrefix = "[\(title)] completed ("
-                    let failedPrefix = "[\(title)] failed ("
-                    if progressNotes.contains(where: { $0.hasPrefix(completedPrefix) }) {
-                        taskStatus = .completed
-                    } else if progressNotes.contains(where: { $0.hasPrefix(failedPrefix) }) {
-                        taskStatus = .failed
-                    } else {
-                        taskStatus = .running
-                    }
-                } else {
-                    taskStatus = defaultTaskStatus
-                }
-                return ResearchSubtopicTask(
-                    id: trimmedSummary(task.id) ?? "task-\(index)",
-                    title: title,
-                    question: trimmedSummary(task.question),
-                    status: taskStatus
-                )
-            }
+            tasks = fallbackTasks(status: defaultTaskStatus, inferFromProgress: true)
         } else if topError != nil && (resultPayload?.tasks ?? []).isEmpty {
             status = .failed
-            tasks = argTasks.enumerated().map { index, task in
-                ResearchSubtopicTask(
-                    id: trimmedSummary(task.id) ?? "task-\(index)",
-                    title: trimmedSummary(task.title) ?? trimmedSummary(task.question) ?? "Subtopic \(index + 1)",
-                    question: trimmedSummary(task.question),
-                    status: .failed
-                )
-            }
+            tasks = fallbackTasks(status: .failed)
         } else {
             let outcomes = resultPayload?.tasks ?? []
             if outcomes.isEmpty {
-                tasks = argTasks.enumerated().map { index, task in
-                    ResearchSubtopicTask(
-                        id: trimmedSummary(task.id) ?? "task-\(index)",
-                        title: trimmedSummary(task.title) ?? trimmedSummary(task.question) ?? "Subtopic \(index + 1)",
-                        question: trimmedSummary(task.question),
-                        status: .completed
-                    )
-                }
+                tasks = fallbackTasks(status: .completed)
             } else {
                 tasks = outcomes.enumerated().map { index, outcome in
                     let outcomeId = trimmedSummary(outcome.id)

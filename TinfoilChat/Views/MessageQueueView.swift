@@ -14,6 +14,7 @@ import TinfoilIcons
 struct MessageQueueView: View {
     let queue: [QueuedMessage]
     var pendingSteers: [PendingResearchSteer] = []
+    var steeringQueueIds: Set<String> = []
     var canSteerResearch: Bool = false
     let isDarkMode: Bool
     var onSteer: ((String) -> Void)? = nil
@@ -29,6 +30,7 @@ struct MessageQueueView: View {
                     QueuedMessageRow(
                         item: item,
                         canSteer: canSteerResearch && item.canBeSentAsResearchSteer,
+                        isSteering: steeringQueueIds.contains(item.id),
                         isDarkMode: isDarkMode,
                         onSteer: onSteer,
                         onRemove: onRemove
@@ -95,6 +97,7 @@ private struct PendingResearchSteerRow: View {
 private struct QueuedMessageRow: View {
     let item: QueuedMessage
     var canSteer: Bool = false
+    var isSteering: Bool = false
     let isDarkMode: Bool
     var onSteer: ((String) -> Void)? = nil
     let onRemove: (String) -> Void
@@ -234,9 +237,14 @@ private struct QueuedMessageRow: View {
                 Button {
                     onSteer(item.id)
                 } label: {
-                    HStack(spacing: 3) {
-                        Image(tinfoil: .arrowUp)
-                            .font(.system(size: 10, weight: .semibold))
+                    HStack(spacing: Constants.Research.queueSteerLabelSpacing) {
+                        if isSteering {
+                            ProgressView()
+                                .controlSize(.mini)
+                        } else {
+                            Image(tinfoil: .arrowUp)
+                                .font(.system(size: Constants.Research.queueSteerIconSize, weight: .semibold))
+                        }
                         Text(Constants.Research.steerActionLabel)
                             .font(.system(size: Constants.Research.queueSteerFontSize, weight: .semibold))
                     }
@@ -245,10 +253,13 @@ private struct QueuedMessageRow: View {
                     .padding(.vertical, Constants.Research.queueSteerVerticalPadding)
                     .background(
                         RoundedRectangle(cornerRadius: Constants.Research.queueSteerCornerRadius)
-                            .fill(Color.secondary.opacity(0.15))
+                            .fill(Color.secondary.opacity(Constants.Research.queueSteerBackgroundOpacity))
                     )
+                    .accessibleHitTarget(minSize: Constants.Research.queueSteerHitTargetSize)
                 }
                 .buttonStyle(.plain)
+                .disabled(isSteering)
+                .opacity(isSteering ? Constants.Research.queueSteerDisabledOpacity : 1)
                 .accessibilityLabel(Constants.Research.steerQueuedAccessibilityLabel)
             }
 
@@ -264,6 +275,7 @@ private struct QueuedMessageRow: View {
                     .frame(width: 20, height: 20)
                     .contentShape(Rectangle().inset(by: -12))
             }
+            .disabled(isSteering)
             .accessibilityLabel("Remove queued message")
         }
         .padding(.horizontal, 12)

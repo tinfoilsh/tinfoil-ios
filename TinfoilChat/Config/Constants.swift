@@ -943,6 +943,11 @@ enum Constants {
         static let steerPendingStatus = "Applies on next research step"
         static let steerFailureTitle = "Couldn't Steer Research"
 
+        static let taskRunningAccessibilityValue = "Running"
+        static let taskCompletedAccessibilityValue = "Completed"
+        static let taskFailedAccessibilityValue = "Failed"
+        static let taskStoppedAccessibilityValue = "Stopped"
+
         static let sectionSpacing: CGFloat = 8
         static let taskRowSpacing: CGFloat = 8
         static let taskTextSpacing: CGFloat = 2
@@ -954,10 +959,15 @@ enum Constants {
         static let progressPadding: CGFloat = 10
         static let progressLineSpacing: CGFloat = 4
         static let queueActionSpacing: CGFloat = 6
+        static let queueSteerLabelSpacing: CGFloat = 3
+        static let queueSteerIconSize: CGFloat = 10
         static let queueSteerHorizontalPadding: CGFloat = 8
         static let queueSteerVerticalPadding: CGFloat = 4
         static let queueSteerCornerRadius: CGFloat = 8
         static let queueSteerFontSize: CGFloat = 12
+        static let queueSteerHitTargetSize: CGFloat = 44
+        static let queueSteerBackgroundOpacity: Double = 0.15
+        static let queueSteerDisabledOpacity: Double = 0.5
     }
 
     enum Context {

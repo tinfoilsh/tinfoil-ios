@@ -1,5 +1,7 @@
 import Foundation
+import SwiftUI
 import Testing
+import UIKit
 @testable import TinfoilChat
 
 private struct ResearchControlPlaneStub: ControlPlaneTransport {
@@ -634,5 +636,334 @@ struct BunkerDeepResearchTests {
 
         finishCont.yield(())
         #expect(await runningTurn.value)
+    }
+
+    @Test func composerSteerReusesClientRequestIdOnUncertainRetryAndClearsAfterAcceptanceOrTextChange() async throws {
+        let (router, transport, _, session) = try await makeResearchFixture(features: [
+            Constants.Research.feature: true,
+            Constants.Research.steerFeature: true,
+        ])
+        let viewModel = ChatViewModel(session: session)
+        let (finishStream, finishCont) = AsyncStream<Void>.makeStream()
+
+        router.enqueue(.turn) { request in
+            let threadId = request.json["threadId"] as? String ?? "t1"
+            let userId = request.json["clientRequestId"] as? String ?? "u1"
+            return try await streamedRun(
+                firstBatch: [
+                    ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_retry_1", "instance": "inst_retry"],
+                    ["type": "MESSAGES_SNAPSHOT", "hasOlder": false, "messages": [
+                        ["id": userId, "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "Research lighthouses", "research": ["version": 3]],
+                    ]],
+                    ["type": "REASONING_MESSAGE_CHUNK", "messageId": "msg_rt-reasoning", "delta": "Searching..."],
+                ],
+                gates: [
+                    (finishStream, [
+                        ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_rt", "role": "assistant", "delta": "Done."],
+                        ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_retry_1", "metadata": [:]],
+                    ]),
+                ]
+            )(request)
+        }
+
+        // 1st attempt fails with transient 503 retryable error.
+        router.enqueue(.steer) { request in
+            try Answers.refusal(503, code: "UPSTREAM_UNAVAILABLE", action: "retry")(request)
+        }
+        // 2nd attempt (exact same text) succeeds.
+        router.enqueue(.steer) { request in
+            try Answers.json(["accepted": true])(request)
+        }
+        // 3rd attempt (same text again after acceptance) gets a fresh nonce and fails transiently.
+        router.enqueue(.steer) { request in
+            try Answers.refusal(503, code: "UPSTREAM_UNAVAILABLE", action: "retry")(request)
+        }
+        // 4th attempt (edited text after failure) gets a fresh nonce and succeeds.
+        router.enqueue(.steer) { request in
+            try Answers.json(["accepted": true])(request)
+        }
+
+        session.setResearch(true)
+        let runningTurn = Task { await session.send(TurnFields(kind: .send, content: "Research lighthouses")) }
+        try await waitUntil { viewModel.canSteerResearch }
+
+        // Attempt 1 fails transiently -> restores draft.
+        #expect(viewModel.sendMessage(text: "Check Maine harbor records"))
+        try await waitUntil { viewModel.returnedDraft == "Check Maine harbor records" }
+        _ = viewModel.takeReturnedDraft()
+        viewModel.actionFailure = nil
+
+        // Attempt 2 retries identical trimmed text -> MUST reuse the exact same clientRequestId.
+        #expect(viewModel.sendMessage(text: "  Check Maine harbor records  "))
+        try await waitUntil {
+            viewModel.activePendingResearchSteers.count == 1 && viewModel.activePendingResearchSteers.first?.isSending == false
+        }
+
+        // Attempt 3 sends the same text intentionally after acceptance -> MUST mint a new clientRequestId.
+        #expect(viewModel.sendMessage(text: "Check Maine harbor records"))
+        try await waitUntil { viewModel.returnedDraft == "Check Maine harbor records" }
+        _ = viewModel.takeReturnedDraft()
+        viewModel.actionFailure = nil
+
+        // Attempt 4 changes the text -> MUST mint a new clientRequestId rather than colliding under the previous one.
+        #expect(viewModel.sendMessage(text: "Check Vermont harbor records"))
+        try await waitUntil {
+            viewModel.activePendingResearchSteers.count == 2 && viewModel.activePendingResearchSteers.allSatisfy { !$0.isSending }
+        }
+
+        let steerRequests = await transport.requests.filter { $0.route == .steer }
+        #expect(steerRequests.count == 4)
+        let nonces = steerRequests.compactMap { $0.json["clientRequestId"] as? String }
+        #expect(nonces.count == 4)
+        #expect(nonces[0] == nonces[1])
+        #expect(nonces[2] != nonces[1])
+        #expect(nonces[3] != nonces[2])
+
+        finishCont.yield(())
+        #expect(await runningTurn.value)
+    }
+
+    @Test func queuedSteerDoesNotResubmitWhenQueueRemovalFailsAndBlocksDuplicateInFlightTaps() async throws {
+        let (router, transport, _, session) = try await makeResearchFixture(features: [
+            Constants.Research.feature: true,
+            Constants.Research.steerFeature: true,
+        ])
+        let viewModel = ChatViewModel(session: session)
+        let (finishStream, finishCont) = AsyncStream<Void>.makeStream()
+        let (releaseSteerStream, releaseSteerCont) = AsyncStream<Void>.makeStream()
+
+        router.enqueue(.turn) { request in
+            let threadId = request.json["threadId"] as? String ?? "t1"
+            let userId = request.json["clientRequestId"] as? String ?? "u1"
+            return try await streamedRun(
+                firstBatch: [
+                    ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_q_1", "instance": "inst_q"],
+                    ["type": "MESSAGES_SNAPSHOT", "hasOlder": false, "messages": [
+                        ["id": userId, "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "Research lighthouses", "research": ["version": 3]],
+                    ]],
+                    ["type": "STATE_SNAPSHOT", "snapshot": [
+                        "thread": [
+                            "id": threadId,
+                            "title": "Lighthouses",
+                            "titleState": "generated",
+                            "activityAt": "2026-01-01T00:00:00Z",
+                            "model": "gpt-oss-120b",
+                            "webSearchEnabled": true,
+                            "pinned": false,
+                            "activeRun": ["runId": "run_q_1", "expiresAt": "2999-01-01T00:00:00Z", "instance": "inst_q"],
+                            "messageCount": 1,
+                        ],
+                        "queue": [
+                            ["queueId": "q_retry", "kind": "send", "content": "Include Connecticut", "attachments": [], "createdAt": "2026-01-01T00:00:01Z"],
+                        ],
+                        "rateLimit": ["kind": NSNull()],
+                    ]],
+                    ["type": "REASONING_MESSAGE_CHUNK", "messageId": "msg_q-reasoning", "delta": "Searching..."],
+                ],
+                gates: [
+                    (finishStream, [
+                        ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_q", "role": "assistant", "delta": "Done."],
+                        ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_q_1", "metadata": [:]],
+                    ]),
+                ]
+            )(request)
+        }
+
+        router.enqueue(.steer) { request in
+            for await _ in releaseSteerStream { break }
+            return try Answers.json(["accepted": true])(request)
+        }
+        // First queueRemove fails; second queueRemove succeeds.
+        router.enqueue(.queueRemove) { request in
+            try Answers.refusal(503, code: "UPSTREAM_UNAVAILABLE", action: "retry")(request)
+        }
+        router.enqueue(.queueRemove) { request in
+            try Answers.json([:])(request)
+        }
+
+        session.setResearch(true)
+        let runningTurn = Task { await session.send(TurnFields(kind: .send, content: "Research lighthouses")) }
+        try await waitUntil { viewModel.canSteerResearch && viewModel.queuedMessages.count == 1 }
+
+        // First tap enters in-flight state; a duplicate tap while in flight is ignored.
+        viewModel.steerQueuedMessage(id: "q_retry")
+        #expect(viewModel.steeringQueueIds == ["q_retry"])
+        viewModel.steerQueuedMessage(id: "q_retry")
+
+        releaseSteerCont.yield(())
+        try await waitUntil { viewModel.steeringQueueIds.isEmpty && viewModel.actionFailure != nil }
+
+        // Steering itself succeeded and stays recorded; only queue removal failed.
+        #expect(await transport.requests.count { $0.route == .steer } == 1)
+        #expect(await transport.requests.count { $0.route == .queueRemove } == 1)
+        #expect(viewModel.activePendingResearchSteers.map(\.text) == ["Include Connecticut"])
+        #expect(viewModel.activePendingResearchSteers.first?.isSending == false)
+        #expect(viewModel.actionFailure?.title == "Couldn't Remove Message")
+        viewModel.actionFailure = nil
+
+        // Tapping Steer again retries ONLY removeQueued without re-submitting steerResearch.
+        viewModel.steerQueuedMessage(id: "q_retry")
+        try await waitUntil { await transport.requests.count { $0.route == .queueRemove } == 2 }
+        try await waitUntil { viewModel.steeringQueueIds.isEmpty }
+        #expect(await transport.requests.count { $0.route == .steer } == 1)
+        #expect(viewModel.activePendingResearchSteers.map(\.text) == ["Include Connecticut"])
+
+        finishCont.yield(())
+        #expect(await runningTurn.value)
+    }
+
+    @Test func switchingChatsPreservesPendingSteersAndFencesMidFlightMutations() async throws {
+        let (router, transport, _, session) = try await makeResearchFixture(features: [
+            Constants.Research.feature: true,
+            Constants.Research.steerFeature: true,
+        ])
+        let viewModel = ChatViewModel(session: session)
+        let (finishStream, finishCont) = AsyncStream<Void>.makeStream()
+        let (releaseFailedSteerStream, releaseFailedSteerCont) = AsyncStream<Void>.makeStream()
+
+        router.enqueue(.turn) { request in
+            let threadId = request.json["threadId"] as? String ?? "t1"
+            let userId = request.json["clientRequestId"] as? String ?? "u1"
+            return try await streamedRun(
+                firstBatch: [
+                    ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_cross_1", "instance": "inst_cross"],
+                    ["type": "MESSAGES_SNAPSHOT", "hasOlder": false, "messages": [
+                        ["id": userId, "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "Research lighthouses", "research": ["version": 3]],
+                    ]],
+                    ["type": "REASONING_MESSAGE_CHUNK", "messageId": "msg_c-reasoning", "delta": "Searching..."],
+                ],
+                gates: [
+                    (finishStream, [
+                        ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_c", "role": "assistant", "delta": "Done."],
+                        ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_cross_1", "metadata": [:]],
+                    ]),
+                ]
+            )(request)
+        }
+        router.enqueue(.steer) { request in
+            try Answers.json(["accepted": true])(request)
+        }
+        router.enqueue(.steer) { request in
+            for await _ in releaseFailedSteerStream { break }
+            return try Answers.refusal(503, code: "UPSTREAM_UNAVAILABLE", action: "retry")(request)
+        }
+
+        session.setResearch(true)
+        let runningTurn = Task { await session.send(TurnFields(kind: .send, content: "Research lighthouses")) }
+        try await waitUntil { viewModel.canSteerResearch }
+        let chatA = try #require(session.open.id)
+
+        // Accepted steer on Chat A.
+        #expect(viewModel.sendMessage(text: "Keep Chat A steer"))
+        try await waitUntil {
+            viewModel.pendingResearchSteers(for: chatA).first?.isSending == false
+        }
+
+        // Second steer on Chat A stays in flight while user switches to a new blank chat, then fails.
+        #expect(viewModel.sendMessage(text: "Fails after leaving Chat A"))
+        try await waitUntil { await transport.requests.count { $0.route == .steer } == 2 }
+
+        // Navigate away from Chat A to a blank chat and run reconciliation.
+        session.newChat(local: false)
+        viewModel.reconcilePendingResearchSteers()
+        #expect(viewModel.activePendingResearchSteers.isEmpty)
+        // Chat A's accepted pending steer MUST still be preserved under Chat A.
+        #expect(viewModel.pendingResearchSteers(for: chatA).contains { $0.text == "Keep Chat A steer" })
+
+        // When the in-flight steer fails after leaving Chat A, it MUST NOT pollute the new chat's returnedDraft or actionFailure.
+        releaseFailedSteerCont.yield(())
+        try await waitUntil { viewModel.pendingResearchSteers(for: chatA).count == 1 }
+        #expect(viewModel.returnedDraft == nil)
+        #expect(viewModel.actionFailure == nil)
+        #expect(viewModel.pendingResearchSteers(for: chatA).map(\.text) == ["Keep Chat A steer"])
+
+        finishCont.yield(())
+        _ = await runningTurn.value
+    }
+
+    @Test func coalescedResearchWorkRunActiveStateAndSubtopicErrorAlongsideTasksWithAccessibilityValues() throws {
+        // Verify status VoiceOver values for all subtopic task states.
+        #expect(ResearchSubtopicTask.Status.running.accessibilityLabel == "Running")
+        #expect(ResearchSubtopicTask.Status.completed.accessibilityLabel == "Completed")
+        #expect(ResearchSubtopicTask.Status.failed.accessibilityLabel == "Failed")
+        #expect(ResearchSubtopicTask.Status.stopped.accessibilityLabel == "Stopped")
+
+        // Verify top-level error on research_subtopics is preserved alongside fallback tasks from arguments and renders in ResearchSubtopicsDetailsView.
+        let errorJsonData = try JSONSerialization.data(withJSONObject: ["error": "Sub-researcher quota exceeded"])
+        let errorJson = try JSONDecoder().decode(Components.Schemas.Json.self, from: errorJsonData)
+        let block = TimelineBlock(
+            id: "sub_err",
+            _type: .init(value1: .toolCall),
+            toolCallId: "sub_err",
+            name: Constants.Research.researchSubtopicsTool,
+            arguments: #"{"tasks":[{"id":"maine","title":"Maine filings","question":"Check Maine."}]}"#,
+            complete: true,
+            result: errorJson
+        )
+        let wire = HarnessMessage(
+            id: "reply_err",
+            role: .init(value1: .assistant),
+            createdAt: "2026-01-01T00:00:00Z",
+            timeline: [block],
+            research: .init(version: 3)
+        )
+        let mapped = ChatViewMapping.message(wire)
+        let subtopicState = try #require(mapped.researchSubtopics.first)
+        #expect(subtopicState.status == .failed)
+        #expect(subtopicState.tasks.count == 1)
+        #expect(subtopicState.tasks[0].title == "Maine filings")
+        #expect(subtopicState.tasks[0].status == .failed)
+        #expect(subtopicState.error == "Sub-researcher quota exceeded")
+
+        var withoutErrorState = subtopicState
+        withoutErrorState.error = nil
+        let withoutErrorHost = UIHostingController(rootView: ResearchSubtopicsDetailsView(step: withoutErrorState, isDarkMode: false))
+        let withErrorHost = UIHostingController(rootView: ResearchSubtopicsDetailsView(step: subtopicState, isDarkMode: false))
+        let targetWidth = CGSize(width: 360, height: UIView.layoutFittingCompressedSize.height)
+        let withoutErrorSize = withoutErrorHost.sizeThatFits(in: targetWidth)
+        let withErrorSize = withErrorHost.sizeThatFits(in: targetWidth)
+        #expect(withErrorSize.height > withoutErrorSize.height)
+
+        // Verify coalesced research WorkBox stays active when a post-artifact step is still running or before final text begins, and settles once final text streams.
+        var streamingResearch = Message(role: .assistant, content: "")
+        streamingResearch.isResearch = true
+        streamingResearch.bunkerSteps = [
+            BunkerStepState(id: "pub1", tool: .publishArtifact, summary: "Published report", status: .completed),
+            BunkerStepState(id: "exp1", tool: .export, summary: "Exporting CSV", status: .running),
+        ]
+        streamingResearch.toolCalls = [
+            GenUIToolCall(
+                id: "art1",
+                name: HarnessArtifacts.widgetName,
+                arguments: ##"{"title":"Report","source":{"type":"markdown","markdown":"# Report"}}"##
+            ),
+        ]
+        streamingResearch.segments = [
+            .bunkerStep(stepId: "pub1"),
+            .toolCall(toolCallId: "art1"),
+            .bunkerStep(stepId: "exp1"),
+        ]
+
+        let inFlightRuns = MessageView.inlineSegmentRuns(from: streamingResearch.segments ?? [], message: streamingResearch)
+        #expect(inFlightRuns.count == 2)
+        guard case .work(let inFlightWork) = inFlightRuns[0].run else {
+            Issue.record("Expected coalesced research WorkRun")
+            return
+        }
+        // Even though render_artifact_preview sits at runs[1] (runs.last), the coalesced WorkRun at runs[0] is still active!
+        #expect(MessageView.isWorkRunActive(inFlightWork, id: inFlightRuns[0].id, in: inFlightRuns, isRenderingStream: true))
+        #expect(!MessageView.showsIndicatorBelowReply(streamingResearch, isRenderingStream: true))
+
+        // Once export finishes and closing summary text begins streaming, WorkBox settles and bottom indicator shows under trailing text.
+        streamingResearch.bunkerSteps[1].status = .completed
+        streamingResearch.content = "Final summary."
+        streamingResearch.segments?.append(.text("Final summary."))
+        let settledWorkRuns = MessageView.inlineSegmentRuns(from: streamingResearch.segments ?? [], message: streamingResearch)
+        guard case .work(let settledWork) = settledWorkRuns[0].run else {
+            Issue.record("Expected coalesced research WorkRun")
+            return
+        }
+        #expect(!MessageView.isWorkRunActive(settledWork, id: settledWorkRuns[0].id, in: settledWorkRuns, isRenderingStream: true))
+        #expect(MessageView.showsIndicatorBelowReply(streamingResearch, isRenderingStream: true))
     }
 }

@@ -641,6 +641,35 @@ struct MessageView: View, Equatable {
         message.foldedOutputContent() ?? rawResponseContent(for: message)
     }
 
+    static func isWorkRunActive(
+        _ run: WorkRun,
+        id: String,
+        in runs: [IdentifiedInlineSegmentRun],
+        isRenderingStream: Bool
+    ) -> Bool {
+        guard isRenderingStream else { return false }
+        if id == runs.last?.id { return true }
+        guard run.isResearch else { return false }
+        if run.steps.contains(where: \.isInFlight) { return true }
+        guard let workIndex = runs.firstIndex(where: { $0.id == id }) else { return false }
+        let hasPostWorkOutput = runs[(workIndex + 1)...].contains { entry in
+            switch entry.run {
+            case .text:
+                return true
+            case .toolCall(let call):
+                return GenUIToolCallPresentation.showsPlaceholder(
+                    arguments: call.arguments,
+                    isRenderingStream: true
+                )
+            case .connectorCall(let call):
+                return call.status == .running
+            case .step, .work:
+                return false
+            }
+        }
+        return !hasPostWorkOutput
+    }
+
     /// Whether the indicator below a streaming reply shows: under its text, a
     /// widget or a step that has settled. A reply nothing has arrived of
     /// shows its waiting dots instead, and one whose latest row is a step
@@ -652,7 +681,18 @@ struct MessageView: View, Equatable {
             return false
         }
         if !segments.isEmpty {
-            switch inlineSegmentRuns(from: segments, message: message).last?.run {
+            let runs = inlineSegmentRuns(from: segments, message: message)
+            let hasActiveWorkRun = runs.contains { entry in
+                if case .work(let run) = entry.run {
+                    return isWorkRunActive(run, id: entry.id, in: runs, isRenderingStream: true)
+                }
+                return false
+            }
+            if hasActiveWorkRun {
+                if case .text = runs.last?.run { return true }
+                return false
+            }
+            switch runs.last?.run {
             case .work:
                 // A run that is the latest row stays live until text follows it.
                 return false
@@ -709,7 +749,12 @@ struct MessageView: View, Equatable {
                     WorkBox(
                         run: run,
                         rowId: identifiedRun.id,
-                        isActive: isRenderingStream && identifiedRun.id == runs.last?.id,
+                        isActive: Self.isWorkRunActive(
+                            run,
+                            id: identifiedRun.id,
+                            in: runs,
+                            isRenderingStream: isRenderingStream
+                        ),
                         isStreaming: isRenderingStream,
                         isDarkMode: isDarkMode,
                         thinkingSummary: isRenderingStream ? message.thinkingSummary : nil,

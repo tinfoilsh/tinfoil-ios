@@ -18,7 +18,7 @@ struct ResearchSubtopicsDetailsView: View {
             if !step.progressNotes.isEmpty {
                 progressNotesView
             }
-            if let error = step.error, step.tasks.isEmpty {
+            if let error = step.error, !error.isEmpty {
                 HStack(alignment: .top, spacing: Constants.Research.taskRowSpacing) {
                     Image(tinfoil: .warning)
                         .font(.caption)
@@ -61,6 +61,8 @@ struct ResearchSubtopicsDetailsView: View {
         .padding(.vertical, Constants.Research.taskVerticalPadding)
         .background(surfaceColor)
         .clipShape(RoundedRectangle(cornerRadius: Constants.Research.taskCornerRadius))
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(task.status.accessibilityLabel)
     }
 
     @ViewBuilder

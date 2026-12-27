@@ -203,6 +203,15 @@ struct ResearchSubtopicTask: Identifiable, Equatable, Sendable {
         case completed
         case failed
         case stopped
+
+        var accessibilityLabel: String {
+            switch self {
+            case .running: return Constants.Research.taskRunningAccessibilityValue
+            case .completed: return Constants.Research.taskCompletedAccessibilityValue
+            case .failed: return Constants.Research.taskFailedAccessibilityValue
+            case .stopped: return Constants.Research.taskStoppedAccessibilityValue
+            }
+        }
     }
 
     let id: String
