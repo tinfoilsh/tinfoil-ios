@@ -698,7 +698,7 @@ extension Components {
             internal var presets: [Components.Schemas.Preset]
             /// - Remark: Generated from `#/components/schemas/Session/voiceCatalog`.
             internal var voiceCatalog: Components.Schemas.VoiceCatalog?
-            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker and bunkerManagedKeys are true when this signed-in caller may send the bunker flag on stored turns. The harness manages both Bunker keys and handles deletion independently. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. connectorCatalog is true while /v1/connectors/catalog lists the directory of connectors clients offer for discovery. githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App.
+            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker and bunkerManagedKeys are true when this signed-in caller may send the bunker flag on stored turns. The harness manages both Bunker keys and handles deletion independently. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. connectorCatalog is true while /v1/connectors/catalog lists the directory of connectors clients offer for discovery. githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App. promptPresetReasoning is true while saved prompts keep thinkingEnabled and reasoningEffort overrides, which apply to a chat when selected. projectExport is true while /v1/export accepts format project with a projectId for a signed-in caller.
             ///
             /// - Remark: Generated from `#/components/schemas/Session/features`.
             internal struct FeaturesPayload: Codable, Hashable, Sendable {
@@ -718,7 +718,7 @@ extension Components {
                     try encoder.encodeAdditionalProperties(additionalProperties)
                 }
             }
-            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker and bunkerManagedKeys are true when this signed-in caller may send the bunker flag on stored turns. The harness manages both Bunker keys and handles deletion independently. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. connectorCatalog is true while /v1/connectors/catalog lists the directory of connectors clients offer for discovery. githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App.
+            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker and bunkerManagedKeys are true when this signed-in caller may send the bunker flag on stored turns. The harness manages both Bunker keys and handles deletion independently. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. connectorCatalog is true while /v1/connectors/catalog lists the directory of connectors clients offer for discovery. githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App. promptPresetReasoning is true while saved prompts keep thinkingEnabled and reasoningEffort overrides, which apply to a chat when selected. projectExport is true while /v1/export accepts format project with a projectId for a signed-in caller.
             ///
             /// - Remark: Generated from `#/components/schemas/Session/features`.
             internal var features: Components.Schemas.Session.FeaturesPayload
@@ -736,7 +736,7 @@ extension Components {
             ///   - composer:
             ///   - presets:
             ///   - voiceCatalog:
-            ///   - features: Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker and bunkerManagedKeys are true when this signed-in caller may send the bunker flag on stored turns. The harness manages both Bunker keys and handles deletion independently. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. connectorCatalog is true while /v1/connectors/catalog lists the directory of connectors clients offer for discovery. githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App.
+            ///   - features: Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker and bunkerManagedKeys are true when this signed-in caller may send the bunker flag on stored turns. The harness manages both Bunker keys and handles deletion independently. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. connectorCatalog is true while /v1/connectors/catalog lists the directory of connectors clients offer for discovery. githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App. promptPresetReasoning is true while saved prompts keep thinkingEnabled and reasoningEffort overrides, which apply to a chat when selected. projectExport is true while /v1/export accepts format project with a projectId for a signed-in caller.
             internal init(
                 _protocol: Components.Schemas.Session._ProtocolPayload,
                 user: Components.Schemas.Session.UserPayload,
@@ -4298,6 +4298,10 @@ extension Components {
             internal var model: Swift.String
             /// - Remark: Generated from `#/components/schemas/ThreadSummary/webSearchEnabled`.
             internal var webSearchEnabled: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/ThreadSummary/reasoningEffort`.
+            internal var reasoningEffort: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ThreadSummary/thinkingEnabled`.
+            internal var thinkingEnabled: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ThreadSummary/pinned`.
             internal var pinned: Swift.Bool
             /// How much of the model's window the chat's last prompt filled.
@@ -4390,6 +4394,8 @@ extension Components {
             ///   - projectId:
             ///   - model:
             ///   - webSearchEnabled:
+            ///   - reasoningEffort:
+            ///   - thinkingEnabled:
             ///   - pinned:
             ///   - contextUsage: How much of the model's window the chat's last prompt filled.
             ///   - activeRun: A hint that a reply may be streaming, until the run's deadline. It never locks the chat.
@@ -4405,6 +4411,8 @@ extension Components {
                 projectId: Swift.String? = nil,
                 model: Swift.String,
                 webSearchEnabled: Swift.Bool,
+                reasoningEffort: Swift.String? = nil,
+                thinkingEnabled: Swift.Bool? = nil,
                 pinned: Swift.Bool,
                 contextUsage: Components.Schemas.ThreadSummary.ContextUsagePayload? = nil,
                 activeRun: Components.Schemas.ThreadSummary.ActiveRunPayload? = nil,
@@ -4420,6 +4428,8 @@ extension Components {
                 self.projectId = projectId
                 self.model = model
                 self.webSearchEnabled = webSearchEnabled
+                self.reasoningEffort = reasoningEffort
+                self.thinkingEnabled = thinkingEnabled
                 self.pinned = pinned
                 self.contextUsage = contextUsage
                 self.activeRun = activeRun
@@ -4436,6 +4446,8 @@ extension Components {
                 case projectId
                 case model
                 case webSearchEnabled
+                case reasoningEffort
+                case thinkingEnabled
                 case pinned
                 case contextUsage
                 case activeRun
@@ -4467,6 +4479,10 @@ extension Components {
             internal var model: Swift.String
             /// - Remark: Generated from `#/components/schemas/ThreadWindow/webSearchEnabled`.
             internal var webSearchEnabled: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/ThreadWindow/reasoningEffort`.
+            internal var reasoningEffort: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ThreadWindow/thinkingEnabled`.
+            internal var thinkingEnabled: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ThreadWindow/pinned`.
             internal var pinned: Swift.Bool
             /// How much of the model's window the chat's last prompt filled.
@@ -4567,6 +4583,8 @@ extension Components {
             ///   - projectId:
             ///   - model:
             ///   - webSearchEnabled:
+            ///   - reasoningEffort:
+            ///   - thinkingEnabled:
             ///   - pinned:
             ///   - contextUsage: How much of the model's window the chat's last prompt filled.
             ///   - activeRun: A hint that a reply may be streaming, until the run's deadline. It never locks the chat.
@@ -4586,6 +4604,8 @@ extension Components {
                 projectId: Swift.String? = nil,
                 model: Swift.String,
                 webSearchEnabled: Swift.Bool,
+                reasoningEffort: Swift.String? = nil,
+                thinkingEnabled: Swift.Bool? = nil,
                 pinned: Swift.Bool,
                 contextUsage: Components.Schemas.ThreadWindow.ContextUsagePayload? = nil,
                 activeRun: Components.Schemas.ThreadWindow.ActiveRunPayload? = nil,
@@ -4605,6 +4625,8 @@ extension Components {
                 self.projectId = projectId
                 self.model = model
                 self.webSearchEnabled = webSearchEnabled
+                self.reasoningEffort = reasoningEffort
+                self.thinkingEnabled = thinkingEnabled
                 self.pinned = pinned
                 self.contextUsage = contextUsage
                 self.activeRun = activeRun
@@ -4625,6 +4647,8 @@ extension Components {
                 case projectId
                 case model
                 case webSearchEnabled
+                case reasoningEffort
+                case thinkingEnabled
                 case pinned
                 case contextUsage
                 case activeRun
@@ -6361,6 +6385,10 @@ extension Components {
             internal var pinned: Swift.Bool
             /// - Remark: Generated from `#/components/schemas/ThreadRecord/webSearchEnabled`.
             internal var webSearchEnabled: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/ThreadRecord/reasoningEffort`.
+            internal var reasoningEffort: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ThreadRecord/thinkingEnabled`.
+            internal var thinkingEnabled: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ThreadRecord/messages`.
             internal var messages: [Components.Schemas.MessageRecord]
             /// - Remark: Generated from `#/components/schemas/ThreadRecord/lastRequestId`.
@@ -6431,6 +6459,8 @@ extension Components {
             ///   - presetId:
             ///   - pinned:
             ///   - webSearchEnabled:
+            ///   - reasoningEffort:
+            ///   - thinkingEnabled:
             ///   - messages:
             ///   - lastRequestId:
             ///   - lastRequestKind: What the last request's turn did, which a retry repeats. A compaction is recorded only when it failed.
@@ -6450,6 +6480,8 @@ extension Components {
                 presetId: Swift.String? = nil,
                 pinned: Swift.Bool,
                 webSearchEnabled: Swift.Bool,
+                reasoningEffort: Swift.String? = nil,
+                thinkingEnabled: Swift.Bool? = nil,
                 messages: [Components.Schemas.MessageRecord],
                 lastRequestId: Swift.String? = nil,
                 lastRequestKind: Swift.String? = nil,
@@ -6469,6 +6501,8 @@ extension Components {
                 self.presetId = presetId
                 self.pinned = pinned
                 self.webSearchEnabled = webSearchEnabled
+                self.reasoningEffort = reasoningEffort
+                self.thinkingEnabled = thinkingEnabled
                 self.messages = messages
                 self.lastRequestId = lastRequestId
                 self.lastRequestKind = lastRequestKind
@@ -6489,6 +6523,8 @@ extension Components {
                 case presetId
                 case pinned
                 case webSearchEnabled
+                case reasoningEffort
+                case thinkingEnabled
                 case messages
                 case lastRequestId
                 case lastRequestKind
@@ -8630,6 +8666,10 @@ extension Components {
             internal var model: Swift.String?
             /// - Remark: Generated from `#/components/schemas/CustomPreset/webSearchEnabled`.
             internal var webSearchEnabled: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/CustomPreset/thinkingEnabled`.
+            internal var thinkingEnabled: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/CustomPreset/reasoningEffort`.
+            internal var reasoningEffort: Swift.String?
             /// - Remark: Generated from `#/components/schemas/CustomPreset/createdAt`.
             internal var createdAt: Components.Schemas.Json?
             /// - Remark: Generated from `#/components/schemas/CustomPreset/updatedAt`.
@@ -8643,6 +8683,8 @@ extension Components {
             ///   - systemPrompt:
             ///   - model:
             ///   - webSearchEnabled:
+            ///   - thinkingEnabled:
+            ///   - reasoningEffort:
             ///   - createdAt:
             ///   - updatedAt:
             internal init(
@@ -8652,6 +8694,8 @@ extension Components {
                 systemPrompt: Swift.String? = nil,
                 model: Swift.String? = nil,
                 webSearchEnabled: Swift.Bool? = nil,
+                thinkingEnabled: Swift.Bool? = nil,
+                reasoningEffort: Swift.String? = nil,
                 createdAt: Components.Schemas.Json? = nil,
                 updatedAt: Components.Schemas.Json? = nil
             ) {
@@ -8661,6 +8705,8 @@ extension Components {
                 self.systemPrompt = systemPrompt
                 self.model = model
                 self.webSearchEnabled = webSearchEnabled
+                self.thinkingEnabled = thinkingEnabled
+                self.reasoningEffort = reasoningEffort
                 self.createdAt = createdAt
                 self.updatedAt = updatedAt
             }
@@ -8671,11 +8717,13 @@ extension Components {
                 case systemPrompt
                 case model
                 case webSearchEnabled
+                case thinkingEnabled
+                case reasoningEffort
                 case createdAt
                 case updatedAt
             }
         }
-        /// A change to a saved prompt, which sets only the members it names. A null model or webSearchEnabled clears that setting.
+        /// A change to a saved prompt, which sets only the members it names. A null model, webSearchEnabled, thinkingEnabled or reasoningEffort setting clears it.
         ///
         /// - Remark: Generated from `#/components/schemas/PresetUpdate`.
         internal struct PresetUpdate: Codable, Hashable, Sendable {
@@ -8691,6 +8739,10 @@ extension Components {
             internal var model: Swift.String?
             /// - Remark: Generated from `#/components/schemas/PresetUpdate/webSearchEnabled`.
             internal var webSearchEnabled: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/PresetUpdate/thinkingEnabled`.
+            internal var thinkingEnabled: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/PresetUpdate/reasoningEffort`.
+            internal var reasoningEffort: Swift.String?
             /// - Remark: Generated from `#/components/schemas/PresetUpdate/updatedAt`.
             internal var updatedAt: Components.Schemas.Json?
             /// Creates a new `PresetUpdate`.
@@ -8702,6 +8754,8 @@ extension Components {
             ///   - systemPrompt:
             ///   - model:
             ///   - webSearchEnabled:
+            ///   - thinkingEnabled:
+            ///   - reasoningEffort:
             ///   - updatedAt:
             internal init(
                 id: Swift.String,
@@ -8710,6 +8764,8 @@ extension Components {
                 systemPrompt: Swift.String? = nil,
                 model: Swift.String? = nil,
                 webSearchEnabled: Swift.Bool? = nil,
+                thinkingEnabled: Swift.Bool? = nil,
+                reasoningEffort: Swift.String? = nil,
                 updatedAt: Components.Schemas.Json? = nil
             ) {
                 self.id = id
@@ -8718,6 +8774,8 @@ extension Components {
                 self.systemPrompt = systemPrompt
                 self.model = model
                 self.webSearchEnabled = webSearchEnabled
+                self.thinkingEnabled = thinkingEnabled
+                self.reasoningEffort = reasoningEffort
                 self.updatedAt = updatedAt
             }
             internal enum CodingKeys: String, CodingKey {
@@ -8727,6 +8785,8 @@ extension Components {
                 case systemPrompt
                 case model
                 case webSearchEnabled
+                case thinkingEnabled
+                case reasoningEffort
                 case updatedAt
             }
         }
