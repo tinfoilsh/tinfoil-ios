@@ -1063,7 +1063,6 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         if let pending = controller.pending {
             var input = pending.input
             do { input.key = try threads.runKey() } catch { report(error); return false }
-            input.bunker = threads.bunkerInput()
             if let run = pending.run { controller.begin(run) }
             return await controller.run(.turn, .turn(input), options: RunOptions(device: pending.run))
         }

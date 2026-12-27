@@ -109,16 +109,16 @@ private func makeFixture(
 
 @MainActor
 struct BunkerTurnTests {
-    @Test func turnResendStripsKeyAndBunker() throws {
+    @Test func turnResendStripsKeyAndPreservesBunkerForIdempotency() throws {
         let turn = Turn(key: "secret", clientRequestId: "req-1", threadId: "t1", content: "hi", bunker: true)
         let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(turn)) as? [String: Any]
         #expect(encoded?["bunker"] as? Bool == true)
 
         let resent = turn.resend
         #expect(resent.key == nil)
-        #expect(resent.bunker == nil)
+        #expect(resent.bunker == true)
         let resentEncoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(resent)) as? [String: Any]
-        #expect(resentEncoded?["bunker"] == nil)
+        #expect(resentEncoded?["bunker"] as? Bool == true)
     }
 
     @Test func storedCloudTurnSendsBunkerWhenBothFeaturesAreEnabled() async throws {
@@ -220,7 +220,7 @@ struct BunkerTurnTests {
         #expect(turnRequest.json["bunker"] == nil)
     }
 
-    @Test func automaticLostBeforeAnswerRetryReevaluatesBunker() async throws {
+    @Test func automaticLostBeforeAnswerRetryPreservesBunkerForSameNonce() async throws {
         let (transport, account, session) = makeFixture(
             sessions: [
                 ["bunker": true, "bunkerManagedKeys": true],
@@ -243,11 +243,12 @@ struct BunkerTurnTests {
         #expect(await sending.value)
         let turnRequests = await transport.requests.filter { $0.route == .turn }
         #expect(turnRequests.count == 2)
+        #expect(turnRequests[0].json["clientRequestId"] as? String == turnRequests[1].json["clientRequestId"] as? String)
         #expect(turnRequests[0].json["bunker"] as? Bool == true)
-        #expect(turnRequests[1].json["bunker"] == nil)
+        #expect(turnRequests[1].json["bunker"] as? Bool == true)
     }
 
-    @Test func reconnectOmitsBunkerAfterFeatureIsDisabled() async throws {
+    @Test func reconnectPreservesOriginalBunkerForSameNonce() async throws {
         let (transport, account, session) = makeFixture(
             sessions: [
                 ["bunker": true, "bunkerManagedKeys": true],
@@ -270,7 +271,8 @@ struct BunkerTurnTests {
 
         let turnRequests = await transport.requests.filter { $0.route == .turn }
         #expect(turnRequests.count == 2)
+        #expect(turnRequests[0].json["clientRequestId"] as? String == turnRequests[1].json["clientRequestId"] as? String)
         #expect(turnRequests[0].json["bunker"] as? Bool == true)
-        #expect(turnRequests[1].json["bunker"] == nil)
+        #expect(turnRequests[1].json["bunker"] as? Bool == true)
     }
 }

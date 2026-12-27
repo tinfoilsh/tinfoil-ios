@@ -136,12 +136,12 @@ struct Turn: Encodable, Equatable, Sendable {
         try container.encodeIfPresent(options, forKey: .options)
     }
 
-    /// The turn without its content key or Bunker flag, as it is sent again to
-    /// reconnect; both are evaluated again when it is.
+    /// The turn without its content key, as it is sent again to reconnect;
+    /// the key is added again when it is. Every other field, including
+    /// `bunker`, stays unchanged so the harness matches the same-nonce digest.
     var resend: Turn {
         var copy = self
         copy.key = nil
-        copy.bunker = nil
         return copy
     }
 }

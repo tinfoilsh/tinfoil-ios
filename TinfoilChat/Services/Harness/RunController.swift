@@ -417,15 +417,12 @@ final class RunController: ObservableObject {
         // A turn whose connection was lost before the harness answered goes
         // once more with its nonce, which the harness answers with the run
         // the first one started, or by saying it applied it.
-        if case .turn(var turn) = body, !options.resent, Self.lostBeforeAnswer(cause), device != nil || attached() {
-            if turn.local != true {
-                turn.bunker = account.offersBunker ? true : nil
-            }
+        if case .turn = body, !options.resent, Self.lostBeforeAnswer(cause), device != nil || attached() {
             var again = options
             again.resent = true
             again.version = version
             again.state = attached() ? nil : outcome.state
-            return await run(route, .turn(turn), options: again)
+            return await run(route, body, options: again)
         }
         // A stream cut off after its run started rejoins the run, which
         // replays it; a device run does so after the view moved on. Attempts
