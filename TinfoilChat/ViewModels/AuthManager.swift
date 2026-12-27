@@ -233,6 +233,10 @@ class AuthManager: ObservableObject {
         presentAnnouncement(\.bunkerAnnouncement, for: userId)
     }
 
+    func retryBunkerAnnouncementSaveIfNeeded(for userId: String) {
+        _ = presentAnnouncement(\.bunkerAnnouncement, for: userId)
+    }
+
     func willShowBunkerAnnouncement(for userId: String) -> Bool {
         guard isAuthenticated, localUserId == userId, let clerk,
               let user = clerk.user, user.id == userId, clerk.session != nil else { return false }

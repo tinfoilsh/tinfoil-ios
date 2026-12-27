@@ -202,6 +202,51 @@ struct BunkerTurnTests {
         #expect(turnRequests[1].json["bunker"] as? Bool == true)
     }
 
+    @Test func cloudSyncOffOmitsBunkerEvenWhenBothFeaturesAreEnabled() async throws {
+        let (transport, account, session) = makeFixture(
+            cloudSync: false,
+            sessions: [["bunker": true, "bunkerManagedKeys": true]],
+            turns: [okTurnAnswer]
+        )
+        try await account.refresh()
+        #expect(!account.offersBunker)
+        #expect(!session.offersBunker)
+
+        let sent = await session.send(TurnFields(kind: .send, content: "Hello"))
+        #expect(sent)
+
+        let requests = await transport.requests
+        let turnRequest = try #require(requests.first { $0.route == .turn })
+        #expect(turnRequest.json["bunker"] == nil)
+    }
+
+    @Test func automaticLostBeforeAnswerRetryReevaluatesBunker() async throws {
+        let (transport, account, session) = makeFixture(
+            sessions: [
+                ["bunker": true, "bunkerManagedKeys": true],
+                ["bunker": false, "bunkerManagedKeys": false],
+            ],
+            turns: [
+                { _ in throw HarnessError(HarnessErrorBody.unreachable, urlErrorCode: .networkConnectionLost) },
+                okTurnAnswer,
+            ]
+        )
+        try await account.refresh()
+        #expect(account.offersBunker)
+        await transport.hold(route: .turn)
+        let sending = Task { await session.send(TurnFields(kind: .send, content: "Run script")) }
+        await transport.arrived()
+        try await account.refresh()
+        #expect(!account.offersBunker)
+        await transport.release()
+
+        #expect(await sending.value)
+        let turnRequests = await transport.requests.filter { $0.route == .turn }
+        #expect(turnRequests.count == 2)
+        #expect(turnRequests[0].json["bunker"] as? Bool == true)
+        #expect(turnRequests[1].json["bunker"] == nil)
+    }
+
     @Test func reconnectOmitsBunkerAfterFeatureIsDisabled() async throws {
         let (transport, account, session) = makeFixture(
             sessions: [

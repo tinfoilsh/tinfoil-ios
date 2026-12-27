@@ -98,9 +98,28 @@ struct ChatListView: View {
               !viewModel.showWorkspaceChoice, !viewModel.showCloudSyncOnboarding,
               !passkeyManager.showPasskeyRecoveryChoice, viewModel.passkeySetupFailure == nil,
               !viewModel.showSidebarSettings, !viewModel.showVerifierSheet, !viewModel.showImageViewer,
+              !viewModel.showAddSheet, !viewModel.showModelSelectorSheet, !viewModel.showDocumentPicker,
+              !viewModel.showPhotoPicker, !viewModel.showCamera, !viewModel.showDocumentScanner,
+              !viewModel.showMessageSheet, !viewModel.showMicrophonePermissionAlert,
               viewModel.voiceSetup == nil, viewModel.sharedAttachmentFile == nil,
               !showPlugins, !showSafeguardsSettings,
               viewModel.account?.keyReady == true,
+              let userId = viewModel.currentUserId,
+              viewModel.workspaceOwnerId == viewModel.account?.userId,
+              userId == viewModel.readyForAccountActionsUserId else { return nil }
+        return userId
+    }
+
+    /// The account for which an already-open Bunker sheet may stay open:
+    /// clears when navigating into a chat, losing Bunker eligibility, or
+    /// switching accounts, while staying open if the scene dips inactive
+    /// when opening the security documentation link.
+    private var bunkerSheetEligibleUserId: String? {
+        guard messages.isEmpty, viewModel.currentChat?.id.isEmpty == true,
+              !isShowingChatLoading, viewModel.chatHydrationError == nil, !isCurrentChatReadOnly,
+              viewModel.voiceStatus == nil, !viewModel.showWorkspaceChoice,
+              !viewModel.showCloudSyncOnboarding, !passkeyManager.showPasskeyRecoveryChoice,
+              viewModel.account?.keyReady == true, viewModel.chatUsesBunker,
               let userId = viewModel.currentUserId,
               viewModel.workspaceOwnerId == viewModel.account?.userId,
               userId == viewModel.readyForAccountActionsUserId else { return nil }
@@ -282,7 +301,7 @@ struct ChatListView: View {
                 bunkerAnnouncementUserId = userId
             }
         }
-        .onChange(of: viewModel.currentUserId) { _, userId in
+        .onChange(of: bunkerSheetEligibleUserId) { _, userId in
             if bunkerAnnouncementUserId != userId {
                 bunkerAnnouncementUserId = nil
             }
@@ -290,12 +309,22 @@ struct ChatListView: View {
         .onChange(of: connectorsWelcomeUserId, initial: true) { _, userId in
             announcementUserId = userId.flatMap { authManager.presentConnectorsAnnouncement(for: $0) ? $0 : nil }
         }
-        .sheet(isPresented: Binding(
-            get: { bunkerAnnouncementUserId != nil },
-            set: { if !$0 { bunkerAnnouncementUserId = nil } }
-        )) {
+        .sheet(
+            isPresented: Binding(
+                get: { bunkerAnnouncementUserId != nil },
+                set: { isPresented in
+                    if !isPresented, let userId = bunkerAnnouncementUserId {
+                        bunkerAnnouncementUserId = nil
+                        authManager.retryBunkerAnnouncementSaveIfNeeded(for: userId)
+                    }
+                }
+            )
+        ) {
             BunkerAnnouncementView {
-                bunkerAnnouncementUserId = nil
+                if let userId = bunkerAnnouncementUserId {
+                    bunkerAnnouncementUserId = nil
+                    authManager.retryBunkerAnnouncementSaveIfNeeded(for: userId)
+                }
             }
             .presentationDragIndicator(.hidden)
         }
