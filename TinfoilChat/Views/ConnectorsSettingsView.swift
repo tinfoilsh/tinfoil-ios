@@ -183,20 +183,20 @@ struct ConnectorsSettingsView: View {
                     }
                     .disabled(store.isLoadingCatalog)
                 }
-            } else if store.isLoadingCatalog && store.catalog.isEmpty {
+            }
+            if store.isLoadingCatalog && store.catalog.isEmpty {
                 HStack {
                     Spacer()
                     ProgressView()
                     Spacer()
                 }
-            } else {
-                ForEach(shown) { entry in
-                    catalogRow(entry)
-                }
-                if shown.isEmpty && !store.catalog.isEmpty {
-                    Text("No matching plugins.")
-                        .foregroundColor(.secondary)
-                }
+            }
+            ForEach(shown) { entry in
+                catalogRow(entry)
+            }
+            if shown.isEmpty && !store.catalog.isEmpty {
+                Text("No matching plugins.")
+                    .foregroundColor(.secondary)
             }
         } header: {
             Text("Add a Plugin")

@@ -103,7 +103,7 @@ final class ConnectorStore: ObservableObject {
             catalogGeneration += 1
             catalog = []
             isLoadingCatalog = false
-            catalogLoaded = true
+            catalogLoaded = false
             catalogError = nil
             return
         }

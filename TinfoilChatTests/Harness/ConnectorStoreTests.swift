@@ -196,6 +196,13 @@ struct ConnectorStoreTests {
         #expect(fixture.store.catalogError == nil)
         #expect(fixture.store.catalog.map { $0.id } == ["biomcp"])
         #expect(fixture.store.catalog.first?.matches("PubMed") == true)
+        #expect(await fixture.transport.requests.map(\.route) == [
+            .session,
+            .profileGet,
+            .connectorsList,
+            .connectorsCatalog,
+            .connectorsCatalog,
+        ])
     }
 
     @Test func theAccountsConnectorsAreListedWithWhichOfThemChatsCanCall() async throws {
