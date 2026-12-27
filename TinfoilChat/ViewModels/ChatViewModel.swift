@@ -170,6 +170,7 @@ class ChatViewModel: ObservableObject {
             oldValue?.stopVoice()
             pendingVoice = nil
             voiceSetup = nil
+            pendingResearchSteers = []
             sessionGeneration += 1
             // A message held for the session before is not sent through another.
             checkHeldMessage()
@@ -359,6 +360,9 @@ class ChatViewModel: ObservableObject {
     /// The text of a held message that came back to the composer unsent,
     /// until the composer takes it.
     @Published var returnedDraft: String?
+    /// Live steering updates submitted to the active deep research run, shown
+    /// above the composer until they appear on the reply's timeline.
+    @Published private(set) var pendingResearchSteers: [PendingResearchSteer] = []
     /// The attachment of the open chat whose file, as it was uploaded, is
     /// downloading, and the file once saved for the share sheet.
     @Published var downloadingAttachmentId: String?
@@ -586,6 +590,7 @@ class ChatViewModel: ObservableObject {
         temporarySave?.cancel()
         temporarySave = nil
         isSavingTemporaryChat = false
+        pendingResearchSteers = []
         rows = ChatRows()
         session = nil
         connectors.bind(nil)
@@ -1046,6 +1051,27 @@ class ChatViewModel: ObservableObject {
         session?.setResearch(enabled)
     }
 
+    /// Whether the open chat currently streams an active deep research run
+    /// that accepts live steering instructions.
+    var canSteerResearch: Bool {
+        canGenerateInCurrentChat && session?.canSteerResearch == true
+    }
+
+    /// Whether submitting plain text in the composer right now steers the
+    /// active deep research run instead of queueing a post-run turn.
+    var canSteerResearchWithDraft: Bool {
+        canSteerResearch
+            && messageEditSession == nil
+            && pendingAttachments.isEmpty
+            && pendingQuote == nil
+            && heldMessage == nil
+    }
+
+    var activePendingResearchSteers: [PendingResearchSteer] {
+        guard let session, let chatId = session.open.id else { return [] }
+        return pendingResearchSteers.filter { $0.chatId == chatId }
+    }
+
     /// The text quoted from a reply of the open chat, which its next message
     /// is sent with.
     var pendingQuote: String? { session?.open.quote }
@@ -1162,15 +1188,22 @@ class ChatViewModel: ObservableObject {
     private struct SessionChrome: Equatable {
         let state: ChatState
         let rowIds: [String]
+        let canSteerResearch: Bool
+        let appliedSteerCount: Int
 
         @MainActor init(_ session: ChatSession, rows: [Message]) {
             var state = session.state
+            let appliedSteerCount = state.messages.last?.timeline?.count(where: {
+                $0._type.value1 == .toolCall && $0.name == Constants.Research.researchSteerTool
+            }) ?? 0
             state.messages = []
             state.markers = [:]
             state.summaries = [:]
             state.cursors = [:]
             self.state = state
             rowIds = rows.map(\.id)
+            canSteerResearch = session.canSteerResearch
+            self.appliedSteerCount = appliedSteerCount
         }
     }
 
@@ -1205,6 +1238,7 @@ class ChatViewModel: ObservableObject {
         }
         trailingPublish?.cancel()
         trailingPublish = nil
+        reconcilePendingResearchSteers()
         // Only the chat table redraws when nothing changed but the open
         // chat's transcript.
         let chrome = session.map { SessionChrome($0, rows: messages) }
@@ -2278,6 +2312,9 @@ class ChatViewModel: ObservableObject {
         guard attachmentsCanBeSent(pendingAttachments) else { return false }
         // A message waiting for its files goes before any sent after it.
         guard heldMessage == nil else { return false }
+        if canSteerResearchWithDraft, !content.isEmpty {
+            return steerResearch(text: content)
+        }
         // A message the chat cannot take now stays in the composer.
         guard session.acceptsTurn else { return false }
         if session.running, isMessageQueueFull { return false }
@@ -2377,6 +2414,128 @@ class ChatViewModel: ObservableObject {
     func sendQueuedMessageNow(id: String) {
         guard let session, heldMessage?.id != id else { return }
         Task { do { try await session.sendQueued(id) } catch { reportActionFailure("Couldn't Send Message", error) } }
+    }
+
+    @discardableResult
+    func steerResearch(text: String) -> Bool {
+        guard let session, canSteerResearch else { return false }
+        let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !content.isEmpty,
+              let chatId = session.open.id,
+              let runId = session.state.runId ?? session.state.snapshot.thread?.activeRun?.runId else {
+            return false
+        }
+        let requestId = UUID().uuidString.lowercased()
+        let expectedCount = appliedResearchSteerCounts()[content, default: 0]
+            + pendingResearchSteers.count(where: { $0.chatId == chatId && $0.runId == runId && $0.text == content })
+            + 1
+        pendingResearchSteers.append(PendingResearchSteer(
+            id: requestId,
+            chatId: chatId,
+            runId: runId,
+            text: content,
+            expectedTimelineCount: expectedCount,
+            isSending: true
+        ))
+        Task {
+            do {
+                try await session.steerResearch(content, clientRequestId: requestId)
+                guard self.session === session else { return }
+                if let index = pendingResearchSteers.firstIndex(where: { $0.id == requestId }) {
+                    pendingResearchSteers[index].isSending = false
+                }
+                reconcilePendingResearchSteers()
+            } catch {
+                pendingResearchSteers.removeAll { $0.id == requestId }
+                guard self.session === session else { return }
+                if session.open.id == chatId {
+                    returnedDraft = returnedDraft.map { composerDraft(returning: $0, before: content) } ?? content
+                }
+                reportActionFailure(Constants.Research.steerFailureTitle, error)
+            }
+        }
+        return true
+    }
+
+    /// Sends a plain-text queued message as a live steering instruction to the
+    /// active deep research run and removes it from the post-run queue without
+    /// canceling the run.
+    func steerQueuedMessage(id: String) {
+        guard let session, canSteerResearch, heldMessage?.id != id,
+              let queued = queuedMessages.first(where: { $0.id == id }),
+              queued.canBeSentAsResearchSteer,
+              let chatId = session.open.id,
+              let runId = session.state.runId ?? session.state.snapshot.thread?.activeRun?.runId else {
+            return
+        }
+        let content = queued.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !content.isEmpty else { return }
+        let requestId = UUID().uuidString.lowercased()
+        let expectedCount = appliedResearchSteerCounts()[content, default: 0]
+            + pendingResearchSteers.count(where: { $0.chatId == chatId && $0.runId == runId && $0.text == content })
+            + 1
+        pendingResearchSteers.append(PendingResearchSteer(
+            id: requestId,
+            chatId: chatId,
+            runId: runId,
+            text: content,
+            expectedTimelineCount: expectedCount,
+            isSending: true
+        ))
+        Task {
+            do {
+                try await session.steerResearch(content, clientRequestId: requestId)
+                try await session.removeQueued(id)
+                guard self.session === session else { return }
+                if let index = pendingResearchSteers.firstIndex(where: { $0.id == requestId }) {
+                    pendingResearchSteers[index].isSending = false
+                }
+                reconcilePendingResearchSteers()
+            } catch {
+                pendingResearchSteers.removeAll { $0.id == requestId }
+                guard self.session === session else { return }
+                reportActionFailure(Constants.Research.steerFailureTitle, error)
+            }
+        }
+    }
+
+    private func appliedResearchSteerCounts() -> [String: Int] {
+        guard let blocks = session?.state.messages.last?.timeline else { return [:] }
+        var counts: [String: Int] = [:]
+        for block in blocks where block._type.value1 == .toolCall && block.name == Constants.Research.researchSteerTool {
+            guard let data = block.arguments?.data(using: .utf8),
+                  let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  let content = (object["content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !content.isEmpty else { continue }
+            counts[content, default: 0] += 1
+        }
+        return counts
+    }
+
+    func clearPendingResearchSteers() {
+        if !pendingResearchSteers.isEmpty {
+            pendingResearchSteers = []
+        }
+    }
+
+    func reconcilePendingResearchSteers() {
+        guard !pendingResearchSteers.isEmpty else { return }
+        guard let session, let chatId = session.open.id else {
+            pendingResearchSteers = []
+            return
+        }
+        let activeRunId = session.state.runId ?? session.state.snapshot.thread?.activeRun?.runId
+        let isRunning = session.running
+        let counts = appliedResearchSteerCounts()
+        let filtered = pendingResearchSteers.filter { item in
+            guard item.chatId == chatId else { return false }
+            if item.isSending { return true }
+            guard isRunning, activeRunId == item.runId else { return false }
+            return counts[item.text, default: 0] < item.expectedTimelineCount
+        }
+        if filtered != pendingResearchSteers {
+            pendingResearchSteers = filtered
+        }
     }
 
     // MARK: - Message actions

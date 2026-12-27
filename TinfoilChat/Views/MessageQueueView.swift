@@ -13,14 +13,26 @@ import TinfoilIcons
 
 struct MessageQueueView: View {
     let queue: [QueuedMessage]
+    var pendingSteers: [PendingResearchSteer] = []
+    var canSteerResearch: Bool = false
     let isDarkMode: Bool
+    var onSteer: ((String) -> Void)? = nil
     let onRemove: (String) -> Void
 
     var body: some View {
-        if !queue.isEmpty {
+        if !pendingSteers.isEmpty || !queue.isEmpty {
             VStack(spacing: 6) {
+                ForEach(pendingSteers) { steer in
+                    PendingResearchSteerRow(item: steer, isDarkMode: isDarkMode)
+                }
                 ForEach(queue) { item in
-                    QueuedMessageRow(item: item, isDarkMode: isDarkMode, onRemove: onRemove)
+                    QueuedMessageRow(
+                        item: item,
+                        canSteer: canSteerResearch && item.canBeSentAsResearchSteer,
+                        isDarkMode: isDarkMode,
+                        onSteer: onSteer,
+                        onRemove: onRemove
+                    )
                 }
             }
             .padding(.horizontal, 12)
@@ -29,9 +41,62 @@ struct MessageQueueView: View {
     }
 }
 
+private struct PendingResearchSteerRow: View {
+    let item: PendingResearchSteer
+    let isDarkMode: Bool
+
+    private var previewText: String {
+        let trimmed = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.count > Constants.MessageQueue.previewMaxLength {
+            return String(trimmed.prefix(Constants.MessageQueue.previewMaxLength)) + "…"
+        }
+        return trimmed
+    }
+
+    private var statusText: String {
+        item.isSending ? Constants.Research.steerSendingStatus : Constants.Research.steerPendingStatus
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(tinfoil: Constants.Research.icon)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(.secondary)
+                .padding(.top, 3)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(previewText)
+                    .font(.system(size: 14))
+                    .foregroundColor(.secondary)
+                    .lineLimit(Constants.MessageQueue.previewLineLimit)
+                HStack(spacing: 4) {
+                    if item.isSending {
+                        ProgressView()
+                            .controlSize(.mini)
+                    }
+                    Text(statusText)
+                        .font(.system(size: 12))
+                }
+                .foregroundColor(.secondary)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 16)
+                .fill(Color.chatSurface(isDarkMode: isDarkMode))
+        )
+        .modifier(MessageBubbleModifier(isUserMessage: true))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(Constants.Research.steerAccessibilityLabel): \(previewText), \(statusText)")
+    }
+}
+
 private struct QueuedMessageRow: View {
     let item: QueuedMessage
+    var canSteer: Bool = false
     let isDarkMode: Bool
+    var onSteer: ((String) -> Void)? = nil
     let onRemove: (String) -> Void
 
     private var previewText: String {
@@ -163,6 +228,28 @@ private struct QueuedMessageRow: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Constants.MessageQueue.waitingForUploadsLabel)
                 }
+            }
+
+            if canSteer, let onSteer {
+                Button {
+                    onSteer(item.id)
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(tinfoil: .arrowUp)
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(Constants.Research.steerActionLabel)
+                            .font(.system(size: Constants.Research.queueSteerFontSize, weight: .semibold))
+                    }
+                    .foregroundColor(.primary)
+                    .padding(.horizontal, Constants.Research.queueSteerHorizontalPadding)
+                    .padding(.vertical, Constants.Research.queueSteerVerticalPadding)
+                    .background(
+                        RoundedRectangle(cornerRadius: Constants.Research.queueSteerCornerRadius)
+                            .fill(Color.secondary.opacity(0.15))
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Constants.Research.steerQueuedAccessibilityLabel)
             }
 
             Button {

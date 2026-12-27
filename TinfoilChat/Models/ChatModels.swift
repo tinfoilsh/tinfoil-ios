@@ -477,6 +477,27 @@ struct QueuedMessage: Identifiable, Equatable {
         self.attachments = attachments
         self.waitsForUploads = waitsForUploads
     }
+
+    /// Whether this queued item holds plain text alone (no attachments, no
+    /// quote, not waiting on uploads) so it can steer an active research run
+    /// instead of waiting for the run to end.
+    var canBeSentAsResearchSteer: Bool {
+        !waitsForUploads
+            && attachments.isEmpty
+            && (quote?.isEmpty ?? true)
+            && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+/// A live steering update submitted to an active deep research run, shown
+/// above the composer until the run applies it on its next step.
+struct PendingResearchSteer: Identifiable, Equatable, Sendable {
+    let id: String
+    let chatId: String
+    let runId: String
+    let text: String
+    let expectedTimelineCount: Int
+    var isSending: Bool
 }
 
 /// Represents a single message in a chat

@@ -64,6 +64,34 @@ struct ChatState: Equatable, Sendable {
         return reply.id
     }
 
+    /// Whether the chat streams an active deep research exploration that can
+    /// accept live steering instructions before writing its final report.
+    var isSteerableResearchRun: Bool {
+        guard status == .streaming, !stopping, !compactTurn, continued == nil,
+              (runId ?? snapshot.thread?.activeRun?.runId) != nil else {
+            return false
+        }
+        if let last = messages.last, last.role.value1 == .user {
+            return last.research != nil
+        }
+        guard let reply = messages.last, reply.role.value1 == .assistant,
+              let question = messages.dropLast().last, question.role.value1 == .user,
+              question.research != nil else {
+            return false
+        }
+        return !(reply.timeline ?? []).contains(where: Self.endsResearchSteering)
+    }
+
+    private static func endsResearchSteering(_ block: TimelineBlock) -> Bool {
+        if block._type.value1 == .content {
+            return !(block.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard block._type.value1 == .toolCall else { return false }
+        return block.name == Constants.Bunker.publishArtifactTool
+            || block.name == HarnessArtifacts.widgetName
+            || block.name == QuestionSet.widgetName
+    }
+
     /// Whether compacting the chat on request has anything to summarize, as
     /// the harness decides it. A turn that compacts the latest exchange too
     /// needs a reply after the latest compaction marker. Any other needs a
