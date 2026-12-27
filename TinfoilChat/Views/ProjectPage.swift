@@ -547,10 +547,29 @@ struct ProjectDocumentsView: View {
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
+            Spacer(minLength: 0)
             if downloadingDocumentId == document.id {
-                Spacer()
                 ProgressView()
                     .scaleEffect(0.8)
+                    .frame(
+                        width: Constants.MessageActions.buttonSize,
+                        height: Constants.MessageActions.buttonSize
+                    )
+            } else {
+                Menu {
+                    documentActions(for: document)
+                } label: {
+                    Image(tinfoil: Constants.MessageActions.moreIcon)
+                        .font(.system(size: Constants.MessageActions.iconSize))
+                        .foregroundColor(.secondary)
+                        .frame(
+                            width: Constants.MessageActions.buttonSize,
+                            height: Constants.MessageActions.buttonSize
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Document actions")
             }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -566,20 +585,36 @@ struct ProjectDocumentsView: View {
             }
         }
         .contextMenu {
-            Button {
-                download(document)
-            } label: {
-                Label("Download", tinfoil: .download)
-            }
-            .disabled(downloadingDocumentId != nil)
+            documentActions(for: document)
+        }
+    }
 
-            if viewModel.canReplaceProjectDocuments {
-                Button {
-                    replacingDocument = document
-                } label: {
-                    Label("Replace…", tinfoil: .refreshTwoArrows)
+    @ViewBuilder
+    private func documentActions(for document: ProjectDocument) -> some View {
+        Button {
+            download(document)
+        } label: {
+            Label("Download", tinfoil: .download)
+        }
+        .disabled(downloadingDocumentId != nil)
+
+        if viewModel.canReplaceProjectDocuments {
+            Button {
+                replacingDocument = document
+            } label: {
+                Label("Replace…", tinfoil: .refreshTwoArrows)
+            }
+            .disabled(viewModel.isUploadingProjectDocument)
+        }
+
+        if viewModel.hasPremiumAccess {
+            Divider()
+            Button(role: .destructive) {
+                Task {
+                    await viewModel.deleteProjectDocument(document.id)
                 }
-                .disabled(viewModel.isUploadingProjectDocument)
+            } label: {
+                Label("Delete", tinfoil: .trash)
             }
         }
     }
