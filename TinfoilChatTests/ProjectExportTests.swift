@@ -107,26 +107,66 @@ struct ProjectExportTests {
 
     @Test @MainActor
     func exportProjectStreamsArchiveToFileAndDerivesLocalFilename() async throws {
+        let firstChunk = Data([0x50, 0x4B, 0x03, 0x04])
+        let secondChunk = Data([0x14, 0x00, 0x08, 0x00])
+        var continuationBox: AsyncThrowingStream<Data, Error>.Continuation?
+        let stream = AsyncThrowingStream<Data, Error> { continuation in
+            continuationBox = continuation
+        }
         let (account, _, transport, _, _) = Self.makeFixture(answers: [
             Answers.json(Self.sessionPayload(features: ["projectExport": true])),
             Answers.json([:]),
             { _ in
-                .collected(
+                HarnessResponse(
                     status: 200,
                     headers: [
                         "content-type": "application/zip",
                         "content-disposition": #"attachment; filename="tinfoil-project-export.zip""#,
                     ],
                     sealed: true,
-                    body: Self.zipMagic
+                    body: stream
                 )
             },
         ])
         try await account.refresh()
 
-        let file = try await HarnessProjects.exportProject(account, projectId: "proj-42", projectName: "Alpha Project")
+        let existingDirs = Set(
+            (try? FileManager.default.contentsOfDirectory(
+                at: ExportedFile.exportsDirectory,
+                includingPropertiesForKeys: nil
+            )) ?? []
+        )
+        let exportTask = Task {
+            try await HarnessProjects.exportProject(account, projectId: "proj-42", projectName: "Alpha Project")
+        }
+
+        let continuation = try #require(continuationBox)
+        continuation.yield(firstChunk)
+
+        // Wait until the first chunk is written to disk while the stream is still open.
+        var partialFileURL: URL?
+        for _ in 0..<200 {
+            let currentDirs = (try? FileManager.default.contentsOfDirectory(
+                at: ExportedFile.exportsDirectory,
+                includingPropertiesForKeys: nil
+            )) ?? []
+            if let created = currentDirs.first(where: { !existingDirs.contains($0) }) {
+                let candidate = created.appendingPathComponent("alpha-project-export.zip")
+                if let data = try? Data(contentsOf: candidate), data == firstChunk {
+                    partialFileURL = candidate
+                    break
+                }
+            }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(partialFileURL != nil)
+
+        continuation.yield(secondChunk)
+        continuation.finish()
+
+        let file = try await exportTask.value
         defer { file.remove() }
-        #expect(try Data(contentsOf: file.url) == Self.zipMagic)
+        #expect(try Data(contentsOf: file.url) == firstChunk + secondChunk)
         #expect(file.url.lastPathComponent == "alpha-project-export.zip")
 
         let request = try #require(await transport.requests.last { $0.route == .export })

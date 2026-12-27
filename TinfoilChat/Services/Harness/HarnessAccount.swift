@@ -279,9 +279,14 @@ final class HarnessAccount: ObservableObject {
         let generation = keyGeneration
         let response = try await client.download(route, form: form)
         try guardKey(generation, keyless: keyless)
-        let file = try await Task.detached(priority: .userInitiated) {
+        let writer = Task.detached(priority: .userInitiated) {
             try await ExportedFile.write(response.body, named: fileName)
-        }.value
+        }
+        let file = try await withTaskCancellationHandler {
+            try await writer.value
+        } onCancel: {
+            writer.cancel()
+        }
         do {
             try guardKey(generation, keyless: keyless)
         } catch {
