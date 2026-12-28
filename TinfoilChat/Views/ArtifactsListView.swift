@@ -20,6 +20,7 @@ struct ArtifactsListView: View {
     @StateObject private var list = ArtifactListController()
     @State private var openingArtifact: String?
     @State private var shownArtifact: ShownArtifact?
+    @State private var exportedFile: ExportedFile?
     @State private var openFailure: String?
 
     private struct ShownArtifact: Identifiable {
@@ -101,6 +102,7 @@ struct ArtifactsListView: View {
             ArtifactDetailSheet(args: shown.args, isDarkMode: colorScheme == .dark)
                 .environmentObject(viewModel)
         }
+        .shareSheet(for: $exportedFile)
         .alert("Artifact Error", isPresented: Binding(
             get: { openFailure != nil },
             set: { if !$0 { openFailure = nil } }
@@ -157,6 +159,13 @@ struct ArtifactsListView: View {
             .tint(.blue)
         }
         .contextMenu {
+            if artifact.kind != nil {
+                Button {
+                    download(artifact)
+                } label: {
+                    Label("Download", tinfoil: .download)
+                }
+            }
             Button {
                 openChat(of: artifact)
             } label: {
@@ -235,6 +244,36 @@ struct ArtifactsListView: View {
                 guard viewModel.account === account, !account.disposed else { return }
                 let args = try JSONDecoder().decode(ArtifactPreviewWidget.Args.self, from: Data(opened.arguments.utf8))
                 shownArtifact = ShownArtifact(id: artifact.artifactId, args: args)
+            } catch is CancellationError {
+            } catch is DecodingError {
+                if viewModel.account === account { openFailure = Self.unreadableMessage }
+            } catch {
+                if viewModel.account === account { openFailure = error.localizedDescription }
+            }
+        }
+    }
+
+    private func download(_ artifact: ListedArtifact) {
+        guard openingArtifact == nil, let account = viewModel.account, artifact.kind != nil else { return }
+        openingArtifact = artifact.artifactId
+        Task {
+            defer { openingArtifact = nil }
+            do {
+                let opened = try await HarnessArtifacts.get(account, artifactId: artifact.artifactId)
+                guard viewModel.account === account, !account.disposed else { return }
+                let args = try JSONDecoder().decode(ArtifactPreviewWidget.Args.self, from: Data(opened.arguments.utf8))
+                guard let payload = args.downloadablePayload() else {
+                    openFailure = Self.unreadableMessage
+                    return
+                }
+                let file = try await Task.detached(priority: .userInitiated) {
+                    try ExportedFile.write(payload.data, named: payload.filename)
+                }.value
+                guard viewModel.account === account, !account.disposed else {
+                    file.remove()
+                    return
+                }
+                exportedFile = file
             } catch is CancellationError {
             } catch is DecodingError {
                 if viewModel.account === account { openFailure = Self.unreadableMessage }

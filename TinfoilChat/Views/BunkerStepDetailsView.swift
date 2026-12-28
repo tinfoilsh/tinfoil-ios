@@ -5,6 +5,9 @@ import TinfoilIcons
 struct BunkerStepDetailsView: View {
     let step: BunkerStepState
     let isDarkMode: Bool
+    var savedFileAttachments: [String: Attachment] = [:]
+    var downloadingAttachmentId: String? = nil
+    var onDownloadAttachment: ((Attachment) -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: Constants.Bunker.sectionSpacing) {
@@ -15,11 +18,7 @@ struct BunkerStepDetailsView: View {
                 commandOutputView(output)
             }
             if let saved = step.saved {
-                outcomeRow(
-                    icon: .document,
-                    title: "Saved \(saved.fileName)",
-                    subtitle: saved.size.map(BunkerStepState.formattedSize)
-                )
+                savedFileRow(saved)
             }
             if let viewed = step.viewed {
                 outcomeRow(
@@ -98,6 +97,53 @@ struct BunkerStepDetailsView: View {
             .background(surfaceColor)
             .clipShape(RoundedRectangle(cornerRadius: Constants.Bunker.outputCornerRadius))
         }
+    }
+
+    @ViewBuilder
+    private func savedFileRow(_ saved: BunkerStepState.SavedFile) -> some View {
+        let attachment = savedFileAttachments[saved.attachmentId]
+        let canDownload = attachment?.hasOriginalFile == true && onDownloadAttachment != nil
+        let isDownloading = downloadingAttachmentId == saved.attachmentId
+        HStack(spacing: Constants.Bunker.outcomeSpacing) {
+            Image(tinfoil: .document)
+                .font(.subheadline)
+                .foregroundColor(mutedColor)
+                .frame(width: Constants.Bunker.outcomeIconSize, height: Constants.Bunker.outcomeIconSize)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Constants.Bunker.outcomeTextSpacing) {
+                Text("Saved \(saved.fileName)")
+                    .font(.caption.weight(.medium))
+                    .foregroundColor(primaryColor)
+                    .lineLimit(2)
+                if let subtitle = saved.size.map(BunkerStepState.formattedSize), !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.caption2)
+                        .foregroundColor(mutedColor)
+                }
+            }
+            Spacer(minLength: 0)
+            if canDownload, let attachment, let onDownloadAttachment {
+                Button {
+                    onDownloadAttachment(attachment)
+                } label: {
+                    if isDownloading {
+                        ProgressView()
+                            .scaleEffect(0.7)
+                    } else {
+                        Image(tinfoil: .download)
+                            .font(.subheadline)
+                            .foregroundColor(primaryColor)
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(downloadingAttachmentId != nil)
+                .accessibilityLabel("Download \(saved.fileName)")
+            }
+        }
+        .padding(.horizontal, Constants.Bunker.outcomeHorizontalPadding)
+        .padding(.vertical, Constants.Bunker.outcomeVerticalPadding)
+        .background(surfaceColor)
+        .clipShape(RoundedRectangle(cornerRadius: Constants.Bunker.outputCornerRadius))
     }
 
     private func outcomeRow(icon: TinfoilIcon, title: String, subtitle: String?) -> some View {

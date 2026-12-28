@@ -790,7 +790,10 @@ struct MessageView: View, Equatable {
                         thinkingSummary: isRenderingStream ? message.thinkingSummary : nil,
                         webSearchSummary: isRenderingStream ? message.webSearchSummary : nil,
                         runningBunkerSteps: runningBunkerSteps > 0 ? runningBunkerSteps : nil,
-                        expansion: stepExpansion
+                        expansion: stepExpansion,
+                        savedFileAttachments: Dictionary(uniqueKeysWithValues: message.attachments.map { ($0.id, $0) }),
+                        downloadingAttachmentId: viewModel.downloadingAttachmentId,
+                        onDownloadAttachment: { viewModel.downloadOriginalFile(of: $0) }
                     )
                 }
             }
@@ -839,7 +842,10 @@ struct MessageView: View, Equatable {
             thinkingSummary: isActive ? message.thinkingSummary : nil,
             webSearchSummary: isActive ? message.webSearchSummary : nil,
             runningBunkerSteps: runningBunkerSteps,
-            expansion: stepExpansion
+            expansion: stepExpansion,
+            savedFileAttachments: Dictionary(uniqueKeysWithValues: message.attachments.map { ($0.id, $0) }),
+            downloadingAttachmentId: viewModel.downloadingAttachmentId,
+            onDownloadAttachment: { viewModel.downloadOriginalFile(of: $0) }
         )
     }
 
