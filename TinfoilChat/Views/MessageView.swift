@@ -2237,6 +2237,7 @@ struct ErrorMessageView: View {
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(accent.highlight)
                 }
+                .accessibleHitTarget()
             }
 
             if showsDetails, presentation.showsDetails {
