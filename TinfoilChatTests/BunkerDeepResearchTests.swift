@@ -588,17 +588,32 @@ struct BunkerDeepResearchTests {
     }
 
     @Test func composerAndQueueSteerActiveResearchRunWithoutCancelingAndReconcilePendingSteer() async throws {
-        #expect(!shouldShowMessageStopAction(
-            isStreaming: true,
-            hasSubmittableContent: true,
-            isMessageQueueFull: true,
-            canSteerResearch: true
-        ))
+        // The trailing button reverts to Stop when the queue is full while the
+        // separate Steer pill stays available for plain-text drafts.
         #expect(shouldShowMessageStopAction(
             isStreaming: true,
             hasSubmittableContent: true,
-            isMessageQueueFull: true,
-            canSteerResearch: false
+            isMessageQueueFull: true
+        ))
+        #expect(!shouldShowMessageStopAction(
+            isStreaming: true,
+            hasSubmittableContent: true,
+            isMessageQueueFull: false
+        ))
+        #expect(shouldShowComposerSteerPill(
+            canSteerWithDraft: true,
+            isEditingMessage: false,
+            hasDraftText: true
+        ))
+        #expect(!shouldShowComposerSteerPill(
+            canSteerWithDraft: true,
+            isEditingMessage: false,
+            hasDraftText: false
+        ))
+        #expect(!shouldShowComposerSteerPill(
+            canSteerWithDraft: true,
+            isEditingMessage: true,
+            hasDraftText: true
         ))
 
         let (applySteerStream, applySteerCont) = AsyncStream<Void>.makeStream()
@@ -641,8 +656,9 @@ struct BunkerDeepResearchTests {
         let viewModel = live.viewModel
         let transport = live.transport
 
-        // Even with a full post-run queue, sending plain text from the composer steers the active research run.
-        #expect(viewModel.sendMessage(text: "Focus on federal filings"))
+        // With a full post-run queue, Send refuses queueing while the dedicated Steer pill still steers live.
+        #expect(!viewModel.sendMessage(text: "Focus on federal filings"))
+        #expect(viewModel.steerResearch(text: "Focus on federal filings"))
         try await waitUntil {
             viewModel.activePendingResearchSteers.first?.isSending == false
         }
@@ -673,10 +689,47 @@ struct BunkerDeepResearchTests {
         #expect(viewModel.activePendingResearchSteers.isEmpty)
 
         // A refused steer restores the user's text to returnedDraft so nothing is lost.
-        #expect(viewModel.sendMessage(text: "Late steering note"))
+        #expect(viewModel.steerResearch(text: "Late steering note"))
         try await waitUntil { viewModel.returnedDraft == "Late steering note" }
         #expect(viewModel.actionFailure?.title == Constants.Research.steerFailureTitle)
 
+        #expect(await live.finish())
+    }
+
+    @Test func sendMessageQueuesFollowUpInsteadOfSteeringDuringActiveRun() async throws {
+        let live = try await startLiveResearchRun(
+            runId: "run_queue_vs_steer",
+            instance: "inst_qvs",
+            replyId: "msg_qvs",
+            configureRouter: { router in
+                router.enqueue(.turn) { request in
+                    let threadId = request.json["threadId"] as? String ?? "t1"
+                    let frames: [[String: Any]] = [
+                        ["type": "STATE_DELTA", "delta": [
+                            ["op": "add", "path": "/queue/-", "value": [
+                                "queueId": "q_sent",
+                                "kind": "send",
+                                "content": "Follow up after report",
+                                "attachments": [],
+                                "createdAt": "2026-01-01T00:00:02Z",
+                            ]],
+                        ]],
+                        ["type": "RUN_FINISHED", "threadId": threadId, "runId": "q_sent", "metadata": [:]],
+                    ]
+                    return try await streamedRun(firstBatch: frames, gates: [])(request)
+                }
+            }
+        )
+        let viewModel = live.viewModel
+        let transport = live.transport
+
+        // Pressing Send queues a turn even while steering is available; it must not call /v1/threads/steer.
+        #expect(viewModel.canSteerResearchWithDraft)
+        #expect(viewModel.sendMessage(text: "Follow up after report"))
+        try await waitUntil {
+            await transport.requests.count { $0.route == .turn } == 2
+        }
+        #expect(await transport.requests.count { $0.route == .steer } == 0)
         #expect(await live.finish())
     }
 
@@ -708,25 +761,25 @@ struct BunkerDeepResearchTests {
         let transport = live.transport
 
         // Attempt 1 fails transiently -> restores draft.
-        #expect(viewModel.sendMessage(text: "Check Maine harbor records"))
+        #expect(viewModel.steerResearch(text: "Check Maine harbor records"))
         try await waitUntil { viewModel.returnedDraft == "Check Maine harbor records" }
         _ = viewModel.takeReturnedDraft()
         viewModel.actionFailure = nil
 
         // Attempt 2 retries identical trimmed text -> MUST reuse the exact same clientRequestId.
-        #expect(viewModel.sendMessage(text: "  Check Maine harbor records  "))
+        #expect(viewModel.steerResearch(text: "  Check Maine harbor records  "))
         try await waitUntil {
             viewModel.activePendingResearchSteers.count == 1 && viewModel.activePendingResearchSteers.first?.isSending == false
         }
 
         // Attempt 3 sends the same text intentionally after acceptance -> MUST mint a new clientRequestId.
-        #expect(viewModel.sendMessage(text: "Check Maine harbor records"))
+        #expect(viewModel.steerResearch(text: "Check Maine harbor records"))
         try await waitUntil { viewModel.returnedDraft == "Check Maine harbor records" }
         _ = viewModel.takeReturnedDraft()
         viewModel.actionFailure = nil
 
         // Attempt 4 changes the text -> MUST mint a new clientRequestId rather than colliding under the previous one.
-        #expect(viewModel.sendMessage(text: "Check Vermont harbor records"))
+        #expect(viewModel.steerResearch(text: "Check Vermont harbor records"))
         try await waitUntil {
             viewModel.activePendingResearchSteers.count == 2 && viewModel.activePendingResearchSteers.allSatisfy { !$0.isSending }
         }
@@ -817,13 +870,13 @@ struct BunkerDeepResearchTests {
         let chatA = try #require(session.open.id)
 
         // Accepted steer on Chat A.
-        #expect(viewModel.sendMessage(text: "Keep Chat A steer"))
+        #expect(viewModel.steerResearch(text: "Keep Chat A steer"))
         try await waitUntil {
             viewModel.pendingResearchSteers(for: chatA).first?.isSending == false
         }
 
         // Second steer on Chat A stays in flight while user switches to a new blank chat, then fails.
-        #expect(viewModel.sendMessage(text: "Fails after leaving Chat A"))
+        #expect(viewModel.steerResearch(text: "Fails after leaving Chat A"))
         try await waitUntil { await transport.requests.count { $0.route == .steer } == 2 }
 
         // Navigate away from Chat A to a blank chat and run reconciliation.
@@ -871,8 +924,8 @@ struct BunkerDeepResearchTests {
         let session = live.session
         let viewModel = live.viewModel
 
-        #expect(viewModel.sendMessage(text: "Focus on Maine"))
-        #expect(viewModel.sendMessage(text: "Focus on Maine"))
+        #expect(viewModel.steerResearch(text: "Focus on Maine"))
+        #expect(viewModel.steerResearch(text: "Focus on Maine"))
         try await waitUntil {
             viewModel.activePendingResearchSteers.count == 2
                 && viewModel.activePendingResearchSteers.contains { !$0.isSending }

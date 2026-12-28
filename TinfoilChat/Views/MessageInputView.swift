@@ -11,10 +11,17 @@ import TinfoilIcons
 func shouldShowMessageStopAction(
     isStreaming: Bool,
     hasSubmittableContent: Bool,
-    isMessageQueueFull: Bool,
-    canSteerResearch: Bool = false
+    isMessageQueueFull: Bool
 ) -> Bool {
-    isStreaming && (!hasSubmittableContent || (isMessageQueueFull && !canSteerResearch))
+    isStreaming && (!hasSubmittableContent || isMessageQueueFull)
+}
+
+func shouldShowComposerSteerPill(
+    canSteerWithDraft: Bool,
+    isEditingMessage: Bool,
+    hasDraftText: Bool
+) -> Bool {
+    !isEditingMessage && canSteerWithDraft && hasDraftText
 }
 
 func hasNonWhitespaceContent(_ text: String) -> Bool {
@@ -194,8 +201,16 @@ struct MessageInputView: View {
             || !viewModel.pendingAttachments.isEmpty
     }
 
-    private var isSteeringResearch: Bool {
+    private var canSteerDraft: Bool {
         !isEditingMessage && viewModel.canSteerResearchWithDraft
+    }
+
+    private var showsSteerPill: Bool {
+        shouldShowComposerSteerPill(
+            canSteerWithDraft: viewModel.canSteerResearchWithDraft,
+            isEditingMessage: isEditingMessage,
+            hasDraftText: messageTextHasNonWhitespace
+        )
     }
 
     /// While a response is streaming, the button stays a send button only
@@ -206,8 +221,7 @@ struct MessageInputView: View {
         shouldShowMessageStopAction(
             isStreaming: viewModel.isLoading && !viewModel.isStopping,
             hasSubmittableContent: hasSubmittableContent,
-            isMessageQueueFull: viewModel.isMessageQueueFull,
-            canSteerResearch: isSteeringResearch
+            isMessageQueueFull: viewModel.isMessageQueueFull
         )
     }
 
@@ -258,13 +272,7 @@ struct MessageInputView: View {
         switch trailingAction {
         case .voice: return voiceAccessibilityLabel
         case .send:
-            if isEditingMessage { return "Save edit" }
-            if isSteeringResearch {
-                return viewModel.activeSteerKind == .bunker
-                    ? Constants.Bunker.steerAccessibilityLabel
-                    : Constants.Research.steerAccessibilityLabel
-            }
-            return "Send message"
+            return isEditingMessage ? "Save edit" : "Send message"
         case .stop: return "Stop generating"
         }
     }
@@ -285,7 +293,7 @@ struct MessageInputView: View {
         switch trailingAction {
         case .voice: return isTranscribingAudio || !viewModel.canRecordInCurrentChat
         case .send:
-            let canDispatch = isSteeringResearch || viewModel.canSendInCurrentContext
+            let canDispatch = viewModel.canSendInCurrentContext
             return !canDispatch || !hasSubmittableContent || showsRecordingState || isTranscribingAudio
         case .stop: return false
         }
@@ -735,7 +743,7 @@ struct MessageInputView: View {
         if (viewModel.currentChat?.messages.isEmpty ?? true) && !viewModel.isOpeningChat {
             return "How can I help you?"
         }
-        if isSteeringResearch {
+        if canSteerDraft {
             return viewModel.activeSteerKind == .bunker
                 ? Constants.Bunker.steerPlaceholder
                 : Constants.Research.steerPlaceholder
@@ -939,6 +947,7 @@ struct MessageInputView: View {
             modelControlsSelector
             researchChip
             Spacer(minLength: 0)
+            steerPill
             if offersConversation {
                 if showAudioButton { conversationMicrophone }
                 if !showStopAction { voiceButton }
@@ -949,6 +958,50 @@ struct MessageInputView: View {
             }
         }
         .padding(.vertical, 8)
+    }
+
+    @ViewBuilder
+    private var steerPill: some View {
+        if showsSteerPill {
+            let isBunker = viewModel.activeSteerKind == .bunker
+            Button(action: submitSteerDraft) {
+                HStack(spacing: Constants.Research.queueSteerLabelSpacing) {
+                    Image(tinfoil: isBunker ? Constants.Bunker.icon : Constants.Research.icon)
+                        .font(.system(size: Constants.Research.composerSteerIconSize, weight: .semibold))
+                    Text(Constants.Research.steerActionLabel)
+                        .font(.system(size: Constants.Research.queueSteerFontSize, weight: .semibold))
+                        .lineLimit(1)
+                }
+                .foregroundColor(accent.highlight)
+                .padding(.horizontal, Constants.Research.composerSteerHorizontalPadding)
+                .padding(.vertical, Constants.Research.composerSteerVerticalPadding)
+                .background(
+                    Capsule()
+                        .fill(accent.primary.opacity(Constants.Research.queueSteerBackgroundOpacity))
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(
+                                    accent.highlight.opacity(Constants.Research.composerSteerBorderOpacity),
+                                    lineWidth: Constants.Research.composerSteerBorderWidth
+                                )
+                        )
+                )
+                .accessibleHitTarget(minSize: Constants.Research.queueSteerHitTargetSize)
+            }
+            .buttonStyle(.plain)
+            .disabled(showsRecordingState || isTranscribingAudio)
+            .opacity(showsRecordingState || isTranscribingAudio ? Constants.Research.queueSteerDisabledOpacity : 1)
+            .accessibilityLabel(isBunker ? Constants.Bunker.steerAccessibilityLabel : Constants.Research.steerAccessibilityLabel)
+        }
+    }
+
+    private func submitSteerDraft() {
+        guard !showsRecordingState, !isTranscribingAudio else { return }
+        guard viewModel.steerResearch(text: messageText) else { return }
+        HapticFeedback.trigger(.messageSent)
+        messageText = ""
+        editorHandle.clearDraft()
+        textHeight = Layout.defaultHeight
     }
 
     private var voiceButton: some View {

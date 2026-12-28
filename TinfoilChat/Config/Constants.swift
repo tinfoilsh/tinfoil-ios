@@ -826,7 +826,7 @@ enum Constants {
         static let steerFeature = "bunkerSteer"
         static let icon: TinfoilIcon = .bunker
 
-        static let steerPlaceholder = "Steer Bunker…"
+        static let steerPlaceholder = "Steer Bunker or reply…"
         static let steerAccessibilityLabel = "Steer Bunker"
         static let steerQueuedAccessibilityLabel = "Steer Bunker with queued message"
         static let steerPendingStatus = "Applies on next Bunker step"
@@ -834,6 +834,7 @@ enum Constants {
         static let runTimeoutFallbackTitle = "This job reached the time limit"
         static let maxTurnsFallbackTitle = "This job reached the step limit"
         static let limitFallbackSuggestion = "Files made so far are still in this chat, so you can ask Chat to continue."
+        static let dedicatedLinkLabel = "Use a Bunker of your own"
 
         static let remoteBashTool = "remote_bash"
         static let exportTool = "bunker_export"
@@ -947,7 +948,7 @@ enum Constants {
         static let steeredTitle = "Steered research"
         static let steerPreviewMaxLength = 96
 
-        static let steerPlaceholder = "Steer research…"
+        static let steerPlaceholder = "Steer research or reply…"
         static let steerActionLabel = "Steer"
         static let steerAccessibilityLabel = "Steer research"
         static let steerQueuedAccessibilityLabel = "Steer research with queued message"
@@ -980,6 +981,11 @@ enum Constants {
         static let queueSteerHitTargetSize: CGFloat = 44
         static let queueSteerBackgroundOpacity: Double = 0.15
         static let queueSteerDisabledOpacity: Double = 0.5
+        static let composerSteerBorderOpacity: Double = 0.4
+        static let composerSteerBorderWidth: CGFloat = 1
+        static let composerSteerIconSize: CGFloat = 12
+        static let composerSteerHorizontalPadding: CGFloat = 10
+        static let composerSteerVerticalPadding: CGFloat = 6
     }
 
     enum Context {

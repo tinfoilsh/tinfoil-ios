@@ -133,6 +133,8 @@ struct MessageRowContext: Equatable {
     var compactionFailed = false
     /// The error ended the turn that sent the chat's first message.
     var firstMessageFailed = false
+    /// Dedicated Bunker URL for longer jobs, attached to Bunker limit errors.
+    var bunkerDedicatedUrl: URL?
 
     @MainActor init(_ viewModel: ChatViewModel, message: Message, messageIndex: Int, isRenderingStream: Bool) {
         canGenerateInCurrentChat = viewModel.canGenerateInCurrentChat
@@ -164,6 +166,7 @@ struct MessageRowContext: Equatable {
             failureAt = shown.at
             compactionFailed = viewModel.compactionFailed
             firstMessageFailed = viewModel.lastTurnSentFirstMessage
+            bunkerDedicatedUrl = viewModel.bunkerDedicatedUrl
         }
     }
 }
@@ -283,7 +286,13 @@ struct MessageView: View, Equatable {
     /// How the row's error card explains the open chat's error.
     private var streamErrorPresentation: StreamErrorPresentation? {
         guard hasVisibleStreamError, let failure = context.failure else { return nil }
-        return StreamErrorPresentation(failure, occurredAt: context.failureAt, compactTurn: context.compactionFailed, firstMessage: context.firstMessageFailed)
+        return StreamErrorPresentation(
+            failure,
+            occurredAt: context.failureAt,
+            compactTurn: context.compactionFailed,
+            firstMessage: context.firstMessageFailed,
+            bunkerDedicatedUrl: context.bunkerDedicatedUrl
+        )
     }
 
     private var streamErrorRetry: AssistantMessageActionPolicy.StreamErrorRetry? {
@@ -1132,7 +1141,8 @@ struct MessageView: View, Equatable {
                 // this session says who stopped it: the service stops replies
                 // when it restarts too, and when the model runs out of room
                 // for them, which says so.
-                if message.role == .assistant, let stop = message.replyStop, !isRenderingStream {
+                if message.role == .assistant, let stop = message.replyStop, !isRenderingStream,
+                   streamErrorPresentation?.kind != .bunkerLimit {
                     HStack(spacing: 12) {
                         Text(stop.note)
                             .font(.caption)
@@ -2210,6 +2220,24 @@ struct ErrorMessageView: View {
                 .font(.subheadline)
                 .foregroundColor(secondaryTextColor)
                 .multilineTextAlignment(.leading)
+
+            if let dedicatedUrl = presentation.dedicatedUrl {
+                Link(destination: dedicatedUrl) {
+                    HStack(spacing: Constants.Bunker.Announcement.linkIconSpacing) {
+                        Text(Constants.Bunker.dedicatedLinkLabel)
+                        Image(tinfoil: .externalLink)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(
+                                width: Constants.Bunker.Announcement.linkIconSize,
+                                height: Constants.Bunker.Announcement.linkIconSize
+                            )
+                            .accessibilityHidden(true)
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(accent.highlight)
+                }
+            }
 
             if showsDetails, presentation.showsDetails {
                 Text(details)

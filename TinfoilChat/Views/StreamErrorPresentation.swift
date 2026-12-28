@@ -7,7 +7,7 @@ import Foundation
 /// for logs; the card shows it only as details.
 struct StreamErrorPresentation: Equatable {
     enum Kind: Equatable {
-        case connection, verification, auth, key, rateLimit, busy, queueFull, contextLength, compaction, tooLarge, model, document, server, storage, revise, refused, unfinished, freePlan
+        case connection, verification, auth, key, rateLimit, busy, queueFull, contextLength, compaction, tooLarge, model, document, server, storage, revise, refused, bunkerLimit, unfinished, freePlan
     }
 
     let kind: Kind
@@ -16,6 +16,8 @@ struct StreamErrorPresentation: Equatable {
     /// When the error asks the client to wait before sending again, the
     /// seconds to wait from when it happened.
     let retryAfter: Int?
+    /// Dedicated Bunker destination shown on Bunker time/step limit cards.
+    let dedicatedUrl: URL?
 
     /// A limit of the free plan, which Premium lifts: the day's free
     /// messages, or what a free chat may hold or use.
@@ -25,7 +27,7 @@ struct StreamErrorPresentation: Equatable {
     /// the chat's size, a locked key, a document that failed to convert or
     /// the request itself fails the same way until that changes.
     var offersRetry: Bool {
-        ![.rateLimit, .tooLarge, .contextLength, .key, .storage, .document, .revise, .refused, .freePlan].contains(kind)
+        ![.rateLimit, .tooLarge, .contextLength, .key, .storage, .document, .revise, .refused, .bunkerLimit, .freePlan].contains(kind)
     }
 
     /// Whether the card offers the service's own message as details. A free
@@ -44,7 +46,7 @@ struct StreamErrorPresentation: Equatable {
     /// compactTurn says the failed turn compacted the chat on request rather
     /// than sending a message. firstMessage says the message it sent was the
     /// chat's first, with no message before it.
-    init(_ error: HarnessErrorBody, occurredAt: Date?, compactTurn: Bool = false, firstMessage: Bool = false) {
+    init(_ error: HarnessErrorBody, occurredAt: Date?, compactTurn: Bool = false, firstMessage: Bool = false, bunkerDedicatedUrl: URL? = nil) {
         let classified = compactTurn && error.code == HarnessErrorCode.compactionFailed
             ? Self.requestedCompaction
             : Self.classify(error, occurredAt: occurredAt, firstMessage: firstMessage)
@@ -53,6 +55,14 @@ struct StreamErrorPresentation: Equatable {
         suggestion = error.display?.suggestion ?? classified.suggestion
         showsDetails = error.display == nil && classified.showsDetails
         retryAfter = error.retryAfter
+        if classified.kind == .bunkerLimit,
+           let url = bunkerDedicatedUrl,
+           url.scheme?.lowercased() == "https",
+           url.host != nil {
+            dedicatedUrl = url
+        } else {
+            dedicatedUrl = nil
+        }
     }
 
     private init(_ kind: Kind, _ title: String, _ suggestion: String) {
@@ -61,6 +71,7 @@ struct StreamErrorPresentation: Equatable {
         self.suggestion = suggestion
         showsDetails = kind != .freePlan
         retryAfter = nil
+        dedicatedUrl = nil
     }
 
     private static let freeDailyQuota = "free_daily"
@@ -149,7 +160,7 @@ struct StreamErrorPresentation: Equatable {
             let title = error.code == HarnessErrorCode.maxTurns
                 ? Constants.Bunker.maxTurnsFallbackTitle
                 : Constants.Bunker.runTimeoutFallbackTitle
-            return StreamErrorPresentation(.refused, title, Constants.Bunker.limitFallbackSuggestion)
+            return StreamErrorPresentation(.bunkerLimit, title, Constants.Bunker.limitFallbackSuggestion)
         }
         // A document that failed to convert carries the document service's
         // fixed explanation, which describes nothing in the file.
