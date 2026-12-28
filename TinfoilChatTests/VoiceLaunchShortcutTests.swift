@@ -20,7 +20,7 @@ struct VoiceLaunchShortcutTests {
     ])
     func voiceDeepLinksMapToVoiceConversation(_ rawURL: String) throws {
         let url = try #require(URL(string: rawURL))
-        #expect(AppIntentCoordinator.action(for: url) == .startVoiceConversation)
+        #expect(AppIntentCoordinator.action(for: url) == .startVoiceConversation(requireConfirmation: true))
     }
 
     @Test(arguments: [

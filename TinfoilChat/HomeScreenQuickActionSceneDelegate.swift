@@ -84,7 +84,7 @@ final class HomeScreenQuickActionSceneDelegate: NSObject, UIWindowSceneDelegate 
         case Constants.HomeScreenQuickActions.newChat:
             action = .newChat
         case Constants.HomeScreenQuickActions.voiceMode:
-            action = .startVoiceConversation
+            action = .startVoiceConversation(requireConfirmation: false)
         case Constants.HomeScreenQuickActions.projects:
             // Offered only with Premium; the projects open only if the
             // account still has it once the action runs.

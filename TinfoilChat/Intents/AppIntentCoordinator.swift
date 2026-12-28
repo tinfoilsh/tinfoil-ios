@@ -18,7 +18,7 @@ final class AppIntentCoordinator: ObservableObject {
         case askQuestion(String)
         case newChat
         case startDictation
-        case startVoiceConversation
+        case startVoiceConversation(requireConfirmation: Bool)
         case showProjects
         case showFavorites
         /// Opens the chat a reply notification was tapped for, once the
@@ -36,7 +36,7 @@ final class AppIntentCoordinator: ObservableObject {
               url.path.isEmpty || url.path == "/" else {
             return nil
         }
-        return .startVoiceConversation
+        return .startVoiceConversation(requireConfirmation: true)
     }
 
     @Published private(set) var pendingActions: [Action] = []

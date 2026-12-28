@@ -70,7 +70,7 @@ struct StartVoiceConversationIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        AppIntentCoordinator.shared.enqueue(.startVoiceConversation)
+        AppIntentCoordinator.shared.enqueue(.startVoiceConversation(requireConfirmation: false))
         return .result()
     }
 }
