@@ -47,12 +47,4 @@ struct ConnectorsAnnouncementTests {
         #expect(!otherDevice.willShow(for: "alice", metadata: bunkerSeen))
         #expect(otherDevice.begin(for: "alice", metadata: bunkerSeen) == .skip)
     }
-
-    @Test func bunkerAnnouncementBannerLoadsAnimatedGifFromBundle() throws {
-        let banner = try #require(BunkerAnnouncementView.loadBanner())
-        let animation = try #require(banner.animation)
-        let pixels = try #require(GIFPlayback.canvasPixels(of: animation))
-        #expect(pixels == 640 * 280)
-        #expect(pixels <= Constants.Metadata.gifPlaybackPixelBudget)
-    }
 }

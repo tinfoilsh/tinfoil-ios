@@ -21,8 +21,8 @@ struct BunkerAnnouncementView: View {
     @Environment(\.accent) private var accent
     @State private var banner: DecodedImage? = Self.loadBanner()
 
-    static func loadBanner(in bundle: Bundle = .main) -> DecodedImage? {
-        guard let url = bundle.url(
+    private static func loadBanner() -> DecodedImage? {
+        guard let url = Bundle.main.url(
             forResource: Announcement.bannerResource,
             withExtension: Announcement.bannerExtension
         ),
