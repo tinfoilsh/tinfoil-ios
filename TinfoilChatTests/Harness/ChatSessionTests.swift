@@ -3068,11 +3068,7 @@ struct ChatSessionTests {
         #expect(viewModel.researchOffered && !viewModel.canResearch && !viewModel.isResearchEnabled)
         session.setResearch(true)
         #expect(!session.open.research && !session.researching)
-        let temporaryTurn = try await Self.refusedTurn(fixture, question)
-        #expect(temporaryTurn["local"] as? Bool == true)
-        #expect(temporaryTurn["bunker"] == nil)
-        #expect((temporaryTurn["options"] as? [String: Any])?["research"] == nil)
-        #expect(Self.askedConnectors(temporaryTurn) == nil)
+        Self.assertRefusedLocally(try await Self.refusedTurn(fixture, question))
         session.setTemporary(false)
         #expect(!session.open.research && !session.researching)
 
@@ -3087,11 +3083,7 @@ struct ChatSessionTests {
         #expect(!session.offersBunker && !session.offersConnectors)
         session.setResearch(true)
         #expect(!session.open.research && !session.researching)
-        let localTurn = try await Self.refusedTurn(fixture, question)
-        #expect(localTurn["local"] as? Bool == true)
-        #expect(localTurn["bunker"] == nil)
-        #expect((localTurn["options"] as? [String: Any])?["research"] == nil)
-        #expect(Self.askedConnectors(localTurn) == nil)
+        Self.assertRefusedLocally(try await Self.refusedTurn(fixture, question))
 
         await fixture.transport.push(Answers.json(firstQuestionWindow))
         #expect(try await session.openChat(threadId, local: false) == .opened)
@@ -3106,11 +3098,7 @@ struct ChatSessionTests {
         #expect(viewModel.researchOffered && !viewModel.canResearch && !viewModel.isResearchEnabled)
         session.setResearch(true)
         #expect(!session.open.research && !session.researching)
-        let syncOffTurn = try await Self.refusedTurn(fixture, question)
-        #expect(syncOffTurn["local"] as? Bool == true)
-        #expect(syncOffTurn["bunker"] == nil)
-        #expect((syncOffTurn["options"] as? [String: Any])?["research"] == nil)
-        #expect(Self.askedConnectors(syncOffTurn) == nil)
+        Self.assertRefusedLocally(try await Self.refusedTurn(fixture, question))
     }
 
     @Test func anEditedQuestionStillShowsItAskedForDeepResearch() async throws {
@@ -3485,6 +3473,16 @@ struct ChatSessionTests {
     /// What a turn says of the account's connectors, if it says anything.
     private static func askedConnectors(_ turn: [String: Any]) -> Any? {
         (turn["options"] as? [String: Any])?["connectors"]
+    }
+
+    private static func assertRefusedLocally(
+        _ turn: [String: Any],
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        #expect(turn["local"] as? Bool == true, sourceLocation: sourceLocation)
+        #expect(turn["bunker"] == nil, sourceLocation: sourceLocation)
+        #expect((turn["options"] as? [String: Any])?["research"] == nil, sourceLocation: sourceLocation)
+        #expect(askedConnectors(turn) == nil, sourceLocation: sourceLocation)
     }
 
     @Test func onlyATurnOfAStoredChatAsksForTheConnectorsTheChatServiceOffers() async throws {

@@ -966,11 +966,19 @@ struct BunkerDeepResearchTests {
             complete: true,
             display: unavailableDownloadDisplay
         )
+        let unappliedSteerBlock = TimelineBlock(
+            id: "steer_unapplied",
+            _type: .init(value1: .toolCall),
+            toolCallId: "steer_unapplied",
+            name: Constants.Research.researchSteerTool,
+            arguments: #"{"content":"Focus on harbor records"}"#,
+            complete: true
+        )
         let stoppedAndUnavailableWire = HarnessMessage(
             id: "reply_stop",
             role: .init(value1: .assistant),
             createdAt: "2026-01-01T00:00:00Z",
-            timeline: [stoppedBlock, unavailableDownloadBlock],
+            timeline: [stoppedBlock, unavailableDownloadBlock, unappliedSteerBlock],
             research: .init(version: 3)
         )
         let stoppedMapped = ChatViewMapping.message(stoppedAndUnavailableWire, streaming: false)
@@ -978,6 +986,9 @@ struct BunkerDeepResearchTests {
         #expect(stoppedSubtopics.status == .stopped)
         #expect(stoppedSubtopics.tasks.allSatisfy { $0.status == .stopped })
         #expect(stoppedSubtopics.headerTitle == "Researching 2 subtopics — stopped")
+
+        let unappliedSteer = try #require(stoppedMapped.researchSteers.first)
+        #expect(!unappliedSteer.isApplied)
 
         let unavailableDownload = try #require(stoppedMapped.urlFetches.first)
         #expect(unavailableDownload.isDownload)

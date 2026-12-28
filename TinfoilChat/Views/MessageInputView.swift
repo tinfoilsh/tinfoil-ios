@@ -281,7 +281,8 @@ struct MessageInputView: View {
         switch trailingAction {
         case .voice: return isTranscribingAudio || !viewModel.canRecordInCurrentChat
         case .send:
-            return !viewModel.canSendInCurrentContext || !hasSubmittableContent || showsRecordingState || isTranscribingAudio
+            let canDispatch = isSteeringResearch || viewModel.canSendInCurrentContext
+            return !canDispatch || !hasSubmittableContent || showsRecordingState || isTranscribingAudio
         case .stop: return false
         }
     }

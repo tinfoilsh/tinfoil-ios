@@ -108,7 +108,7 @@ enum ChatViewMapping {
                     continue
                 }
                 if block.name == Constants.Research.researchSteerTool {
-                    let step = researchSteerStep(block: block, streaming: streaming)
+                    let step = researchSteerStep(block: block)
                     steerSteps.append(step)
                     segments.append(.researchSteer(stepId: step.id))
                     continue
@@ -467,12 +467,12 @@ enum ChatViewMapping {
         )
     }
 
-    private static func researchSteerStep(block: TimelineBlock, streaming: Bool) -> ResearchSteerState {
+    private static func researchSteerStep(block: TimelineBlock) -> ResearchSteerState {
         let content = trimmedSummary(decodeJSON(block.arguments, as: SteerArgumentsPayload.self)?.content) ?? ""
         return ResearchSteerState(
             id: block.toolCallId ?? block.id,
             content: content,
-            isApplied: block.result != nil || !streaming,
+            isApplied: block.result != nil,
             startedAt: block.startedAt,
             endedAt: block.endedAt
         )
