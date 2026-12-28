@@ -63,7 +63,6 @@ struct ChatContainer: View {
     /// The largest text size at which a chat's title fits the first line of
     /// the top bar's label.
     private let toolbarTitleMaxTypeSize: DynamicTypeSize = .xLarge
-    private let toolbarTitleMinScaleFactor: CGFloat = 0.7
     private let toolbarContextIconSize: CGFloat = 9
     private let toolbarContextLabelSpacing: CGFloat = 4
 
@@ -660,7 +659,6 @@ struct ChatContainer: View {
                         Text(activeProject.name)
                             .font(.headline)
                             .lineLimit(1)
-                            .minimumScaleFactor(toolbarTitleMinScaleFactor)
                             .foregroundColor(toolbarContentColor)
                             .dynamicTypeSize(...toolbarTitleMaxTypeSize)
                     }
@@ -676,7 +674,6 @@ struct ChatContainer: View {
                         Text("Temporary")
                             .font(.headline)
                             .lineLimit(1)
-                            .minimumScaleFactor(toolbarTitleMinScaleFactor)
                             .foregroundColor(toolbarContentColor)
                             .dynamicTypeSize(...toolbarTitleMaxTypeSize)
                     }
@@ -693,7 +690,6 @@ struct ChatContainer: View {
                         Text(rename.originalTitle)
                             .font(.headline)
                             .lineLimit(1)
-                            .minimumScaleFactor(toolbarTitleMinScaleFactor)
                             .foregroundColor(toolbarContentColor)
                             .dynamicTypeSize(...toolbarTitleMaxTypeSize)
                     }
