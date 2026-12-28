@@ -58,11 +58,12 @@ struct ChatContainer: View {
     
     // Sidebar constants
     private let sidebarWidth: CGFloat = 300
-    private let toolbarPrimaryLabelHeight: CGFloat = 22
+    private let toolbarPrimaryLabelHeight: CGFloat = 24
     private let sidebarLogoHeight: CGFloat = 28
     /// The largest text size at which a chat's title fits the first line of
     /// the top bar's label.
-    private let toolbarTitleMaxTypeSize: DynamicTypeSize = .xxxLarge
+    private let toolbarTitleMaxTypeSize: DynamicTypeSize = .xLarge
+    private let toolbarTitleMinScaleFactor: CGFloat = 0.7
     private let toolbarContextIconSize: CGFloat = 9
     private let toolbarContextLabelSpacing: CGFloat = 4
 
@@ -657,10 +658,11 @@ struct ChatContainer: View {
                     HStack(spacing: 6) {
                         ProjectFolderIcon(color: activeProject.color, size: 20)
                         Text(activeProject.name)
-                            .font(.caption)
-                            .fontWeight(.semibold)
+                            .font(.headline)
                             .lineLimit(1)
+                            .minimumScaleFactor(toolbarTitleMinScaleFactor)
                             .foregroundColor(toolbarContentColor)
+                            .dynamicTypeSize(...toolbarTitleMaxTypeSize)
                     }
                     .opacity(isBadgeExpanded || showsToolbarChatTitle(usesVerticalBar: usesVerticalBar) ? 0 : 1)
                     .accessibilityElement(children: .combine)
@@ -672,9 +674,11 @@ struct ChatContainer: View {
                     HStack(spacing: 6) {
                         GhostIcon(size: 14, color: toolbarContentColor, style: .filled)
                         Text("Temporary")
-                            .font(.caption)
-                            .fontWeight(.semibold)
+                            .font(.headline)
+                            .lineLimit(1)
+                            .minimumScaleFactor(toolbarTitleMinScaleFactor)
                             .foregroundColor(toolbarContentColor)
+                            .dynamicTypeSize(...toolbarTitleMaxTypeSize)
                     }
                     .opacity(toolbarSidebarOpen || isBadgeExpanded ? 0 : 1)
                     .accessibilityElement(children: .combine)
@@ -687,9 +691,9 @@ struct ChatContainer: View {
                         startChatRename(rename)
                     } label: {
                         Text(rename.originalTitle)
-                            .font(.caption)
-                            .fontWeight(.semibold)
+                            .font(.headline)
                             .lineLimit(1)
+                            .minimumScaleFactor(toolbarTitleMinScaleFactor)
                             .foregroundColor(toolbarContentColor)
                             .dynamicTypeSize(...toolbarTitleMaxTypeSize)
                     }
