@@ -1140,29 +1140,61 @@ struct BunkerDeepResearchTests {
             return try await streamedRun(firstBatch: firstBatch, gates: gates)(request)
         }
         router.enqueue(.steer) { request in
-            try Answers.json(["accepted": true])(request)
+            try Answers.json(["accepted": true, "toolCallId": "steer_b1"])(request)
         }
 
         let runningTurn = Task { await session.send(TurnFields(kind: .send, content: "Add a hat to the photo")) }
         try await waitUntil { session.activeSteerKind == .bunker && viewModel.activeSteerKind == .bunker }
+        #expect(viewModel.canSteerBunkerWithDraft)
+        #expect(!viewModel.canSteerResearchWithDraft)
+        #expect(!shouldShowMessageStopAction(
+            isStreaming: true,
+            hasSubmittableContent: true,
+            isMessageQueueFull: true,
+            canSteerOnSend: true
+        ))
 
-        #expect(viewModel.steerResearch(text: "Use a simple cartoon hat and export"))
-        #expect(viewModel.activePendingResearchSteers.first?.steerKind == .bunker)
+        // Plain-text Send steers an active Bunker run directly (matching web #1040) without needing a separate Steer pill.
+        #expect(viewModel.sendMessage(text: "Use a simple cartoon hat and export"))
+        #expect(viewModel.isSendingBunkerSteer)
+        #expect(viewModel.activePendingResearchSteers.isEmpty)
 
         try await waitUntil {
-            viewModel.activePendingResearchSteers.first?.isSending == false
+            !viewModel.isSendingBunkerSteer
         }
         let steerRequest = try #require(await transport.requests.first { $0.route == .steer })
         #expect(steerRequest.json["runId"] as? String == "run_bunker_1")
         #expect(steerRequest.json["content"] as? String == "Use a simple cartoon hat and export")
+
+        // Before the tool boundary applies it, the accepted Bunker note shows inline as a waiting steering bubble.
+        let waitingReply = try #require(viewModel.currentChat?.messages.last)
+        let waitingRuns = MessageView.inlineSegmentRuns(from: waitingReply.segments ?? [], message: waitingReply)
+        #expect(waitingRuns.contains { entry in
+            if case .steerNote(let note) = entry.run {
+                return note.id == "steer_b1" && note.content == "Use a simple cartoon hat and export" && !note.isApplied
+            }
+            return false
+        })
 
         applySteerCont.yield(())
         try await waitUntil {
             (session.state.messages.last?.timeline?.count { $0.name == Constants.Research.researchSteerTool } ?? 0) == 1
         }
         viewModel.reconcilePendingResearchSteers()
-        #expect(viewModel.activePendingResearchSteers.isEmpty)
+        #expect(viewModel.pendingResearchSteers(for: try #require(session.open.id)).isEmpty)
         #expect(session.activeSteerKind == .bunker)
+
+        // Once applied on the timeline, the steer bubble sits between step 1 and step 2 (not folded inside a WorkRun),
+        // and the reply-wide Bunker step count covers both split steps.
+        let appliedReply = try #require(viewModel.currentChat?.messages.last)
+        #expect(appliedReply.bunkerSteps.count == 2)
+        let appliedRuns = MessageView.inlineSegmentRuns(from: appliedReply.segments ?? [], message: appliedReply)
+        #expect(appliedRuns.count { entry in
+            if case .steerNote(let note) = entry.run {
+                return note.id == "steer_b1" && note.isApplied
+            }
+            return false
+        } == 1)
 
         answerCont.yield(())
         try await waitUntil { session.activeSteerKind == nil && !viewModel.canSteerResearch }

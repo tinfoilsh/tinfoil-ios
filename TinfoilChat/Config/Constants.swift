@@ -832,6 +832,15 @@ enum Constants {
         static let steerQueuedAccessibilityLabel = "Steer Bunker with queued message"
         static let steerPendingStatus = "Applies on next Bunker step"
         static let steerFailureTitle = "Couldn't Steer Bunker"
+        static let steerBubbleCaption = "Steering"
+        static let steerBubbleWaitingCaption = "Steering · Waiting for next step"
+        static let steerBubbleAccessibilityLabel = "Your steering message"
+        static let steerSendingStatus = "Sending steering message…"
+        static let steerBubbleCornerRadius: CGFloat = 16
+        static let steerBubbleHorizontalPadding: CGFloat = 14
+        static let steerBubbleVerticalPadding: CGFloat = 10
+        static let steerBubbleCaptionSpacing: CGFloat = 4
+        static let steerBubbleVerticalMargin: CGFloat = 6
         static let runTimeoutFallbackTitle = "This job reached the time limit"
         static let maxTurnsFallbackTitle = "This job reached the step limit"
         static let limitFallbackSuggestion = "Files made so far are still in this chat, so you can ask Chat to continue."

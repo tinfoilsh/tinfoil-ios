@@ -572,9 +572,17 @@ final class RunController: ObservableObject {
         let _: RawJSON = try await account.post(.approve, answer, keyless: true, threadId: answer.threadId)
     }
 
-    /// Delivers a live steering instruction to an active deep research run.
-    func steerResearch(_ input: SteerInput) async throws {
-        let _: RawJSON = try await account.post(.steer, input, keyless: true, threadId: input.threadId)
+    /// Delivers a live steering instruction to an active run and returns the
+    /// server-assigned timeline `toolCallId` when present.
+    @discardableResult
+    func steerResearch(_ input: SteerInput) async throws -> String? {
+        let response: RawJSON = try await account.post(.steer, input, keyless: true, threadId: input.threadId)
+        guard let object = try? JSONSerialization.jsonObject(with: response.data) as? [String: Any],
+              let id = object["toolCallId"] as? String,
+              !id.isEmpty else {
+            return nil
+        }
+        return id
     }
 
     /// Asks the harness to have the account notified once a run ends, in a
