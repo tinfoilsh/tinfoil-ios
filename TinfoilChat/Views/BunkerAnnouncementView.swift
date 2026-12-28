@@ -89,7 +89,7 @@ struct BunkerAnnouncementView: View {
                         }
                         .buttonStyle(.plain)
 
-                        Link(destination: Constants.Bunker.securityURL) {
+                        Link(destination: Announcement.blogURL) {
                             HStack(spacing: Announcement.linkIconSpacing) {
                                 Text(Announcement.learnMore)
                                 Image(tinfoil: .externalLink)
