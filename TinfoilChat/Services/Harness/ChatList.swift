@@ -562,7 +562,9 @@ final class ChatList: ObservableObject {
         }
 
         func remove(_ threadId: String) {
-            list?.deviceRows.removeAll { $0.id == threadId }
+            guard let list else { return }
+            list.deviceListing += 1
+            list.deviceRows.removeAll { $0.id == threadId }
         }
     }
 
