@@ -32,7 +32,10 @@ private func citationStructuredText(
     citationUrls: Set<String>?,
     textSelectionEnabled: Bool
 ) -> some View {
-    StructuredText(markdown: markdown, syntaxExtensions: [.colorSwatches])
+    StructuredText(
+        markdown: markdown,
+        syntaxExtensions: isStreaming ? [.colorSwatches] : [.colorSwatches, .swiftMathInline]
+    )
         .textual.highlighterTheme(isStreaming ? .plain : .default)
         .textual.citations(isStreaming ? [] : (citationUrls ?? []))
         .textual.citationFaviconProvider(citationFaviconData)
@@ -46,7 +49,7 @@ private func citationStructuredText(
 
 enum SegmentKind: Sendable {
     case markdown(String)
-    case latex(String, isDisplay: Bool)
+    case displayMath(String)
     case table(ParsedTable)
     case svgCodeBlock(SVGCodeBlock)
 }
@@ -74,10 +77,7 @@ private struct SegmentView: View {
             // Skip during streaming to avoid catastrophic regex backtracking on incomplete citations
             let strippedText = isStreaming
                 ? text
-                : LaTeXMarkdownView.rewriteAnnotatedLinks(
-                    in: LaTeXMarkdownView.stripCitations(from: text),
-                    citationUrls: citationUrls
-                )
+                : LaTeXMarkdownView.stripCitations(from: text)
             citationStructuredText(
                 strippedText,
                 isStreaming: isStreaming,
@@ -85,10 +85,9 @@ private struct SegmentView: View {
                 textSelectionEnabled: textSelectionEnabled
             )
             .codeBlockPiece(segment.codeBlockPiece)
-        case .latex(let latex, let isDisplay):
+        case .displayMath(let latex):
             LaTeXView(
                 latex: latex,
-                isDisplay: isDisplay,
                 isDarkMode: isDarkMode
             )
         case .table(let table):
@@ -192,8 +191,8 @@ struct LaTeXMarkdownView: View, Equatable {
     let isStreaming: Bool
     let textSelectionEnabled: Bool
     // URLs the router annotated as web-search citations for the current message.
-    // Any standard markdown link whose href matches one of these URLs is rewritten
-    // to [domain](url) so it matches the visual style of legacy #cite- citations.
+    // Passed to Textual's `.textual.citations` modifier so matching links render
+    // as inline citation chips while preserving their markdown link titles.
     let citationUrls: Set<String>?
     @Environment(\.chatFont) private var chatFont
 
@@ -201,7 +200,6 @@ struct LaTeXMarkdownView: View, Equatable {
     private nonisolated static let codeBlockRegex = try? NSRegularExpression(pattern: "```[\\s\\S]*?```", options: [])
     private nonisolated static let inlineCodeRegex = try? NSRegularExpression(pattern: "`[^`]+`", options: [])
     private nonisolated static let displayLatexRegex = try? NSRegularExpression(pattern: #"\\\[(.+?)\\\]|\$\$(.+?)\$\$"#, options: [.dotMatchesLineSeparators])
-    private nonisolated static let inlineLatexRegex = try? NSRegularExpression(pattern: "\\\\\\((.+?)\\\\\\)", options: [])
     static func == (lhs: LaTeXMarkdownView, rhs: LaTeXMarkdownView) -> Bool {
         lhs.content == rhs.content &&
         lhs.isDarkMode == rhs.isDarkMode &&
@@ -268,98 +266,6 @@ struct LaTeXMarkdownView: View, Equatable {
             citationUrls: citationUrls,
             textSelectionEnabled: textSelectionEnabled
         )
-    }
-
-    /// Rewrite standard markdown links whose URL matches an annotated web-search
-    /// citation so the link text becomes the host domain. Mirrors the visual
-    /// treatment legacy `#cite-` citations get via `stripCitations`, keeping
-    /// inline citations consistent when the backend emits citations as plain
-    /// markdown links.
-    static func rewriteAnnotatedLinks(in text: String, citationUrls: Set<String>?) -> String {
-        guard let citationUrls, !citationUrls.isEmpty, !text.isEmpty else { return text }
-        let chars = Array(text.unicodeScalars)
-        let count = chars.count
-        var result = String.UnicodeScalarView()
-        result.reserveCapacity(count)
-        var i = 0
-
-        while i < count {
-            guard chars[i] == "[" else {
-                result.append(chars[i])
-                i += 1
-                continue
-            }
-
-            // Scan link text up to a matching `]` (allowing nested `[`/`]`).
-            var j = i + 1
-            var textDepth = 1
-            while j < count && textDepth > 0 {
-                let c = chars[j]
-                if c == "\\" && j + 1 < count {
-                    j += 2
-                    continue
-                }
-                if c == "[" { textDepth += 1 }
-                else if c == "]" { textDepth -= 1; if textDepth == 0 { break } }
-                else if c == "\n" { break }
-                j += 1
-            }
-            guard j < count, chars[j] == "]", j + 1 < count, chars[j + 1] == "(" else {
-                result.append(chars[i])
-                i += 1
-                continue
-            }
-
-            // Scan href up to a matching `)` (allowing one level of nested parens).
-            var k = j + 2
-            var hrefDepth = 1
-            while k < count && hrefDepth > 0 {
-                let c = chars[k]
-                if c == "\\" && k + 1 < count {
-                    k += 2
-                    continue
-                }
-                if c == "(" { hrefDepth += 1 }
-                else if c == ")" { hrefDepth -= 1; if hrefDepth == 0 { break } }
-                else if c == "\n" { break }
-                k += 1
-            }
-            guard k < count, chars[k] == ")" else {
-                result.append(chars[i])
-                i += 1
-                continue
-            }
-
-            var hrefView = String.UnicodeScalarView()
-            for idx in (j + 2)..<k { hrefView.append(chars[idx]) }
-            let href = String(hrefView).trimmingCharacters(in: .whitespacesAndNewlines)
-
-            // Skip angle-bracketed autolinks: <https://...>
-            let bareHref: String
-            if href.hasPrefix("<") && href.hasSuffix(">") && href.count >= 2 {
-                bareHref = String(href.dropFirst().dropLast())
-            } else {
-                bareHref = href
-            }
-
-            if citationUrls.contains(bareHref) {
-                let domain: String
-                if let parsed = URL(string: bareHref), let host = parsed.host {
-                    domain = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-                } else {
-                    domain = bareHref
-                }
-                for c in "[\(domain)](\(bareHref))".unicodeScalars {
-                    result.append(c)
-                }
-                i = k + 1
-            } else {
-                for idx in i...k { result.append(chars[idx]) }
-                i = k + 1
-            }
-        }
-
-        return String(result)
     }
 
     /// Strip citation markers from markdown text.
@@ -489,28 +395,28 @@ struct LaTeXMarkdownView: View, Equatable {
         let nsContent = content as NSString
         let fullRange = NSRange(location: 0, length: nsContent.length)
 
-        var excludedRanges: [NSRange] = []
+        let excludedRanges = NSMutableIndexSet()
 
         let codeBlockMatches = Self.codeBlockRegex?.matches(in: content, options: [], range: fullRange) ?? []
-        excludedRanges.append(contentsOf: codeBlockMatches.map(\.range))
+        for match in codeBlockMatches {
+            excludedRanges.add(in: match.range)
+        }
 
         if let inlineCodeRegex = Self.inlineCodeRegex {
             let matches = inlineCodeRegex.matches(in: content, options: [], range: fullRange)
-            for match in matches where !excludedRanges.contains(where: { NSIntersectionRange($0, match.range).length > 0 }) {
-                excludedRanges.append(match.range)
+            for match in matches where !excludedRanges.intersects(in: match.range) {
+                excludedRanges.add(in: match.range)
             }
         }
 
         guard !Task.isCancelled else { return [] }
 
         let tableSegments = Self.findMarkdownTables(in: content)
-        excludedRanges.append(contentsOf: tableSegments.map(\.range))
-
-        func isExcluded(_ range: NSRange) -> Bool {
-            excludedRanges.contains { NSIntersectionRange($0, range).length > 0 }
+        for table in tableSegments {
+            excludedRanges.add(in: table.range)
         }
 
-        let svgCodeBlocks = codeBlockMatches.compactMap { match -> SpecialSegment? in
+        var specialSegments = codeBlockMatches.compactMap { match -> SpecialSegment? in
             guard !tableSegments.contains(where: { NSIntersectionRange($0.range, match.range).length > 0 }),
                   let range = Range(match.range, in: content),
                   let segment = Self.svgCodeBlockSegment(
@@ -518,124 +424,57 @@ struct LaTeXMarkdownView: View, Equatable {
                       indentation: fenceIndentation(before: range.lowerBound, in: content),
                       baseId: "svg_\(match.range.location)"
                   ) else { return nil }
-            return SpecialSegment(range: match.range, kind: .svgCodeBlock(segment))
+            return SpecialSegment(range: match.range, segment: segment)
         }
 
         guard !Task.isCancelled else { return [] }
-
-        var latexRanges: [(range: NSRange, isDisplay: Bool)] = []
 
         if let displayRegex = Self.displayLatexRegex {
             let matches = displayRegex.matches(in: content, options: [], range: fullRange)
-            for match in matches where !isExcluded(match.range) {
-                latexRanges.append((match.range, true))
-            }
-        }
-
-        if let inlineRegex = Self.inlineLatexRegex {
-            let matches = inlineRegex.matches(in: content, options: [], range: fullRange)
-            for match in matches where !isExcluded(match.range) {
-                let overlaps = latexRanges.contains { existing in
-                    NSLocationInRange(match.range.location, existing.range) ||
-                    NSLocationInRange(existing.range.location, match.range)
-                }
-                if !overlaps {
-                    latexRanges.append((match.range, false))
-                }
+            for match in matches where !excludedRanges.intersects(in: match.range) {
+                let body = match.range(at: 1).location == NSNotFound ? match.range(at: 2) : match.range(at: 1)
+                let latex = sanitizeLatex(nsContent.substring(with: body))
+                let segment = ContentSegment(id: "latex_\(match.range.location)_\(latex.hashValue)", kind: .displayMath(latex))
+                specialSegments.append(SpecialSegment(range: match.range, segment: segment))
             }
         }
 
         guard !Task.isCancelled else { return [] }
 
-        latexRanges.sort { $0.range.location < $1.range.location }
-
-        var specialSegments: [SpecialSegment] = latexRanges.map { match in
-            SpecialSegment(range: match.range, kind: .latex(isDisplay: match.isDisplay))
+        for table in tableSegments {
+            let segment = ContentSegment(id: "table_\(table.range.location)", kind: .table(table.table))
+            specialSegments.append(SpecialSegment(range: table.range, segment: segment))
         }
-        specialSegments.append(contentsOf: tableSegments.map { table in
-            SpecialSegment(range: table.range, kind: .table(table.table))
-        })
-        specialSegments.append(contentsOf: svgCodeBlocks)
         specialSegments.sort { $0.range.location < $1.range.location }
 
         var segments: [ContentSegment] = []
         var lastIndex = content.startIndex
 
+        func appendMarkdown(until end: String.Index) {
+            guard lastIndex < end else { return }
+            let markdown = String(content[lastIndex..<end])
+            let id = "md_\(lastIndex.utf16Offset(in: content))_\(markdown.hashValue)"
+            if markdown.count > Constants.Rendering.maxMarkdownSegmentCharacters {
+                segments.append(contentsOf: splitFencePreservingSegment(markdown, baseId: id))
+            } else {
+                segments.append(ContentSegment(id: id, kind: .markdown(markdown)))
+            }
+        }
+
         for special in specialSegments {
             guard let swiftRange = Range(special.range, in: content) else { continue }
-
-            if lastIndex < swiftRange.lowerBound {
-                let markdownText = String(content[lastIndex..<swiftRange.lowerBound])
-                if !markdownText.isEmpty {
-                    segments.append(ContentSegment(
-                        id: "md_\(special.range.location)_\(markdownText.hashValue)",
-                        kind: .markdown(markdownText)
-                    ))
-                }
-            }
-
-            switch special.kind {
-            case let .latex(isDisplay):
-                let fullMatch = String(content[swiftRange])
-                let latex: String
-
-                if isDisplay {
-                    if fullMatch.hasPrefix("\\[") && fullMatch.hasSuffix("\\]") {
-                        latex = String(fullMatch.dropFirst(2).dropLast(2))
-                    } else if fullMatch.hasPrefix("$$") && fullMatch.hasSuffix("$$") {
-                        latex = String(fullMatch.dropFirst(2).dropLast(2))
-                    } else {
-                        latex = fullMatch
-                    }
-                } else {
-                    if fullMatch.hasPrefix("\\(") && fullMatch.hasSuffix("\\)") {
-                        latex = String(fullMatch.dropFirst(2).dropLast(2))
-                    } else {
-                        latex = fullMatch
-                    }
-                }
-
-                let sanitizedLatex = Self.sanitizeLatex(latex)
-
-                segments.append(ContentSegment(
-                    id: "latex_\(special.range.location)_\(sanitizedLatex.hashValue)",
-                    kind: .latex(sanitizedLatex, isDisplay: isDisplay)
-                ))
-            case let .table(table):
-                segments.append(ContentSegment(
-                    id: "table_\(special.range.location)",
-                    kind: .table(table)
-                ))
-            case let .svgCodeBlock(segment):
-                segments.append(segment)
-            }
-
+            appendMarkdown(until: swiftRange.lowerBound)
+            segments.append(special.segment)
             lastIndex = swiftRange.upperBound
         }
 
-        if lastIndex < content.endIndex {
-            let remainingText = String(content[lastIndex...])
-            if !remainingText.isEmpty {
-                segments.append(ContentSegment(
-                    id: "md_end_\(remainingText.hashValue)",
-                    kind: .markdown(remainingText)
-                ))
-            }
-        }
+        appendMarkdown(until: content.endIndex)
 
         if segments.isEmpty {
             segments.append(ContentSegment(
                 id: "md_full_\(content.hashValue)",
                 kind: .markdown(content)
             ))
-        }
-
-        segments = segments.flatMap { segment -> [ContentSegment] in
-            guard case .markdown(let text) = segment.kind,
-                  text.count > Constants.Rendering.maxMarkdownSegmentCharacters else {
-                return [segment]
-            }
-            return splitFencePreservingSegment(text, baseId: segment.id)
         }
 
         return segments
@@ -956,13 +795,7 @@ struct LaTeXMarkdownView: View, Equatable {
 
     private struct SpecialSegment {
         let range: NSRange
-        let kind: Kind
-
-        enum Kind {
-            case latex(isDisplay: Bool)
-            case table(ParsedTable)
-            case svgCodeBlock(ContentSegment)
-        }
+        let segment: ContentSegment
     }
 
     private struct TableMatch {
@@ -1387,7 +1220,6 @@ private struct MarkdownTableCell: View {
 /// A view that renders LaTeX equations using SwiftMath
 struct LaTeXView: View {
     let latex: String
-    let isDisplay: Bool
     let isDarkMode: Bool
 
     private var isUnsupportedEnvironment: Bool {
@@ -1398,13 +1230,12 @@ struct LaTeXView: View {
     var body: some View {
         if isUnsupportedEnvironment {
             UnsupportedLaTeXView(isDarkMode: isDarkMode)
-        } else if isDisplay {
+        } else {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 0) {
                     Spacer(minLength: 0)
                     MathView(
                         latex: latex,
-                        displayMode: true,
                         isDarkMode: isDarkMode
                     )
                     .fixedSize()
@@ -1414,18 +1245,6 @@ struct LaTeXView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Math equation")
-            .accessibilityValue(latex)
-        } else {
-            MathView(
-                latex: latex,
-                displayMode: false,
-                isDarkMode: isDarkMode
-            )
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 2)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Math equation")
             .accessibilityValue(latex)
@@ -1523,16 +1342,15 @@ struct StreamingIndicator: View {
 /// Bridge to SwiftMath's MTMathUILabel
 struct MathView: UIViewRepresentable {
     let latex: String
-    let displayMode: Bool
     let isDarkMode: Bool
     
     func makeUIView(context: Context) -> MTMathUILabel {
         let label = MTMathUILabel()
         label.latex = latex
-        label.labelMode = displayMode ? .display : .text
+        label.labelMode = .display
         label.textColor = isDarkMode ? .white : .black.withAlphaComponent(0.8)
-        label.fontSize = displayMode ? 18 : 16
-        label.textAlignment = displayMode ? .center : .left
+        label.fontSize = Constants.Rendering.displayMathFontSize
+        label.textAlignment = .center
         label.backgroundColor = .clear
         label.isUserInteractionEnabled = true
         label.contentInsets = UIEdgeInsets(top: 6, left: 2, bottom: 6, right: 2)
@@ -1543,14 +1361,10 @@ struct MathView: UIViewRepresentable {
     }
     
     func updateUIView(_ uiView: MTMathUILabel, context: Context) {
-        uiView.latex = latex
-        uiView.labelMode = displayMode ? .display : .text
         uiView.textColor = isDarkMode ? .white : .black.withAlphaComponent(0.8)
-        uiView.fontSize = displayMode ? 18 : 16
-        uiView.textAlignment = displayMode ? .center : .left
-        uiView.contentInsets = UIEdgeInsets(top: 6, left: 2, bottom: 6, right: 2)
-        uiView.setContentCompressionResistancePriority(.required, for: .vertical)
-        uiView.setContentHuggingPriority(.required, for: .vertical)
-        uiView.sizeToFit()
+        if uiView.latex != latex {
+            uiView.latex = latex
+            uiView.sizeToFit()
+        }
     }
 }

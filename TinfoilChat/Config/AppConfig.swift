@@ -66,13 +66,19 @@ struct ModelType: Identifiable, Hashable, Equatable {
 
     /// The entry that has the router choose a model for each turn.
     static let auto = ModelType(Components.Schemas.SessionModel(
-        id: AutoModel.id, label: "Auto", shortLabel: "Auto", icon: "",
+        id: AutoModel.id, label: "Auto", shortLabel: "Auto", compactLabel: "Auto", icon: "",
         description: autoDescription,
         badges: [], reasoning: nil, deprecated: false, multimodal: true, auto: true
     ))
 
     // Display name for UI
     var displayName: String { model.shortLabel }
+
+    var compactName: String { model.compactLabel }
+
+    func collapsedPickerLabel(autoIntelligence: AutoIntelligence) -> String {
+        isAuto ? autoIntelligence.displayName : compactName
+    }
 
     // Icon name (from local assets) - derive from image filename
     var iconName: String {

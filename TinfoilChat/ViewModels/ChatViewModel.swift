@@ -57,6 +57,14 @@ enum ReasoningEffort: String, CaseIterable, Sendable {
     case low
     case medium
     case high
+
+    var displayLabel: String {
+        switch self {
+        case .low: return "Low"
+        case .medium: return "Medium"
+        case .high: return "High"
+        }
+    }
 }
 
 struct MessageEditSession: Identifiable, Equatable {
@@ -878,6 +886,111 @@ class ChatViewModel: ObservableObject {
     func setWebSearchEnabled(_ enabled: Bool) {
         session?.setWebSearch(enabled)
         keepWithOpenChat(ThreadPatch(webSearchEnabled: enabled))
+    }
+
+    /// Whether saved prompts can configure thinking and reasoning effort
+    /// overrides for the active account.
+    var canOverridePresetReasoning: Bool {
+        account?.supportsPromptPresetReasoning == true
+    }
+
+    /// Whether thinking is active for the open chat: the chat's or active
+    /// preset's override when one is set, or else the account's global
+    /// setting. When a preset or thread sets reasoning effort without setting
+    /// thinking on a model that supports both, thinking previews active to
+    /// match the harness.
+    var effectiveThinkingEnabled: Bool {
+        guard let session else { return thinkingEnabled }
+        let open = session.open
+        if open.id == nil {
+            if open.thinkingChosen, let chosen = open.thinkingEnabled { return chosen }
+            let choice = session.presetChoice()
+            if let presetThinking = choice.thinkingEnabled { return presetThinking }
+            let effortOverride = open.reasoningEffortChosen ? open.reasoningEffort : choice.reasoningEffort
+            if effortOverride != nil, currentModel.supportsThinkingToggle, currentModel.supportsReasoningEffort, !thinkingEnabled {
+                return true
+            }
+            return thinkingEnabled
+        }
+        if let threadThinking = open.threadThinkingEnabled { return threadThinking }
+        if open.threadReasoningEffort != nil, currentModel.supportsThinkingToggle, currentModel.supportsReasoningEffort, !thinkingEnabled {
+            return true
+        }
+        return thinkingEnabled
+    }
+
+    /// The reasoning effort for the open chat: the chat's or active preset's
+    /// override when one is set, or else the account's global setting.
+    var effectiveReasoningEffort: ReasoningEffort {
+        guard let session else { return reasoningEffort }
+        let open = session.open
+        if open.id == nil {
+            if open.reasoningEffortChosen, let chosen = open.reasoningEffort { return chosen }
+            if let presetEffort = session.presetChoice().reasoningEffort { return presetEffort }
+            return reasoningEffort
+        }
+        if let threadEffort = open.threadReasoningEffort { return threadEffort }
+        return reasoningEffort
+    }
+
+    func setThinkingEnabled(_ enabled: Bool) {
+        guard let session else {
+            thinkingEnabled = enabled
+            return
+        }
+        if session.open.id == nil {
+            if session.hasPresetReasoningOverride {
+                session.setThinkingEnabled(enabled)
+            } else {
+                thinkingEnabled = enabled
+            }
+            return
+        }
+        if session.open.hasThreadReasoningOverride {
+            session.setThinkingEnabled(enabled)
+            keepWithOpenChat(ThreadPatch(thinkingEnabled: .value(enabled)))
+        } else {
+            thinkingEnabled = enabled
+        }
+    }
+
+    func setReasoningEffort(_ effort: ReasoningEffort) {
+        guard let session else {
+            reasoningEffort = effort
+            return
+        }
+        if session.open.id == nil {
+            if session.hasPresetReasoningOverride {
+                let needsThinkingOn = currentModel.supportsThinkingToggle
+                    && currentModel.supportsReasoningEffort
+                    && !session.open.thinkingChosen
+                    && session.presetChoice().thinkingEnabled == nil
+                    && !thinkingEnabled
+                if needsThinkingOn {
+                    session.setThinkingEnabled(true)
+                }
+                session.setReasoningEffort(effort)
+            } else {
+                reasoningEffort = effort
+            }
+            return
+        }
+        if session.open.hasThreadReasoningOverride {
+            let needsThinkingOn = currentModel.supportsThinkingToggle
+                && currentModel.supportsReasoningEffort
+                && session.open.threadThinkingEnabled == nil
+                && !thinkingEnabled
+            if needsThinkingOn {
+                session.setThinkingEnabled(true)
+            }
+            session.setReasoningEffort(effort)
+            keepWithOpenChat(ThreadPatch(
+                reasoningEffort: .value(effort.rawValue),
+                thinkingEnabled: needsThinkingOn ? .value(true) : nil
+            ))
+        } else {
+            reasoningEffort = effort
+        }
     }
 
     /// A setting changed in the open chat is kept with the chat, wherever it
@@ -1705,9 +1818,9 @@ class ChatViewModel: ObservableObject {
         }
     }
 
-    func createNewRootChat() {
+    func createNewRootChat(focusInput: Bool = true) {
         leaveProjectContext()
-        createNewChat()
+        createNewChat(focusInput: focusInput)
     }
 
     /// Starts a new chat where new chats go: on this device without cloud
@@ -2070,9 +2183,13 @@ class ChatViewModel: ObservableObject {
     }
 
     func requestVoice() {
+        requestVoice(requireConfirmation: false)
+    }
+
+    func requestVoice(requireConfirmation: Bool) {
         guard canRequestVoice, let session, let authManager, voiceSetup == nil else { return }
         dismissKeyboard()
-        guard preparingAudio else { return startVoiceOrShowSetup() }
+        guard preparingAudio else { return startVoiceOrShowSetup(requireConfirmation: requireConfirmation) }
 
         // A tap belongs to this blank chat, even if another blank chat
         // with the same nil thread ID replaces it before startup finishes.
@@ -2090,18 +2207,18 @@ class ChatViewModel: ObservableObject {
                     actionFailure = ChatActionFailure(title: "Couldn't Start Voice", message: "Voice is unavailable in this chat. Please try again.")
                     return
                 }
-                startVoiceOrShowSetup()
+                startVoiceOrShowSetup(requireConfirmation: requireConfirmation)
             }
     }
 
-    private func startVoiceOrShowSetup() {
+    private func startVoiceOrShowSetup(requireConfirmation: Bool = false) {
         guard canStartVoice, let session, let catalog = voiceCatalog, let choice = VoiceChoice.selected(in: catalog),
               let authManager, let currentUserId, voiceSetup == nil else { return }
         let shown = session.controller.track()
         let setup = VoiceSetup(shown: { [weak self, weak session] in
             self?.session === session && shown()
         }, threadID: session.open.id, userID: currentUserId, catalog: catalog, choice: choice)
-        if authManager.hasCompletedVoiceOnboarding { beginVoice(setup, choice: choice) }
+        if !requireConfirmation && authManager.hasCompletedVoiceOnboarding { beginVoice(setup, choice: choice) }
         else { voiceSetup = setup }
     }
 
@@ -2135,9 +2252,9 @@ class ChatViewModel: ObservableObject {
         TurnOptions(
             model: currentModel.id,
             autoIntelligence: currentModel.isAuto ? autoIntelligence.rawValue : nil,
-            reasoningEffort: reasoningEffort.rawValue,
+            reasoningEffort: effectiveReasoningEffort.rawValue,
             timezone: TimeZone.current.identifier,
-            thinking: thinkingEnabled,
+            thinking: effectiveThinkingEnabled,
             webSearch: webSearchAvailable && isWebSearchEnabled,
             piiCheck: account?.effectiveProfile.piiCheckEnabled ?? true,
             promptInjectionCheck: offersPromptInjectionCheck ? (account?.effectiveProfile.promptInjectionCheckEnabled ?? ProfileDefaults.promptInjectionCheckEnabled) : nil,
@@ -2439,6 +2556,9 @@ class ChatViewModel: ObservableObject {
 
     /// Whether the open chat's replies may call the account's connectors.
     var chatUsesConnectors: Bool { session?.offersConnectors == true }
+
+    /// Whether the open chat's turns may use the account's Tinfoil Bunker.
+    var chatUsesBunker: Bool { session?.offersBunker == true }
 
     /// The user's answers to the calls that wait for their approval, as they
     /// are sent, by call.

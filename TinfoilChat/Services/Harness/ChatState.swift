@@ -127,6 +127,8 @@ extension ThreadSummary {
             projectId: window.projectId,
             model: window.model,
             webSearchEnabled: window.webSearchEnabled,
+            reasoningEffort: window.reasoningEffort,
+            thinkingEnabled: window.thinkingEnabled,
             pinned: window.pinned,
             contextUsage: window.contextUsage.map {
                 ContextUsagePayload(usedTokens: $0.usedTokens, limitTokens: $0.limitTokens, percentage: $0.percentage)

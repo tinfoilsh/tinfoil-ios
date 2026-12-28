@@ -129,9 +129,9 @@ struct KeychainStorageTests {
             kind: .init(value1: .deprecated, value2: "deprecated"), label: "Deprecated", tooltip: "Retiring soon"
         )
         let models = [
-            Components.Schemas.SessionModel(id: "auto", label: "Auto", shortLabel: "Auto", icon: "", description: "", badges: [], deprecated: false, multimodal: true, auto: true),
+            Components.Schemas.SessionModel(id: "auto", label: "Auto", shortLabel: "Auto", compactLabel: "Auto", icon: "", description: "", badges: [], deprecated: false, multimodal: true, auto: true),
             Components.Schemas.SessionModel(
-                id: "kimi-k3", label: "Kimi K3", shortLabel: "Kimi", icon: "moonshot.png", description: "Reasons at length",
+                id: "kimi-k3", label: "Kimi K3", shortLabel: "Kimi", compactLabel: "K3", icon: "moonshot.png", description: "Reasons at length",
                 badges: [deprecated], reasoning: .init(toggle: true, effort: false, defaultEnabled: true), deprecated: true, multimodal: false
             ),
         ]

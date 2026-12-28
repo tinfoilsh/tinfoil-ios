@@ -56,24 +56,6 @@ struct TinfoilChatApp: App {
                                 .environment(clerk)
                                 .environmentObject(authManager)
                         }
-                            .onOpenURL { url in
-                                // Handle URL redirects from authentication
-                                // Immediately check auth state when app reopens from OAuth
-                                Task {
-                                    do {
-                                        try await clerk.refreshClient()
-                                        if clerk.user != nil {
-                                            await authManager.initializeAuthState()
-                                            // Post immediate completion notification
-                                            NotificationCenter.default.post(name: NSNotification.Name("AuthenticationCompleted"), object: nil)
-                                            NotificationCenter.default.post(name: NSNotification.Name("CheckAuthState"), object: nil)
-                                        }
-                                    } catch {
-                                        // Fallback to the slower checking method
-                                        NotificationCenter.default.post(name: NSNotification.Name("CheckAuthState"), object: nil)
-                                    }
-                                }
-                            }
                             .task {
                                 // Pass the clerk instance to auth manager
                                 authManager.setClerk(clerk)
@@ -116,6 +98,28 @@ struct TinfoilChatApp: App {
                     }
                 } else {
                     LoadingScreen()
+                }
+            }
+            .onOpenURL { url in
+                if let action = AppIntentCoordinator.action(for: url) {
+                    AppIntentCoordinator.shared.enqueue(action)
+                    return
+                }
+                // Handle URL redirects from authentication
+                // Immediately check auth state when app reopens from OAuth
+                Task {
+                    do {
+                        try await clerk.refreshClient()
+                        if clerk.user != nil {
+                            await authManager.initializeAuthState()
+                            // Post immediate completion notification
+                            NotificationCenter.default.post(name: NSNotification.Name("AuthenticationCompleted"), object: nil)
+                            NotificationCenter.default.post(name: NSNotification.Name("CheckAuthState"), object: nil)
+                        }
+                    } catch {
+                        // Fallback to the slower checking method
+                        NotificationCenter.default.post(name: NSNotification.Name("CheckAuthState"), object: nil)
+                    }
                 }
             }
             .environment(\.accent, profileManager.accent)

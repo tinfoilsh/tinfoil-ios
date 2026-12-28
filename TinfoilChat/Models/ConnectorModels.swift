@@ -91,25 +91,53 @@ struct Connector: Identifiable, Equatable, Sendable {
     }
 }
 
-/// A server the app lists for the user to connect.
+/// A server the harness lists for the user to connect.
 struct ConnectorCatalogEntry: Identifiable, Equatable, Decodable, Sendable {
     let id: String
     let name: String
     let url: String
     let vendor: String
     let website: String
+    let description: String
     let categories: [String]
 
-    /// Whether the entry answers a search, by its name, vendor or category.
+    init(
+        id: String,
+        name: String,
+        url: String,
+        vendor: String,
+        website: String,
+        description: String = "",
+        categories: [String]
+    ) {
+        self.id = id
+        self.name = name
+        self.url = url
+        self.vendor = vendor
+        self.website = website
+        self.description = description
+        self.categories = categories
+    }
+
+    init(_ wire: Components.Schemas.ConnectorCatalogEntry) {
+        self.id = wire.id
+        self.name = wire.name
+        self.url = wire.url
+        self.vendor = wire.vendor
+        self.website = wire.website
+        self.description = wire.description
+        self.categories = wire.categories
+    }
+
+    /// Whether the entry answers a search, by its name, vendor, description or category.
     func matches(_ query: String) -> Bool {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return true }
-        return ([name, vendor] + categories).contains { $0.localizedCaseInsensitiveContains(query) }
+        return ([name, vendor, description] + categories).contains { $0.localizedCaseInsensitiveContains(query) }
     }
 }
 
-/// The servers the app lists, which need no sign-in or sign the chat
-/// service in without an account made with them in advance.
+/// Helpers for recognizing special servers the harness lists.
 enum ConnectorCatalog {
     static func isGitHub(_ address: String) -> Bool {
         let server = Constants.Connectors.githubServer
@@ -117,13 +145,6 @@ enum ConnectorCatalog {
         return url.scheme?.lowercased() == server.scheme && url.host?.lowercased() == server.host &&
             (url.port == nil || url.port == Constants.Connectors.httpsPort) && url.path == server.path &&
             url.user == nil && url.password == nil && url.query == nil
-    }
-
-    static func load() throws -> [ConnectorCatalogEntry] {
-        guard let file = Bundle.main.url(forResource: Constants.Connectors.catalogResource, withExtension: "json") else {
-            throw CocoaError(.fileNoSuchFile)
-        }
-        return try JSONDecoder().decode([ConnectorCatalogEntry].self, from: Data(contentsOf: file))
     }
 }
 

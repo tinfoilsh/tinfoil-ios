@@ -104,11 +104,13 @@ struct Turn: Encodable, Equatable, Sendable {
     var widgets: [String]?
     /// A compaction summarizes the chat's latest exchange too.
     var compactLatest: Bool?
+    /// Offer the Bunker tools on this stored turn.
+    var bunker: Bool?
     var options: TurnOptions?
 
     private enum CodingKeys: String, CodingKey {
         case key, clientRequestId, threadId, kind, ephemeral, local, thread, profile, projectId, presetId
-        case content, quote, messageId, toolCallId, attachments, widgets, compactLatest, options
+        case content, quote, messageId, toolCallId, attachments, widgets, compactLatest, bunker, options
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -130,11 +132,13 @@ struct Turn: Encodable, Equatable, Sendable {
         try container.encodeIfPresent(attachments, forKey: .attachments)
         try container.encodeIfPresent(widgets, forKey: .widgets)
         try container.encodeIfPresent(compactLatest, forKey: .compactLatest)
+        try container.encodeIfPresent(bunker, forKey: .bunker)
         try container.encodeIfPresent(options, forKey: .options)
     }
 
     /// The turn without its content key, as it is sent again to reconnect;
-    /// the key is added again when it is.
+    /// the key is added again when it is. Every other field, including
+    /// `bunker`, stays unchanged so the harness matches the same-nonce digest.
     var resend: Turn {
         var copy = self
         copy.key = nil
@@ -255,6 +259,8 @@ struct ThreadUpdateRequest: Encodable, Equatable, Sendable {
     var model: String?
     var presetId: Nullable<String>?
     var webSearchEnabled: Bool?
+    var reasoningEffort: Nullable<String>?
+    var thinkingEnabled: Nullable<Bool>?
     var pinned: Bool?
     var projectId: Nullable<String>?
     /// A device chat, sent whole or from its latest compaction marker on,
@@ -264,7 +270,7 @@ struct ThreadUpdateRequest: Encodable, Equatable, Sendable {
     var profile: ProfileFieldsInput?
 
     private enum CodingKeys: String, CodingKey {
-        case key, id, title, model, presetId, webSearchEnabled, pinned, projectId, local, thread, profile
+        case key, id, title, model, presetId, webSearchEnabled, reasoningEffort, thinkingEnabled, pinned, projectId, local, thread, profile
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -275,6 +281,8 @@ struct ThreadUpdateRequest: Encodable, Equatable, Sendable {
         try container.encodeIfPresent(model, forKey: .model)
         try container.encodeIfPresent(presetId, forKey: .presetId)
         try container.encodeIfPresent(webSearchEnabled, forKey: .webSearchEnabled)
+        try container.encodeIfPresent(reasoningEffort, forKey: .reasoningEffort)
+        try container.encodeIfPresent(thinkingEnabled, forKey: .thinkingEnabled)
         try container.encodeIfPresent(pinned, forKey: .pinned)
         try container.encodeIfPresent(projectId, forKey: .projectId)
         try container.encodeIfPresent(local, forKey: .local)

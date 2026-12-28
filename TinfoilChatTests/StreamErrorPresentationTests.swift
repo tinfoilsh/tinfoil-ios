@@ -13,6 +13,24 @@ struct StreamErrorPresentationTests {
         #expect(shown.kind == .busy)
         #expect(shown.offersRetry && shown.resends)
         #expect(shown.retryAfter == 7)
+        #expect(shown.showsDetails)
+    }
+
+    @Test func replyLimitsUseTheHarnessExplanationForRefusalsAndQueuedTurns() throws {
+        let data = Data("""
+        {"type":"RUN_ERROR","code":"RATE_LIMITED","message":"diagnostic","action":"retry","retryAfter":8,
+         "display":{"title":"Replies in progress","suggestion":"Wait for a reply to finish."}}
+        """.utf8)
+        let refusal = try JSONDecoder().decode(HarnessErrorBody.self, from: data)
+        let queued = try JSONDecoder().decode(RunError.self, from: data)
+        for error in [refusal, queued.error] {
+            let shown = StreamErrorPresentation(error, occurredAt: nil)
+            #expect(shown.title == "Replies in progress")
+            #expect(shown.suggestion == "Wait for a reply to finish.")
+            #expect(!shown.showsDetails)
+            #expect(shown.offersRetry && shown.resends)
+            #expect(shown.retryAfter == 8)
+        }
     }
 
     @Test func anExhaustedQuotaOffersNoRetryAndOnlyTheFreeDailyOneAnUpgrade() {

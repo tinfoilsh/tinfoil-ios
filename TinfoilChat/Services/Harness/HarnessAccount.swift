@@ -44,6 +44,21 @@ final class HarnessAccount: ObservableObject {
     /// The harness stores this account's chats and settings. Without cloud
     /// sync, and for a signed-out caller, both stay on this device.
     @Published private(set) var cloud: Bool
+
+    /// Whether this account's stored chats may work in its Bunker: only with
+    /// cloud sync, and while the session offers both the Bunker and
+    /// harness-managed Bunker keys.
+    var offersBunker: Bool {
+        cloud
+            && session?.features.additionalProperties[Constants.Bunker.feature] == true
+            && session?.features.additionalProperties[Constants.Bunker.managedKeysFeature] == true
+    }
+
+    /// Whether saved prompts keep thinking and reasoning effort overrides:
+    /// always on device, and in cloud sync while the harness offers it.
+    var supportsPromptPresetReasoning: Bool {
+        !cloud || session?.features.additionalProperties[Constants.PromptLibrary.reasoningFeature] == true
+    }
     @Published private(set) var error: String?
     /// The account's quota as the session and its runs last reported it.
     @Published private(set) var quota: ChatQuota?
@@ -252,6 +267,33 @@ final class HarnessAccount: ObservableObject {
         let data = try await client.download(route, try keyed(body, keyless: keyless))
         try guardKey(generation, keyless: keyless)
         return data
+    }
+
+    func streamToFile(
+        _ route: HarnessRoute,
+        form: MultipartForm,
+        named fileName: String,
+        keyless: Bool = false
+    ) async throws -> ExportedFile {
+        try await confirmWorkspace(before: route)
+        let generation = keyGeneration
+        let response = try await client.download(route, form: form)
+        try guardKey(generation, keyless: keyless)
+        let writer = Task.detached(priority: .userInitiated) {
+            try await ExportedFile.write(response.body, named: fileName)
+        }
+        let file = try await withTaskCancellationHandler {
+            try await writer.value
+        } onCancel: {
+            writer.cancel()
+        }
+        do {
+            try guardKey(generation, keyless: keyless)
+        } catch {
+            file.remove()
+            throw error
+        }
+        return file
     }
 
     /// A request whose answer streams, such as speech.

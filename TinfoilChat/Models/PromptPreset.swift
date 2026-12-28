@@ -29,6 +29,13 @@ struct PromptPreset: Identifiable, Equatable {
     /// Web search choice applied when this preset is selected, or nil to
     /// leave the chat's setting alone. Always nil for built-in presets.
     let webSearchEnabled: Bool?
+    /// Thinking toggle applied when this preset is selected, or nil to leave
+    /// the chat's setting alone. Always nil for built-in presets.
+    let thinkingEnabled: Bool?
+    /// Reasoning effort (`low`, `medium`, `high`) applied when this preset is
+    /// selected, or nil to leave the chat's setting alone. Always nil for
+    /// built-in presets.
+    let reasoningEffort: String?
 
     static let userIdPrefix = "user:"
 
@@ -44,6 +51,8 @@ struct PromptPreset: Identifiable, Equatable {
         self.isBuiltIn = false
         self.model = stored.model
         self.webSearchEnabled = stored.webSearchEnabled
+        self.thinkingEnabled = stored.thinkingEnabled
+        self.reasoningEffort = stored.reasoningEffort
     }
 
     init(
@@ -54,7 +63,9 @@ struct PromptPreset: Identifiable, Equatable {
         systemPrompt: String,
         isBuiltIn: Bool,
         model: String? = nil,
-        webSearchEnabled: Bool? = nil
+        webSearchEnabled: Bool? = nil,
+        thinkingEnabled: Bool? = nil,
+        reasoningEffort: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -64,6 +75,8 @@ struct PromptPreset: Identifiable, Equatable {
         self.isBuiltIn = isBuiltIn
         self.model = model
         self.webSearchEnabled = webSearchEnabled
+        self.thinkingEnabled = thinkingEnabled
+        self.reasoningEffort = reasoningEffort
     }
 }
 

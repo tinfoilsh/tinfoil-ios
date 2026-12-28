@@ -1014,8 +1014,14 @@ struct MessageInputView: View {
             ReasoningEffortSelector(
                 supportsEffort: viewModel.currentModel.supportsReasoningEffort,
                 supportsToggle: viewModel.currentModel.supportsThinkingToggle,
-                reasoningEffort: $viewModel.reasoningEffort,
-                thinkingEnabled: $viewModel.thinkingEnabled
+                reasoningEffort: Binding(
+                    get: { viewModel.effectiveReasoningEffort },
+                    set: { viewModel.setReasoningEffort($0) }
+                ),
+                thinkingEnabled: Binding(
+                    get: { viewModel.effectiveThinkingEnabled },
+                    set: { viewModel.setThinkingEnabled($0) }
+                )
             )
             .padding(.leading, 4)
         }
@@ -1061,9 +1067,7 @@ struct MessageInputView: View {
 
     /// Collapsed picker label: "Auto · <level>" for Auto, else the model name.
     private var currentModelLabel: String {
-        viewModel.currentModel.isAuto
-            ? viewModel.autoIntelligence.displayName
-            : viewModel.currentModel.displayName
+        viewModel.currentModel.collapsedPickerLabel(autoIntelligence: viewModel.autoIntelligence)
     }
 
     /// The picker label. For Auto, every level label is laid out invisibly
