@@ -65,8 +65,8 @@ async function connect(t, ...settings) {
 test('the bundled client opens a sealed session and follows the native playback clock', async t => {
   const { client, native, sent, incoming } = await connect(t)
   assert.equal(sent[0].credential, 'test-ticket')
-  assert.deepEqual(sent[0].session.audio.output, output)
-  assert.equal('diarization' in sent[0].session.audio.input, false)
+  // The voice alone: turn taking, talk-over and who gets a reply are the service's to set.
+  assert.deepEqual(sent[0].session, { audio: { output } })
   client.input('AAABAA==')
   assert.deepEqual(sent[1], { type: 'input_audio_buffer.append', audio: 'AAABAA==' })
   const slower = { ...output, speed: 0.9 }
@@ -170,7 +170,7 @@ test('the bundled client opens a sealed session and follows the native playback 
 
 test('a session that tells speakers apart reports who said each part of a turn', async t => {
   const { client, native, sent, incoming } = await connect(t, true)
-  assert.deepEqual(sent[0].session.audio.input.diarization, {})
+  assert.deepEqual(sent[0].session, { audio: { input: { diarization: {} }, output } })
   const told = () => native.filter(message => message.kind === 'parts' || message.kind === 'heard')
     .map(message => [message.kind, message.value])
   const waiting = () => native.filter(message => message.kind === 'turnPending').map(message => message.value)
@@ -204,6 +204,6 @@ test('a session that tells speakers apart reports who said each part of a turn',
   transcribed('unheard', 'Later words')
   assert.deepEqual(told().slice(3), [['heard', ''], ['heard', 'Later words']])
 
-  // Which turns get a reply is the service's to decide.
-  assert.equal(sent.some(message => 'respond' in (message.session ?? {})), false)
+  const set = message => [...Object.keys(message.session ?? {}), ...Object.keys(message.session?.audio?.input ?? {})]
+  assert.equal(sent.some(message => set(message).some(name => ['turn_detection', 'interruptions', 'respond'].includes(name))), false)
 })

@@ -7,12 +7,6 @@ declare const webkit: {
   messageHandlers: { voice: { postMessage(message: object): void } }
 }
 
-const turnDetection = {
-  type: 'semantic_vad',
-  eagerness: 'low',
-  max_hold_ms: 20_000,
-  max_pause_ms: 8_000,
-} as const
 const initialLettersPerSecond = 17
 const millisecondsPerSecond = 1000
 const bytesPerSample = Int16Array.BYTES_PER_ELEMENT
@@ -166,7 +160,7 @@ function receive(event: ServerEvent) {
 export async function open(url: string, key: string, ticket: string, output: Output, speakers = false) {
   connection = new VoiceConnection({
     url, serverKey: sessionKey(key), credential: () => ticket,
-    session: { audio: { input: { turn_detection: turnDetection, ...(speakers && { diarization: {} }) }, output } },
+    session: { audio: { ...(speakers && { input: { diarization: {} } }), output } },
     onEvent: receive, onClose: error => { if (connection) notify(error ? 'failure' : 'closed') },
   })
   await connection.open()
