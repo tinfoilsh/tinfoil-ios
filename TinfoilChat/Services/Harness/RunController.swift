@@ -573,14 +573,15 @@ final class RunController: ObservableObject {
     }
 
     /// Delivers a live steering instruction to an active run and returns the
-    /// server-assigned timeline `toolCallId` when present.
+    /// server-assigned timeline `toolCallId`.
     @discardableResult
-    func steerResearch(_ input: SteerInput) async throws -> String? {
+    func steerResearch(_ input: SteerInput) async throws -> String {
         let response: RawJSON = try await account.post(.steer, input, keyless: true, threadId: input.threadId)
         guard let object = try? JSONSerialization.jsonObject(with: response.data) as? [String: Any],
+              object["accepted"] as? Bool == true,
               let id = object["toolCallId"] as? String,
               !id.isEmpty else {
-            return nil
+            throw HarnessError.invalidResponse
         }
         return id
     }

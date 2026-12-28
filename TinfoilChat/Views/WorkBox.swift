@@ -459,6 +459,10 @@ struct WorkRun: Equatable {
         return fetches.count == 1 ? "tried to read a link" : "tried to read \(fetches.count) links"
     }
 
+    var hasBunkerSteps: Bool {
+        !bunkerSteps.isEmpty
+    }
+
     private var bunkerSteps: [BunkerStepState] {
         steps.compactMap { step in
             if case .bunkerStep(let bunker) = step { return bunker }
@@ -737,7 +741,7 @@ struct WorkBox: View {
     @ObservedObject var expansion: WorkStepExpansion
 
     private var bunkerBadgeText: String? {
-        guard isActive, !run.isResearch else { return nil }
+        guard isActive, !run.isResearch, run.hasBunkerSteps else { return nil }
         if let runningBunkerSteps, runningBunkerSteps > 0 {
             return WorkRun.runningBunkerStepCountText(for: runningBunkerSteps)
         }

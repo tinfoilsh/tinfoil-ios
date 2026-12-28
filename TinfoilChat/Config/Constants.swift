@@ -827,7 +827,6 @@ enum Constants {
         static let steerFeature = "bunkerSteer"
         static let icon: TinfoilIcon = .bunker
 
-        static let steerPlaceholder = "Steer Bunker or reply…"
         static let steerAccessibilityLabel = "Steer Bunker"
         static let steerQueuedAccessibilityLabel = "Steer Bunker with queued message"
         static let steerPendingStatus = "Applies on next Bunker step"

@@ -589,6 +589,7 @@ struct MessageView: View, Equatable {
                     noteWorkStart(index)
                     work.append(.researchSteer(step))
                 } else {
+                    absorbPendingText()
                     flushWork()
                     runs.append(IdentifiedInlineSegmentRun(
                         id: "steer:\(index):\(step.id)",

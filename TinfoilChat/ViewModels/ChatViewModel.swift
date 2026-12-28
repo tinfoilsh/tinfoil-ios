@@ -1634,7 +1634,7 @@ class ChatViewModel: ObservableObject {
                    let pending = pendingResearchSteersByChat[chatId] {
                     let appliedIds = Set(view.researchSteers.map(\.id))
                     let waiting = pending.filter { item in
-                        item.steerKind == .bunker && !item.isSending && item.runId == activeRunId
+                        item.steerKind == .bunker && item.runId == activeRunId
                             && !(item.toolCallId.map { appliedIds.contains($0) } ?? false)
                     }
                     if !waiting.isEmpty {
@@ -2598,6 +2598,10 @@ class ChatViewModel: ObservableObject {
             expectedTimelineCount: expectedCount,
             isSending: true
         )]
+        if steerKind == .bunker, session.open.id == chatId {
+            sessionGeneration += 1
+            transcript.objectWillChange.send()
+        }
 
         Task {
             defer {
@@ -2605,7 +2609,7 @@ class ChatViewModel: ObservableObject {
                     markQueueSteering(queueId: queueId, in: chatId, active: false)
                 }
             }
-            let toolCallId: String?
+            let toolCallId: String
             do {
                 toolCallId = try await session.steerResearch(content, in: chatId, runId: runId, clientRequestId: requestId)
             } catch {
@@ -2685,11 +2689,10 @@ class ChatViewModel: ObservableObject {
         steeringQueueIdsByChat[chatId] = ids.isEmpty ? nil : ids
     }
 
-    private func markPendingResearchSteerAccepted(id: String, toolCallId: String?, in chatId: String) {
+    private func markPendingResearchSteerAccepted(id: String, toolCallId: String, in chatId: String) {
         guard var list = pendingResearchSteersByChat[chatId],
               let index = list.firstIndex(where: { $0.id == id }) else { return }
-        if let toolCallId,
-           list.enumerated().contains(where: { $0.offset != index && $0.element.toolCallId == toolCallId }) {
+        if list.enumerated().contains(where: { $0.offset != index && $0.element.toolCallId == toolCallId }) {
             list.remove(at: index)
         } else {
             list[index].isSending = false
@@ -2711,6 +2714,10 @@ class ChatViewModel: ObservableObject {
             list[index].expectedTimelineCount = max(1, list[index].expectedTimelineCount - 1)
         }
         pendingResearchSteersByChat[chatId] = list.isEmpty ? nil : list
+        if removed.steerKind == .bunker, session?.open.id == chatId {
+            sessionGeneration += 1
+            transcript.objectWillChange.send()
+        }
     }
 
     private func appliedResearchSteerCounts() -> [String: Int] {
