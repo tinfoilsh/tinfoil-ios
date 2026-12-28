@@ -111,13 +111,13 @@ struct SavedPromptTests {
     }
 
     private static let toggleAndEffortModel: [String: Any] = [
-        "id": "deepseek-v4", "label": "DeepSeek V4", "shortLabel": "DeepSeek",
+        "id": "deepseek-v4", "label": "DeepSeek V4", "shortLabel": "DeepSeek", "compactLabel": "DS V4",
         "icon": "deepseek.png", "description": "Reasoning model", "badges": [],
         "reasoning": ["toggle": true, "effort": true, "defaultEnabled": true], "deprecated": false, "multimodal": true,
     ]
 
     private static let effortOnlyModel: [String: Any] = [
-        "id": "gpt-oss-120b", "label": "GPT-OSS 120B", "shortLabel": "GPT-OSS",
+        "id": "gpt-oss-120b", "label": "GPT-OSS 120B", "shortLabel": "GPT-OSS", "compactLabel": "GPT-OSS",
         "icon": "openai.png", "description": "Effort model", "badges": [],
         "reasoning": ["toggle": false, "effort": true, "defaultEnabled": true], "deprecated": false, "multimodal": true,
     ]

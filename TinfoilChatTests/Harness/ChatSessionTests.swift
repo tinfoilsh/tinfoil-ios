@@ -972,7 +972,7 @@ struct ChatSessionTests {
         let settings = MemoryProfileStorage()
         settings.local = ["selectedModel": picked]
         let model = { (id: String, deprecated: Bool) -> [String: Any] in
-            ["id": id, "label": id, "shortLabel": id, "icon": "", "description": "", "badges": [], "reasoning": NSNull(), "deprecated": deprecated, "multimodal": false]
+            ["id": id, "label": id, "shortLabel": id, "compactLabel": id, "icon": "", "description": "", "badges": [], "reasoning": NSNull(), "deprecated": deprecated, "multimodal": false]
         }
         let free = signedInSession.merging([
             "user": ["id": "", "anonymous": true],

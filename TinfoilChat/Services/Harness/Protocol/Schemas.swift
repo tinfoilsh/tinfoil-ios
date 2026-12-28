@@ -787,6 +787,8 @@ extension Components {
             internal var label: Swift.String
             /// - Remark: Generated from `#/components/schemas/SessionModel/shortLabel`.
             internal var shortLabel: Swift.String
+            /// - Remark: Generated from `#/components/schemas/SessionModel/compactLabel`.
+            internal var compactLabel: Swift.String
             /// - Remark: Generated from `#/components/schemas/SessionModel/icon`.
             internal var icon: Swift.String
             /// - Remark: Generated from `#/components/schemas/SessionModel/description`.
@@ -871,6 +873,7 @@ extension Components {
             ///   - id:
             ///   - label:
             ///   - shortLabel:
+            ///   - compactLabel:
             ///   - icon:
             ///   - description:
             ///   - badges:
@@ -882,6 +885,7 @@ extension Components {
                 id: Swift.String,
                 label: Swift.String,
                 shortLabel: Swift.String,
+                compactLabel: Swift.String,
                 icon: Swift.String,
                 description: Swift.String,
                 badges: Components.Schemas.SessionModel.BadgesPayload,
@@ -893,6 +897,7 @@ extension Components {
                 self.id = id
                 self.label = label
                 self.shortLabel = shortLabel
+                self.compactLabel = compactLabel
                 self.icon = icon
                 self.description = description
                 self.badges = badges
@@ -905,6 +910,7 @@ extension Components {
                 case id
                 case label
                 case shortLabel
+                case compactLabel
                 case icon
                 case description
                 case badges
