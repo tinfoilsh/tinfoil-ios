@@ -950,7 +950,7 @@ struct MessageInputView: View {
             steerPill
             if offersConversation {
                 if showAudioButton { conversationMicrophone }
-                if !showStopAction { voiceButton }
+                if !showStopAction && !showsSteerPill { voiceButton }
                 if hasSubmittableContent || showStopAction { trailingActionButton }
             } else {
                 microphoneButton
