@@ -114,25 +114,27 @@ enum ChatViewMapping {
                     continue
                 }
                 guard isShownTool(block.name) else { continue }
+                let toolCallId = block.toolCallId ?? block.id
+                let status = toolStatus(block, streaming: streaming)
+                let batchInjection = promptInjectionSummary(block.display?.promptInjection)
                 if block.name == searchTool || block.name == fetchTool || block.name == Constants.Research.webDownloadTool {
-                    let batchUnavailable = promptInjectionSummary(block.display?.promptInjection)?.status == .unavailable
-                    if !batchUnavailable, toolStatus(block, streaming: streaming) != .failed {
+                    if batchInjection?.status != .unavailable, status != .failed {
+                        let batchBlocked = batchInjection?.status == .blocked
                         found += (block.display?.sources.map(source) ?? []).filter {
-                            $0.injectionCheck != .unavailable && $0.injectionCheck != .blocked
+                            batchBlocked
+                                ? $0.injectionCheck == .passed
+                                : ($0.injectionCheck != .unavailable && $0.injectionCheck != .blocked)
                         }
                     }
                 }
-                let toolCallId = block.toolCallId ?? block.id
-                let status = toolStatus(block, streaming: streaming)
                 if block.name == searchTool {
-                    let injectionSummary = promptInjectionSummary(block.display?.promptInjection)
                     let mappedStatus: WebSearchStatus = status == .completed
-                        ? (injectionSummary?.status == .blocked ? .blocked : .completed)
+                        ? (batchInjection?.status == .blocked ? .blocked : .completed)
                         : status == .failed ? .failed : .searching
                     searches.append(WebSearchInstance(
                         id: block.id, query: block.display?.query, status: mappedStatus,
                         sources: block.display?.sources.map(source), reason: nil,
-                        promptInjection: injectionSummary,
+                        promptInjection: batchInjection,
                         startedAt: block.startedAt, endedAt: block.endedAt
                     ))
                     segments.append(.webSearch(searchId: block.id))
@@ -143,7 +145,6 @@ enum ChatViewMapping {
                     let unread = unreadUrls(block.result)
                     let failedChecks = failedFetchChecks(block.display?.failed)
                     let sourceChecks = sourceFetchChecks(block.display?.sources)
-                    let batchInjection = promptInjectionSummary(block.display?.promptInjection)
                     let resultFinalURL = ((block.result?.value as? [String: Any])?["finalUrl"] as? String)
                         .flatMap { $0.isEmpty ? nil : $0 }
                     for (position, rawURL) in urls.enumerated() {
@@ -227,6 +228,9 @@ enum ChatViewMapping {
             let sources = (found + cited).filter { !$0.url.isEmpty && listed.insert($0.url).inserted }
             if !sources.isEmpty {
                 message.webSearchState = WebSearchState(query: searches.last?.query, status: searches.last?.status ?? .completed, sources: sources)
+            } else if var searchState = message.webSearchState {
+                searchState.sources = []
+                message.webSearchState = searchState
             }
         }
         return message

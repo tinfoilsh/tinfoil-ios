@@ -190,6 +190,64 @@ struct ChatViewMappingTests {
         #expect(researched.webSearches?.first?.endedAt == 2000)
     }
 
+    @Test func aResearchExcludesUnscreenedSourcesFromBlockedBatchesAndKeepsExplicitlyPassedOnes() throws {
+        let unannotatedBlockedReply: [String: Any] = [
+            "id": "m_blocked",
+            "role": "assistant",
+            "createdAt": "2026-01-01T00:00:00Z",
+            "research": ["version": 3],
+            "timeline": [
+                [
+                    "id": "s_blocked",
+                    "type": "tool_call",
+                    "toolCallId": "s_blocked",
+                    "name": "web_search",
+                    "arguments": #"{"query":"poisoned"}"#,
+                    "complete": true,
+                    "display": [
+                        "query": "poisoned",
+                        "status": "completed",
+                        "promptInjection": ["status": "blocked", "blocked": 1],
+                        "sources": [
+                            ["url": "https://unannotated-blocked.test", "title": "Unannotated"],
+                        ],
+                    ],
+                ],
+            ],
+        ]
+        let unannotatedBlocked = try ChatViewMapping.message(Self.message(unannotatedBlockedReply))
+        #expect(unannotatedBlocked.webSearchState?.sources == [])
+
+        let mixedBlockedReply: [String: Any] = [
+            "id": "m_mixed",
+            "role": "assistant",
+            "createdAt": "2026-01-01T00:00:00Z",
+            "research": ["version": 3],
+            "timeline": [
+                [
+                    "id": "s_mixed",
+                    "type": "tool_call",
+                    "toolCallId": "s_mixed",
+                    "name": "web_search",
+                    "arguments": #"{"query":"mixed"}"#,
+                    "complete": true,
+                    "display": [
+                        "query": "mixed",
+                        "status": "completed",
+                        "promptInjection": ["status": "blocked", "passed": 1, "blocked": 1],
+                        "sources": [
+                            ["url": "https://clean.test", "title": "Clean", "injectionCheck": "passed"],
+                            ["url": "https://injected.test", "title": "Injected", "injectionCheck": "blocked"],
+                            ["url": "https://unannotated.test", "title": "Unannotated"],
+                        ],
+                    ],
+                ],
+            ],
+        ]
+        let mixedBlocked = try ChatViewMapping.message(Self.message(mixedBlockedReply))
+        #expect(mixedBlocked.webSearchState?.sources.map(\.url) == ["https://clean.test"])
+    }
+
     @Test func aToolStillRunningOnceTheReplyStoppedWasCutOff() throws {
         let wire = try Self.reply([
             ["id": "s", "type": "tool_call", "toolCallId": "s", "name": "web_search", "arguments": "{}", "display": ["status": "running", "sources": []]],
