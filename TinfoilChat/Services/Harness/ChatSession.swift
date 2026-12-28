@@ -187,11 +187,12 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         for child in [controller.objectWillChange.eraseToAnyPublisher(), list.objectWillChange.eraseToAnyPublisher(), account.objectWillChange.eraseToAnyPublisher()] {
             child.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         }
-        account.$cloud.sink { [weak self] cloud in
+        account.$cloud.dropFirst().sink { [weak self] cloud in
             guard let self, !cloud else { return }
-            self.patch {
-                if $0.id == nil { $0.local = true }
-                $0.research = false
+            if !self.open.onDevice {
+                self.newChat(local: true)
+            } else if self.open.research {
+                self.patch { $0.research = false }
             }
         }.store(in: &cancellables)
     }
@@ -310,7 +311,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// The open chat's store. A temporary chat runs as a chat on this device
     /// whose thread lives only in memory, with or without cloud sync.
     func openStore() -> ThreadStore {
-        if !open.temporary { return open.local || !account.cloud ? deviceStore as ThreadStore : cloudStore }
+        if !open.temporary { return open.local ? deviceStore as ThreadStore : cloudStore }
         return DeviceThreads(account: account, store: temporaryStore, controller: controller, attachments: attachments, list: NoListEdits()) { [weak self] in self?.markSaved($0) }
     }
 

@@ -9,7 +9,11 @@ import UIKit
 
 @MainActor
 final class HomeScreenQuickActionSceneDelegate: NSObject, UIWindowSceneDelegate {
-    static func quickActions(hasPremiumAccess: Bool, offersVoice: Bool) -> [UIApplicationShortcutItem] {
+    static func quickActions(
+        hasPremiumAccess: Bool,
+        offersVoice: Bool,
+        isCloudSyncEnabled: Bool
+    ) -> [UIApplicationShortcutItem] {
         var items = [
             UIApplicationShortcutItem(
                 type: Constants.HomeScreenQuickActions.newChat,
@@ -30,7 +34,7 @@ final class HomeScreenQuickActionSceneDelegate: NSObject, UIWindowSceneDelegate 
                 )
             )
         }
-        if hasPremiumAccess {
+        if hasPremiumAccess && isCloudSyncEnabled {
             items.append(
                 UIApplicationShortcutItem(
                     type: Constants.HomeScreenQuickActions.projects,
@@ -53,10 +57,15 @@ final class HomeScreenQuickActionSceneDelegate: NSObject, UIWindowSceneDelegate 
         return items
     }
 
-    static func refreshQuickActions(hasPremiumAccess: Bool, offersVoice: Bool) {
+    static func refreshQuickActions(
+        hasPremiumAccess: Bool,
+        offersVoice: Bool,
+        isCloudSyncEnabled: Bool
+    ) {
         UIApplication.shared.shortcutItems = quickActions(
             hasPremiumAccess: hasPremiumAccess,
-            offersVoice: offersVoice
+            offersVoice: offersVoice,
+            isCloudSyncEnabled: isCloudSyncEnabled
         )
     }
 
