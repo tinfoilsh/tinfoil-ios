@@ -290,6 +290,7 @@ extension ChatViewModel {
             && currentChat?.id.isEmpty == false
             && currentChat?.isLocalOnly != true
             && currentChat?.isTemporary != true
+            && safeguardsHaveLoaded
             && !isCurrentChatSafeguardFlagged
     }
 

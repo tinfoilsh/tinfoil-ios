@@ -836,16 +836,22 @@ struct MessageView: View, Equatable {
               let chatId = context.chatId,
               !chatId.isEmpty else { return nil }
         return { attachment in
-            do {
-                _ = try await viewModel.promoteToProjectDocuments(
-                    source: .attachment(threadId: chatId, attachmentId: attachment.id)
-                )
-            } catch {
-                guard viewModel.currentChat?.id == chatId else { throw CancellationError() }
-                throw error
-            }
-            guard viewModel.currentChat?.id == chatId else { throw CancellationError() }
+            try await promoteInChat(
+                chatId,
+                source: .attachment(threadId: chatId, attachmentId: attachment.id)
+            )
         }
+    }
+
+    @MainActor
+    private func promoteInChat(_ chatId: String, source: ProjectDocumentPromoteSource) async throws {
+        do {
+            _ = try await viewModel.promoteToProjectDocuments(source: source)
+        } catch {
+            guard viewModel.currentChat?.id == chatId else { throw CancellationError() }
+            throw error
+        }
+        guard viewModel.currentChat?.id == chatId else { throw CancellationError() }
     }
 
     /// A thought, searches or link reads standing alone. Only a step still
@@ -948,13 +954,7 @@ struct MessageView: View, Equatable {
             source = .drawnArtifact(threadId: chatId, messageId: messageId, toolCallId: toolCall.id)
         }
         return {
-            do {
-                _ = try await viewModel.promoteToProjectDocuments(source: source)
-            } catch {
-                guard viewModel.currentChat?.id == chatId else { throw CancellationError() }
-                throw error
-            }
-            guard viewModel.currentChat?.id == chatId else { throw CancellationError() }
+            try await promoteInChat(chatId, source: source)
         }
     }
 
