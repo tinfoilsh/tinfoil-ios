@@ -300,8 +300,9 @@ struct ArtifactsListView: View {
     }
 
     private func promoteAction(for shown: ShownArtifact) -> (@MainActor () async throws -> Void)? {
-        guard shown.canPromote, let projectId else { return nil }
+        guard shown.canPromote, let projectId, let account = viewModel.account else { return nil }
         return {
+            guard viewModel.account === account, !account.disposed else { throw CancellationError() }
             _ = try await viewModel.promoteToProjectDocuments(
                 projectId: projectId,
                 source: .artifact(artifactId: shown.id)
@@ -310,18 +311,21 @@ struct ArtifactsListView: View {
     }
 
     private func promote(_ artifact: ListedArtifact, to projectId: String) {
-        guard openingArtifact == nil else { return }
+        guard openingArtifact == nil, let account = viewModel.account else { return }
         openingArtifact = artifact.artifactId
         Task {
             defer { openingArtifact = nil }
             do {
+                guard viewModel.account === account, !account.disposed else { return }
                 _ = try await viewModel.promoteToProjectDocuments(
                     projectId: projectId,
                     source: .artifact(artifactId: artifact.artifactId)
                 )
             } catch is CancellationError {
             } catch {
-                openFailure = error.localizedDescription
+                if viewModel.account === account, !account.disposed {
+                    openFailure = error.localizedDescription
+                }
             }
         }
     }

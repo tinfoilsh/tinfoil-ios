@@ -245,12 +245,13 @@ private struct ArtifactPreviewView: View {
                     Label("Download", tinfoil: .download)
                 }
             }
-            if onPromoteToProject != nil, args.source.type != .url {
+            if onPromoteToProject != nil, let effectiveKind = later?.latest.kind ?? args.source.type, effectiveKind != .url {
                 Button {
                     promoteArtifact()
                 } label: {
                     Label(isPromoted ? "Added to Project Files" : "Add to Project Files", tinfoil: isPromoted ? .checkmark : .documentPlus)
                 }
+                .disabled(isPromoting || isPromoted)
             }
         }
         .shareSheet(for: $exportedFile)
@@ -277,14 +278,16 @@ private struct ArtifactPreviewView: View {
                     title: title,
                     isDarkMode: isDarkMode,
                     load: later.load,
-                    onPromoteToProject: onPromoteToProject
+                    onPromoteToProject: onPromoteToProject,
+                    promoted: $isPromoted
                 )
             } else {
                 ArtifactDetailSheet(
                     args: args,
                     isDarkMode: isDarkMode,
                     notice: latestUnreadable ? Self.unreadableLatestNotice : nil,
-                    onPromoteToProject: onPromoteToProject
+                    onPromoteToProject: onPromoteToProject,
+                    promoted: $isPromoted
                 )
             }
         }
@@ -349,7 +352,7 @@ private struct ArtifactPreviewView: View {
     }
 
     private func promoteArtifact() {
-        guard !isPromoting, let onPromoteToProject else { return }
+        guard !isPromoting, !isPromoted, let onPromoteToProject else { return }
         isPromoting = true
         Task {
             defer { isPromoting = false }
@@ -372,6 +375,7 @@ private struct LatestArtifactSheet: View {
     let isDarkMode: Bool
     let load: @MainActor () async throws -> ArtifactPreviewWidget.Args
     var onPromoteToProject: (@MainActor () async throws -> Void)? = nil
+    var promoted: Binding<Bool>? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var latest: ArtifactPreviewWidget.Args?
@@ -379,9 +383,9 @@ private struct LatestArtifactSheet: View {
 
     var body: some View {
         if let latest {
-            ArtifactDetailSheet(args: latest, isDarkMode: isDarkMode, onPromoteToProject: onPromoteToProject)
+            ArtifactDetailSheet(args: latest, isDarkMode: isDarkMode, onPromoteToProject: onPromoteToProject, promoted: promoted)
         } else if unreadable {
-            ArtifactDetailSheet(args: drawn, isDarkMode: isDarkMode, notice: ArtifactPreviewView.unreadableLatestNotice, onPromoteToProject: onPromoteToProject)
+            ArtifactDetailSheet(args: drawn, isDarkMode: isDarkMode, notice: ArtifactPreviewView.unreadableLatestNotice, onPromoteToProject: onPromoteToProject, promoted: promoted)
         } else {
             NavigationStack {
                 ProgressView()
@@ -413,16 +417,21 @@ struct ArtifactDetailSheet: View {
     /// for.
     var notice: String? = nil
     var onPromoteToProject: (@MainActor () async throws -> Void)? = nil
+    var promoted: Binding<Bool>? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var showsSource = false
     @State private var isPreviewUnavailable = false
     @State private var isExporting = false
     @State private var isPromoting = false
-    @State private var isPromoted = false
+    @State private var localPromoted = false
     @State private var exportedFile: ExportedFile?
     @State private var exportError: String?
     @State private var promoteError: String?
+
+    private var isPromoted: Bool {
+        promoted?.wrappedValue ?? localPromoted
+    }
 
     private static let unknownKindNotice = "This artifact can't be shown in this version of the app. Update the app to see it."
 
@@ -472,7 +481,7 @@ struct ArtifactDetailSheet: View {
                                 Image(tinfoil: isPromoted ? .checkmark : .documentPlus)
                             }
                         }
-                        .disabled(isPromoting)
+                        .disabled(isPromoting || isPromoted)
                         .accessibilityLabel(isPromoted ? "Added to project files" : "Add to project files")
                     }
                 }
@@ -517,13 +526,17 @@ struct ArtifactDetailSheet: View {
     }
 
     private func promoteArtifact() {
-        guard !isPromoting, let onPromoteToProject else { return }
+        guard !isPromoting, !isPromoted, let onPromoteToProject else { return }
         isPromoting = true
         Task {
             defer { isPromoting = false }
             do {
                 try await onPromoteToProject()
-                isPromoted = true
+                if let promoted {
+                    promoted.wrappedValue = true
+                } else {
+                    localPromoted = true
+                }
             } catch is CancellationError {
             } catch {
                 promoteError = error.localizedDescription

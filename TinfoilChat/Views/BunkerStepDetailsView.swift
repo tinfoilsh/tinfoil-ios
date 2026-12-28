@@ -141,7 +141,7 @@ struct BunkerStepDetailsView: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .disabled(isPromoting)
+                .disabled(isPromoting || isPromoted)
                 .accessibilityLabel(isPromoted ? "Added \(saved.fileName) to project files" : "Add \(saved.fileName) to project files")
             }
             if canDownload, let attachment, let onDownloadAttachment {
@@ -177,7 +177,7 @@ struct BunkerStepDetailsView: View {
     }
 
     private func promote(_ attachment: Attachment, using action: @escaping @MainActor (Attachment) async throws -> Void) {
-        guard !isPromoting else { return }
+        guard !isPromoting, !isPromoted else { return }
         isPromoting = true
         Task {
             defer { isPromoting = false }

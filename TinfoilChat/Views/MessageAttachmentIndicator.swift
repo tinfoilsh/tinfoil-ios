@@ -178,7 +178,7 @@ struct MessageAttachmentIndicator: View {
                                     tinfoil: promotedAttachmentIds.contains(attachment.id) ? .checkmark : .documentPlus
                                 )
                             }
-                            .disabled(promotingAttachmentId != nil)
+                            .disabled(promotingAttachmentId != nil || promotedAttachmentIds.contains(attachment.id))
                         }
                     } label: {
                         AttachmentChip(
@@ -207,7 +207,11 @@ struct MessageAttachmentIndicator: View {
     }
 
     private func promote(_ attachment: Attachment) {
-        guard promotingAttachmentId == nil, let chatId = viewModel.currentChat?.id, !chatId.isEmpty else { return }
+        guard promotingAttachmentId == nil,
+              !promotedAttachmentIds.contains(attachment.id),
+              let account = viewModel.account,
+              let chatId = viewModel.currentChat?.id,
+              !chatId.isEmpty else { return }
         promotingAttachmentId = attachment.id
         Task {
             defer { promotingAttachmentId = nil }
@@ -215,10 +219,13 @@ struct MessageAttachmentIndicator: View {
                 _ = try await viewModel.promoteToProjectDocuments(
                     source: .attachment(threadId: chatId, attachmentId: attachment.id)
                 )
+                guard viewModel.account === account, !account.disposed else { return }
                 promotedAttachmentIds.insert(attachment.id)
             } catch is CancellationError {
             } catch {
-                promoteError = error.localizedDescription
+                if viewModel.account === account, !account.disposed {
+                    promoteError = error.localizedDescription
+                }
             }
         }
     }
@@ -259,6 +266,7 @@ struct MessageAttachmentIndicator: View {
                                             tinfoil: promotedAttachmentIds.contains(attachment.id) ? .checkmark : .documentPlus
                                         )
                                     }
+                                    .disabled(promotingAttachmentId != nil || promotedAttachmentIds.contains(attachment.id))
                                 }
                             }
                             .accessibilityElement()

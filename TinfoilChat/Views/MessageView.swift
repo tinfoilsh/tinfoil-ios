@@ -117,6 +117,8 @@ struct MessageRowContext: Equatable {
     var canQuote = false
     var canUseReadAloud = false
     var chatId: String?
+    var downloadingAttachmentId: String?
+    var canPromoteToProject = false
     var genUIRetryStates: [String: GenUIRetryState] = [:]
     /// The answers of the row's questions widgets, by widget call.
     var answers: [String: GenUIAnswersState] = [:]
@@ -148,6 +150,8 @@ struct MessageRowContext: Equatable {
         canQuote = viewModel.canQuote
         canUseReadAloud = viewModel.canUseReadAloud
         chatId = viewModel.currentChat?.id
+        downloadingAttachmentId = viewModel.downloadingAttachmentId
+        canPromoteToProject = viewModel.canPromoteToProjectDocuments && viewModel.activeProject != nil
         for toolCall in message.toolCalls {
             if let state = viewModel.genUIRetryState(toolCallId: toolCall.id) { genUIRetryStates[toolCall.id] = state }
             if toolCall.name == QuestionSet.widgetName {
@@ -792,7 +796,7 @@ struct MessageView: View, Equatable {
                         runningBunkerSteps: runningBunkerSteps > 0 ? runningBunkerSteps : nil,
                         expansion: stepExpansion,
                         savedFileAttachments: Dictionary(uniqueKeysWithValues: message.attachments.map { ($0.id, $0) }),
-                        downloadingAttachmentId: viewModel.downloadingAttachmentId,
+                        downloadingAttachmentId: context.downloadingAttachmentId,
                         onDownloadAttachment: { viewModel.downloadOriginalFile(of: $0) },
                         onPromoteAttachment: promoteAttachmentHandler
                     )
@@ -828,8 +832,7 @@ struct MessageView: View, Equatable {
     }
 
     private var promoteAttachmentHandler: (@MainActor (Attachment) async throws -> Void)? {
-        guard viewModel.canPromoteToProjectDocuments,
-              viewModel.activeProject != nil,
+        guard context.canPromoteToProject,
               let chatId = context.chatId,
               !chatId.isEmpty else { return nil }
         return { attachment in
@@ -857,7 +860,7 @@ struct MessageView: View, Equatable {
             runningBunkerSteps: runningBunkerSteps,
             expansion: stepExpansion,
             savedFileAttachments: Dictionary(uniqueKeysWithValues: message.attachments.map { ($0.id, $0) }),
-            downloadingAttachmentId: viewModel.downloadingAttachmentId,
+            downloadingAttachmentId: context.downloadingAttachmentId,
             onDownloadAttachment: { viewModel.downloadOriginalFile(of: $0) },
             onPromoteAttachment: promoteAttachmentHandler
         )
@@ -928,8 +931,7 @@ struct MessageView: View, Equatable {
     private func promoteArtifactHandler(for toolCall: GenUIToolCall) -> (@MainActor () async throws -> Void)? {
         guard toolCall.name == HarnessArtifacts.widgetName,
               !isRenderingStream,
-              viewModel.canPromoteToProjectDocuments,
-              viewModel.activeProject != nil else { return nil }
+              context.canPromoteToProject else { return nil }
         if let latest = context.laterArtifacts[toolCall.id] {
             return {
                 _ = try await viewModel.promoteToProjectDocuments(

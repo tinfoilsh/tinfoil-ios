@@ -289,20 +289,39 @@ extension ChatViewModel {
         replacing documentId: String? = nil,
         filename: String? = nil
     ) async throws -> ProjectDocument {
-        guard let session,
+        guard !isAccountTeardownInProgress,
+              !isSwitchingWorkspace,
+              let session,
+              !session.account.disposed,
               canPromoteToProjectDocuments,
               let targetProjectId = projectId ?? activeProject?.id else {
             throw HarnessError(code: HarnessErrorCode.badRequest, message: "Select a project first.", action: .stop)
         }
-        let stored = try await HarnessProjects.promoteDocument(
-            session.account,
-            projectId: targetProjectId,
-            source: source,
-            replacing: documentId,
-            filename: filename
-        )
+        let account = session.account
+        let operationTask = Task {
+            try await HarnessProjects.promoteDocument(
+                account,
+                projectId: targetProjectId,
+                source: source,
+                replacing: documentId,
+                filename: filename
+            )
+        }
+        guard let operationToken = accountOperationTracker.begin(task: operationTask) else {
+            operationTask.cancel()
+            throw CancellationError()
+        }
+        defer { accountOperationTracker.end(operationToken) }
+        let stored = try await operationTask.value
         let document = ProjectDocument(stored)
-        if self.session === session, activeProject?.id == targetProjectId {
+        guard !isAccountTeardownInProgress,
+              !isSwitchingWorkspace,
+              self.session === session,
+              self.account === account,
+              !account.disposed else {
+            throw CancellationError()
+        }
+        if activeProject?.id == targetProjectId {
             projectDocumentChanges += 1
             if let index = projectDocuments.firstIndex(where: { $0.id == document.id }) {
                 projectDocuments[index] = document
