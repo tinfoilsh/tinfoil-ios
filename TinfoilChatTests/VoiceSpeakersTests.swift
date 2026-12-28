@@ -44,6 +44,17 @@ struct VoiceSpeakersTests {
         #expect(kept().isEmpty)
     }
 
+    @Test func whatAChatAlreadyShowsIsTakenFromTheStartOfWhatWasHeard() throws {
+        let heard: [VoiceSpeakers.Heard] = [(speaker: 1, text: "Did you see  the game?"), (speaker: 2, text: "Yes, all of it."), (speaker: nil, text: " and then")]
+        let rest = try #require(VoiceSpeakers.after("Did you see the game?\n\nYes, all", in: heard))
+        #expect(rest.map(\.speaker) == [2, nil])
+        #expect(rest.map(\.text) == ["of it.", "and then"])
+        #expect(try #require(VoiceSpeakers.after("Did you see the game? Yes, all of it. and then", in: heard)).isEmpty)
+        #expect(VoiceSpeakers.after("Did you see the match?", in: heard) == nil)
+        #expect(VoiceSpeakers.after("Did you see the game? Yes, all of it. and then some more", in: heard) == nil)
+        #expect(VoiceSpeakers.after(" ", in: heard) == nil)
+    }
+
     @Test func onlyTurnsWithAnotherVoiceShowTheirPartsApart() {
         #expect(VoiceSpeakers.apart([(speaker: 1, text: "Hello there."), (speaker: nil, text: "How are you?")]).isEmpty)
         #expect(VoiceSpeakers.apart([(speaker: nil, text: "Hello there.")]).isEmpty)

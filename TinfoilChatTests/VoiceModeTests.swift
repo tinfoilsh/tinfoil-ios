@@ -332,6 +332,50 @@ struct VoiceModeTests {
         #expect(next.last?.spoken == nil)
     }
 
+    @Test func wordsHeardAfterAChatRunShowsATurnShowAtOnceAsBeingHeard() {
+        var transcript = VoiceTranscript(history: [])
+        transcript.tell([(speaker: 1, text: "Did you see the game?")])
+        transcript.hear("Did you see the game?", final: true)
+        let first = HarnessMessage(id: "u", role: .named(.user), createdAt: "t", content: "Did you see the game?")
+        #expect(transcript.display([first]) == [first])
+        transcript.hear("Yes, all", final: false)
+        var shown = transcript.display([first])
+        #expect(shown.first == first)
+        #expect(shown.map(\.content) == ["Did you see the game?", "Yes, all"])
+        transcript.tell([(speaker: 2, text: "Yes, all of it.")])
+        transcript.hear("Yes, all of it.", final: true)
+        shown = transcript.display([first])
+        #expect(shown.map(\.content) == ["Did you see the game?", "Yes, all of it."])
+        #expect(shown.last?.spoken == [Components.Schemas.SpokenPart(speaker: 2, text: "Yes, all of it.")])
+        #expect(shown.last?.id != shown.first?.id)
+        #expect(shown.last?.id == transcript.display([first]).last?.id)
+        // A reply the run began for the first words stays above what is heard.
+        let begun = answer("a", "Hm.")
+        #expect(transcript.display([first, begun]).map(\.id) == ["u", "a", shown.last?.id])
+        // The next run's copy shows all of it, and nothing is left as heard.
+        let both = HarnessMessage(id: "u2", role: .named(.user), createdAt: "t", content: "Did you see the game?\n\nYes, all of it.")
+        #expect(transcript.display([both]) == [both])
+        // A question of other words leaves everything heard to show.
+        let other = HarnessMessage(id: "o", role: .named(.user), createdAt: "t", content: "Did you see the match?")
+        #expect(transcript.display([other]).map(\.content) == ["Did you see the match?", "Did you see the game? Yes, all of it."])
+    }
+
+    @Test func theSameWordsAgainAfterAnAnnouncedReplyAreANewTurn() {
+        var transcript = VoiceTranscript(history: [])
+        transcript.hear("Again", final: true)
+        let asked = HarnessMessage(id: "u", role: .named(.user), createdAt: "t", content: "Again")
+        #expect(transcript.display([asked]) == [asked])
+        transcript.beginReply()
+        transcript.speak("One")
+        transcript.finish(interrupted: false)
+        let reply = answer("a", "One")
+        transcript.hear("Again", final: true)
+        let shown = transcript.display([asked, reply])
+        #expect(shown.map(\.content) == ["Again", nil, "Again"])
+        #expect(shown.map(\.id).prefix(2) == ["u", "a"])
+        #expect(shown.last?.id != "u")
+    }
+
     @Test func aPartOfNoKnownSpeakerBeingHeardGoesOnWithThePartBeforeIt() {
         var transcript = VoiceTranscript(history: [])
         transcript.tell([(speaker: nil, text: "Shall we go?"), (speaker: 2, text: "Not this year."), (speaker: nil, text: "Maybe the next.")])

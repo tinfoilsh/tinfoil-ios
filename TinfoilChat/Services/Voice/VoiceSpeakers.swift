@@ -57,6 +57,26 @@ enum VoiceSpeakers {
         return parts
     }
 
+    /// The parts left of what was heard once the words a chat already shows
+    /// are taken from their start, word by word, or nil when the chat shows
+    /// other words.
+    static func after(_ shown: String, in heard: [Heard]) -> [Heard]? {
+        let said = shown.split(whereSeparator: \.isWhitespace)
+        guard !said.isEmpty else { return nil }
+        var rest: [Heard] = []
+        var taken = 0
+        for part in heard {
+            let words = part.text.split(whereSeparator: \.isWhitespace)
+            let count = min(words.count, said.count - taken)
+            guard words.prefix(count).elementsEqual(said[taken..<(taken + count)]) else { return nil }
+            taken += count
+            if count < words.count {
+                rest.append((speaker: part.speaker, text: words.dropFirst(count).joined(separator: " ")))
+            }
+        }
+        return taken < said.count ? nil : rest
+    }
+
     /// The parts of a turn that show in a bubble each: none when only the
     /// conversation's first speaker was heard, whose words show as typed.
     static func apart(_ heard: [Heard]) -> [SpokenPart] {
