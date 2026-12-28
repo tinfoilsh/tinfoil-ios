@@ -273,6 +273,47 @@ extension ChatViewModel {
         hasPremiumAccess && account?.session?.features.additionalProperties["documentVersions"] == true
     }
 
+    /// Whether chat attachments and artifacts can be promoted into project
+    /// documents server-side.
+    var canPromoteToProjectDocuments: Bool {
+        hasPremiumAccess
+            && account?.cloud == true
+            && account?.keyReady == true
+            && account?.session?.features.additionalProperties[Constants.Projects.documentPromoteFeature] == true
+    }
+
+    @discardableResult
+    func promoteToProjectDocuments(
+        projectId: String? = nil,
+        source: ProjectDocumentPromoteSource,
+        replacing documentId: String? = nil,
+        filename: String? = nil
+    ) async throws -> ProjectDocument {
+        guard let session,
+              canPromoteToProjectDocuments,
+              let targetProjectId = projectId ?? activeProject?.id else {
+            throw HarnessError(code: HarnessErrorCode.badRequest, message: "Select a project first.", action: .stop)
+        }
+        let stored = try await HarnessProjects.promoteDocument(
+            session.account,
+            projectId: targetProjectId,
+            source: source,
+            replacing: documentId,
+            filename: filename
+        )
+        let document = ProjectDocument(stored)
+        if self.session === session, activeProject?.id == targetProjectId {
+            projectDocumentChanges += 1
+            if let index = projectDocuments.firstIndex(where: { $0.id == document.id }) {
+                projectDocuments[index] = document
+            } else {
+                projectDocuments.append(document)
+            }
+            await refreshProjectDocuments()
+        }
+        return document
+    }
+
     /// Stores the picked file as a new version of a document of the active
     /// project, which keeps its id and its place in the list.
     func replaceProjectDocument(_ documentId: String, handles: [ManagedStagedFile], pickerFailures: [ManagedFileError] = []) async {

@@ -682,6 +682,7 @@ struct WorkStepBox: View {
     var savedFileAttachments: [String: Attachment] = [:]
     var downloadingAttachmentId: String? = nil
     var onDownloadAttachment: ((Attachment) -> Void)? = nil
+    var onPromoteAttachment: (@MainActor (Attachment) async throws -> Void)? = nil
 
     private var bunkerBadgeText: String? {
         guard isActive, case .bunkerStep = step else { return nil }
@@ -710,7 +711,8 @@ struct WorkStepBox: View {
                         hidePassedFooter: showsPassedFooter || isActive,
                         savedFileAttachments: savedFileAttachments,
                         downloadingAttachmentId: downloadingAttachmentId,
-                        onDownloadAttachment: onDownloadAttachment
+                        onDownloadAttachment: onDownloadAttachment,
+                        onPromoteAttachment: onPromoteAttachment
                     )
                     .padding(.horizontal, Constants.UI.WorkSteps.boxPadding)
                     .padding(.top, step.detailsInsets.top)
@@ -748,6 +750,7 @@ struct WorkBox: View {
     var savedFileAttachments: [String: Attachment] = [:]
     var downloadingAttachmentId: String? = nil
     var onDownloadAttachment: ((Attachment) -> Void)? = nil
+    var onPromoteAttachment: (@MainActor (Attachment) async throws -> Void)? = nil
 
     private var bunkerBadgeText: String? {
         guard isActive, !run.isResearch, run.hasBunkerSteps else { return nil }
@@ -835,7 +838,8 @@ struct WorkBox: View {
                         hidePassedFooter: hidePassedFooter,
                         savedFileAttachments: savedFileAttachments,
                         downloadingAttachmentId: downloadingAttachmentId,
-                        onDownloadAttachment: onDownloadAttachment
+                        onDownloadAttachment: onDownloadAttachment,
+                        onPromoteAttachment: onPromoteAttachment
                     )
                     .padding(.bottom, step.detailsInsets.bottom)
                 }
@@ -901,6 +905,7 @@ private struct WorkStepDetails: View {
     var savedFileAttachments: [String: Attachment] = [:]
     var downloadingAttachmentId: String? = nil
     var onDownloadAttachment: ((Attachment) -> Void)? = nil
+    var onPromoteAttachment: (@MainActor (Attachment) async throws -> Void)? = nil
 
     var body: some View {
         switch step {
@@ -920,7 +925,8 @@ private struct WorkStepDetails: View {
                 isDarkMode: isDarkMode,
                 savedFileAttachments: savedFileAttachments,
                 downloadingAttachmentId: downloadingAttachmentId,
-                onDownloadAttachment: onDownloadAttachment
+                onDownloadAttachment: onDownloadAttachment,
+                onPromoteAttachment: onPromoteAttachment
             )
         case .researchSubtopics(let step):
             ResearchSubtopicsDetailsView(step: step, isDarkMode: isDarkMode)

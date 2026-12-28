@@ -347,7 +347,7 @@ struct ProjectExportTests {
             ]
         )
         try await account.refresh()
-        await session.list.refresh()
+        try await session.list.refresh()
         viewModel.activeProject = Project(ProjectView(
             id: "proj-work",
             name: "Work",
@@ -358,5 +358,78 @@ struct ProjectExportTests {
         #expect(Constants.ChatFavorites.maxChats == 100)
         #expect(viewModel.favoriteChats.map(\.id) == ["work-fav", "other-fav", "main-fav"])
         #expect(viewModel.activeProjectFavoriteChats.map(\.id) == ["work-fav"])
+    }
+
+    @Test @MainActor
+    func promotesAttachmentAndArtifactIntoProjectDocuments() async throws {
+        let project = Project(ProjectView(
+            id: "proj-promote",
+            name: "Analysis",
+            description: "",
+            systemInstructions: ""
+        ))
+        let csvDoc: [String: Any] = [
+            "id": "doc-csv",
+            "projectId": "proj-promote",
+            "filename": "results.csv",
+            "contentType": "text/csv",
+            "sizeBytes": 42,
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z",
+            "hasFile": true,
+            "hasText": true,
+        ]
+        let mdDoc: [String: Any] = [
+            "id": "doc-md",
+            "projectId": "proj-promote",
+            "filename": "Report.md",
+            "contentType": "text/markdown",
+            "sizeBytes": 64,
+            "createdAt": "2026-01-01T00:01:00Z",
+            "updatedAt": "2026-01-01T00:01:00Z",
+            "hasFile": true,
+            "hasText": true,
+        ]
+        let projectAfterCsv: [String: Any] = [
+            "id": "proj-promote", "name": "Analysis", "description": "", "systemInstructions": "",
+            "documents": [csvDoc],
+        ]
+        let projectAfterMd: [String: Any] = [
+            "id": "proj-promote", "name": "Analysis", "description": "", "systemInstructions": "",
+            "documents": [csvDoc, mdDoc],
+        ]
+        let (account, _, transport, viewModel, _) = Self.makeFixture(answers: [
+            Answers.json(Self.sessionPayload(features: ["projectDocumentPromote": true])),
+            Answers.json([:]),
+            Answers.json(csvDoc),
+            Answers.json(projectAfterCsv),
+            Answers.json(mdDoc),
+            Answers.json(projectAfterMd),
+        ])
+        try await account.refresh()
+        viewModel.activeProject = project
+        #expect(viewModel.canPromoteToProjectDocuments)
+
+        let promotedAttachment = try await viewModel.promoteToProjectDocuments(
+            source: .attachment(threadId: "chat-1", attachmentId: "att-1")
+        )
+        #expect(promotedAttachment.id == "doc-csv")
+        #expect(viewModel.projectDocuments.map(\.id) == ["doc-csv"])
+
+        let promotedArtifact = try await viewModel.promoteToProjectDocuments(
+            source: .artifact(artifactId: "0123456789abcdef")
+        )
+        #expect(promotedArtifact.id == "doc-md")
+        #expect(viewModel.projectDocuments.map(\.id) == ["doc-csv", "doc-md"])
+
+        let promoteRequests = await transport.requests.filter { $0.route == .projectDocumentPromote }
+        #expect(promoteRequests.count == 2)
+        let firstBody = try #require(try JSONSerialization.jsonObject(with: promoteRequests[0].body) as? [String: Any])
+        #expect(firstBody["projectId"] as? String == "proj-promote")
+        #expect(firstBody["threadId"] as? String == "chat-1")
+        #expect(firstBody["attachmentId"] as? String == "att-1")
+        let secondBody = try #require(try JSONSerialization.jsonObject(with: promoteRequests[1].body) as? [String: Any])
+        #expect(secondBody["projectId"] as? String == "proj-promote")
+        #expect(secondBody["artifactId"] as? String == "0123456789abcdef")
     }
 }

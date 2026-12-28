@@ -149,7 +149,12 @@ struct ArtifactPreviewWidget: GenUIWidget {
 
     @MainActor
     func renderInline(args: Args, context: GenUIRenderContext) -> AnyView? {
-        AnyView(ArtifactPreviewView(args: args, isDarkMode: context.isDarkMode, later: context.laterArtifact))
+        AnyView(ArtifactPreviewView(
+            args: args,
+            isDarkMode: context.isDarkMode,
+            later: context.laterArtifact,
+            onPromoteToProject: context.promoteArtifact
+        ))
     }
 }
 
@@ -161,6 +166,7 @@ private struct ArtifactPreviewView: View {
     /// The latest version of the artifact, when another version followed
     /// the one this card drew.
     let later: GenUILaterArtifact?
+    let onPromoteToProject: (@MainActor () async throws -> Void)?
 
     @State private var showSheet: Bool = false
     /// The latest version of a page is read before the browser opens it.
@@ -168,8 +174,11 @@ private struct ArtifactPreviewView: View {
     /// The latest version could not be read, so the card opens its own.
     @State private var latestUnreadable = false
     @State private var isDownloading = false
+    @State private var isPromoting = false
+    @State private var isPromoted = false
     @State private var exportedFile: ExportedFile?
     @State private var downloadError: String?
+    @State private var promoteError: String?
 
     private var sourceLabel: String { args.source.type?.label ?? ArtifactPreviewWidget.unknownKindLabel }
 
@@ -211,7 +220,7 @@ private struct ArtifactPreviewView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                    if isOpeningLatest || isDownloading {
+                    if isOpeningLatest || isDownloading || isPromoting {
                         ProgressView()
                             .scaleEffect(0.8)
                     } else {
@@ -224,7 +233,7 @@ private struct ArtifactPreviewView: View {
             .genUICard(isDarkMode: isDarkMode, padding: 14)
         }
         .buttonStyle(.plain)
-        .disabled(isOpeningLatest || isDownloading)
+        .disabled(isOpeningLatest || isDownloading || isPromoting)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(title)
         .accessibilityHint("Opens preview")
@@ -234,6 +243,13 @@ private struct ArtifactPreviewView: View {
                     downloadArtifact()
                 } label: {
                     Label("Download", tinfoil: .download)
+                }
+            }
+            if onPromoteToProject != nil, args.source.type != .url {
+                Button {
+                    promoteArtifact()
+                } label: {
+                    Label(isPromoted ? "Added to Project Files" : "Add to Project Files", tinfoil: isPromoted ? .checkmark : .documentPlus)
                 }
             }
         }
@@ -246,11 +262,30 @@ private struct ArtifactPreviewView: View {
         } message: {
             Text(downloadError ?? "An error occurred")
         }
+        .alert("Couldn't Add to Project Files", isPresented: Binding(
+            get: { promoteError != nil },
+            set: { if !$0 { promoteError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(promoteError ?? "An error occurred")
+        }
         .sheet(isPresented: $showSheet) {
             if let later, !latestUnreadable {
-                LatestArtifactSheet(drawn: args, title: title, isDarkMode: isDarkMode, load: later.load)
+                LatestArtifactSheet(
+                    drawn: args,
+                    title: title,
+                    isDarkMode: isDarkMode,
+                    load: later.load,
+                    onPromoteToProject: onPromoteToProject
+                )
             } else {
-                ArtifactDetailSheet(args: args, isDarkMode: isDarkMode, notice: latestUnreadable ? Self.unreadableLatestNotice : nil)
+                ArtifactDetailSheet(
+                    args: args,
+                    isDarkMode: isDarkMode,
+                    notice: latestUnreadable ? Self.unreadableLatestNotice : nil,
+                    onPromoteToProject: onPromoteToProject
+                )
             }
         }
     }
@@ -312,6 +347,21 @@ private struct ArtifactPreviewView: View {
             }
         }
     }
+
+    private func promoteArtifact() {
+        guard !isPromoting, let onPromoteToProject else { return }
+        isPromoting = true
+        Task {
+            defer { isPromoting = false }
+            do {
+                try await onPromoteToProject()
+                isPromoted = true
+            } catch is CancellationError {
+            } catch {
+                promoteError = error.localizedDescription
+            }
+        }
+    }
 }
 
 /// The latest version of an artifact a card drew, read as the sheet opens.
@@ -321,6 +371,7 @@ private struct LatestArtifactSheet: View {
     let title: String
     let isDarkMode: Bool
     let load: @MainActor () async throws -> ArtifactPreviewWidget.Args
+    var onPromoteToProject: (@MainActor () async throws -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var latest: ArtifactPreviewWidget.Args?
@@ -328,9 +379,9 @@ private struct LatestArtifactSheet: View {
 
     var body: some View {
         if let latest {
-            ArtifactDetailSheet(args: latest, isDarkMode: isDarkMode)
+            ArtifactDetailSheet(args: latest, isDarkMode: isDarkMode, onPromoteToProject: onPromoteToProject)
         } else if unreadable {
-            ArtifactDetailSheet(args: drawn, isDarkMode: isDarkMode, notice: ArtifactPreviewView.unreadableLatestNotice)
+            ArtifactDetailSheet(args: drawn, isDarkMode: isDarkMode, notice: ArtifactPreviewView.unreadableLatestNotice, onPromoteToProject: onPromoteToProject)
         } else {
             NavigationStack {
                 ProgressView()
@@ -361,13 +412,17 @@ struct ArtifactDetailSheet: View {
     /// Says why the sheet shows this version, when it is not the one asked
     /// for.
     var notice: String? = nil
+    var onPromoteToProject: (@MainActor () async throws -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var showsSource = false
     @State private var isPreviewUnavailable = false
     @State private var isExporting = false
+    @State private var isPromoting = false
+    @State private var isPromoted = false
     @State private var exportedFile: ExportedFile?
     @State private var exportError: String?
+    @State private var promoteError: String?
 
     private static let unknownKindNotice = "This artifact can't be shown in this version of the app. Update the app to see it."
 
@@ -405,6 +460,22 @@ struct ArtifactDetailSheet: View {
                         Button(showsSource ? "Preview" : "Source") { showsSource.toggle() }
                     }
                 }
+                if onPromoteToProject != nil, args.source.type != .url {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            promoteArtifact()
+                        } label: {
+                            if isPromoting {
+                                ProgressView()
+                                    .scaleEffect(0.8)
+                            } else {
+                                Image(tinfoil: isPromoted ? .checkmark : .documentPlus)
+                            }
+                        }
+                        .disabled(isPromoting)
+                        .accessibilityLabel(isPromoted ? "Added to project files" : "Add to project files")
+                    }
+                }
                 if args.downloadablePayload() != nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
@@ -434,6 +505,29 @@ struct ArtifactDetailSheet: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(exportError ?? "An error occurred")
+        }
+        .alert("Couldn't Add to Project Files", isPresented: Binding(
+            get: { promoteError != nil },
+            set: { if !$0 { promoteError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(promoteError ?? "An error occurred")
+        }
+    }
+
+    private func promoteArtifact() {
+        guard !isPromoting, let onPromoteToProject else { return }
+        isPromoting = true
+        Task {
+            defer { isPromoting = false }
+            do {
+                try await onPromoteToProject()
+                isPromoted = true
+            } catch is CancellationError {
+            } catch {
+                promoteError = error.localizedDescription
+            }
         }
     }
 

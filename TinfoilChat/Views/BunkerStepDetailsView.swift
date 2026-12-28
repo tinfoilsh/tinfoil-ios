@@ -8,6 +8,11 @@ struct BunkerStepDetailsView: View {
     var savedFileAttachments: [String: Attachment] = [:]
     var downloadingAttachmentId: String? = nil
     var onDownloadAttachment: ((Attachment) -> Void)? = nil
+    var onPromoteAttachment: (@MainActor (Attachment) async throws -> Void)? = nil
+
+    @State private var isPromoting = false
+    @State private var isPromoted = false
+    @State private var promoteError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Constants.Bunker.sectionSpacing) {
@@ -122,6 +127,23 @@ struct BunkerStepDetailsView: View {
                 }
             }
             Spacer(minLength: 0)
+            if let attachment, let onPromoteAttachment {
+                Button {
+                    promote(attachment, using: onPromoteAttachment)
+                } label: {
+                    if isPromoting {
+                        ProgressView()
+                            .scaleEffect(0.7)
+                    } else {
+                        Image(tinfoil: isPromoted ? .checkmark : .documentPlus)
+                            .font(.subheadline)
+                            .foregroundColor(primaryColor)
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(isPromoting)
+                .accessibilityLabel(isPromoted ? "Added \(saved.fileName) to project files" : "Add \(saved.fileName) to project files")
+            }
             if canDownload, let attachment, let onDownloadAttachment {
                 Button {
                     onDownloadAttachment(attachment)
@@ -144,6 +166,29 @@ struct BunkerStepDetailsView: View {
         .padding(.vertical, Constants.Bunker.outcomeVerticalPadding)
         .background(surfaceColor)
         .clipShape(RoundedRectangle(cornerRadius: Constants.Bunker.outputCornerRadius))
+        .alert("Couldn't Add to Project Files", isPresented: Binding(
+            get: { promoteError != nil },
+            set: { if !$0 { promoteError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(promoteError ?? "An error occurred")
+        }
+    }
+
+    private func promote(_ attachment: Attachment, using action: @escaping @MainActor (Attachment) async throws -> Void) {
+        guard !isPromoting else { return }
+        isPromoting = true
+        Task {
+            defer { isPromoting = false }
+            do {
+                try await action(attachment)
+                isPromoted = true
+            } catch is CancellationError {
+            } catch {
+                promoteError = error.localizedDescription
+            }
+        }
     }
 
     private func outcomeRow(icon: TinfoilIcon, title: String, subtitle: String?) -> some View {

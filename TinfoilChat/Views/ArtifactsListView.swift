@@ -26,6 +26,7 @@ struct ArtifactsListView: View {
     private struct ShownArtifact: Identifiable {
         let id: String
         let args: ArtifactPreviewWidget.Args
+        let canPromote: Bool
     }
 
     private static let unknownKindTitle = ArtifactPreviewWidget.unknownKindLabel
@@ -99,8 +100,12 @@ struct ArtifactsListView: View {
             await list.load(account: viewModel.account, projectId: projectId).value
         }
         .sheet(item: $shownArtifact) { shown in
-            ArtifactDetailSheet(args: shown.args, isDarkMode: colorScheme == .dark)
-                .environmentObject(viewModel)
+            ArtifactDetailSheet(
+                args: shown.args,
+                isDarkMode: colorScheme == .dark,
+                onPromoteToProject: promoteAction(for: shown)
+            )
+            .environmentObject(viewModel)
         }
         .shareSheet(for: $exportedFile)
         .alert("Artifact Error", isPresented: Binding(
@@ -164,6 +169,13 @@ struct ArtifactsListView: View {
                     download(artifact)
                 } label: {
                     Label("Download", tinfoil: .download)
+                }
+            }
+            if let projectId, viewModel.canPromoteToProjectDocuments, artifact.kind != nil, artifact.kind != .url {
+                Button {
+                    promote(artifact, to: projectId)
+                } label: {
+                    Label("Add to Project Files", tinfoil: .documentPlus)
                 }
             }
             Button {
@@ -243,7 +255,11 @@ struct ArtifactsListView: View {
                 let opened = try await HarnessArtifacts.get(account, artifactId: artifact.artifactId)
                 guard viewModel.account === account, !account.disposed else { return }
                 let args = try JSONDecoder().decode(ArtifactPreviewWidget.Args.self, from: Data(opened.arguments.utf8))
-                shownArtifact = ShownArtifact(id: artifact.artifactId, args: args)
+                shownArtifact = ShownArtifact(
+                    id: artifact.artifactId,
+                    args: args,
+                    canPromote: projectId != nil && viewModel.canPromoteToProjectDocuments && artifact.kind != .url
+                )
             } catch is CancellationError {
             } catch is DecodingError {
                 if viewModel.account === account { openFailure = Self.unreadableMessage }
@@ -279,6 +295,33 @@ struct ArtifactsListView: View {
                 if viewModel.account === account { openFailure = Self.unreadableMessage }
             } catch {
                 if viewModel.account === account { openFailure = error.localizedDescription }
+            }
+        }
+    }
+
+    private func promoteAction(for shown: ShownArtifact) -> (@MainActor () async throws -> Void)? {
+        guard shown.canPromote, let projectId else { return nil }
+        return {
+            _ = try await viewModel.promoteToProjectDocuments(
+                projectId: projectId,
+                source: .artifact(artifactId: shown.id)
+            )
+        }
+    }
+
+    private func promote(_ artifact: ListedArtifact, to projectId: String) {
+        guard openingArtifact == nil else { return }
+        openingArtifact = artifact.artifactId
+        Task {
+            defer { openingArtifact = nil }
+            do {
+                _ = try await viewModel.promoteToProjectDocuments(
+                    projectId: projectId,
+                    source: .artifact(artifactId: artifact.artifactId)
+                )
+            } catch is CancellationError {
+            } catch {
+                openFailure = error.localizedDescription
             }
         }
     }

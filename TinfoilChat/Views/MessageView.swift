@@ -793,7 +793,8 @@ struct MessageView: View, Equatable {
                         expansion: stepExpansion,
                         savedFileAttachments: Dictionary(uniqueKeysWithValues: message.attachments.map { ($0.id, $0) }),
                         downloadingAttachmentId: viewModel.downloadingAttachmentId,
-                        onDownloadAttachment: { viewModel.downloadOriginalFile(of: $0) }
+                        onDownloadAttachment: { viewModel.downloadOriginalFile(of: $0) },
+                        onPromoteAttachment: promoteAttachmentHandler
                     )
                 }
             }
@@ -826,6 +827,18 @@ struct MessageView: View, Equatable {
         .accessibilityLabel("\(Constants.Bunker.steerBubbleAccessibilityLabel): \(steer.content), \(caption)")
     }
 
+    private var promoteAttachmentHandler: (@MainActor (Attachment) async throws -> Void)? {
+        guard viewModel.canPromoteToProjectDocuments,
+              viewModel.activeProject != nil,
+              let chatId = context.chatId,
+              !chatId.isEmpty else { return nil }
+        return { attachment in
+            _ = try await viewModel.promoteToProjectDocuments(
+                source: .attachment(threadId: chatId, attachmentId: attachment.id)
+            )
+        }
+    }
+
     /// A thought, searches or link reads standing alone. Only a step still
     /// running shows the chat service's live summary of it.
     private func workStepBox(
@@ -845,7 +858,8 @@ struct MessageView: View, Equatable {
             expansion: stepExpansion,
             savedFileAttachments: Dictionary(uniqueKeysWithValues: message.attachments.map { ($0.id, $0) }),
             downloadingAttachmentId: viewModel.downloadingAttachmentId,
-            onDownloadAttachment: { viewModel.downloadOriginalFile(of: $0) }
+            onDownloadAttachment: { viewModel.downloadOriginalFile(of: $0) },
+            onPromoteAttachment: promoteAttachmentHandler
         )
     }
 
@@ -905,9 +919,31 @@ struct MessageView: View, Equatable {
                 GenUILaterArtifact(latest: latest, inThisChat: latest.threadId == context.chatId) {
                     try await viewModel.latestArtifact(latest.artifactId)
                 }
-            }
+            },
+            promoteArtifact: promoteArtifactHandler(for: toolCall)
         )
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func promoteArtifactHandler(for toolCall: GenUIToolCall) -> (@MainActor () async throws -> Void)? {
+        guard toolCall.name == HarnessArtifacts.widgetName,
+              !isRenderingStream,
+              viewModel.canPromoteToProjectDocuments,
+              viewModel.activeProject != nil else { return nil }
+        if let latest = context.laterArtifacts[toolCall.id] {
+            return {
+                _ = try await viewModel.promoteToProjectDocuments(
+                    source: .artifact(artifactId: latest.artifactId)
+                )
+            }
+        }
+        guard let chatId = context.chatId, !chatId.isEmpty else { return nil }
+        let messageId = viewModel.messageId(ofRow: message.id)
+        return {
+            _ = try await viewModel.promoteToProjectDocuments(
+                source: .drawnArtifact(threadId: chatId, messageId: messageId, toolCallId: toolCall.id)
+            )
+        }
     }
 
     private func connectorCallView(_ call: ConnectorCallState) -> some View {
@@ -1160,7 +1196,8 @@ struct MessageView: View, Equatable {
                     MessageAttachmentIndicator(
                         attachments: message.attachments,
                         isDarkMode: isDarkMode,
-                        alignment: .leading
+                        alignment: .leading,
+                        allowPromoteToProject: true
                     )
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, Constants.Bunker.assistantAttachmentsTopPadding)

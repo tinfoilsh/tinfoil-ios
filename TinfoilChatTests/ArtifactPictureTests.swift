@@ -42,7 +42,7 @@ struct ArtifactKindTests {
     @Test("Builds downloadable payloads with matching filenames and extensions")
     func downloadablePayloads() throws {
         let cases: [(String, String, String)] = [
-            (#"{"title":"Q4 Report","source":{"type":"markdown","markdown":"# Summary"}}"#, "Q4-Report.md", "# Summary"),
+            (##"{"title":"Q4 Report","source":{"type":"markdown","markdown":"# Summary"}}"##, "Q4-Report.md", "# Summary"),
             (#"{"title":"notes.md","source":{"type":"markdown","markdown":"hello"}}"#, "notes.md", "hello"),
             (#"{"title":"Dashboard","source":{"type":"html","html":"<h1>Hi</h1>"}}"#, "Dashboard.html", "<h1>Hi</h1>"),
             (#"{"title":"Chart","source":{"type":"svg","svg":"<svg/>"}}"#, "Chart.svg", "<svg/>"),
