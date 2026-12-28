@@ -136,12 +136,7 @@ struct MessageAttachmentIndicator: View {
     @State private var promoteError: String?
 
     private var canPromoteAttachments: Bool {
-        allowPromoteToProject
-            && viewModel.canPromoteToProjectDocuments
-            && viewModel.activeProject != nil
-            && viewModel.currentChat?.id.isEmpty == false
-            && viewModel.currentChat?.isLocalOnly != true
-            && viewModel.currentChat?.isTemporary != true
+        allowPromoteToProject && viewModel.canPromoteCurrentChatToActiveProject
     }
 
     private var imageAttachments: [Attachment] {
@@ -214,16 +209,24 @@ struct MessageAttachmentIndicator: View {
               !chatId.isEmpty else { return }
         promotingAttachmentId = attachment.id
         Task {
-            defer { promotingAttachmentId = nil }
+            defer {
+                if promotingAttachmentId == attachment.id {
+                    promotingAttachmentId = nil
+                }
+            }
             do {
                 _ = try await viewModel.promoteToProjectDocuments(
                     source: .attachment(threadId: chatId, attachmentId: attachment.id)
                 )
-                guard viewModel.account === account, !account.disposed else { return }
+                guard viewModel.account === account,
+                      !account.disposed,
+                      viewModel.currentChat?.id == chatId else { return }
                 promotedAttachmentIds.insert(attachment.id)
             } catch is CancellationError {
             } catch {
-                if viewModel.account === account, !account.disposed {
+                if viewModel.account === account,
+                   !account.disposed,
+                   viewModel.currentChat?.id == chatId {
                     promoteError = error.localizedDescription
                 }
             }

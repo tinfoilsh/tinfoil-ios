@@ -258,7 +258,7 @@ struct ArtifactsListView: View {
                 shownArtifact = ShownArtifact(
                     id: artifact.artifactId,
                     args: args,
-                    canPromote: projectId != nil && viewModel.canPromoteToProjectDocuments && artifact.kind != .url
+                    canPromote: projectId != nil && viewModel.canPromoteToProjectDocuments && artifact.kind != nil && artifact.kind != .url
                 )
             } catch is CancellationError {
             } catch is DecodingError {

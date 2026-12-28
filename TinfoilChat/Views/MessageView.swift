@@ -151,7 +151,7 @@ struct MessageRowContext: Equatable {
         canUseReadAloud = viewModel.canUseReadAloud
         chatId = viewModel.currentChat?.id
         downloadingAttachmentId = viewModel.downloadingAttachmentId
-        canPromoteToProject = viewModel.canPromoteToProjectDocuments && viewModel.activeProject != nil
+        canPromoteToProject = viewModel.canPromoteCurrentChatToActiveProject
         for toolCall in message.toolCalls {
             if let state = viewModel.genUIRetryState(toolCallId: toolCall.id) { genUIRetryStates[toolCall.id] = state }
             if toolCall.name == QuestionSet.widgetName {
@@ -836,9 +836,15 @@ struct MessageView: View, Equatable {
               let chatId = context.chatId,
               !chatId.isEmpty else { return nil }
         return { attachment in
-            _ = try await viewModel.promoteToProjectDocuments(
-                source: .attachment(threadId: chatId, attachmentId: attachment.id)
-            )
+            do {
+                _ = try await viewModel.promoteToProjectDocuments(
+                    source: .attachment(threadId: chatId, attachmentId: attachment.id)
+                )
+            } catch {
+                guard viewModel.currentChat?.id == chatId else { throw CancellationError() }
+                throw error
+            }
+            guard viewModel.currentChat?.id == chatId else { throw CancellationError() }
         }
     }
 
@@ -931,20 +937,24 @@ struct MessageView: View, Equatable {
     private func promoteArtifactHandler(for toolCall: GenUIToolCall) -> (@MainActor () async throws -> Void)? {
         guard toolCall.name == HarnessArtifacts.widgetName,
               !isRenderingStream,
-              context.canPromoteToProject else { return nil }
+              context.canPromoteToProject,
+              let chatId = context.chatId,
+              !chatId.isEmpty else { return nil }
+        let source: ProjectDocumentPromoteSource
         if let latest = context.laterArtifacts[toolCall.id] {
-            return {
-                _ = try await viewModel.promoteToProjectDocuments(
-                    source: .artifact(artifactId: latest.artifactId)
-                )
-            }
+            source = .artifact(artifactId: latest.artifactId)
+        } else {
+            let messageId = viewModel.messageId(ofRow: message.id)
+            source = .drawnArtifact(threadId: chatId, messageId: messageId, toolCallId: toolCall.id)
         }
-        guard let chatId = context.chatId, !chatId.isEmpty else { return nil }
-        let messageId = viewModel.messageId(ofRow: message.id)
         return {
-            _ = try await viewModel.promoteToProjectDocuments(
-                source: .drawnArtifact(threadId: chatId, messageId: messageId, toolCallId: toolCall.id)
-            )
+            do {
+                _ = try await viewModel.promoteToProjectDocuments(source: source)
+            } catch {
+                guard viewModel.currentChat?.id == chatId else { throw CancellationError() }
+                throw error
+            }
+            guard viewModel.currentChat?.id == chatId else { throw CancellationError() }
         }
     }
 

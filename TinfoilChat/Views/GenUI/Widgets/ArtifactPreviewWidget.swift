@@ -245,7 +245,8 @@ private struct ArtifactPreviewView: View {
                     Label("Download", tinfoil: .download)
                 }
             }
-            if onPromoteToProject != nil, let effectiveKind = later?.latest.kind ?? args.source.type, effectiveKind != .url {
+            let effectiveKind = later != nil ? later?.latest.kind : args.source.type
+            if onPromoteToProject != nil, let effectiveKind, effectiveKind != .url {
                 Button {
                     promoteArtifact()
                 } label: {
@@ -469,7 +470,7 @@ struct ArtifactDetailSheet: View {
                         Button(showsSource ? "Preview" : "Source") { showsSource.toggle() }
                     }
                 }
-                if onPromoteToProject != nil, args.source.type != .url {
+                if onPromoteToProject != nil, let kind = args.source.type, kind != .url {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             promoteArtifact()

@@ -282,6 +282,17 @@ extension ChatViewModel {
             && account?.session?.features.additionalProperties[Constants.Projects.documentPromoteFeature] == true
     }
 
+    /// Whether the currently open chat can promote attachments or artifacts
+    /// into the active project's documents.
+    var canPromoteCurrentChatToActiveProject: Bool {
+        canPromoteToProjectDocuments
+            && activeProject != nil
+            && currentChat?.id.isEmpty == false
+            && currentChat?.isLocalOnly != true
+            && currentChat?.isTemporary != true
+            && !isCurrentChatSafeguardFlagged
+    }
+
     @discardableResult
     func promoteToProjectDocuments(
         projectId: String? = nil,
