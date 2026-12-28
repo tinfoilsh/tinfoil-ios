@@ -259,7 +259,11 @@ struct MessageInputView: View {
         case .voice: return voiceAccessibilityLabel
         case .send:
             if isEditingMessage { return "Save edit" }
-            if isSteeringResearch { return Constants.Research.steerAccessibilityLabel }
+            if isSteeringResearch {
+                return viewModel.activeSteerKind == .bunker
+                    ? Constants.Bunker.steerAccessibilityLabel
+                    : Constants.Research.steerAccessibilityLabel
+            }
             return "Send message"
         case .stop: return "Stop generating"
         }
@@ -732,7 +736,9 @@ struct MessageInputView: View {
             return "How can I help you?"
         }
         if isSteeringResearch {
-            return Constants.Research.steerPlaceholder
+            return viewModel.activeSteerKind == .bunker
+                ? Constants.Bunker.steerPlaceholder
+                : Constants.Research.steerPlaceholder
         }
         return "Reply to Al..."
     }

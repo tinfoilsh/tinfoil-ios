@@ -1040,4 +1040,132 @@ struct BunkerDeepResearchTests {
         #expect(!MessageView.isWorkRunActive(settledWork, id: settledWorkRuns[0].id, in: settledWorkRuns, isRenderingStream: true))
         #expect(MessageView.showsIndicatorBelowReply(streamingResearch, isRenderingStream: true))
     }
+
+    @Test func activeBunkerRunAcceptsLiveSteeringAcrossLeadingTextAndClosesOnTrailingAnswer() async throws {
+        let (applySteerStream, applySteerCont) = AsyncStream<Void>.makeStream()
+        let (answerStream, answerCont) = AsyncStream<Void>.makeStream()
+        let (finishStream, finishCont) = AsyncStream<Void>.makeStream()
+        let (router, transport, _, session) = try await makeResearchFixture(features: [
+            Constants.Bunker.feature: true,
+            Constants.Bunker.managedKeysFeature: true,
+            Constants.Bunker.steerFeature: true,
+        ])
+        let viewModel = ChatViewModel(session: session)
+
+        router.enqueue(.turn) { request in
+            let threadId = request.json["threadId"] as? String ?? "t1"
+            let userId = request.json["clientRequestId"] as? String ?? "u1"
+            let firstBatch: [[String: Any]] = [
+                ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_bunker_1", "instance": "enclave-bunker-1"],
+                ["type": "MESSAGES_SNAPSHOT", "hasOlder": false, "messages": [
+                    ["id": userId, "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "Add a hat to the photo"],
+                ]],
+                ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_b1", "role": "assistant", "delta": "Opening the photo first."],
+                ["type": "TOOL_CALL_START", "toolCallId": "b_1", "toolCallName": Constants.Bunker.remoteBashTool, "parentMessageId": "msg_b1"],
+                ["type": "TOOL_CALL_ARGS", "toolCallId": "b_1", "delta": ##"{"script":"python step1.py","summary":"Drawing outline"}"##],
+                ["type": "TOOL_CALL_END", "toolCallId": "b_1"],
+            ]
+            let gates: [(wait: AsyncStream<Void>, frames: [[String: Any]])] = [
+                (applySteerStream, [
+                    ["type": "TOOL_CALL_RESULT", "messageId": "r_1", "toolCallId": "b_1", "role": "tool", "content": ["exitCode": 0, "stdout": "ok", "stderr": ""]],
+                    ["type": "TOOL_CALL_START", "toolCallId": "steer_b1", "toolCallName": Constants.Research.researchSteerTool, "parentMessageId": "msg_b1"],
+                    ["type": "TOOL_CALL_ARGS", "toolCallId": "steer_b1", "delta": ##"{"content":"Use a simple cartoon hat and export"}"##],
+                    ["type": "TOOL_CALL_END", "toolCallId": "steer_b1"],
+                    ["type": "TOOL_CALL_RESULT", "messageId": "r_s1", "toolCallId": "steer_b1", "role": "tool", "content": ["applied": true]],
+                    ["type": "TOOL_CALL_START", "toolCallId": "b_2", "toolCallName": Constants.Bunker.remoteBashTool, "parentMessageId": "msg_b1"],
+                    ["type": "TOOL_CALL_ARGS", "toolCallId": "b_2", "delta": ##"{"script":"python step2.py","summary":"Rendering cartoon hat"}"##],
+                    ["type": "TOOL_CALL_END", "toolCallId": "b_2"],
+                ]),
+                (answerStream, [
+                    ["type": "TOOL_CALL_RESULT", "messageId": "r_2", "toolCallId": "b_2", "role": "tool", "content": ["exitCode": 0, "stdout": "done", "stderr": ""]],
+                    ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_b1", "role": "assistant", "delta": "Switched to a simple cartoon hat."],
+                ]),
+                (finishStream, [
+                    ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_bunker_1", "metadata": [:]],
+                ]),
+            ]
+            return try await streamedRun(firstBatch: firstBatch, gates: gates)(request)
+        }
+        router.enqueue(.steer) { request in
+            try Answers.json(["accepted": true])(request)
+        }
+
+        let runningTurn = Task { await session.send(TurnFields(kind: .send, content: "Add a hat to the photo")) }
+        try await waitUntil { session.activeSteerKind == .bunker && viewModel.activeSteerKind == .bunker }
+
+        #expect(viewModel.steerResearch(text: "Use a simple cartoon hat and export"))
+        #expect(viewModel.activePendingResearchSteers.first?.steerKind == .bunker)
+
+        try await waitUntil {
+            viewModel.activePendingResearchSteers.first?.isSending == false
+        }
+        let steerRequest = try #require(await transport.requests.first { $0.route == .steer })
+        #expect(steerRequest.json["runId"] as? String == "run_bunker_1")
+        #expect(steerRequest.json["content"] as? String == "Use a simple cartoon hat and export")
+
+        applySteerCont.yield(())
+        try await waitUntil {
+            (session.state.messages.last?.timeline?.count { $0.name == Constants.Research.researchSteerTool } ?? 0) == 1
+        }
+        viewModel.reconcilePendingResearchSteers()
+        #expect(viewModel.activePendingResearchSteers.isEmpty)
+        #expect(session.activeSteerKind == .bunker)
+
+        answerCont.yield(())
+        try await waitUntil { session.activeSteerKind == nil && !viewModel.canSteerResearch }
+
+        await #expect(throws: HarnessError.self) {
+            try await session.steerResearch("Too late")
+        }
+
+        finishCont.yield(())
+        #expect(await runningTurn.value)
+    }
+
+    @Test func activeBunkerRunDoesNotOfferSteeringWithoutBunkerSteerFeature() async throws {
+        let (finishStream, finishCont) = AsyncStream<Void>.makeStream()
+        let (router, _, _, session) = try await makeResearchFixture(features: [
+            Constants.Research.steerFeature: true,
+            Constants.Bunker.feature: true,
+            Constants.Bunker.managedKeysFeature: true,
+            Constants.Bunker.steerFeature: false,
+        ])
+
+        router.enqueue(.turn) { request in
+            let threadId = request.json["threadId"] as? String ?? "t1"
+            let userId = request.json["clientRequestId"] as? String ?? "u1"
+            let firstBatch: [[String: Any]] = [
+                ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_no_flag", "instance": "inst-1"],
+                ["type": "MESSAGES_SNAPSHOT", "hasOlder": false, "messages": [
+                    ["id": userId, "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "Run script"],
+                ]],
+                ["type": "TOOL_CALL_START", "toolCallId": "b_1", "toolCallName": Constants.Bunker.remoteBashTool, "parentMessageId": "msg_b1"],
+            ]
+            return try await streamedRun(firstBatch: firstBatch, gates: [
+                (finishStream, [
+                    ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_no_flag", "metadata": [:]],
+                ]),
+            ])(request)
+        }
+
+        let runningTurn = Task { await session.send(TurnFields(kind: .send, content: "Run script")) }
+        try await waitUntil { session.state.isSteerableBunkerRun }
+        #expect(session.activeSteerKind == nil)
+        #expect(!session.canSteerResearch)
+
+        finishCont.yield(())
+        #expect(await runningTurn.value)
+    }
+
+    @Test func runningBunkerStepCountTextShowsOnlyForMultiStepNonResearchBunkerWork() {
+        let step1 = WorkStep.bunkerStep(BunkerStepState(id: "s1", tool: .remoteBash, summary: "Step 1", status: .completed))
+        let step2 = WorkStep.bunkerStep(BunkerStepState(id: "s2", tool: .remoteBash, summary: "Step 2", status: .running))
+        let singleBunker = WorkRun(steps: [step1], isResearch: false)
+        let multiBunker = WorkRun(steps: [step1, step2], isResearch: false)
+        let researchRun = WorkRun(steps: [step1, step2], isResearch: true)
+
+        #expect(singleBunker.runningBunkerStepCountText == nil)
+        #expect(multiBunker.runningBunkerStepCountText == "2 steps")
+        #expect(researchRun.runningBunkerStepCountText == nil)
+    }
 }

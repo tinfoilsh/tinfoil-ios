@@ -65,6 +65,7 @@ struct StreamErrorPresentation: Equatable {
 
     private static let freeDailyQuota = "free_daily"
     private static let freeChat = "free_chat"
+    private static let bunker = "bunker"
     private static let hourlyQuota = "hourly"
     private static let documentCodePrefix = "document_"
     private static let notLost = "Your message was not lost."
@@ -142,6 +143,13 @@ struct StreamErrorPresentation: Equatable {
     private static func classify(_ error: HarnessErrorBody, occurredAt: Date?, firstMessage: Bool) -> StreamErrorPresentation {
         if error.kind == freeChat {
             return freeChatRestriction(error, firstMessage: firstMessage)
+        }
+        if error.kind == bunker,
+           error.code == HarnessErrorCode.runTimeout || error.code == HarnessErrorCode.maxTurns {
+            let title = error.code == HarnessErrorCode.maxTurns
+                ? Constants.Bunker.maxTurnsFallbackTitle
+                : Constants.Bunker.runTimeoutFallbackTitle
+            return StreamErrorPresentation(.refused, title, Constants.Bunker.limitFallbackSuggestion)
         }
         // A document that failed to convert carries the document service's
         // fixed explanation, which describes nothing in the file.

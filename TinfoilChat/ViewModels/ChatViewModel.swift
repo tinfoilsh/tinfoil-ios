@@ -1065,10 +1065,15 @@ class ChatViewModel: ObservableObject {
         session?.setResearch(enabled)
     }
 
-    /// Whether the open chat currently streams an active deep research run
-    /// that accepts live steering instructions.
+    /// Which kind of active run in the open chat accepts live steering.
+    var activeSteerKind: ChatState.SteerKind? {
+        canGenerateInCurrentChat ? session?.activeSteerKind : nil
+    }
+
+    /// Whether the open chat currently streams an active deep research or
+    /// Bunker run that accepts live steering instructions.
     var canSteerResearch: Bool {
-        canGenerateInCurrentChat && session?.canSteerResearch == true
+        activeSteerKind != nil
     }
 
     /// Whether submitting plain text in the composer right now steers the
@@ -1211,7 +1216,7 @@ class ChatViewModel: ObservableObject {
     private struct SessionChrome: Equatable {
         let state: ChatState
         let rowIds: [String]
-        let canSteerResearch: Bool
+        let activeSteerKind: ChatState.SteerKind?
         let appliedSteerCount: Int
 
         @MainActor init(_ session: ChatSession, rows: [Message]) {
@@ -1225,7 +1230,7 @@ class ChatViewModel: ObservableObject {
             state.cursors = [:]
             self.state = state
             rowIds = rows.map(\.id)
-            canSteerResearch = session.canSteerResearch
+            activeSteerKind = session.activeSteerKind
             self.appliedSteerCount = appliedSteerCount
         }
     }
@@ -2483,7 +2488,10 @@ class ChatViewModel: ObservableObject {
     }
 
     private func submitResearchSteer(rawText: String, origin: ResearchSteerOrigin) -> Bool {
-        guard let session, canSteerResearch else { return false }
+        guard let session, let steerKind = activeSteerKind else { return false }
+        let failureTitle = steerKind == .bunker
+            ? Constants.Bunker.steerFailureTitle
+            : Constants.Research.steerFailureTitle
         let content = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !content.isEmpty,
               let chatId = session.open.id,
@@ -2530,6 +2538,7 @@ class ChatViewModel: ObservableObject {
             chatId: chatId,
             runId: runId,
             text: content,
+            steerKind: steerKind,
             expectedTimelineCount: expectedCount,
             isSending: true
         )]
@@ -2558,14 +2567,14 @@ class ChatViewModel: ObservableObject {
                     }
                     if session.open.id == chatId {
                         returnedDraft = returnedDraft.map { composerDraft(returning: $0, before: content) } ?? content
-                        reportActionFailure(Constants.Research.steerFailureTitle, error)
+                        reportActionFailure(failureTitle, error)
                     }
                 case .queue(_, let queueKey):
                     if (error as? HarnessError)?.code == HarnessErrorCode.revisionConflict {
                         queuedSteerNonces[queueKey] = nil
                     }
                     if session.open.id == chatId {
-                        reportActionFailure(Constants.Research.steerFailureTitle, error)
+                        reportActionFailure(failureTitle, error)
                     }
                 }
                 return

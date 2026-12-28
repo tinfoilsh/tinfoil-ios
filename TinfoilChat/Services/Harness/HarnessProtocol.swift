@@ -201,6 +201,8 @@ enum HarnessErrorCode {
     /// The run is not live on the instance that answered.
     static let runNotFound = "RUN_NOT_FOUND"
     static let runInFlight = "RUN_IN_FLIGHT"
+    static let runTimeout = "RUN_TIMEOUT"
+    static let maxTurns = "MAX_TURNS"
     static let voiceSessionEnded = "VOICE_SESSION_ENDED"
     static let quotaExhausted = "QUOTA_EXHAUSTED"
     static let rateLimited = "RATE_LIMITED"

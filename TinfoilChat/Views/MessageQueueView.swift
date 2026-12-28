@@ -16,6 +16,7 @@ struct MessageQueueView: View {
     var pendingSteers: [PendingResearchSteer] = []
     var steeringQueueIds: Set<String> = []
     var canSteerResearch: Bool = false
+    var activeSteerKind: ChatState.SteerKind? = nil
     let isDarkMode: Bool
     var onSteer: ((String) -> Void)? = nil
     let onRemove: (String) -> Void
@@ -30,6 +31,7 @@ struct MessageQueueView: View {
                     QueuedMessageRow(
                         item: item,
                         canSteer: canSteerResearch && item.canBeSentAsResearchSteer,
+                        steerKind: activeSteerKind,
                         isSteering: steeringQueueIds.contains(item.id),
                         isDarkMode: isDarkMode,
                         onSteer: onSteer,
@@ -56,12 +58,25 @@ private struct PendingResearchSteerRow: View {
     }
 
     private var statusText: String {
-        item.isSending ? Constants.Research.steerSendingStatus : Constants.Research.steerPendingStatus
+        if item.isSending { return Constants.Research.steerSendingStatus }
+        return item.steerKind == .bunker
+            ? Constants.Bunker.steerPendingStatus
+            : Constants.Research.steerPendingStatus
+    }
+
+    private var steerIcon: TinfoilIcon {
+        item.steerKind == .bunker ? Constants.Bunker.icon : Constants.Research.icon
+    }
+
+    private var steerAccessibilityLabel: String {
+        item.steerKind == .bunker
+            ? Constants.Bunker.steerAccessibilityLabel
+            : Constants.Research.steerAccessibilityLabel
     }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(tinfoil: Constants.Research.icon)
+            Image(tinfoil: steerIcon)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundColor(.secondary)
                 .padding(.top, 3)
@@ -90,13 +105,14 @@ private struct PendingResearchSteerRow: View {
         )
         .modifier(MessageBubbleModifier(isUserMessage: true))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(Constants.Research.steerAccessibilityLabel): \(previewText), \(statusText)")
+        .accessibilityLabel("\(steerAccessibilityLabel): \(previewText), \(statusText)")
     }
 }
 
 private struct QueuedMessageRow: View {
     let item: QueuedMessage
     var canSteer: Bool = false
+    var steerKind: ChatState.SteerKind? = nil
     var isSteering: Bool = false
     let isDarkMode: Bool
     var onSteer: ((String) -> Void)? = nil
@@ -260,7 +276,11 @@ private struct QueuedMessageRow: View {
                 .buttonStyle(.plain)
                 .disabled(isSteering)
                 .opacity(isSteering ? Constants.Research.queueSteerDisabledOpacity : 1)
-                .accessibilityLabel(Constants.Research.steerQueuedAccessibilityLabel)
+                .accessibilityLabel(
+                    steerKind == .bunker
+                        ? Constants.Bunker.steerQueuedAccessibilityLabel
+                        : Constants.Research.steerQueuedAccessibilityLabel
+                )
             }
 
             Button {

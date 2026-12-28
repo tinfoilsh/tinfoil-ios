@@ -1127,29 +1127,29 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         guard !trimmed.isEmpty else {
             throw HarnessError(code: HarnessErrorCode.badRequest, message: "Enter a steering instruction.", action: .stop)
         }
-        guard offersResearchSteer, account.cloud else {
-            throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This research is not accepting steering updates.", action: .reload)
+        guard offersResearchSteer || offersBunkerSteer, account.cloud else {
+            throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This reply is not accepting steering updates.", action: .reload)
         }
         let threadId: String
         let runId: String
         if let targetThreadId, let targetRunId {
             if open.id == targetThreadId {
-                guard !open.onDevice, state.isSteerableResearchRun else {
-                    throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This research is not accepting steering updates.", action: .reload)
+                guard !open.onDevice, activeSteerKind != nil else {
+                    throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This reply is not accepting steering updates.", action: .reload)
                 }
             } else {
                 guard !list.isOnDevice(targetThreadId) else {
-                    throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This research is not accepting steering updates.", action: .reload)
+                    throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This reply is not accepting steering updates.", action: .reload)
                 }
             }
             threadId = targetThreadId
             runId = targetRunId
         } else {
             guard !open.onDevice,
-                  state.isSteerableResearchRun,
+                  activeSteerKind != nil,
                   let openId = open.id,
                   let activeRunId = state.runId ?? state.snapshot.thread?.activeRun?.runId else {
-                throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This research is not accepting steering updates.", action: .reload)
+                throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This reply is not accepting steering updates.", action: .reload)
             }
             threadId = openId
             runId = activeRunId
@@ -1350,10 +1350,24 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         account.session?.features.additionalProperties[Constants.Research.steerFeature] == true
     }
 
-    /// Whether the open chat currently streams an active deep research run
-    /// that can take live steering instructions.
+    /// Whether the harness accepts live steering updates for active Bunker runs.
+    var offersBunkerSteer: Bool {
+        account.session?.features.additionalProperties[Constants.Bunker.steerFeature] == true
+    }
+
+    /// Which kind of active run in the open chat can currently accept live
+    /// steering updates.
+    var activeSteerKind: ChatState.SteerKind? {
+        guard isOpenChatStored, open.id != nil else { return nil }
+        if offersResearchSteer && state.isSteerableResearchRun { return .research }
+        if offersBunkerSteer && state.isSteerableBunkerRun { return .bunker }
+        return nil
+    }
+
+    /// Whether the open chat currently streams an active deep research or
+    /// Bunker run that can take live steering instructions.
     var canSteerResearch: Bool {
-        offersResearchSteer && isOpenChatStored && open.id != nil && state.isSteerableResearchRun
+        activeSteerKind != nil
     }
 
     /// The open chat's next question is researched on the web at length
