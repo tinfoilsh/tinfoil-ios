@@ -170,6 +170,7 @@ struct StreamErrorPresentationTests {
     }
 
     @Test func bunkerMaxTurnsAndTimeoutUseStructuredNoticeWithoutRetry() throws {
+        let dedicated = URL(string: "https://tinfoil.sh/bunkers")!
         let data = Data("""
         {"type":"RUN_ERROR","code":"MAX_TURNS","message":"This job reached the step limit","action":"stop","kind":"bunker",
          "display":{"title":"This job reached the step limit","suggestion":"Files made so far are still in this chat, so you can ask Chat to continue."}}
@@ -177,17 +178,36 @@ struct StreamErrorPresentationTests {
         let refusal = try JSONDecoder().decode(HarnessErrorBody.self, from: data)
         let runError = try JSONDecoder().decode(RunError.self, from: data)
         for error in [refusal, runError.error] {
-            let shown = StreamErrorPresentation(error, occurredAt: nil)
+            let shown = StreamErrorPresentation(error, occurredAt: nil, bunkerDedicatedUrl: dedicated)
+            #expect(shown.kind == .bunkerLimit)
             #expect(shown.title == "This job reached the step limit")
             #expect(shown.suggestion == "Files made so far are still in this chat, so you can ask Chat to continue.")
+            #expect(shown.dedicatedUrl == dedicated)
             #expect(!shown.offersRetry)
             #expect(!shown.showsDetails)
         }
+
+        // Non-HTTPS URLs are ignored, and non-Bunker errors never carry dedicatedUrl.
+        let unsafeUrl = StreamErrorPresentation(
+            refusal,
+            occurredAt: nil,
+            bunkerDedicatedUrl: URL(string: "javascript:alert(1)")
+        )
+        #expect(unsafeUrl.dedicatedUrl == nil)
+
+        let regularError = StreamErrorPresentation(
+            Self.error(HarnessErrorCode.runTimeout, .retry),
+            occurredAt: nil,
+            bunkerDedicatedUrl: dedicated
+        )
+        #expect(regularError.kind != .bunkerLimit)
+        #expect(regularError.dedicatedUrl == nil)
 
         let fallbackStepLimit = StreamErrorPresentation(
             Self.error(HarnessErrorCode.maxTurns, .stop, kind: "bunker"),
             occurredAt: nil
         )
+        #expect(fallbackStepLimit.kind == .bunkerLimit)
         #expect(fallbackStepLimit.title == Constants.Bunker.maxTurnsFallbackTitle)
         #expect(fallbackStepLimit.suggestion == Constants.Bunker.limitFallbackSuggestion)
         #expect(!fallbackStepLimit.offersRetry)
@@ -196,6 +216,7 @@ struct StreamErrorPresentationTests {
             Self.error(HarnessErrorCode.runTimeout, .stop, kind: "bunker"),
             occurredAt: nil
         )
+        #expect(fallbackTimeout.kind == .bunkerLimit)
         #expect(fallbackTimeout.title == Constants.Bunker.runTimeoutFallbackTitle)
         #expect(fallbackTimeout.suggestion == Constants.Bunker.limitFallbackSuggestion)
         #expect(!fallbackTimeout.offersRetry)

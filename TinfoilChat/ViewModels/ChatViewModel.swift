@@ -1076,14 +1076,26 @@ class ChatViewModel: ObservableObject {
         activeSteerKind != nil
     }
 
-    /// Whether submitting plain text in the composer right now steers the
-    /// active deep research run instead of queueing a post-run turn.
+    /// Whether the composer can offer the live Steer pill for a plain-text
+    /// draft while an active deep research or Bunker run streams.
     var canSteerResearchWithDraft: Bool {
         canSteerResearch
             && messageEditSession == nil
             && pendingAttachments.isEmpty
             && pendingQuote == nil
             && heldMessage == nil
+    }
+
+    /// Validated HTTPS URL pointing subscribers to a dedicated Bunker for
+    /// longer jobs, when the active harness session provides one.
+    var bunkerDedicatedUrl: URL? {
+        guard let raw = session?.account.session?.bunker?.dedicatedUrl,
+              let url = URL(string: raw),
+              url.scheme?.lowercased() == "https",
+              url.host != nil else {
+            return nil
+        }
+        return url
     }
 
     var activePendingResearchSteers: [PendingResearchSteer] {
@@ -2340,9 +2352,6 @@ class ChatViewModel: ObservableObject {
         guard attachmentsCanBeSent(pendingAttachments) else { return false }
         // A message waiting for its files goes before any sent after it.
         guard heldMessage == nil else { return false }
-        if canSteerResearchWithDraft, !content.isEmpty {
-            return steerResearch(text: content)
-        }
         // A message the chat cannot take now stays in the composer.
         guard session.acceptsTurn else { return false }
         if session.running, isMessageQueueFull { return false }
