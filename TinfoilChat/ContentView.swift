@@ -272,6 +272,9 @@ struct ContentView: View {
         .onChange(of: chatViewModel.workspace) { _, _ in
             refreshHomeScreenQuickActions()
         }
+        .onChange(of: chatViewModel.offersVoice) { _, _ in
+            refreshHomeScreenQuickActions()
+        }
         // A key entered for one workspace is never set for another.
         .onChange(of: chatViewModel.workspaceOwnerId) { _, _ in
             showKeyInputModal = false
@@ -350,7 +353,7 @@ struct ContentView: View {
             // before the next prompt, otherwise sendMessage's isLoading guard
             // would drop it.
             return chatViewModel.canSendInNewChat && (chatViewModel.hasChatAccess || !chatViewModel.isLoading)
-        case .newChat, .startDictation, .showProjects, .showFavorites, .openReplyChat:
+        case .newChat, .startDictation, .startVoiceConversation, .showProjects, .showFavorites, .openReplyChat:
             return true
         }
     }
@@ -378,6 +381,18 @@ struct ContentView: View {
                 chatViewModel.createNewChat()
                 chatViewModel.shouldFocusInput = true
             }
+        case .startVoiceConversation:
+            if chatViewModel.voiceStatus != nil || chatViewModel.voiceSetup != nil {
+                chatViewModel.requestNavigation(to: .chat)
+                return
+            }
+            chatViewModel.createNewRootChat(focusInput: false)
+            chatViewModel.requestNavigation(to: .chat)
+            if chatViewModel.canRequestVoice {
+                chatViewModel.requestVoice()
+            } else {
+                chatViewModel.shouldFocusInput = true
+            }
         case .showProjects:
             guard chatViewModel.hasPremiumAccess else { return }
             chatViewModel.requestNavigation(to: .projects)
@@ -394,7 +409,8 @@ struct ContentView: View {
                 isAuthenticated: authManager.isAuthenticated,
                 hasActiveSubscription: authManager.hasActiveSubscription,
                 workspace: chatViewModel.workspace
-            )
+            ),
+            offersVoice: chatViewModel.offersVoice
         )
     }
 }

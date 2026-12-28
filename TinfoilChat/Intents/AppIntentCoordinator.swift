@@ -18,11 +18,25 @@ final class AppIntentCoordinator: ObservableObject {
         case askQuestion(String)
         case newChat
         case startDictation
+        case startVoiceConversation
         case showProjects
         case showFavorites
         /// Opens the chat a reply notification was tapped for, once the
         /// workspace holding it has opened if it had to.
         case openReplyChat(tag: String, switchedWorkspace: Bool)
+    }
+
+    /// Maps an incoming deep link URL (such as `tinfoil://voice`) to the
+    /// coordinator action it triggers, or `nil` for unrelated URLs.
+    nonisolated static func action(for url: URL) -> Action? {
+        guard url.scheme?.caseInsensitiveCompare(Constants.DeepLinks.scheme) == .orderedSame else {
+            return nil
+        }
+        guard url.host?.caseInsensitiveCompare(Constants.DeepLinks.voiceHost) == .orderedSame,
+              url.path.isEmpty || url.path == "/" else {
+            return nil
+        }
+        return .startVoiceConversation
     }
 
     @Published private(set) var pendingActions: [Action] = []

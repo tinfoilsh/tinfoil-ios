@@ -59,6 +59,22 @@ struct StartDictationIntent: AppIntent {
     }
 }
 
+/// Opens the app and starts a voice conversation.
+struct StartVoiceConversationIntent: AppIntent {
+    static let title: LocalizedStringResource = "Start Voice Conversation"
+    static let description = IntentDescription(
+        "Opens Tinfoil and starts a private voice conversation.",
+        categoryName: "Chat"
+    )
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AppIntentCoordinator.shared.enqueue(.startVoiceConversation)
+        return .result()
+    }
+}
+
 /// Registers Siri phrases so the intents work by voice without any setup,
 /// and surfaces them in Spotlight, the Shortcuts app, and the Action button.
 struct TinfoilAppShortcuts: AppShortcutsProvider {
@@ -92,6 +108,16 @@ struct TinfoilAppShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Voice Dictation",
             systemImageName: "mic"
+        )
+        AppShortcut(
+            intent: StartVoiceConversationIntent(),
+            phrases: [
+                "Talk with \(.applicationName)",
+                "Start a voice conversation in \(.applicationName)",
+                "Start voice mode in \(.applicationName)"
+            ],
+            shortTitle: "Voice Mode",
+            systemImageName: "waveform"
         )
     }
 }

@@ -1818,9 +1818,9 @@ class ChatViewModel: ObservableObject {
         }
     }
 
-    func createNewRootChat() {
+    func createNewRootChat(focusInput: Bool = true) {
         leaveProjectContext()
-        createNewChat()
+        createNewChat(focusInput: focusInput)
     }
 
     /// Starts a new chat where new chats go: on this device without cloud

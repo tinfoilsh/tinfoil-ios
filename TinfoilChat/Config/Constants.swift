@@ -1421,8 +1421,14 @@ enum Constants {
         static let minimumLaunchCount = 5
     }
 
+    enum DeepLinks {
+        static let scheme = "tinfoil"
+        static let voiceHost = "voice"
+    }
+
     enum HomeScreenQuickActions {
         static let newChat = "sh.tinfoil.TinfoilChat.new-chat"
+        static let voiceMode = "sh.tinfoil.TinfoilChat.voice-mode"
         static let projects = "sh.tinfoil.TinfoilChat.projects"
         static let favorites = "sh.tinfoil.TinfoilChat.favorites"
     }
