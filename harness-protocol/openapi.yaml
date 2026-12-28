@@ -1154,7 +1154,9 @@ paths:
       tags: [projects]
       description: >-
         Reads a file's text into a document of the project, and keeps the
-        file itself, which /v1/projects/documents/download returns. A HEIC
+        file itself, which /v1/projects/documents/download returns. Binary
+        data files require Bunkers to be enabled and are kept verbatim with
+        empty extracted text for read-only mounting in the Bunker. A HEIC
         or HEIF photo is kept as the JPEG it converts to, named with the
         extension .jpg. With
         documentId, the upload is a new version of that document: it keeps
@@ -1697,7 +1699,9 @@ paths:
         while it names the attachment. Staged files become eligible for cleanup
         after one hour; if the original is no longer available, attach the file
         again. Without the key, as for a device
-        chat or a signed-out caller, the harness keeps nothing of the file.
+        chat or a signed-out caller, the harness keeps nothing of the file,
+        and binary data files (which require cloud sync and a Tinfoil Bunker)
+        are refused with ATTACHMENT_UNSUPPORTED.
         Free chat limits both file size and extracted content. A file over
         either limit returns ATTACHMENT_TOO_LARGE with kind free_chat.
       requestBody:
