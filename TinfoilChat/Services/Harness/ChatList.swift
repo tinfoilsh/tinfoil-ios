@@ -120,6 +120,30 @@ final class ChatList: ObservableObject {
     @Published private(set) var cloudListed: [ThreadSummary] = []
     @Published private(set) var pinnedListed: [ThreadSummary] = []
     @Published private(set) var deviceListed: [ThreadSummary] = []
+    // Keep the latest rows during a deletion so a refresh can update the
+    // other chats and a refusal reveals the latest copy of this one.
+    private var cloudRows: [ThreadSummary] = [] {
+        didSet { cloudListed = visible(cloudRows) }
+    }
+    private var pinnedRows: [ThreadSummary] = [] {
+        didSet { pinnedListed = visible(pinnedRows) }
+    }
+    private var deviceRows: [ThreadSummary] = [] {
+        didSet { deviceListed = visible(deviceRows) }
+    }
+    private var pendingRemovals: [UUID: String] = [:] {
+        didSet {
+            cloudListed = visible(cloudRows)
+            pinnedListed = visible(pinnedRows)
+            deviceListed = visible(deviceRows)
+            project?.pendingRemovals = pendingRemovals
+        }
+    }
+
+    private func visible(_ rows: [ThreadSummary]) -> [ThreadSummary] {
+        pendingRemovals.isEmpty ? rows : rows.filter { !pendingRemovals.values.contains($0.id) }
+    }
+
     @Published private(set) var nextCursor: String?
     @Published private(set) var loading = false
     /// A page after those listed is loading, as Load More asked.
@@ -179,7 +203,7 @@ final class ChatList: ObservableObject {
     }
 
     func isOnDevice(_ threadId: String) -> Bool {
-        deviceListed.contains { $0.id == threadId }
+        deviceRows.contains { $0.id == threadId }
     }
 
     /// Lists a project's stored chats beside these, or no project's.
@@ -191,6 +215,7 @@ final class ChatList: ObservableObject {
             return
         }
         let listed = ChatList(account: account, device: device, cache: cache, projectId: projectId, order: chosenOrder)
+        listed.pendingRemovals = pendingRemovals
         project = listed
         projectWatch = listed.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         listed.reload()
@@ -211,10 +236,10 @@ final class ChatList: ObservableObject {
         let cached = await cache.read(projectId: projectId, order: chosenOrder)
         guard version == listing else { return }
         order = chosenOrder
-        cloudListed = cached?.threads ?? []
+        cloudRows = cached?.threads ?? []
         // The favorites are the same in every order, so they stay while an
         // order this device has not listed yet loads.
-        pinnedListed = cached?.pinned ?? pinnedListed
+        pinnedRows = cached?.pinned ?? pinnedRows
         nextCursor = nil
     }
 
@@ -239,7 +264,7 @@ final class ChatList: ObservableObject {
         do {
             // A cursor continues only the order it was listed in.
             let listedOrder = cursor == nil ? try await requestedOrder() : order
-            let wanted = cursor == nil ? max(Self.pageSize, cloudListed.count) : Self.pageSize
+            let wanted = cursor == nil ? max(Self.pageSize, cloudRows.count) : Self.pageSize
             var threads: [ThreadSummary] = []
             var pinned: [ThreadSummary]?
             var next = cursor
@@ -253,11 +278,11 @@ final class ChatList: ObservableObject {
             } while cursor == nil && next != nil && threads.count < wanted && version == listing
             guard version == listing else { return }
             if cursor != nil {
-                cloudListed.append(contentsOf: threads.filter { thread in !cloudListed.contains { $0.id == thread.id } })
+                cloudRows.append(contentsOf: threads.filter { thread in !cloudRows.contains { $0.id == thread.id } })
             } else {
                 order = listedOrder
-                cloudListed = threads
-                pinnedListed = pinned ?? []
+                cloudRows = threads
+                pinnedRows = pinned ?? []
             }
             nextCursor = next
             loaded = true
@@ -318,7 +343,7 @@ final class ChatList: ObservableObject {
         Task {
             do {
                 let listed = try await device.list(order: order)
-                if request == deviceListing { deviceListed = listed }
+                if request == deviceListing { deviceRows = listed }
             } catch {
                 Self.logger.error("Failed to list local chats: \(error, privacy: .public)")
             }
@@ -358,15 +383,15 @@ final class ChatList: ObservableObject {
         error = nil
         cache.clear()
         order = chosenOrder
-        cloudListed = []
-        if !keepingFavorites { pinnedListed = [] }
+        cloudRows = []
+        if !keepingFavorites { pinnedRows = [] }
         nextCursor = nil
         project?.clearCloud(confirmedEmpty: confirmedEmpty, keepingFavorites: keepingFavorites)
     }
 
     private func persist() async {
         guard account.cloud, !account.disposed, restored else { return }
-        await cache.write(ChatListSnapshot(threads: cloudListed, pinned: pinnedListed), projectId: projectId, order: order)
+        await cache.write(ChatListSnapshot(threads: cloudRows, pinned: pinnedRows), projectId: projectId, order: order)
     }
 
     private func inScope(_ summary: ThreadSummary) -> Bool {
@@ -394,18 +419,18 @@ final class ChatList: ObservableObject {
         }
         var undo: [() -> Void] = []
         if let stored = cloudListed.first(where: { $0.id == threadId }) {
-            undo.append(replaceShown(\.cloudListed, stored, changed(stored)))
+            undo.append(replaceShown(\.cloudRows, stored, changed(stored)))
         }
         if patch.title != nil, let onDevice = deviceListed.first(where: { $0.id == threadId }) {
-            undo.append(replaceShown(\.deviceListed, onDevice, changed(onDevice, titleOnly: true)))
+            undo.append(replaceShown(\.deviceRows, onDevice, changed(onDevice, titleOnly: true)))
         }
         let favorite = pinnedListed.first { $0.id == threadId }
         if let favorite, patch.pinned == false {
-            undo.append(removeShown(\.pinnedListed, favorite))
+            undo.append(removeShown(\.pinnedRows, favorite))
         } else if let favorite {
-            undo.append(replaceShown(\.pinnedListed, favorite, changed(favorite)))
+            undo.append(replaceShown(\.pinnedRows, favorite, changed(favorite)))
         } else if let stored = cloudListed.first(where: { $0.id == threadId }), patch.pinned == true {
-            undo.append(appendShown(\.pinnedListed, changed(stored)))
+            undo.append(appendShown(\.pinnedRows, changed(stored)))
         }
         if let project { undo.append(project.preview(threadId, patch)) }
         return { [weak self] in
@@ -417,15 +442,9 @@ final class ChatList: ObservableObject {
     /// Leaves a chat out of the list before its store deletes it, and
     /// returns what lists it again when the store refuses.
     func previewRemoval(_ threadId: String) -> () -> Void {
-        var undo: [() -> Void] = []
-        for path in [\ChatList.cloudListed, \ChatList.pinnedListed, \ChatList.deviceListed] {
-            if let before = self[keyPath: path].first(where: { $0.id == threadId }) { undo.append(removeShown(path, before)) }
-        }
-        if let project { undo.append(project.previewRemoval(threadId)) }
-        return { [weak self] in
-            undo.forEach { $0() }
-            Task { await self?.persist() }
-        }
+        let request = UUID()
+        pendingRemovals[request] = threadId
+        return { [weak self] in self?.pendingRemovals[request] = nil }
     }
 
     private func replaceShown(_ path: ReferenceWritableKeyPath<ChatList, [ThreadSummary]>, _ before: ThreadSummary, _ after: ThreadSummary) -> () -> Void {
@@ -473,7 +492,7 @@ final class ChatList: ObservableObject {
 
         func add(_ summary: ThreadSummary) {
             guard let list else { return }
-            if list.inScope(summary) { list.cloudListed = [summary] + list.cloudListed.filter { $0.id != summary.id } }
+            if list.inScope(summary) { list.cloudRows = [summary] + list.cloudRows.filter { $0.id != summary.id } }
             if summary.pinned { list.pin(summary) }
             list.touched()
             list.project?.cloud.add(summary)
@@ -484,23 +503,23 @@ final class ChatList: ObservableObject {
             guard let list else { return }
             list.settlePreviews(summary.id)
             if list.inScope(summary) {
-                if list.projectId != nil, !list.cloudListed.contains(where: { $0.id == summary.id }) {
-                    list.cloudListed = [summary] + list.cloudListed
+                if list.projectId != nil, !list.cloudRows.contains(where: { $0.id == summary.id }) {
+                    list.cloudRows = [summary] + list.cloudRows
                 } else {
-                    list.cloudListed = list.cloudListed.map { $0.id == summary.id ? summary : $0 }
+                    list.cloudRows = list.cloudRows.map { $0.id == summary.id ? summary : $0 }
                 }
             } else {
-                list.cloudListed.removeAll { $0.id == summary.id }
+                list.cloudRows.removeAll { $0.id == summary.id }
             }
-            if summary.pinned { list.pin(summary) } else { list.pinnedListed.removeAll { $0.id == summary.id } }
+            if summary.pinned { list.pin(summary) } else { list.pinnedRows.removeAll { $0.id == summary.id } }
             list.touched()
             list.project?.cloud.replace(summary)
         }
 
         func remove(_ threadId: String) {
             guard let list else { return }
-            list.cloudListed.removeAll { $0.id == threadId }
-            list.pinnedListed.removeAll { $0.id == threadId }
+            list.cloudRows.removeAll { $0.id == threadId }
+            list.pinnedRows.removeAll { $0.id == threadId }
             list.touched()
             list.project?.cloud.remove(threadId)
         }
@@ -514,14 +533,14 @@ final class ChatList: ObservableObject {
         func reported(_ summary: ThreadSummary) {
             guard let list else { return }
             var shown = summary
-            shown.pinned = list.pinnedListed.contains { $0.id == summary.id }
-            if let listed = list.cloudListed.first(where: { $0.id == summary.id }) ?? list.pinnedListed.first(where: { $0.id == summary.id }),
+            shown.pinned = list.pinnedRows.contains { $0.id == summary.id }
+            if let listed = list.cloudRows.first(where: { $0.id == summary.id }) ?? list.pinnedRows.first(where: { $0.id == summary.id }),
                listed.titleState.value1 == .manual {
                 shown.title = listed.title
                 shown.titleState = listed.titleState
             }
-            if list.inScope(shown) { list.cloudListed = [shown] + list.cloudListed.filter { $0.id != shown.id } }
-            if shown.pinned { list.pinnedListed = list.pinnedListed.map { $0.id == shown.id ? shown : $0 } }
+            if list.inScope(shown) { list.cloudRows = [shown] + list.cloudRows.filter { $0.id != shown.id } }
+            if shown.pinned { list.pinnedRows = list.pinnedRows.map { $0.id == shown.id ? shown : $0 } }
             list.touched()
             list.project?.cloud.reported(shown)
         }
@@ -533,27 +552,27 @@ final class ChatList: ObservableObject {
         weak var list: ChatList?
 
         func add(_ summary: ThreadSummary) {
-            list?.deviceListed = [summary] + (list?.deviceListed.filter { $0.id != summary.id } ?? [])
+            list?.deviceRows = [summary] + (list?.deviceRows.filter { $0.id != summary.id } ?? [])
         }
 
         func replace(_ summary: ThreadSummary) {
             guard let list else { return }
             list.settlePreviews(summary.id)
-            list.deviceListed = list.deviceListed.map { $0.id == summary.id ? summary : $0 }
+            list.deviceRows = list.deviceRows.map { $0.id == summary.id ? summary : $0 }
         }
 
         func remove(_ threadId: String) {
-            list?.deviceListed.removeAll { $0.id == threadId }
+            list?.deviceRows.removeAll { $0.id == threadId }
         }
     }
 
     /// The favorites in the order they were pinned, as the harness lists
     /// them: a new one is the last, and one already listed keeps its place.
     private func pin(_ summary: ThreadSummary) {
-        if pinnedListed.contains(where: { $0.id == summary.id }) {
-            pinnedListed = pinnedListed.map { $0.id == summary.id ? summary : $0 }
+        if pinnedRows.contains(where: { $0.id == summary.id }) {
+            pinnedRows = pinnedRows.map { $0.id == summary.id ? summary : $0 }
         } else {
-            pinnedListed.append(summary)
+            pinnedRows.append(summary)
         }
     }
 }

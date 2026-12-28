@@ -1523,14 +1523,10 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             Task { try? await controller.cancel(RunRequest(threadId: threadId, runId: runId)) }
         }
         let store = storeOf(threadId)
-        let undo = list.previewRemoval(threadId)
+        let finishRemoval = list.previewRemoval(threadId)
+        defer { finishRemoval() }
         if open.id == threadId { reset() }
-        do {
-            try await store.remove(threadId)
-        } catch {
-            undo()
-            throw error
-        }
+        try await store.remove(threadId)
         controller.forgetReceipt(of: threadId)
     }
 

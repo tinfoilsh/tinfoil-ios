@@ -1014,6 +1014,42 @@ struct ChatSessionTests {
         #expect(session.state.snapshot.thread?.title == "Dogs")
     }
 
+    @Test(arguments: [true, false])
+    func refreshingDuringDeletionKeepsTheChatHiddenUntilTheServiceAnswers(succeeds: Bool) async throws {
+        let id = Chat.generateReverseId()
+        let favorite = summary(id: id).merging(["pinned": true]) { $1 }
+        let updated = favorite.merging(["title": "Updated elsewhere"]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [
+            Answers.json(signedInSession), Answers.json([:]),
+            Answers.json(["threads": [favorite], "pinned": [favorite]]),
+            Answers.json(["threads": [updated, summary()], "pinned": [updated]]),
+            succeeds ? Answers.json([:]) : Answers.refusal(503, code: "BUNKER_UNAVAILABLE", action: "retry"),
+        ])
+        try await fixture.account.refresh()
+        let list = fixture.session.list
+        try await list.refresh()
+        try #require(list.cloudListed.map(\.id) == [id])
+        try #require(list.pinnedListed.map(\.id) == [id])
+
+        await fixture.transport.hold(route: .delete)
+        let deletion = Task { try await fixture.session.remove(id) }
+        await fixture.transport.arrived()
+        try await list.refresh()
+        #expect(list.cloudListed.map(\.id) == [threadId])
+        #expect(list.pinnedListed.isEmpty)
+        await fixture.transport.release()
+
+        if succeeds {
+            try await deletion.value
+            #expect(list.cloudListed.map(\.id) == [threadId])
+            #expect(list.pinnedListed.isEmpty)
+        } else {
+            await #expect(throws: HarnessError.self) { try await deletion.value }
+            #expect(list.cloudListed.map(\.id) == [id, threadId])
+            #expect(list.pinnedListed.map(\.title) == ["Updated elsewhere"])
+        }
+    }
+
     @Test func deletingDeviceChatsTellsTheHarnessWithoutAKey() async throws {
         let fixture = Fixture(answers: [])
         let session = fixture.session
