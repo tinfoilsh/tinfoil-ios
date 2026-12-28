@@ -823,7 +823,6 @@ enum Constants {
     enum Bunker {
         static let feature = "bunker"
         static let managedKeysFeature = "bunkerManagedKeys"
-        static let securityURL = URL(string: "https://docs.tinfoil.sh/bunkers/security")!
 
         static let remoteBashTool = "remote_bash"
         static let exportTool = "bunker_export"
@@ -880,7 +879,8 @@ enum Constants {
             static let isolatedHighlight = "Isolated with no internet access"
             static let verifiedHighlight = "Verified before every use"
             static let primaryButton = "Get started"
-            static let learnMore = "Learn how Tinfoil Bunkers are secured"
+            static let learnMore = "Read the announcement"
+            static let blogURL = URL(string: "https://tinfoil.sh/blog/2026-12-28-bunkers-in-tinfoil-chat")!
             static let closeLabel = "Close"
 
             static let contentPadding: CGFloat = 24
