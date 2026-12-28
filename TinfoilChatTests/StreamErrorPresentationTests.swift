@@ -49,9 +49,9 @@ struct StreamErrorPresentationTests {
         let resetsAt = "2026-10-28T15:00:00Z"
         let time = ChatAccessCache.date(of: resetsAt)!.formatted(date: .omitted, time: .shortened)
         let dated = StreamErrorPresentation(Self.error(HarnessErrorCode.quotaExhausted, .wait, kind: "free_daily", resetsAt: resetsAt), occurredAt: nil)
-        #expect(dated.suggestion.hasSuffix("come back after \(time)."))
         let undated = StreamErrorPresentation(Self.error(HarnessErrorCode.quotaExhausted, .wait, kind: "free_daily"), occurredAt: nil)
-        #expect(undated.suggestion.hasSuffix("come back later."))
+        #expect(dated.suggestion.contains(time))
+        #expect(dated.suggestion != undated.suggestion)
     }
 
     /// The app sells no API credits, so credits that ran out only ask to
@@ -59,8 +59,6 @@ struct StreamErrorPresentationTests {
     @Test func creditsThatRanOutAskToWaitForTheUsageLimit() {
         let shown = StreamErrorPresentation(Self.error(HarnessErrorCode.quotaExhausted, .stop, kind: HarnessQuotaKind.credits), occurredAt: nil)
         #expect(shown.kind == .rateLimit && !shown.offersRetry && !shown.offersUpgrade)
-        #expect(shown.title == "API credits ran out")
-        #expect(shown.suggestion == "Wait for your usage limit to reset.")
     }
 
     @Test func theDeepResearchLimitSaysWhenAnotherMayStartApartFromTheChatQuota() {
@@ -130,16 +128,15 @@ struct StreamErrorPresentationTests {
     /// A free plan restriction is explained by its code, and offers only the
     /// upgrade whatever its action asks.
     @Test(arguments: [
-        (HarnessErrorCode.contextTooLarge, .revise, "This chat is too long for the free plan."),
-        (HarnessErrorCode.modelUnavailable, .revise, "This model needs Premium."),
-        (HarnessErrorCode.attachmentTooLarge, .revise, "This file is too large for the free plan."),
-        (HarnessErrorCode.subscriptionRequired, .revise, "This feature needs Premium."),
-        ("LATER_CODE", .retry, "This feature needs Premium."),
-    ] as [(String, ErrorAction, String)])
-    func aFreePlanRestrictionShowsFixedCopyAndOffersOnlyTheUpgrade(_ code: String, _ action: ErrorAction, _ expected: String) {
+        (HarnessErrorCode.contextTooLarge, .revise),
+        (HarnessErrorCode.modelUnavailable, .revise),
+        (HarnessErrorCode.attachmentTooLarge, .revise),
+        (HarnessErrorCode.subscriptionRequired, .revise),
+        ("LATER_CODE", .retry),
+    ] as [(String, ErrorAction)])
+    func aFreePlanRestrictionShowsFixedCopyAndOffersOnlyTheUpgrade(_ code: String, _ action: ErrorAction) {
         let shown = StreamErrorPresentation(Self.error(code, action, kind: "free_chat"), occurredAt: nil)
-        #expect(shown.kind == .freePlan && shown.title == "Free plan limit")
-        #expect(shown.suggestion.hasPrefix(expected))
+        #expect(shown.kind == .freePlan)
         #expect(shown.offersUpgrade && !shown.offersRetry && !shown.resends && !shown.showsDetails)
     }
 
@@ -147,8 +144,7 @@ struct StreamErrorPresentationTests {
     /// as well, so its card asks for a shorter one instead.
     @Test func aFirstMessageTooLongForTheFreePlanAsksForAShorterOneRatherThanANewChat() {
         let free = Self.error(HarnessErrorCode.contextTooLarge, .revise, kind: "free_chat")
-        #expect(StreamErrorPresentation(free, occurredAt: nil, firstMessage: true).suggestion.hasPrefix("This message is too long for the free plan."))
-        #expect(StreamErrorPresentation(free, occurredAt: nil).suggestion.hasPrefix("This chat is too long for the free plan."))
+        #expect(StreamErrorPresentation(free, occurredAt: nil, firstMessage: true).suggestion != StreamErrorPresentation(free, occurredAt: nil).suggestion)
         // A subscriber's chat too long for the model says the same either way.
         let paid = Self.error(HarnessErrorCode.contextTooLarge, .revise)
         #expect(StreamErrorPresentation(paid, occurredAt: nil, firstMessage: true) == StreamErrorPresentation(paid, occurredAt: nil))

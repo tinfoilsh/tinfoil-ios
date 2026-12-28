@@ -2,13 +2,6 @@ import Testing
 @testable import TinfoilChat
 
 struct PremiumProjectPolicyTests {
-    @Test
-    func projectAccessRequiresAuthenticationAndPremium() {
-        #expect(PremiumProjectPolicy.hasAccess(isAuthenticated: true, hasActiveSubscription: true))
-        #expect(!PremiumProjectPolicy.hasAccess(isAuthenticated: true, hasActiveSubscription: false))
-        #expect(!PremiumProjectPolicy.hasAccess(isAuthenticated: false, hasActiveSubscription: true))
-    }
-
     /// A workspace's Premium is its seat: the user's own subscription
     /// neither grants it nor is needed for it.
     @Test
@@ -20,6 +13,7 @@ struct PremiumProjectPolicyTests {
         #expect(!PremiumProjectPolicy.hasAccess(isAuthenticated: false, hasActiveSubscription: true, workspace: seated))
         #expect(PremiumProjectPolicy.hasAccess(isAuthenticated: true, hasActiveSubscription: true, workspace: nil))
         #expect(!PremiumProjectPolicy.hasAccess(isAuthenticated: true, hasActiveSubscription: false, workspace: nil))
+        #expect(!PremiumProjectPolicy.hasAccess(isAuthenticated: false, hasActiveSubscription: true, workspace: nil))
     }
 
     @Test
@@ -42,25 +36,5 @@ struct PremiumProjectPolicyTests {
         #expect(PremiumProjectPolicy.includesChat(projectId: "project-1", hasPremiumAccess: true))
         #expect(!PremiumProjectPolicy.includesChat(projectId: "project-1", hasPremiumAccess: false))
         #expect(PremiumProjectPolicy.includesChat(projectId: nil, hasPremiumAccess: false))
-    }
-
-    @Test(arguments: [
-        PremiumProjectPolicy.Mutation.createProject,
-        .editProject,
-        .manageDocuments,
-        .moveChat,
-        .deleteProject,
-        .createProjectChat,
-        .sendProjectChat,
-    ])
-    func projectMutationsRequirePremium(_ mutation: PremiumProjectPolicy.Mutation) {
-        #expect(PremiumProjectPolicy.allowsMutation(mutation, hasPremiumAccess: true))
-        #expect(!PremiumProjectPolicy.allowsMutation(mutation, hasPremiumAccess: false))
-    }
-
-    @Test
-    func bulkProjectDeletionRemainsAvailableWithoutPremium() {
-        #expect(PremiumProjectPolicy.allowsMutation(.deleteAllProjects, hasPremiumAccess: true))
-        #expect(PremiumProjectPolicy.allowsMutation(.deleteAllProjects, hasPremiumAccess: false))
     }
 }

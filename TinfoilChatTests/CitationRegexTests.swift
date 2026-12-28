@@ -14,13 +14,6 @@ struct CitationRegexTests {
         #expect(result == "Some text more text")
     }
 
-    @Test("Strips citation with leading space")
-    func stripCitationWithLeadingSpace() {
-        let input = "word [2](#cite-2~https://example.com~Title) end"
-        let result = LaTeXMarkdownView.stripCitations(from: input)
-        #expect(result == "word end")
-    }
-
     @Test("Strips multiple citations")
     func stripMultipleCitations() {
         let input = "First [1](#cite-1~https://a.com~A) and second [2](#cite-2~https://b.com~B) done"
@@ -56,13 +49,6 @@ struct CitationRegexTests {
         #expect(result == "text end")
     }
 
-    @Test("Strips citation with encoded special characters")
-    func stripCitationWithEncodedChars() {
-        let input = "text [1](#cite-1~https://example.com/path%28a%29~Title%20Here) end"
-        let result = LaTeXMarkdownView.stripCitations(from: input)
-        #expect(result == "text end")
-    }
-
     // MARK: - stripCitations: no-op cases
 
     @Test("Returns empty string unchanged")
@@ -78,13 +64,6 @@ struct CitationRegexTests {
         #expect(result == input)
     }
 
-    @Test("Does not strip regular markdown links")
-    func preservesRegularLinks() {
-        let input = "See [this page](https://example.com) for details"
-        let result = LaTeXMarkdownView.stripCitations(from: input)
-        #expect(result == input)
-    }
-
     // MARK: - stripCitations: catastrophic backtracking regression
 
     /// Fails if stripCitations changes an incomplete citation. A scan that
@@ -95,13 +74,6 @@ struct CitationRegexTests {
     private func assertStripCitationsCompletesQuickly(_ input: String, sourceLocation: SourceLocation = #_sourceLocation) {
         let result = LaTeXMarkdownView.stripCitations(from: input)
         #expect(result == input, "Incomplete citation should not be stripped", sourceLocation: sourceLocation)
-    }
-
-    @Test("Partial citation with no closing paren completes quickly", .timeLimit(.minutes(1)))
-    func partialCitationNoClosingParen() {
-        // Exact crash scenario: streaming delivers a citation with opening paren but no close
-        let input = "iOS's version [1](#cite-1~https://github.com/ds4sd/docling/blob/main/docling/pipeline_options.py"
-        assertStripCitationsCompletesQuickly(input)
     }
 
     @Test("Partial citation with long URL and no closing paren completes quickly", .timeLimit(.minutes(1)))

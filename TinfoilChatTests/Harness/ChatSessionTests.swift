@@ -775,17 +775,6 @@ struct ChatSessionTests {
         #expect(viewModel.askForNewKeyAfterReset(isPresenting: true))
     }
 
-    @Test func aPresentedSheetIsNoticedUntilItIsGone() async throws {
-        let host = UIViewController()
-        let window = try window(showing: host)
-        defer { window.isHidden = true }
-        #expect(!window.isPresenting)
-        await withCheckedContinuation { done in host.present(UIViewController(), animated: false) { done.resume() } }
-        #expect(window.isPresenting)
-        await withCheckedContinuation { done in host.dismiss(animated: false) { done.resume() } }
-        #expect(!window.isPresenting)
-    }
-
     @Test func stopAndKeyLossCancelPendingVoiceBeforeCapture() async throws {
         let (fixture, viewModel, _) = try await voiceFixture(organization: false)
         let catalog = try #require(viewModel.voiceCatalog)

@@ -112,7 +112,7 @@ struct RunControllerTests {
         #expect(requests.map(\.route) == [.turn, .follow, .follow, .follow, .follow])
         #expect(requests.dropFirst().allSatisfy { $0.headers[HarnessHeader.lastEventId] == "1" })
         // The first attempt goes at once.
-        #expect(waits.seconds == [1, 2, 4])
+        #expect(waits.seconds == Array(Constants.Harness.rejoinDelaysSeconds.filter { $0 > 0 }.prefix(3)))
         #expect(controller.view.status == .idle)
         #expect(controller.view.error == nil)
     }

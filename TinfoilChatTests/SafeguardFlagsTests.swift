@@ -76,7 +76,7 @@ struct SafeguardFlagsTests {
     func providesChatLinksWithoutInventingMissingIdentifiers() {
         let now = Date()
         let flag = SafeguardFlag(id: "flag", conversationId: "chat-123", createdAt: now)
-        #expect(flag.chatURL?.absoluteString == "https://chat.tinfoil.sh/chat/chat-123")
+        #expect(flag.chatURL == Constants.Safeguards.chatBaseURL.appendingPathComponent("chat-123"))
         let unknown = SafeguardFlag(id: "unknown", conversationId: "", createdAt: now)
         #expect(unknown.chatURL == nil)
     }
