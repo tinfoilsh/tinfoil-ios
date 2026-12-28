@@ -67,8 +67,11 @@ struct StreamErrorPresentationTests {
         let quota = StreamErrorPresentation(Self.error(HarnessErrorCode.quotaExhausted, .wait, retryAfter: 1_800, resetsAt: resetsAt), occurredAt: nil)
         #expect(research.title != quota.title)
         let time = ChatAccessCache.date(of: resetsAt)!.formatted(date: .omitted, time: .shortened)
-        #expect(research.suggestion.contains(time))
+        #expect(research.suggestion == "You can start one Deep Research request an hour, and the next at \(time). You can still send regular messages.")
         #expect(!research.offersRetry && !research.offersUpgrade)
+
+        let undated = StreamErrorPresentation(Self.error(HarnessErrorCode.researchLimitReached, .wait), occurredAt: nil)
+        #expect(undated.suggestion == "You can start one Deep Research request an hour. You can still send regular messages.")
     }
 
     @Test func aKeyThisDeviceMustUnlockOffersUnlockNotRetry() {
