@@ -871,7 +871,7 @@ enum Constants {
             static let metadataKey = "has_seen_bunker_announcement"
             static let bannerResource = "bunker-agent"
             static let bannerExtension = "gif"
-            static let bannerAspectRatio: CGFloat = 1280.0 / 560.0
+            static let bannerAspectRatio: CGFloat = 640.0 / 280.0
             static let bannerAccessibilityLabel = "Pixel art Tinfoil agent walking to a private computer desk"
             static let eyebrow = "New in Tinfoil Chat"
             static let title = "Introducing Tinfoil Bunkers"
