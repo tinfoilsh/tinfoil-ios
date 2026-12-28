@@ -105,6 +105,51 @@ struct ProjectExportTests {
         #expect(HarnessProjects.exportFileName(for: "   ") == "project-export.zip")
     }
 
+    @Test(arguments: [true, false]) @MainActor
+    func textOnlyDocumentDownloadsOnDemandWhenOffered(metadata: Bool) async throws {
+        let document: [String: Any] = [
+            "projectId": "work", "id": "notes", "filename": "notes.pdf", "contentType": "application/pdf",
+            "sizeBytes": 100, "updatedAt": "2026-01-01T00:00:00Z",
+        ]
+        let full = document.merging(["content": "# Notes"]) { _, new in new }
+        let summary = document.merging(["hasText": true]) { _, new in new }
+        let project: [String: Any] = [
+            "id": "work", "name": "Work", "description": "", "systemInstructions": "",
+            "documents": [metadata ? summary : full],
+        ]
+        var answers = [
+            Answers.json(Self.sessionPayload(features: metadata ? ["projectDocumentMetadata": true] : [:])),
+            Answers.json([:]), Answers.json(project),
+        ]
+        if metadata {
+            answers.append(Answers.json(full))
+            answers.append(Answers.json(full.merging(["updatedAt": "2026-01-02T00:00:00Z"]) { _, new in new }))
+        }
+        let (account, _, transport, viewModel, _) = Self.makeFixture(answers: answers)
+        try await account.refresh()
+        let opened = try await HarnessProjects.get(account, id: "work")
+        viewModel.activeProject = Project(opened)
+        let selected = ProjectDocument(try #require(opened.documents?.first))
+        let list = try #require(await transport.requests.first { $0.route == .projectsGet })
+        let body = try #require(try JSONSerialization.jsonObject(with: list.body) as? [String: Any])
+        #expect(body["id"] as? String == "work")
+        #expect(body["metadataOnly"] as? Bool == (metadata ? true : nil))
+        #expect(await transport.requests.allSatisfy { $0.route != .projectDocumentGet })
+        let file = try #require(await viewModel.exportProjectDocument(selected))
+        defer { file.remove() }
+        #expect(file.url.lastPathComponent == "notes.pdf.md")
+        #expect(try Data(contentsOf: file.url) == Data("# Notes".utf8))
+        let reads = await transport.requests.filter { $0.route == .projectDocumentGet }
+        #expect(reads.count == (metadata ? 1 : 0))
+        if metadata {
+            let read = try #require(reads.first)
+            let request = try #require(try JSONSerialization.jsonObject(with: read.body) as? [String: String])
+            #expect(request == ["projectId": "work", "documentId": "notes", "key": Self.keyBytes.base64EncodedString()])
+            #expect(await viewModel.exportProjectDocument(selected) == nil)
+            #expect(viewModel.projectError != nil)
+        }
+    }
+
     @Test @MainActor
     func exportProjectStreamsArchiveToFileAndDerivesLocalFilename() async throws {
         let firstChunk = Data([0x50, 0x4B, 0x03, 0x04])

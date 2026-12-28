@@ -25,6 +25,11 @@ private struct ProjectListPage: Decodable {
     var nextCursor: String
 }
 
+private struct ProjectGetRequest: Encodable {
+    var id: String
+    var metadataOnly: Bool?
+}
+
 private struct ProjectCreateRequest: Encodable {
     var id: String?
     var name: String
@@ -73,7 +78,22 @@ enum HarnessProjects {
     }
 
     static func get(_ account: HarnessAccount, id: String) async throws -> ProjectView {
-        try await account.post(.projectsGet, ThreadRequest(id: id))
+        let session = try await account.loadedSession()
+        let metadata = session.features.additionalProperties[Constants.Projects.documentMetadataFeature] == true
+        return try await account.post(.projectsGet, ProjectGetRequest(id: id, metadataOnly: metadata ? true : nil))
+    }
+
+    static func documentText(_ account: HarnessAccount, document: ProjectDocument) async throws -> String? {
+        if let text = document.content { return text }
+        guard document.hasText, account.session?.features.additionalProperties[Constants.Projects.documentMetadataFeature] == true else { return nil }
+        let request = ProjectDocumentRequest(projectId: document.projectId, documentId: document.id)
+        let current: Components.Schemas.ProjectDocument = try await account.post(.projectDocumentGet, request)
+        guard current.projectId == document.projectId, current.id == document.id,
+              current.filename == document.filename, current.updatedAt == document.updatedAt,
+              current.hasFile != true, let text = current.content else {
+            throw HarnessError(code: HarnessErrorCode.revisionConflict, message: "This document changed. Reopen the project and try again.", action: .reload)
+        }
+        return text
     }
 
     static func create(_ account: HarnessAccount, name: String, description: String, systemInstructions: String, color: String?) async throws -> Components.Schemas.Project {

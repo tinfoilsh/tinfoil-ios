@@ -91,6 +91,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case projectsDelete = "/v1/projects/delete"
     case projectsDeleteAll = "/v1/projects/delete-all"
     case projectDocumentUpload = "/v1/projects/documents/upload"
+    case projectDocumentGet = "/v1/projects/documents/get"
     case projectDocumentDownload = "/v1/projects/documents/download"
     case projectDocumentDelete = "/v1/projects/documents/delete"
     case artifactsList = "/v1/artifacts/list"
@@ -132,7 +133,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     var onlyReads: Bool {
         switch self {
         case .session, .voiceRuns, .changes, .profileGet, .keysCurrent, .list, .search, .get, .shareStatus, .shareOpen,
-             .transcript, .attachmentGet, .attachmentGetPublic, .projectsList, .projectsGet,
+             .transcript, .attachmentGet, .attachmentGetPublic, .projectsList, .projectsGet, .projectDocumentGet,
              .projectDocumentDownload, .artifactsList, .artifactGet, .artifactsThread, .connectorsCatalog, .connectorsList, .favicon, .linkMetadata, .remoteImage,
              .importStatus:
             return true

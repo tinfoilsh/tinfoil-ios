@@ -716,6 +716,7 @@ enum Constants {
 
     enum Projects {
         static let exportFeature = "projectExport"
+        static let documentMetadataFeature = "projectDocumentMetadata"
         static let exportFormat = "project"
         static let exportOptionsField = "options"
         static let exportDefaultSlug = "project"
