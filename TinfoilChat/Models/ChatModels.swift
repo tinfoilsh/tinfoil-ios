@@ -505,6 +505,7 @@ struct PendingResearchSteer: Identifiable, Equatable, Sendable {
     let chatId: String
     let runId: String
     let text: String
+    var steerKind: ChatState.SteerKind = .research
     var expectedTimelineCount: Int
     var isSending: Bool
 }

@@ -823,6 +823,17 @@ enum Constants {
     enum Bunker {
         static let feature = "bunker"
         static let managedKeysFeature = "bunkerManagedKeys"
+        static let steerFeature = "bunkerSteer"
+        static let icon: TinfoilIcon = .bunker
+
+        static let steerPlaceholder = "Steer Bunker…"
+        static let steerAccessibilityLabel = "Steer Bunker"
+        static let steerQueuedAccessibilityLabel = "Steer Bunker with queued message"
+        static let steerPendingStatus = "Applies on next Bunker step"
+        static let steerFailureTitle = "Couldn't Steer Bunker"
+        static let runTimeoutFallbackTitle = "This job reached the time limit"
+        static let maxTurnsFallbackTitle = "This job reached the step limit"
+        static let limitFallbackSuggestion = "Files made so far are still in this chat, so you can ask Chat to continue."
 
         static let remoteBashTool = "remote_bash"
         static let exportTool = "bunker_export"

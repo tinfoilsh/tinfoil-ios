@@ -466,6 +466,15 @@ struct WorkRun: Equatable {
         }
     }
 
+    /// Running step count shown beside elapsed time on active non-research
+    /// Bunker work once a run spans multiple steps.
+    var runningBunkerStepCountText: String? {
+        guard !isResearch else { return nil }
+        let count = bunkerSteps.count
+        guard count > 1 else { return nil }
+        return "\(count) steps"
+    }
+
     private var bunkerAction: String {
         let bunker = bunkerSteps
         if bunker.contains(where: { $0.status == .completed }) {
@@ -547,6 +556,8 @@ struct WorkHeader: View {
     let isDarkMode: Bool
     /// What VoiceOver says of the header in place of its text, if anything.
     var spokenText: String? = nil
+    /// Short live metadata shown beside elapsed time, such as Bunker step count.
+    var badgeText: String? = nil
     /// The symbol running work leads with in place of the progress indicator,
     /// if any.
     var runningIcon: TinfoilIcon? = nil
@@ -589,6 +600,13 @@ struct WorkHeader: View {
                         .accessibilityHidden(true)
                 }
                 labelText
+                if let badgeText {
+                    Text("· \(badgeText)")
+                        .font(.subheadline)
+                        .monospacedDigit()
+                        .foregroundColor(isDarkMode ? .white.opacity(0.5) : .black.opacity(0.45))
+                        .fixedSize()
+                }
                 if let elapsed {
                     Text(ElapsedTime.label(elapsed))
                         .font(.subheadline)
@@ -611,7 +629,7 @@ struct WorkHeader: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(NoHighlightButtonStyle())
-        .accessibilityLabel(spokenText ?? elapsed.map { "\(label.text), \(ElapsedTime.spokenLabel($0))" } ?? label.text)
+        .accessibilityLabel(spokenText ?? [label.text, badgeText, elapsed.map(ElapsedTime.spokenLabel)].compactMap { $0 }.joined(separator: ", "))
         .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
         .accessibilityHint(isExpanded ? "Hides the \(detailsName)" : "Shows the \(detailsName)")
     }
@@ -713,6 +731,7 @@ struct WorkBox: View {
                 isExpanded: isExpanded,
                 detailsName: "steps",
                 isDarkMode: isDarkMode,
+                badgeText: isActive ? run.runningBunkerStepCountText : nil,
                 runningIcon: run.isResearch ? Constants.Research.icon : nil,
                 onToggle: { expansion.toggle(rowId) }
             )

@@ -274,7 +274,7 @@ extension Components {
             internal var display: Components.Schemas.ErrorDisplay?
             /// - Remark: Generated from `#/components/schemas/ErrorBody/action`.
             internal var action: Components.Schemas.ErrorAction
-            /// For QUOTA_EXHAUSTED, the kind of quota: free_daily, hourly, or credits for a chat paid with API credits that can no longer pay. For CONTEXT_TOO_LARGE, ATTACHMENT_TOO_LARGE, MODEL_UNAVAILABLE or SUBSCRIPTION_REQUIRED, free_chat identifies a free plan restriction. Shorten the full prompt (including history, attachments and tools), choose a model the session offers, or start a new chat instead of compacting.
+            /// For QUOTA_EXHAUSTED, the kind of quota: free_daily, hourly, or credits for a chat paid with API credits that can no longer pay. For CONTEXT_TOO_LARGE, ATTACHMENT_TOO_LARGE, MODEL_UNAVAILABLE or SUBSCRIPTION_REQUIRED, free_chat identifies a free plan restriction. For RUN_TIMEOUT or MAX_TURNS, bunker identifies a non-research run that used the chat's Bunker, whose partial files remain in the chat. Shorten the full prompt (including history, attachments and tools), choose a model the session offers, or start a new chat instead of compacting.
             ///
             /// - Remark: Generated from `#/components/schemas/ErrorBody/kind`.
             internal var kind: Swift.String?
@@ -305,7 +305,7 @@ extension Components {
             ///   - message: A description for logs and developers, in English. Clients choose what to show from the code and action.
             ///   - display:
             ///   - action:
-            ///   - kind: For QUOTA_EXHAUSTED, the kind of quota: free_daily, hourly, or credits for a chat paid with API credits that can no longer pay. For CONTEXT_TOO_LARGE, ATTACHMENT_TOO_LARGE, MODEL_UNAVAILABLE or SUBSCRIPTION_REQUIRED, free_chat identifies a free plan restriction. Shorten the full prompt (including history, attachments and tools), choose a model the session offers, or start a new chat instead of compacting.
+            ///   - kind: For QUOTA_EXHAUSTED, the kind of quota: free_daily, hourly, or credits for a chat paid with API credits that can no longer pay. For CONTEXT_TOO_LARGE, ATTACHMENT_TOO_LARGE, MODEL_UNAVAILABLE or SUBSCRIPTION_REQUIRED, free_chat identifies a free plan restriction. For RUN_TIMEOUT or MAX_TURNS, bunker identifies a non-research run that used the chat's Bunker, whose partial files remain in the chat. Shorten the full prompt (including history, attachments and tools), choose a model the session offers, or start a new chat instead of compacting.
             ///   - retryAfter: Seconds to wait before retrying.
             ///   - resetsAt:
             ///   - status: The status a downstream service answered with.
@@ -698,7 +698,9 @@ extension Components {
             internal var presets: [Components.Schemas.Preset]
             /// - Remark: Generated from `#/components/schemas/Session/voiceCatalog`.
             internal var voiceCatalog: Components.Schemas.VoiceCatalog?
-            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker and bunkerManagedKeys are true when this signed-in caller may send the bunker flag on stored turns. The harness manages both Bunker keys and handles deletion independently. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. connectorCatalog is true while /v1/connectors/catalog lists the directory of connectors clients offer for discovery. githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App. promptPresetReasoning is true while saved prompts keep thinkingEnabled and reasoningEffort overrides, which apply to a chat when selected. projectExport is true while /v1/export accepts format project with a projectId for a signed-in caller. timers is true while a turn with options.timers offers set_timer and cancel_timer so web and browser extension clients can schedule follow-up wake-up turns locally. researchSteer is true while /v1/threads/steer accepts live steering updates for an active deep research run.
+            /// - Remark: Generated from `#/components/schemas/Session/bunker`.
+            internal var bunker: Components.Schemas.BunkerConfig?
+            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker and bunkerManagedKeys are true when this signed-in caller may send the bunker flag on stored turns. The harness manages both Bunker keys and handles deletion independently. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. connectorCatalog is true while /v1/connectors/catalog lists the directory of connectors clients offer for discovery. githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App. promptPresetReasoning is true while saved prompts keep thinkingEnabled and reasoningEffort overrides, which apply to a chat when selected. projectExport is true while /v1/export accepts format project with a projectId for a signed-in caller. timers is true while a turn with options.timers offers set_timer and cancel_timer so web and browser extension clients can schedule follow-up wake-up turns locally. researchSteer is true while /v1/threads/steer accepts live steering updates for an active deep research run. bunkerSteer is true while /v1/threads/steer accepts live steering updates for an active Bunker run.
             ///
             /// - Remark: Generated from `#/components/schemas/Session/features`.
             internal struct FeaturesPayload: Codable, Hashable, Sendable {
@@ -718,7 +720,7 @@ extension Components {
                     try encoder.encodeAdditionalProperties(additionalProperties)
                 }
             }
-            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker and bunkerManagedKeys are true when this signed-in caller may send the bunker flag on stored turns. The harness manages both Bunker keys and handles deletion independently. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. connectorCatalog is true while /v1/connectors/catalog lists the directory of connectors clients offer for discovery. githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App. promptPresetReasoning is true while saved prompts keep thinkingEnabled and reasoningEffort overrides, which apply to a chat when selected. projectExport is true while /v1/export accepts format project with a projectId for a signed-in caller. timers is true while a turn with options.timers offers set_timer and cancel_timer so web and browser extension clients can schedule follow-up wake-up turns locally. researchSteer is true while /v1/threads/steer accepts live steering updates for an active deep research run.
+            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker and bunkerManagedKeys are true when this signed-in caller may send the bunker flag on stored turns. The harness manages both Bunker keys and handles deletion independently. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. connectorCatalog is true while /v1/connectors/catalog lists the directory of connectors clients offer for discovery. githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App. promptPresetReasoning is true while saved prompts keep thinkingEnabled and reasoningEffort overrides, which apply to a chat when selected. projectExport is true while /v1/export accepts format project with a projectId for a signed-in caller. timers is true while a turn with options.timers offers set_timer and cancel_timer so web and browser extension clients can schedule follow-up wake-up turns locally. researchSteer is true while /v1/threads/steer accepts live steering updates for an active deep research run. bunkerSteer is true while /v1/threads/steer accepts live steering updates for an active Bunker run.
             ///
             /// - Remark: Generated from `#/components/schemas/Session/features`.
             internal var features: Components.Schemas.Session.FeaturesPayload
@@ -736,7 +738,8 @@ extension Components {
             ///   - composer:
             ///   - presets:
             ///   - voiceCatalog:
-            ///   - features: Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker and bunkerManagedKeys are true when this signed-in caller may send the bunker flag on stored turns. The harness manages both Bunker keys and handles deletion independently. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. connectorCatalog is true while /v1/connectors/catalog lists the directory of connectors clients offer for discovery. githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App. promptPresetReasoning is true while saved prompts keep thinkingEnabled and reasoningEffort overrides, which apply to a chat when selected. projectExport is true while /v1/export accepts format project with a projectId for a signed-in caller. timers is true while a turn with options.timers offers set_timer and cancel_timer so web and browser extension clients can schedule follow-up wake-up turns locally. researchSteer is true while /v1/threads/steer accepts live steering updates for an active deep research run.
+            ///   - bunker:
+            ///   - features: Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker and bunkerManagedKeys are true when this signed-in caller may send the bunker flag on stored turns. The harness manages both Bunker keys and handles deletion independently. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. connectorCatalog is true while /v1/connectors/catalog lists the directory of connectors clients offer for discovery. githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App. promptPresetReasoning is true while saved prompts keep thinkingEnabled and reasoningEffort overrides, which apply to a chat when selected. projectExport is true while /v1/export accepts format project with a projectId for a signed-in caller. timers is true while a turn with options.timers offers set_timer and cancel_timer so web and browser extension clients can schedule follow-up wake-up turns locally. researchSteer is true while /v1/threads/steer accepts live steering updates for an active deep research run. bunkerSteer is true while /v1/threads/steer accepts live steering updates for an active Bunker run.
             internal init(
                 _protocol: Components.Schemas.Session._ProtocolPayload,
                 user: Components.Schemas.Session.UserPayload,
@@ -749,6 +752,7 @@ extension Components {
                 composer: Components.Schemas.Composer,
                 presets: [Components.Schemas.Preset],
                 voiceCatalog: Components.Schemas.VoiceCatalog? = nil,
+                bunker: Components.Schemas.BunkerConfig? = nil,
                 features: Components.Schemas.Session.FeaturesPayload
             ) {
                 self._protocol = _protocol
@@ -762,6 +766,7 @@ extension Components {
                 self.composer = composer
                 self.presets = presets
                 self.voiceCatalog = voiceCatalog
+                self.bunker = bunker
                 self.features = features
             }
             internal enum CodingKeys: String, CodingKey {
@@ -776,6 +781,7 @@ extension Components {
                 case composer
                 case presets
                 case voiceCatalog
+                case bunker
                 case features
             }
         }
@@ -1084,6 +1090,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/FileGroup/imageMaxLongSide`.
             internal var imageMaxLongSide: Swift.Int?
+            /// Files of this group can be worked on in a Bunker, so an oversized upload may point a subscriber to a dedicated Bunker.
+            ///
+            /// - Remark: Generated from `#/components/schemas/FileGroup/bunker`.
+            internal var bunker: Swift.Bool?
             /// Creates a new `FileGroup`.
             ///
             /// - Parameters:
@@ -1091,22 +1101,79 @@ extension Components {
             ///   - maxBytes:
             ///   - imageMaxSide: The longest side a client scales an image of the group down to before it uploads it, unless the group has imageMaxLongSide: then imageMaxSide bounds the image's shorter side, and imageMaxLongSide its longer.
             ///   - imageMaxLongSide: With imageMaxSide, how far a client scales an image of the group down before it uploads it: by min(1, imageMaxSide / its shorter side, imageMaxLongSide / its longer side), keeping its proportions, each side rounded down and at least 1. An image that scale leaves as it is uploads as it is. The harness makes the copy models read of what is uploaded, which keeps a long screenshot's width so its text stays legible.
+            ///   - bunker: Files of this group can be worked on in a Bunker, so an oversized upload may point a subscriber to a dedicated Bunker.
             internal init(
                 accept: [Swift.String],
                 maxBytes: Swift.Int,
                 imageMaxSide: Swift.Int? = nil,
-                imageMaxLongSide: Swift.Int? = nil
+                imageMaxLongSide: Swift.Int? = nil,
+                bunker: Swift.Bool? = nil
             ) {
                 self.accept = accept
                 self.maxBytes = maxBytes
                 self.imageMaxSide = imageMaxSide
                 self.imageMaxLongSide = imageMaxLongSide
+                self.bunker = bunker
             }
             internal enum CodingKeys: String, CodingKey {
                 case accept
                 case maxBytes
                 case imageMaxSide
                 case imageMaxLongSide
+                case bunker
+            }
+        }
+        /// Limits and destination URL for the chat's Bunker, present when features.bunker is true.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerConfig`.
+        internal struct BunkerConfig: Codable, Hashable, Sendable {
+            /// How long a non-research run may work before ending with RUN_TIMEOUT.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerConfig/runTimeoutSeconds`.
+            internal var runTimeoutSeconds: Swift.Int
+            /// How long a single remote_bash command may run before being stopped.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerConfig/commandTimeoutSeconds`.
+            internal var commandTimeoutSeconds: Swift.Int
+            /// Maximum size in bytes of a file copied into the chat's Bunker.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerConfig/maxFileBytes`.
+            internal var maxFileBytes: Swift.Int
+            /// Maximum size in bytes of a file exported from the chat's Bunker.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerConfig/maxExportBytes`.
+            internal var maxExportBytes: Swift.Int
+            /// Where to point subscribers who need longer runs or larger files in a dedicated Bunker.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerConfig/dedicatedUrl`.
+            internal var dedicatedUrl: Swift.String
+            /// Creates a new `BunkerConfig`.
+            ///
+            /// - Parameters:
+            ///   - runTimeoutSeconds: How long a non-research run may work before ending with RUN_TIMEOUT.
+            ///   - commandTimeoutSeconds: How long a single remote_bash command may run before being stopped.
+            ///   - maxFileBytes: Maximum size in bytes of a file copied into the chat's Bunker.
+            ///   - maxExportBytes: Maximum size in bytes of a file exported from the chat's Bunker.
+            ///   - dedicatedUrl: Where to point subscribers who need longer runs or larger files in a dedicated Bunker.
+            internal init(
+                runTimeoutSeconds: Swift.Int,
+                commandTimeoutSeconds: Swift.Int,
+                maxFileBytes: Swift.Int,
+                maxExportBytes: Swift.Int,
+                dedicatedUrl: Swift.String
+            ) {
+                self.runTimeoutSeconds = runTimeoutSeconds
+                self.commandTimeoutSeconds = commandTimeoutSeconds
+                self.maxFileBytes = maxFileBytes
+                self.maxExportBytes = maxExportBytes
+                self.dedicatedUrl = dedicatedUrl
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case runTimeoutSeconds
+                case commandTimeoutSeconds
+                case maxFileBytes
+                case maxExportBytes
+                case dedicatedUrl
             }
         }
         /// A free key's daily request quota, or a subscriber's hourly token budgets.
@@ -1919,6 +1986,7 @@ extension Components {
                 case click = "click"
                 case hover = "hover"
                 case fill = "fill"
+                case _type = "type"
                 case select = "select"
                 case press = "press"
                 case scroll = "scroll"
@@ -1952,6 +2020,9 @@ extension Components {
                 case arrowLeft = "ArrowLeft"
                 case arrowRight = "ArrowRight"
                 case backspace = "Backspace"
+                case space = "Space"
+                case home = "Home"
+                case end = "End"
             }
             /// - Remark: Generated from `#/components/schemas/BrowserAction/key`.
             internal var key: Components.Schemas.BrowserAction.KeyPayload?
@@ -3976,7 +4047,7 @@ extension Components {
             internal var display: Components.Schemas.ErrorDisplay?
             /// - Remark: Generated from `#/components/schemas/RunErrorEvent/action`.
             internal var action: Components.Schemas.ErrorAction
-            /// As on a refusal, free_chat identifies a free plan restriction.
+            /// As on a refusal, free_chat identifies a free plan restriction, and bunker identifies a RUN_TIMEOUT or MAX_TURNS on a non-research run that used the chat's Bunker.
             ///
             /// - Remark: Generated from `#/components/schemas/RunErrorEvent/kind`.
             internal var kind: Swift.String?
@@ -4005,7 +4076,7 @@ extension Components {
             ///   - message:
             ///   - display:
             ///   - action:
-            ///   - kind: As on a refusal, free_chat identifies a free plan restriction.
+            ///   - kind: As on a refusal, free_chat identifies a free plan restriction, and bunker identifies a RUN_TIMEOUT or MAX_TURNS on a non-research run that used the chat's Bunker.
             ///   - retryAfter:
             ///   - resetsAt:
             ///   - status:
@@ -7460,6 +7531,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/RemoteBashArguments/script`.
             internal var script: Swift.String
+            /// Project files requested read-only for this command under /workspace/project. The .files.jsonl catalog lists available filenames and extracted text copies.
+            ///
+            /// - Remark: Generated from `#/components/schemas/RemoteBashArguments/projectFiles`.
+            internal var projectFiles: [Swift.String]?
             /// What the command does, in a few plain words for the user.
             ///
             /// - Remark: Generated from `#/components/schemas/RemoteBashArguments/summary`.
@@ -7468,16 +7543,20 @@ extension Components {
             ///
             /// - Parameters:
             ///   - script: The bash script the command runs.
+            ///   - projectFiles: Project files requested read-only for this command under /workspace/project. The .files.jsonl catalog lists available filenames and extracted text copies.
             ///   - summary: What the command does, in a few plain words for the user.
             internal init(
                 script: Swift.String,
+                projectFiles: [Swift.String]? = nil,
                 summary: Swift.String
             ) {
                 self.script = script
+                self.projectFiles = projectFiles
                 self.summary = summary
             }
             internal enum CodingKeys: String, CodingKey {
                 case script
+                case projectFiles
                 case summary
             }
         }
