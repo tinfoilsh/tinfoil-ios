@@ -16,6 +16,8 @@ enum WorkStep: Equatable {
     case urlFetches([URLFetchState])
     case connectorCall(ConnectorCallState)
     case bunkerStep(BunkerStepState)
+    case researchSubtopics(ResearchSubtopicsState)
+    case researchSteer(ResearchSteerState)
     case note(String)
 
     /// Stable within a run; combine with the run's start index for a
@@ -32,6 +34,10 @@ enum WorkStep: Equatable {
             return "connector:\(call.id)"
         case .bunkerStep(let step):
             return "bunker:\(step.id)"
+        case .researchSubtopics(let step):
+            return "subtopics:\(step.id)"
+        case .researchSteer(let step):
+            return "steer:\(step.id)"
         case .note:
             return "note"
         }
@@ -49,6 +55,10 @@ enum WorkStep: Equatable {
             return call.status == .running
         case .bunkerStep(let step):
             return step.status == .running
+        case .researchSubtopics(let step):
+            return step.status == .running
+        case .researchSteer(let step):
+            return !step.isApplied
         case .note:
             return false
         }
@@ -68,6 +78,7 @@ enum WorkActivity: Equatable {
     case reading(count: Int)
     case calling(String)
     case workingInBunker(String)
+    case researchingSubtopics(String)
     /// Every step has settled but the stream hasn't produced answer text yet.
     case idle
 }
@@ -109,6 +120,10 @@ extension WorkStep {
             return call.startedAt
         case .bunkerStep(let step):
             return step.startedAt
+        case .researchSubtopics(let step):
+            return step.startedAt
+        case .researchSteer(let step):
+            return step.startedAt
         case .note:
             return nil
         }
@@ -129,6 +144,10 @@ extension WorkStep {
             return call.endedAt
         case .bunkerStep(let step):
             return step.endedAt
+        case .researchSubtopics(let step):
+            return step.endedAt
+        case .researchSteer(let step):
+            return step.endedAt
         case .note:
             return nil
         }
@@ -142,6 +161,8 @@ extension WorkStep {
         case .urlFetches: return "links"
         case .connectorCall: return "arguments"
         case .bunkerStep: return "Bunker step details"
+        case .researchSubtopics: return Constants.Research.subtopicsDetailsName
+        case .researchSteer: return Constants.Research.steerDetailsName
         case .note: return "note"
         }
     }
@@ -195,6 +216,17 @@ extension WorkStep {
             case .completed, .stopped: tone = .settled
             }
             return WorkLabel(text: step.headerTitle(alone: alone), tone: tone, shimmers: isActive && step.status == .running)
+        case .researchSubtopics(let step):
+            let tone: WorkLabel.Tone
+            switch step.status {
+            case .running: tone = isActive ? .live : .settled
+            case .failed: tone = .failed
+            case .completed, .stopped: tone = .settled
+            }
+            return WorkLabel(text: step.headerTitle, tone: tone, shimmers: isActive && step.status == .running)
+        case .researchSteer(let step):
+            let tone: WorkLabel.Tone = isActive && !step.isApplied ? .live : .settled
+            return WorkLabel(text: step.headerTitle, tone: tone)
         case .note:
             return WorkLabel(text: "", tone: .settled)
         }
@@ -336,6 +368,8 @@ struct WorkRun: Equatable {
             return WorkLabel(text: name, tone: .live)
         case .workingInBunker(let title):
             return WorkLabel(text: title, tone: .live, shimmers: true)
+        case .researchingSubtopics(let title):
+            return WorkLabel(text: title, tone: .live, shimmers: true)
         case .idle:
             return WorkLabel(text: "Working", tone: .live, shimmers: true)
         }
@@ -354,7 +388,9 @@ struct WorkRun: Equatable {
             return .calling(last.label(isActive: true).text)
         case .bunkerStep(let step):
             return .workingInBunker(step.headerTitle(alone: false))
-        case .note:
+        case .researchSubtopics(let step):
+            return .researchingSubtopics(step.headerTitle)
+        case .researchSteer, .note:
             return .idle
         }
     }
@@ -370,6 +406,7 @@ struct WorkRun: Equatable {
         var hasRead = false
         var hasCalled = false
         var hasWorkedInBunker = false
+        var hasResearchedSubtopics = false
         for step in steps {
             switch step {
             case .thinking(_, _, let duration, _) where !hasThought:
@@ -393,6 +430,9 @@ struct WorkRun: Equatable {
             case .bunkerStep where !hasWorkedInBunker:
                 hasWorkedInBunker = true
                 actions.append(bunkerAction)
+            case .researchSubtopics where !hasResearchedSubtopics:
+                hasResearchedSubtopics = true
+                actions.append("researched subtopics")
             default:
                 break
             }
@@ -451,10 +491,22 @@ struct WorkRun: Equatable {
     /// links read".
     private var researchLabel: String {
         let searches = steps.reduce(0) { count, step in
-            if case .webSearches(let group) = step { return count + group.count }
+            switch step {
+            case .webSearches(let group):
+                return count + group.count
+            case .researchSubtopics(let subtopics):
+                return count + subtopics.totalSearches
+            default:
+                return count
+            }
+        }
+        let subtopicPages = steps.reduce(0) { count, step in
+            if case .researchSubtopics(let subtopics) = step {
+                return count + subtopics.totalPagesRead
+            }
             return count
         }
-        let read = fetches.filter { $0.status == .completed }.count
+        let read = fetches.filter { $0.status == .completed }.count + subtopicPages
         var counts: [String] = []
         if searches > 0 { counts.append(searches == 1 ? "1 search" : "\(searches) searches") }
         if read > 0 { counts.append(read == 1 ? "1 link read" : "\(read) links read") }
@@ -803,6 +855,10 @@ private struct WorkStepDetails: View {
             }
         case .bunkerStep(let step):
             BunkerStepDetailsView(step: step, isDarkMode: isDarkMode)
+        case .researchSubtopics(let step):
+            ResearchSubtopicsDetailsView(step: step, isDarkMode: isDarkMode)
+        case .researchSteer(let step):
+            ResearchSteerDetailsView(step: step, isDarkMode: isDarkMode)
         case .note(let content):
             LaTeXMarkdownView(content: content, isDarkMode: isDarkMode)
                 .equatable()
@@ -892,7 +948,7 @@ private extension WorkStep {
             return (layout.boxPadding - layout.searchRowPadding, layout.boxPadding - layout.searchRowPadding)
         case .urlFetches:
             return (layout.boxPadding - layout.linkRowPadding, layout.boxPadding - layout.linkRowPadding)
-        case .connectorCall, .bunkerStep, .note:
+        case .connectorCall, .bunkerStep, .researchSubtopics, .researchSteer, .note:
             return (layout.boxPadding, layout.boxPadding)
         }
     }

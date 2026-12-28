@@ -563,10 +563,65 @@ struct MessageView: View, Equatable {
                 flushFetches()
                 noteWorkStart(index)
                 work.append(.bunkerStep(step))
+            case .researchSubtopics(let stepId):
+                guard let step = message.researchSubtopics.first(where: { $0.id == stepId }) else { continue }
+                absorbPendingText()
+                flushSearches()
+                flushFetches()
+                noteWorkStart(index)
+                work.append(.researchSubtopics(step))
+            case .researchSteer(let stepId):
+                guard let step = message.researchSteers.first(where: { $0.id == stepId }) else { continue }
+                absorbPendingText()
+                flushSearches()
+                flushFetches()
+                noteWorkStart(index)
+                work.append(.researchSteer(step))
             }
         }
         flushWork()
+        if message.isResearch {
+            return coalesceResearchWorkRuns(runs)
+        }
         return runs
+    }
+
+    private static func coalesceResearchWorkRuns(_ runs: [IdentifiedInlineSegmentRun]) -> [IdentifiedInlineSegmentRun] {
+        let workIndices = runs.indices.filter {
+            if case .work = runs[$0].run { return true }
+            return false
+        }
+        guard workIndices.count > 1, let firstWorkIndex = workIndices.first else { return runs }
+        var combined: [WorkStep] = []
+        var kept: [IdentifiedInlineSegmentRun] = []
+        for (index, entry) in runs.enumerated() {
+            if case .work(let workRun) = entry.run {
+                for step in workRun.steps {
+                    if case .webSearches(let nextGroup) = step,
+                       case .webSearches(let prevGroup) = combined.last {
+                        combined[combined.count - 1] = .webSearches(prevGroup + nextGroup)
+                    } else if case .urlFetches(let nextGroup) = step,
+                              case .urlFetches(let prevGroup) = combined.last {
+                        combined[combined.count - 1] = .urlFetches(prevGroup + nextGroup)
+                    } else {
+                        combined.append(step)
+                    }
+                }
+                if index == firstWorkIndex {
+                    kept.append(entry)
+                }
+            } else {
+                kept.append(entry)
+            }
+        }
+        let targetId = runs[firstWorkIndex].id
+        if let position = kept.firstIndex(where: { $0.id == targetId }) {
+            kept[position] = IdentifiedInlineSegmentRun(
+                id: targetId,
+                run: .work(WorkRun(steps: combined, isResearch: true))
+            )
+        }
+        return kept
     }
 
     static func rawResponseContent(for message: Message) -> String {
@@ -586,6 +641,35 @@ struct MessageView: View, Equatable {
         message.foldedOutputContent() ?? rawResponseContent(for: message)
     }
 
+    static func isWorkRunActive(
+        _ run: WorkRun,
+        id: String,
+        in runs: [IdentifiedInlineSegmentRun],
+        isRenderingStream: Bool
+    ) -> Bool {
+        guard isRenderingStream else { return false }
+        if id == runs.last?.id { return true }
+        guard run.isResearch else { return false }
+        if run.steps.contains(where: \.isInFlight) { return true }
+        guard let workIndex = runs.firstIndex(where: { $0.id == id }) else { return false }
+        let hasPostWorkOutput = runs[(workIndex + 1)...].contains { entry in
+            switch entry.run {
+            case .text:
+                return true
+            case .toolCall(let call):
+                return GenUIToolCallPresentation.showsPlaceholder(
+                    arguments: call.arguments,
+                    isRenderingStream: true
+                )
+            case .connectorCall(let call):
+                return call.status == .running
+            case .step, .work:
+                return false
+            }
+        }
+        return !hasPostWorkOutput
+    }
+
     /// Whether the indicator below a streaming reply shows: under its text, a
     /// widget or a step that has settled. A reply nothing has arrived of
     /// shows its waiting dots instead, and one whose latest row is a step
@@ -597,7 +681,18 @@ struct MessageView: View, Equatable {
             return false
         }
         if !segments.isEmpty {
-            switch inlineSegmentRuns(from: segments, message: message).last?.run {
+            let runs = inlineSegmentRuns(from: segments, message: message)
+            let hasActiveWorkRun = runs.contains { entry in
+                if case .work(let run) = entry.run {
+                    return isWorkRunActive(run, id: entry.id, in: runs, isRenderingStream: true)
+                }
+                return false
+            }
+            if hasActiveWorkRun {
+                if case .text = runs.last?.run { return true }
+                return false
+            }
+            switch runs.last?.run {
             case .work:
                 // A run that is the latest row stays live until text follows it.
                 return false
@@ -654,7 +749,12 @@ struct MessageView: View, Equatable {
                     WorkBox(
                         run: run,
                         rowId: identifiedRun.id,
-                        isActive: isRenderingStream && identifiedRun.id == runs.last?.id,
+                        isActive: Self.isWorkRunActive(
+                            run,
+                            id: identifiedRun.id,
+                            in: runs,
+                            isRenderingStream: isRenderingStream
+                        ),
                         isStreaming: isRenderingStream,
                         isDarkMode: isDarkMode,
                         thinkingSummary: isRenderingStream ? message.thinkingSummary : nil,

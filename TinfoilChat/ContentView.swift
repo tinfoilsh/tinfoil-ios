@@ -17,6 +17,7 @@ struct ContentView: View {
     @StateObject private var chatViewModel = TinfoilChat.ChatViewModel()
     @ObservedObject private var passkeyManager = PasskeyManager.shared
     @ObservedObject private var intentCoordinator = AppIntentCoordinator.shared
+    @ObservedObject private var settings = SettingsManager.shared
     @Environment(\.scenePhase) var scenePhase
     @Environment(\.requestReview) private var requestReview
     @State private var showKeyInputModal = false
@@ -279,6 +280,9 @@ struct ContentView: View {
         .onChange(of: chatViewModel.offersVoice) { _, _ in
             refreshHomeScreenQuickActions()
         }
+        .onChange(of: settings.isCloudSyncEnabled) { _, _ in
+            refreshHomeScreenQuickActions()
+        }
         // A key entered for one workspace is never set for another.
         .onChange(of: chatViewModel.workspaceOwnerId) { _, _ in
             showKeyInputModal = false
@@ -403,7 +407,7 @@ struct ContentView: View {
                 chatViewModel.shouldFocusInput = true
             }
         case .showProjects:
-            guard chatViewModel.hasPremiumAccess else { return }
+            guard chatViewModel.hasPremiumAccess, settings.isCloudSyncEnabled else { return }
             chatViewModel.requestNavigation(to: .projects)
         case .showFavorites:
             chatViewModel.requestNavigation(to: .favorites)
@@ -419,7 +423,8 @@ struct ContentView: View {
                 hasActiveSubscription: authManager.hasActiveSubscription,
                 workspace: chatViewModel.workspace
             ),
-            offersVoice: chatViewModel.offersVoice
+            offersVoice: chatViewModel.offersVoice,
+            isCloudSyncEnabled: settings.isCloudSyncEnabled
         )
     }
 }

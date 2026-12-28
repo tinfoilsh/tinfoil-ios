@@ -39,6 +39,8 @@ typealias Accent = Components.Schemas.Profile.AccentPayload.Value1Payload
 /// A run whose end its caller asks to be notified of, under a tag the
 /// notification carries.
 typealias NotifyInput = Components.Schemas.NotifyInput
+/// A live steering instruction sent to an active deep research run.
+typealias SteerInput = Components.Schemas.SteerInput
 
 /// The harness's routes. Every one is a POST.
 enum HarnessRoute: String, CaseIterable, Sendable {
@@ -55,6 +57,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case keysMigrateAll = "/v1/keys/migrate-all"
     case turn = "/v1/threads/turn"
     case approve = "/v1/threads/approve"
+    case steer = "/v1/threads/steer"
     case browserResult = "/v1/threads/browser/result"
     case follow = "/v1/threads/follow"
     case cancel = "/v1/threads/cancel"
@@ -118,7 +121,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     /// The routes about a chat's run, which go to the instance holding it.
     var aboutRun: Bool {
         switch self {
-        case .approve, .browserResult, .follow, .cancel, .notify, .queueSend, .queueRemove: return true
+        case .approve, .steer, .browserResult, .follow, .cancel, .notify, .queueSend, .queueRemove: return true
         default: return false
         }
     }

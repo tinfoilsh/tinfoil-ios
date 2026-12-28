@@ -187,6 +187,14 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         for child in [controller.objectWillChange.eraseToAnyPublisher(), list.objectWillChange.eraseToAnyPublisher(), account.objectWillChange.eraseToAnyPublisher()] {
             child.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         }
+        account.$cloud.dropFirst().sink { [weak self] cloud in
+            guard let self, !cloud else { return }
+            if !self.open.onDevice {
+                self.newChat(local: true)
+            } else if self.open.research {
+                self.patch { $0.research = false }
+            }
+        }.store(in: &cancellables)
     }
 
     var state: ChatState { controller.view }
@@ -854,9 +862,12 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         let sent = (turn.attachments ?? []).compactMap(\.uploaded)
         let answers = QuestionAnswering.unsent(in: state.messages, changes: answerDrafts[turn.threadId]?.widgets.mapValues(\.changes) ?? [:])
         guard !(turn.content ?? "").isEmpty || !(turn.quote ?? "").isEmpty || !sent.isEmpty || !answers.isEmpty else { return nil }
+        let research = turn.options?.research == true
+            ? Components.Schemas.Research(version: Constants.Research.defaultVersion)
+            : nil
         return Components.Schemas.MessageRecord(
             id: turn.clientRequestId, role: .named(.user), createdAt: StoredThread.timestamp(Date()), content: turn.content ?? "", quote: turn.quote,
-            attachments: sent.isEmpty ? nil : sent, answers: answers.isEmpty ? nil : answers
+            attachments: sent.isEmpty ? nil : sent, answers: answers.isEmpty ? nil : answers, research: research
         )
     }
 
@@ -869,7 +880,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             attachments: record.attachments?.map {
                 Components.Schemas.AttachmentView(id: $0.id, kind: $0.kind, fileName: $0.fileName, mimeType: $0.mimeType, size: $0.size, thumbnail: $0.thumbnail, textContent: $0.textContent, description: $0.description)
             },
-            answers: record.answers
+            answers: record.answers, research: record.research
         )
     }
 
@@ -961,7 +972,10 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         // Deep research asks for the next question alone. The harness then
         // researches the turns that go on with it, as the answers to what the
         // research asked first, or an edit or regeneration of the question.
-        if researching, Self.researchKinds.contains(fields.kind ?? defaults.kind) {
+        if !isOpenChatStored {
+            fields.options?.research = nil
+            fields.options?.connectors = nil
+        } else if researching, Self.researchKinds.contains(fields.kind ?? defaults.kind) {
             var options = fields.options ?? defaults.options ?? TurnOptions()
             options.research = true
             fields.options = options
@@ -1101,6 +1115,54 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         ))
     }
 
+    /// Delivers a live steering instruction to the open chat's active deep
+    /// research run without canceling the run.
+    func steerResearch(
+        _ content: String,
+        in targetThreadId: String? = nil,
+        runId targetRunId: String? = nil,
+        clientRequestId: String = UUID().uuidString.lowercased()
+    ) async throws {
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw HarnessError(code: HarnessErrorCode.badRequest, message: "Enter a steering instruction.", action: .stop)
+        }
+        guard offersResearchSteer, account.cloud else {
+            throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This research is not accepting steering updates.", action: .reload)
+        }
+        let threadId: String
+        let runId: String
+        if let targetThreadId, let targetRunId {
+            if open.id == targetThreadId {
+                guard !open.onDevice, state.isSteerableResearchRun else {
+                    throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This research is not accepting steering updates.", action: .reload)
+                }
+            } else {
+                guard !list.isOnDevice(targetThreadId) else {
+                    throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This research is not accepting steering updates.", action: .reload)
+                }
+            }
+            threadId = targetThreadId
+            runId = targetRunId
+        } else {
+            guard !open.onDevice,
+                  state.isSteerableResearchRun,
+                  let openId = open.id,
+                  let activeRunId = state.runId ?? state.snapshot.thread?.activeRun?.runId else {
+                throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This research is not accepting steering updates.", action: .reload)
+            }
+            threadId = openId
+            runId = activeRunId
+        }
+        try await controller.steerResearch(SteerInput(
+            key: try storeOf(threadId).runKey(),
+            threadId: threadId,
+            runId: runId,
+            clientRequestId: clientRequestId,
+            content: trimmed
+        ))
+    }
+
     /// Has the account notified, on the device the push token names alone,
     /// once a run of a chat ends, and says whether it will be. The request
     /// carries what a stop of the run would: the content key of a chat the
@@ -1228,8 +1290,10 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         try await controller.sendQueued(RunRequest(key: try openStore().runKey(), threadId: open.id ?? "", queueId: queueId))
     }
 
-    func removeQueued(_ queueId: String) async throws {
-        try await controller.removeQueued(RunRequest(key: try openStore().runKey(), threadId: open.id ?? "", queueId: queueId))
+    func removeQueued(_ queueId: String, in targetThreadId: String? = nil) async throws {
+        let threadId = targetThreadId ?? open.id ?? ""
+        let key = try targetThreadId.map { try storeOf($0).runKey() } ?? openStore().runKey()
+        try await controller.removeQueued(RunRequest(key: key, threadId: threadId, queueId: queueId))
     }
 
     // MARK: - Settings of the open chat
@@ -1271,9 +1335,25 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
 
     /// Whether the account may research its questions in depth: the harness
     /// offers it to the caller, and web search is not turned off in Settings.
-    var researchAvailable: Bool {
-        account.session?.features.additionalProperties["research"] == true
+    var researchOffered: Bool {
+        account.session?.features.additionalProperties[Constants.Research.feature] == true
             && (account.effectiveProfile.webSearchAvailable ?? ProfileDefaults.webSearchAvailable)
+    }
+
+    var researchAvailable: Bool {
+        researchOffered && account.cloud && !open.onDevice
+    }
+
+    /// Whether the harness accepts live steering updates for active deep
+    /// research runs.
+    var offersResearchSteer: Bool {
+        account.session?.features.additionalProperties[Constants.Research.steerFeature] == true
+    }
+
+    /// Whether the open chat currently streams an active deep research run
+    /// that can take live steering instructions.
+    var canSteerResearch: Bool {
+        offersResearchSteer && isOpenChatStored && open.id != nil && state.isSteerableResearchRun
     }
 
     /// The open chat's next question is researched on the web at length
@@ -1294,7 +1374,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     }
 
     func setResearch(_ enabled: Bool) {
-        patch { $0.research = enabled }
+        patch { $0.research = enabled && researchAvailable }
     }
 
     /// Quotes text for the open chat's next message, in place of any quoted
@@ -1313,7 +1393,10 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
 
     func setTemporary(_ temporary: Bool) {
         stopVoice()
-        patch { $0.temporary = temporary }
+        patch {
+            $0.temporary = temporary
+            if temporary { $0.research = false }
+        }
     }
 
     func setProject(_ projectId: String?) {

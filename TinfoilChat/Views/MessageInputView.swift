@@ -11,9 +11,10 @@ import TinfoilIcons
 func shouldShowMessageStopAction(
     isStreaming: Bool,
     hasSubmittableContent: Bool,
-    isMessageQueueFull: Bool
+    isMessageQueueFull: Bool,
+    canSteerResearch: Bool = false
 ) -> Bool {
-    isStreaming && (!hasSubmittableContent || isMessageQueueFull)
+    isStreaming && (!hasSubmittableContent || (isMessageQueueFull && !canSteerResearch))
 }
 
 func hasNonWhitespaceContent(_ text: String) -> Bool {
@@ -193,6 +194,10 @@ struct MessageInputView: View {
             || !viewModel.pendingAttachments.isEmpty
     }
 
+    private var isSteeringResearch: Bool {
+        !isEditingMessage && viewModel.canSteerResearchWithDraft
+    }
+
     /// While a response is streaming, the button stays a send button only
     /// while a sendable draft can actually be queued; with nothing
     /// submittable, or the queue already full, it reverts to a stop button
@@ -201,7 +206,8 @@ struct MessageInputView: View {
         shouldShowMessageStopAction(
             isStreaming: viewModel.isLoading && !viewModel.isStopping,
             hasSubmittableContent: hasSubmittableContent,
-            isMessageQueueFull: viewModel.isMessageQueueFull
+            isMessageQueueFull: viewModel.isMessageQueueFull,
+            canSteerResearch: isSteeringResearch
         )
     }
 
@@ -251,7 +257,10 @@ struct MessageInputView: View {
     private var trailingActionAccessibilityLabel: String {
         switch trailingAction {
         case .voice: return voiceAccessibilityLabel
-        case .send: return isEditingMessage ? "Save edit" : "Send message"
+        case .send:
+            if isEditingMessage { return "Save edit" }
+            if isSteeringResearch { return Constants.Research.steerAccessibilityLabel }
+            return "Send message"
         case .stop: return "Stop generating"
         }
     }
@@ -272,7 +281,8 @@ struct MessageInputView: View {
         switch trailingAction {
         case .voice: return isTranscribingAudio || !viewModel.canRecordInCurrentChat
         case .send:
-            return !viewModel.canSendInCurrentContext || !hasSubmittableContent || showsRecordingState || isTranscribingAudio
+            let canDispatch = isSteeringResearch || viewModel.canSendInCurrentContext
+            return !canDispatch || !hasSubmittableContent || showsRecordingState || isTranscribingAudio
         case .stop: return false
         }
     }
@@ -498,7 +508,7 @@ struct MessageInputView: View {
                         (showContextIndicator
                             ? Constants.AddToChatSheet.heightWithContext
                             : Constants.AddToChatSheet.height)
-                            + (viewModel.canResearch ? Constants.AddToChatSheet.researchRowHeight : 0)
+                            + (viewModel.researchOffered ? Constants.AddToChatSheet.researchRowHeight : 0)
                             + (viewModel.connectorsOffered ? Constants.AddToChatSheet.connectorsRowHeight : 0)
                     )
                 ])
@@ -717,11 +727,21 @@ struct MessageInputView: View {
         }
     }
 
+    private var composerPlaceholderText: String {
+        if (viewModel.currentChat?.messages.isEmpty ?? true) && !viewModel.isOpeningChat {
+            return "How can I help you?"
+        }
+        if isSteeringResearch {
+            return Constants.Research.steerPlaceholder
+        }
+        return "Reply to Al..."
+    }
+
     /// Shared between the iOS 26 and pre-26 input layouts so the editor's
     /// growing list of paste/send hooks stays defined in one place.
     private var messageTextEditor: some View {
         CustomTextEditor(text: $messageText,
-                         placeholderText: (viewModel.currentChat?.messages.isEmpty ?? true) && !viewModel.isOpeningChat ? "How can I help you?" : "Reply to Al...",
+                         placeholderText: composerPlaceholderText,
                          shouldFocusInput: viewModel.shouldFocusInput,
                          handle: editorHandle,
                          allowsImagePaste: !isEditingMessage && viewModel.currentModel.isMultimodal,
@@ -1834,14 +1854,16 @@ struct AddToSheetView: View {
                     .padding(.horizontal, 20)
                 }
 
-                if viewModel.canResearch {
+                if viewModel.researchOffered {
                     Toggle(isOn: Binding(
-                        get: { viewModel.isResearchEnabled },
-                        set: { viewModel.setResearchEnabled($0) }
+                        get: { viewModel.canResearch && viewModel.isResearchEnabled },
+                        set: { viewModel.setResearchEnabled(viewModel.canResearch && $0) }
                     )) {
                         Label(Constants.Research.label, tinfoil: Constants.Research.icon)
                     }
                     .tint(accent.controlTrack)
+                    .disabled(!viewModel.canResearch)
+                    .accessibilityHint(viewModel.canResearch ? "" : Constants.Research.unavailableOnDeviceAccessibilityHint)
                     .padding(.horizontal, 20)
                 }
 
