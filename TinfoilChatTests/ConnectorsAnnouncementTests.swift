@@ -52,7 +52,7 @@ struct ConnectorsAnnouncementTests {
         let banner = try #require(BunkerAnnouncementView.loadBanner())
         let animation = try #require(banner.animation)
         let pixels = try #require(GIFPlayback.canvasPixels(of: animation))
-        #expect(pixels == 1280 * 560)
+        #expect(pixels == 640 * 280)
         #expect(pixels <= Constants.Metadata.gifPlaybackPixelBudget)
     }
 }
