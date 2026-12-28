@@ -1818,9 +1818,9 @@ class ChatViewModel: ObservableObject {
         }
     }
 
-    func createNewRootChat() {
+    func createNewRootChat(focusInput: Bool = true) {
         leaveProjectContext()
-        createNewChat()
+        createNewChat(focusInput: focusInput)
     }
 
     /// Starts a new chat where new chats go: on this device without cloud
@@ -2183,9 +2183,13 @@ class ChatViewModel: ObservableObject {
     }
 
     func requestVoice() {
+        requestVoice(requireConfirmation: false)
+    }
+
+    func requestVoice(requireConfirmation: Bool) {
         guard canRequestVoice, let session, let authManager, voiceSetup == nil else { return }
         dismissKeyboard()
-        guard preparingAudio else { return startVoiceOrShowSetup() }
+        guard preparingAudio else { return startVoiceOrShowSetup(requireConfirmation: requireConfirmation) }
 
         // A tap belongs to this blank chat, even if another blank chat
         // with the same nil thread ID replaces it before startup finishes.
@@ -2203,18 +2207,18 @@ class ChatViewModel: ObservableObject {
                     actionFailure = ChatActionFailure(title: "Couldn't Start Voice", message: "Voice is unavailable in this chat. Please try again.")
                     return
                 }
-                startVoiceOrShowSetup()
+                startVoiceOrShowSetup(requireConfirmation: requireConfirmation)
             }
     }
 
-    private func startVoiceOrShowSetup() {
+    private func startVoiceOrShowSetup(requireConfirmation: Bool = false) {
         guard canStartVoice, let session, let catalog = voiceCatalog, let choice = VoiceChoice.selected(in: catalog),
               let authManager, let currentUserId, voiceSetup == nil else { return }
         let shown = session.controller.track()
         let setup = VoiceSetup(shown: { [weak self, weak session] in
             self?.session === session && shown()
         }, threadID: session.open.id, userID: currentUserId, catalog: catalog, choice: choice)
-        if authManager.hasCompletedVoiceOnboarding { beginVoice(setup, choice: choice) }
+        if !requireConfirmation && authManager.hasCompletedVoiceOnboarding { beginVoice(setup, choice: choice) }
         else { voiceSetup = setup }
     }
 

@@ -269,7 +269,14 @@ struct ContentView: View {
             guard canSend, !intentCoordinator.pendingActions.isEmpty else { return }
             performPendingIntentActionsIfReady()
         }
+        .onChange(of: chatViewModel.hasAudioAccess) { _, _ in
+            guard !intentCoordinator.pendingActions.isEmpty else { return }
+            performPendingIntentActionsIfReady()
+        }
         .onChange(of: chatViewModel.workspace) { _, _ in
+            refreshHomeScreenQuickActions()
+        }
+        .onChange(of: chatViewModel.offersVoice) { _, _ in
             refreshHomeScreenQuickActions()
         }
         // A key entered for one workspace is never set for another.
@@ -352,6 +359,11 @@ struct ContentView: View {
             return chatViewModel.canSendInNewChat && (chatViewModel.hasChatAccess || !chatViewModel.isLoading)
         case .newChat, .startDictation, .showProjects, .showFavorites, .openReplyChat:
             return true
+        case .startVoiceConversation:
+            return chatViewModel.voiceStatus != nil
+                || chatViewModel.voiceSetup != nil
+                || chatViewModel.canSendInNewChat
+                || !chatViewModel.hasAudioAccess
         }
     }
 
@@ -378,6 +390,18 @@ struct ContentView: View {
                 chatViewModel.createNewChat()
                 chatViewModel.shouldFocusInput = true
             }
+        case .startVoiceConversation(let requireConfirmation):
+            if chatViewModel.voiceStatus != nil || chatViewModel.voiceSetup != nil {
+                chatViewModel.requestNavigation(to: .chat)
+                return
+            }
+            chatViewModel.createNewRootChat(focusInput: false)
+            chatViewModel.requestNavigation(to: .chat)
+            if chatViewModel.canRequestVoice {
+                chatViewModel.requestVoice(requireConfirmation: requireConfirmation)
+            } else {
+                chatViewModel.shouldFocusInput = true
+            }
         case .showProjects:
             guard chatViewModel.hasPremiumAccess else { return }
             chatViewModel.requestNavigation(to: .projects)
@@ -394,7 +418,8 @@ struct ContentView: View {
                 isAuthenticated: authManager.isAuthenticated,
                 hasActiveSubscription: authManager.hasActiveSubscription,
                 workspace: chatViewModel.workspace
-            )
+            ),
+            offersVoice: chatViewModel.offersVoice
         )
     }
 }
