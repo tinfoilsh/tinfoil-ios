@@ -115,7 +115,12 @@ enum ChatViewMapping {
                 }
                 guard isShownTool(block.name) else { continue }
                 if block.name == searchTool || block.name == fetchTool || block.name == Constants.Research.webDownloadTool {
-                    found += block.display?.sources.map(source) ?? []
+                    let batchUnavailable = promptInjectionSummary(block.display?.promptInjection)?.status == .unavailable
+                    if !batchUnavailable, toolStatus(block, streaming: streaming) != .failed {
+                        found += (block.display?.sources.map(source) ?? []).filter {
+                            $0.injectionCheck != .unavailable && $0.injectionCheck != .blocked
+                        }
+                    }
                 }
                 let toolCallId = block.toolCallId ?? block.id
                 let status = toolStatus(block, streaming: streaming)
@@ -145,9 +150,14 @@ enum ChatViewMapping {
                         let id = position == 0 ? toolCallId : "\(toolCallId)-\(position)"
                         let failedCheck: PromptInjectionCheckStatus? = failedChecks[rawURL] ?? nil
                         let isFailed = failedChecks.keys.contains(rawURL) || unread.contains(rawURL)
+                        let candidateFinalURL = isDownload ? (block.display?.sources.first?.url ?? resultFinalURL) : nil
+                        let sourceCheck = (candidateFinalURL.flatMap { sourceChecks[$0] }) ?? sourceChecks[rawURL]
+                        let isUnavailable = batchInjection?.status == .unavailable
+                            || failedCheck == .unavailable
+                            || sourceCheck == .unavailable
                         let resolvedURL: String
-                        if isDownload, status == .completed, !isFailed,
-                           let finalURL = block.display?.sources.first?.url ?? resultFinalURL, !finalURL.isEmpty {
+                        if isDownload, status == .completed, !isFailed, !isUnavailable,
+                           let finalURL = candidateFinalURL, !finalURL.isEmpty {
                             resolvedURL = finalURL
                         } else {
                             resolvedURL = rawURL
@@ -159,7 +169,10 @@ enum ChatViewMapping {
                             injectionCheck = nil
                         } else if status == .failed {
                             fetchStatus = .failed
-                            injectionCheck = batchInjection?.status == .unavailable ? .unavailable : failedCheck
+                            injectionCheck = isUnavailable ? .unavailable : failedCheck
+                        } else if isUnavailable {
+                            fetchStatus = .failed
+                            injectionCheck = .unavailable
                         } else if isFailed {
                             fetchStatus = failedCheck == .blocked ? .blocked : .failed
                             injectionCheck = failedCheck
@@ -167,9 +180,14 @@ enum ChatViewMapping {
                             fetchStatus = .completed
                             injectionCheck = sourceChecks[resolvedURL] ?? sourceChecks[rawURL]
                         }
-                        let matchingSources = isDownload
-                            ? block.display?.sources.map(source)
-                            : block.display?.sources.filter { $0.url == resolvedURL }.map(source)
+                        let matchingSources: [WebSearchSource]?
+                        if fetchStatus == .failed || fetchStatus == .blocked {
+                            matchingSources = block.display == nil ? nil : []
+                        } else if isDownload {
+                            matchingSources = block.display?.sources.map(source)
+                        } else {
+                            matchingSources = block.display?.sources.filter { $0.url == resolvedURL }.map(source)
+                        }
                         fetches.append(URLFetchState(
                             id: id, url: resolvedURL, status: fetchStatus,
                             isDownload: isDownload,
@@ -425,6 +443,8 @@ enum ChatViewMapping {
             }
             if !tasks.isEmpty && tasks.allSatisfy({ $0.status == .failed }) {
                 status = .failed
+            } else if !tasks.isEmpty && tasks.allSatisfy({ $0.status == .stopped }) {
+                status = .stopped
             } else if tasks.contains(where: { $0.status == .running }) {
                 status = .running
             } else {

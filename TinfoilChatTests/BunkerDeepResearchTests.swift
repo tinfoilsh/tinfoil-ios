@@ -173,6 +173,93 @@ private func frame(_ id: Int, _ event: [String: Any]) throws -> Frame {
     try HarnessProtocolFixtures.frame(event, id: id)
 }
 
+private struct LiveResearchRun {
+    let router: DynamicHarnessRouter
+    let transport: AsyncRoutedTransport
+    let session: ChatSession
+    let viewModel: ChatViewModel
+    let finishContinuation: AsyncStream<Void>.Continuation
+    let runningTurn: Task<Bool, Never>
+
+    @MainActor
+    @discardableResult
+    func finish() async -> Bool {
+        finishContinuation.yield(())
+        return await runningTurn.value
+    }
+}
+
+@MainActor
+private func startLiveResearchRun(
+    features: [String: Bool] = [
+        Constants.Research.feature: true,
+        Constants.Research.steerFeature: true,
+    ],
+    runId: String,
+    instance: String,
+    replyId: String = "msg_live",
+    queuedItems: [[String: Any]] = [],
+    initialEvents: [[String: Any]]? = nil,
+    gates: [(wait: AsyncStream<Void>, frames: [[String: Any]])] = [],
+    configureRouter: (DynamicHarnessRouter) -> Void = { _ in },
+    readyWhen: @MainActor (ChatSession, ChatViewModel) async -> Bool = { _, viewModel in viewModel.canSteerResearch }
+) async throws -> LiveResearchRun {
+    let (router, transport, _, session) = try await makeResearchFixture(features: features)
+    let viewModel = ChatViewModel(session: session)
+    let (finishStream, finishCont) = AsyncStream<Void>.makeStream()
+
+    router.enqueue(.turn) { request in
+        let threadId = request.json["threadId"] as? String ?? "t1"
+        let userId = request.json["clientRequestId"] as? String ?? "u1"
+        var firstBatch: [[String: Any]] = [
+            ["type": "RUN_STARTED", "threadId": threadId, "runId": runId, "instance": instance],
+            ["type": "MESSAGES_SNAPSHOT", "hasOlder": false, "messages": [
+                ["id": userId, "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "Research lighthouses", "research": ["version": 3]],
+            ]],
+        ]
+        if !queuedItems.isEmpty {
+            firstBatch.append(["type": "STATE_SNAPSHOT", "snapshot": [
+                "thread": [
+                    "id": threadId,
+                    "title": "Lighthouses",
+                    "titleState": "generated",
+                    "activityAt": "2026-01-01T00:00:00Z",
+                    "model": "gpt-oss-120b",
+                    "webSearchEnabled": true,
+                    "pinned": false,
+                    "activeRun": ["runId": runId, "expiresAt": "2999-01-01T00:00:00Z", "instance": instance],
+                    "messageCount": 1,
+                ],
+                "queue": queuedItems,
+                "rateLimit": ["kind": NSNull()],
+            ]])
+        }
+        firstBatch.append(contentsOf: initialEvents ?? [
+            ["type": "REASONING_MESSAGE_CHUNK", "messageId": "\(replyId)-reasoning", "delta": "Searching..."],
+        ])
+        let allGates = gates + [
+            (finishStream, [
+                ["type": "TEXT_MESSAGE_CHUNK", "messageId": replyId, "role": "assistant", "delta": "Done."],
+                ["type": "RUN_FINISHED", "threadId": threadId, "runId": runId, "metadata": [:]],
+            ]),
+        ]
+        return try await streamedRun(firstBatch: firstBatch, gates: allGates)(request)
+    }
+    configureRouter(router)
+
+    session.setResearch(true)
+    let runningTurn = Task { await session.send(TurnFields(kind: .send, content: "Research lighthouses")) }
+    try await waitUntil { await readyWhen(session, viewModel) }
+    return LiveResearchRun(
+        router: router,
+        transport: transport,
+        session: session,
+        viewModel: viewModel,
+        finishContinuation: finishCont,
+        runningTurn: runningTurn
+    )
+}
+
 @Suite("Bunker Deep Research")
 @MainActor
 struct BunkerDeepResearchTests {
@@ -445,45 +532,34 @@ struct BunkerDeepResearchTests {
     }
 
     @Test func dispatchesLiveSteerRequestToActiveRunInstanceWithoutCancelingAndStopsOnceReportBegins() async throws {
-        let (router, transport, _, session) = try await makeResearchFixture(features: [
-            Constants.Research.feature: true,
-            Constants.Research.steerFeature: true,
-            Constants.Bunker.feature: true,
-            Constants.Bunker.managedKeysFeature: true,
-        ])
-
         let (enterReportStream, enterReportCont) = AsyncStream<Void>.makeStream()
-        let (finishStream, finishCont) = AsyncStream<Void>.makeStream()
-
-        router.enqueue(.turn) { request in
-            let threadId = request.json["threadId"] as? String ?? "t1"
-            let userId = request.json["clientRequestId"] as? String ?? "u1"
-            return try await streamedRun(
-                firstBatch: [
-                    ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_live_1", "instance": "enclave-inst-7"],
-                    ["type": "MESSAGES_SNAPSHOT", "hasOlder": false, "messages": [
-                        ["id": userId, "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "Research lighthouses", "research": ["version": 3]],
-                    ]],
-                    ["type": "TOOL_CALL_START", "toolCallId": "s1", "toolCallName": "web_search", "parentMessageId": "msg_r1"],
-                ],
-                gates: [
-                    (enterReportStream, [
-                        ["type": "TOOL_CALL_START", "toolCallId": "art_1", "toolCallName": HarnessArtifacts.widgetName, "parentMessageId": "msg_r1"],
-                    ]),
-                    (finishStream, [
-                        ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_r1", "role": "assistant", "delta": "Final summary."],
-                        ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_live_1", "metadata": [:]],
-                    ]),
-                ]
-            )(request)
-        }
-        router.enqueue(.steer) { request in
-            try Answers.json(["accepted": true])(request)
-        }
-
-        session.setResearch(true)
-        let runningTurn = Task { await session.send(TurnFields(kind: .send, content: "Research lighthouses")) }
-        try await waitUntil { session.canSteerResearch }
+        let live = try await startLiveResearchRun(
+            features: [
+                Constants.Research.feature: true,
+                Constants.Research.steerFeature: true,
+                Constants.Bunker.feature: true,
+                Constants.Bunker.managedKeysFeature: true,
+            ],
+            runId: "run_live_1",
+            instance: "enclave-inst-7",
+            replyId: "msg_r1",
+            initialEvents: [
+                ["type": "TOOL_CALL_START", "toolCallId": "s1", "toolCallName": "web_search", "parentMessageId": "msg_r1"],
+            ],
+            gates: [
+                (enterReportStream, [
+                    ["type": "TOOL_CALL_START", "toolCallId": "art_1", "toolCallName": HarnessArtifacts.widgetName, "parentMessageId": "msg_r1"],
+                ]),
+            ],
+            configureRouter: { router in
+                router.enqueue(.steer) { request in
+                    try Answers.json(["accepted": true])(request)
+                }
+            },
+            readyWhen: { session, _ in session.canSteerResearch }
+        )
+        let session = live.session
+        let transport = live.transport
 
         let steerNonce = UUID().uuidString.lowercased()
         try await session.steerResearch("  Include New Hampshire harbor lights.  ", clientRequestId: steerNonce)
@@ -507,8 +583,7 @@ struct BunkerDeepResearchTests {
         }
         #expect(await transport.requests.count { $0.route == .steer } == 1)
 
-        finishCont.yield(())
-        #expect(await runningTurn.value)
+        #expect(await live.finish())
         #expect(!session.canSteerResearch)
     }
 
@@ -526,77 +601,45 @@ struct BunkerDeepResearchTests {
             canSteerResearch: false
         ))
 
-        let (router, transport, _, session) = try await makeResearchFixture(features: [
-            Constants.Research.feature: true,
-            Constants.Research.steerFeature: true,
-        ])
-        let viewModel = ChatViewModel(session: session)
-
         let (applySteerStream, applySteerCont) = AsyncStream<Void>.makeStream()
-        let (finishStream, finishCont) = AsyncStream<Void>.makeStream()
-
-        router.enqueue(.turn) { request in
-            let threadId = request.json["threadId"] as? String ?? "t1"
-            let userId = request.json["clientRequestId"] as? String ?? "u1"
-            return try await streamedRun(
-                firstBatch: [
-                    ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_vm_1", "instance": "inst_vm"],
-                    ["type": "MESSAGES_SNAPSHOT", "hasOlder": false, "messages": [
-                        ["id": userId, "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "Research lighthouses", "research": ["version": 3]],
-                    ]],
-                    ["type": "STATE_SNAPSHOT", "snapshot": [
-                        "thread": [
-                            "id": threadId,
-                            "title": "Lighthouses",
-                            "titleState": "generated",
-                            "activityAt": "2026-01-01T00:00:00Z",
-                            "model": "gpt-oss-120b",
-                            "webSearchEnabled": true,
-                            "pinned": false,
-                            "activeRun": ["runId": "run_vm_1", "expiresAt": "2999-01-01T00:00:00Z", "instance": "inst_vm"],
-                            "messageCount": 1,
-                        ],
-                        "queue": [
-                            ["queueId": "q_1", "kind": "send", "content": "Also check Rhode Island", "attachments": [], "createdAt": "2026-01-01T00:00:01Z"],
-                        ],
-                        "rateLimit": ["kind": NSNull()],
-                    ]],
-                    ["type": "REASONING_MESSAGE_CHUNK", "messageId": "msg_vm-reasoning", "delta": "Searching..."],
-                ],
-                gates: [
-                    (applySteerStream, [
-                        ["type": "TOOL_CALL_START", "toolCallId": "steer_a", "toolCallName": Constants.Research.researchSteerTool, "parentMessageId": "msg_vm"],
-                        ["type": "TOOL_CALL_ARGS", "toolCallId": "steer_a", "delta": #"{"content":"Focus on federal filings"}"#],
-                        ["type": "TOOL_CALL_END", "toolCallId": "steer_a"],
-                        ["type": "TOOL_CALL_RESULT", "messageId": "m_sa", "toolCallId": "steer_a", "role": "tool", "content": ["status": "applied"]],
-                        ["type": "TOOL_CALL_START", "toolCallId": "steer_b", "toolCallName": Constants.Research.researchSteerTool, "parentMessageId": "msg_vm"],
-                        ["type": "TOOL_CALL_ARGS", "toolCallId": "steer_b", "delta": #"{"content":"Also check Rhode Island"}"#],
-                        ["type": "TOOL_CALL_END", "toolCallId": "steer_b"],
-                        ["type": "TOOL_CALL_RESULT", "messageId": "m_sb", "toolCallId": "steer_b", "role": "tool", "content": ["status": "applied"]],
-                    ]),
-                    (finishStream, [
-                        ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_vm", "role": "assistant", "delta": "Done."],
-                        ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_vm_1", "metadata": [:]],
-                    ]),
-                ]
-            )(request)
-        }
-        router.enqueue(.steer) { request in
-            try Answers.json(["accepted": true])(request)
-        }
-        router.enqueue(.steer) { request in
-            try Answers.json(["accepted": true])(request)
-        }
-        router.enqueue(.queueRemove) { request in
-            try Answers.json([:])(request)
-        }
-        router.enqueue(.steer) { request in
-            try Answers.refusal(409, code: HarnessErrorCode.runInFlight, action: "reload")(request)
-        }
-
-        session.setResearch(true)
-        let runningTurn = Task { await session.send(TurnFields(kind: .send, content: "Research lighthouses")) }
-        try await waitUntil { viewModel.canSteerResearch && viewModel.isMessageQueueFull }
+        let live = try await startLiveResearchRun(
+            runId: "run_vm_1",
+            instance: "inst_vm",
+            replyId: "msg_vm",
+            queuedItems: [
+                ["queueId": "q_1", "kind": "send", "content": "Also check Rhode Island", "attachments": [], "createdAt": "2026-01-01T00:00:01Z"],
+            ],
+            gates: [
+                (applySteerStream, [
+                    ["type": "TOOL_CALL_START", "toolCallId": "steer_a", "toolCallName": Constants.Research.researchSteerTool, "parentMessageId": "msg_vm"],
+                    ["type": "TOOL_CALL_ARGS", "toolCallId": "steer_a", "delta": #"{"content":"Focus on federal filings"}"#],
+                    ["type": "TOOL_CALL_END", "toolCallId": "steer_a"],
+                    ["type": "TOOL_CALL_RESULT", "messageId": "m_sa", "toolCallId": "steer_a", "role": "tool", "content": ["status": "applied"]],
+                    ["type": "TOOL_CALL_START", "toolCallId": "steer_b", "toolCallName": Constants.Research.researchSteerTool, "parentMessageId": "msg_vm"],
+                    ["type": "TOOL_CALL_ARGS", "toolCallId": "steer_b", "delta": #"{"content":"Also check Rhode Island"}"#],
+                    ["type": "TOOL_CALL_END", "toolCallId": "steer_b"],
+                    ["type": "TOOL_CALL_RESULT", "messageId": "m_sb", "toolCallId": "steer_b", "role": "tool", "content": ["status": "applied"]],
+                ]),
+            ],
+            configureRouter: { router in
+                router.enqueue(.steer) { request in
+                    try Answers.json(["accepted": true])(request)
+                }
+                router.enqueue(.steer) { request in
+                    try Answers.json(["accepted": true])(request)
+                }
+                router.enqueue(.queueRemove) { request in
+                    try Answers.json([:])(request)
+                }
+                router.enqueue(.steer) { request in
+                    try Answers.refusal(409, code: HarnessErrorCode.runInFlight, action: "reload")(request)
+                }
+            },
+            readyWhen: { _, viewModel in viewModel.canSteerResearch && viewModel.isMessageQueueFull }
+        )
+        let session = live.session
+        let viewModel = live.viewModel
+        let transport = live.transport
 
         // Even with a full post-run queue, sending plain text from the composer steers the active research run.
         #expect(viewModel.sendMessage(text: "Focus on federal filings"))
@@ -634,58 +677,35 @@ struct BunkerDeepResearchTests {
         try await waitUntil { viewModel.returnedDraft == "Late steering note" }
         #expect(viewModel.actionFailure?.title == Constants.Research.steerFailureTitle)
 
-        finishCont.yield(())
-        #expect(await runningTurn.value)
+        #expect(await live.finish())
     }
 
     @Test func composerSteerReusesClientRequestIdOnUncertainRetryAndClearsAfterAcceptanceOrTextChange() async throws {
-        let (router, transport, _, session) = try await makeResearchFixture(features: [
-            Constants.Research.feature: true,
-            Constants.Research.steerFeature: true,
-        ])
-        let viewModel = ChatViewModel(session: session)
-        let (finishStream, finishCont) = AsyncStream<Void>.makeStream()
-
-        router.enqueue(.turn) { request in
-            let threadId = request.json["threadId"] as? String ?? "t1"
-            let userId = request.json["clientRequestId"] as? String ?? "u1"
-            return try await streamedRun(
-                firstBatch: [
-                    ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_retry_1", "instance": "inst_retry"],
-                    ["type": "MESSAGES_SNAPSHOT", "hasOlder": false, "messages": [
-                        ["id": userId, "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "Research lighthouses", "research": ["version": 3]],
-                    ]],
-                    ["type": "REASONING_MESSAGE_CHUNK", "messageId": "msg_rt-reasoning", "delta": "Searching..."],
-                ],
-                gates: [
-                    (finishStream, [
-                        ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_rt", "role": "assistant", "delta": "Done."],
-                        ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_retry_1", "metadata": [:]],
-                    ]),
-                ]
-            )(request)
-        }
-
-        // 1st attempt fails with transient 503 retryable error.
-        router.enqueue(.steer) { request in
-            try Answers.refusal(503, code: "UPSTREAM_UNAVAILABLE", action: "retry")(request)
-        }
-        // 2nd attempt (exact same text) succeeds.
-        router.enqueue(.steer) { request in
-            try Answers.json(["accepted": true])(request)
-        }
-        // 3rd attempt (same text again after acceptance) gets a fresh nonce and fails transiently.
-        router.enqueue(.steer) { request in
-            try Answers.refusal(503, code: "UPSTREAM_UNAVAILABLE", action: "retry")(request)
-        }
-        // 4th attempt (edited text after failure) gets a fresh nonce and succeeds.
-        router.enqueue(.steer) { request in
-            try Answers.json(["accepted": true])(request)
-        }
-
-        session.setResearch(true)
-        let runningTurn = Task { await session.send(TurnFields(kind: .send, content: "Research lighthouses")) }
-        try await waitUntil { viewModel.canSteerResearch }
+        let live = try await startLiveResearchRun(
+            runId: "run_retry_1",
+            instance: "inst_retry",
+            replyId: "msg_rt",
+            configureRouter: { router in
+                // 1st attempt fails with transient 503 retryable error.
+                router.enqueue(.steer) { request in
+                    try Answers.refusal(503, code: "UPSTREAM_UNAVAILABLE", action: "retry")(request)
+                }
+                // 2nd attempt (exact same text) succeeds.
+                router.enqueue(.steer) { request in
+                    try Answers.json(["accepted": true])(request)
+                }
+                // 3rd attempt (same text again after acceptance) gets a fresh nonce and fails transiently.
+                router.enqueue(.steer) { request in
+                    try Answers.refusal(503, code: "UPSTREAM_UNAVAILABLE", action: "retry")(request)
+                }
+                // 4th attempt (edited text after failure) gets a fresh nonce and succeeds.
+                router.enqueue(.steer) { request in
+                    try Answers.json(["accepted": true])(request)
+                }
+            }
+        )
+        let viewModel = live.viewModel
+        let transport = live.transport
 
         // Attempt 1 fails transiently -> restores draft.
         #expect(viewModel.sendMessage(text: "Check Maine harbor records"))
@@ -719,71 +739,35 @@ struct BunkerDeepResearchTests {
         #expect(nonces[2] != nonces[1])
         #expect(nonces[3] != nonces[2])
 
-        finishCont.yield(())
-        #expect(await runningTurn.value)
+        #expect(await live.finish())
     }
 
     @Test func queuedSteerDoesNotResubmitWhenQueueRemovalFailsAndBlocksDuplicateInFlightTaps() async throws {
-        let (router, transport, _, session) = try await makeResearchFixture(features: [
-            Constants.Research.feature: true,
-            Constants.Research.steerFeature: true,
-        ])
-        let viewModel = ChatViewModel(session: session)
-        let (finishStream, finishCont) = AsyncStream<Void>.makeStream()
         let (releaseSteerStream, releaseSteerCont) = AsyncStream<Void>.makeStream()
-
-        router.enqueue(.turn) { request in
-            let threadId = request.json["threadId"] as? String ?? "t1"
-            let userId = request.json["clientRequestId"] as? String ?? "u1"
-            return try await streamedRun(
-                firstBatch: [
-                    ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_q_1", "instance": "inst_q"],
-                    ["type": "MESSAGES_SNAPSHOT", "hasOlder": false, "messages": [
-                        ["id": userId, "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "Research lighthouses", "research": ["version": 3]],
-                    ]],
-                    ["type": "STATE_SNAPSHOT", "snapshot": [
-                        "thread": [
-                            "id": threadId,
-                            "title": "Lighthouses",
-                            "titleState": "generated",
-                            "activityAt": "2026-01-01T00:00:00Z",
-                            "model": "gpt-oss-120b",
-                            "webSearchEnabled": true,
-                            "pinned": false,
-                            "activeRun": ["runId": "run_q_1", "expiresAt": "2999-01-01T00:00:00Z", "instance": "inst_q"],
-                            "messageCount": 1,
-                        ],
-                        "queue": [
-                            ["queueId": "q_retry", "kind": "send", "content": "Include Connecticut", "attachments": [], "createdAt": "2026-01-01T00:00:01Z"],
-                        ],
-                        "rateLimit": ["kind": NSNull()],
-                    ]],
-                    ["type": "REASONING_MESSAGE_CHUNK", "messageId": "msg_q-reasoning", "delta": "Searching..."],
-                ],
-                gates: [
-                    (finishStream, [
-                        ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_q", "role": "assistant", "delta": "Done."],
-                        ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_q_1", "metadata": [:]],
-                    ]),
-                ]
-            )(request)
-        }
-
-        router.enqueue(.steer) { request in
-            for await _ in releaseSteerStream { break }
-            return try Answers.json(["accepted": true])(request)
-        }
-        // First queueRemove fails; second queueRemove succeeds.
-        router.enqueue(.queueRemove) { request in
-            try Answers.refusal(503, code: "UPSTREAM_UNAVAILABLE", action: "retry")(request)
-        }
-        router.enqueue(.queueRemove) { request in
-            try Answers.json([:])(request)
-        }
-
-        session.setResearch(true)
-        let runningTurn = Task { await session.send(TurnFields(kind: .send, content: "Research lighthouses")) }
-        try await waitUntil { viewModel.canSteerResearch && viewModel.queuedMessages.count == 1 }
+        let live = try await startLiveResearchRun(
+            runId: "run_q_1",
+            instance: "inst_q",
+            replyId: "msg_q",
+            queuedItems: [
+                ["queueId": "q_retry", "kind": "send", "content": "Include Connecticut", "attachments": [], "createdAt": "2026-01-01T00:00:01Z"],
+            ],
+            configureRouter: { router in
+                router.enqueue(.steer) { request in
+                    for await _ in releaseSteerStream { break }
+                    return try Answers.json(["accepted": true])(request)
+                }
+                // First queueRemove fails; second queueRemove succeeds.
+                router.enqueue(.queueRemove) { request in
+                    try Answers.refusal(503, code: "UPSTREAM_UNAVAILABLE", action: "retry")(request)
+                }
+                router.enqueue(.queueRemove) { request in
+                    try Answers.json([:])(request)
+                }
+            },
+            readyWhen: { _, viewModel in viewModel.canSteerResearch && viewModel.queuedMessages.count == 1 }
+        )
+        let viewModel = live.viewModel
+        let transport = live.transport
 
         // First tap enters in-flight state; a duplicate tap while in flight is ignored.
         viewModel.steerQueuedMessage(id: "q_retry")
@@ -808,49 +792,28 @@ struct BunkerDeepResearchTests {
         #expect(await transport.requests.count { $0.route == .steer } == 1)
         #expect(viewModel.activePendingResearchSteers.map(\.text) == ["Include Connecticut"])
 
-        finishCont.yield(())
-        #expect(await runningTurn.value)
+        #expect(await live.finish())
     }
 
     @Test func switchingChatsPreservesPendingSteersAndFencesMidFlightMutations() async throws {
-        let (router, transport, _, session) = try await makeResearchFixture(features: [
-            Constants.Research.feature: true,
-            Constants.Research.steerFeature: true,
-        ])
-        let viewModel = ChatViewModel(session: session)
-        let (finishStream, finishCont) = AsyncStream<Void>.makeStream()
         let (releaseFailedSteerStream, releaseFailedSteerCont) = AsyncStream<Void>.makeStream()
-
-        router.enqueue(.turn) { request in
-            let threadId = request.json["threadId"] as? String ?? "t1"
-            let userId = request.json["clientRequestId"] as? String ?? "u1"
-            return try await streamedRun(
-                firstBatch: [
-                    ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_cross_1", "instance": "inst_cross"],
-                    ["type": "MESSAGES_SNAPSHOT", "hasOlder": false, "messages": [
-                        ["id": userId, "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "Research lighthouses", "research": ["version": 3]],
-                    ]],
-                    ["type": "REASONING_MESSAGE_CHUNK", "messageId": "msg_c-reasoning", "delta": "Searching..."],
-                ],
-                gates: [
-                    (finishStream, [
-                        ["type": "TEXT_MESSAGE_CHUNK", "messageId": "msg_c", "role": "assistant", "delta": "Done."],
-                        ["type": "RUN_FINISHED", "threadId": threadId, "runId": "run_cross_1", "metadata": [:]],
-                    ]),
-                ]
-            )(request)
-        }
-        router.enqueue(.steer) { request in
-            try Answers.json(["accepted": true])(request)
-        }
-        router.enqueue(.steer) { request in
-            for await _ in releaseFailedSteerStream { break }
-            return try Answers.refusal(503, code: "UPSTREAM_UNAVAILABLE", action: "retry")(request)
-        }
-
-        session.setResearch(true)
-        let runningTurn = Task { await session.send(TurnFields(kind: .send, content: "Research lighthouses")) }
-        try await waitUntil { viewModel.canSteerResearch }
+        let live = try await startLiveResearchRun(
+            runId: "run_cross_1",
+            instance: "inst_cross",
+            replyId: "msg_c",
+            configureRouter: { router in
+                router.enqueue(.steer) { request in
+                    try Answers.json(["accepted": true])(request)
+                }
+                router.enqueue(.steer) { request in
+                    for await _ in releaseFailedSteerStream { break }
+                    return try Answers.refusal(503, code: "UPSTREAM_UNAVAILABLE", action: "retry")(request)
+                }
+            }
+        )
+        let session = live.session
+        let viewModel = live.viewModel
+        let transport = live.transport
         let chatA = try #require(session.open.id)
 
         // Accepted steer on Chat A.
@@ -877,8 +840,57 @@ struct BunkerDeepResearchTests {
         #expect(viewModel.actionFailure == nil)
         #expect(viewModel.pendingResearchSteers(for: chatA).map(\.text) == ["Keep Chat A steer"])
 
-        finishCont.yield(())
-        _ = await runningTurn.value
+        await live.finish()
+    }
+
+    @Test func failedDuplicateSteerAdjustsSurvivingDuplicateExpectedTimelineCount() async throws {
+        let (releaseFirstSteerStream, releaseFirstSteerCont) = AsyncStream<Void>.makeStream()
+        let (applySteerStream, applySteerCont) = AsyncStream<Void>.makeStream()
+        let live = try await startLiveResearchRun(
+            runId: "run_dup_1",
+            instance: "inst_dup",
+            replyId: "msg_dup",
+            gates: [
+                (applySteerStream, [
+                    ["type": "TOOL_CALL_START", "toolCallId": "steer_dup", "toolCallName": Constants.Research.researchSteerTool, "parentMessageId": "msg_dup"],
+                    ["type": "TOOL_CALL_ARGS", "toolCallId": "steer_dup", "delta": #"{"content":"Focus on Maine"}"#],
+                    ["type": "TOOL_CALL_END", "toolCallId": "steer_dup"],
+                    ["type": "TOOL_CALL_RESULT", "messageId": "m_sdup", "toolCallId": "steer_dup", "role": "tool", "content": ["status": "applied"]],
+                ]),
+            ],
+            configureRouter: { router in
+                router.enqueue(.steer) { request in
+                    for await _ in releaseFirstSteerStream { break }
+                    return try Answers.refusal(503, code: "UPSTREAM_UNAVAILABLE", action: "retry")(request)
+                }
+                router.enqueue(.steer) { request in
+                    try Answers.json(["accepted": true])(request)
+                }
+            }
+        )
+        let session = live.session
+        let viewModel = live.viewModel
+
+        #expect(viewModel.sendMessage(text: "Focus on Maine"))
+        #expect(viewModel.sendMessage(text: "Focus on Maine"))
+        try await waitUntil {
+            viewModel.activePendingResearchSteers.count == 2
+                && viewModel.activePendingResearchSteers.contains { !$0.isSending }
+        }
+        #expect(viewModel.activePendingResearchSteers.map(\.expectedTimelineCount) == [1, 2])
+
+        releaseFirstSteerCont.yield(())
+        try await waitUntil { viewModel.activePendingResearchSteers.count == 1 }
+        #expect(viewModel.activePendingResearchSteers.first?.expectedTimelineCount == 1)
+
+        applySteerCont.yield(())
+        try await waitUntil {
+            (session.state.messages.last?.timeline?.count { $0.name == Constants.Research.researchSteerTool } ?? 0) == 1
+        }
+        viewModel.reconcilePendingResearchSteers()
+        #expect(viewModel.activePendingResearchSteers.isEmpty)
+
+        #expect(await live.finish())
     }
 
     @Test func coalescedResearchWorkRunActiveStateAndSubtopicErrorAlongsideTasksWithAccessibilityValues() throws {
@@ -923,6 +935,57 @@ struct BunkerDeepResearchTests {
         let withoutErrorSize = withoutErrorHost.sizeThatFits(in: targetWidth)
         let withErrorSize = withErrorHost.sizeThatFits(in: targetWidth)
         #expect(withErrorSize.height > withoutErrorSize.height)
+
+        let stoppedJsonData = try JSONSerialization.data(withJSONObject: [
+            "tasks": [
+                ["id": "maine", "title": "Maine filings", "status": "running"],
+                ["id": "vermont", "title": "Vermont filings", "status": "running"],
+            ],
+        ])
+        let stoppedJson = try JSONDecoder().decode(Components.Schemas.Json.self, from: stoppedJsonData)
+        let stoppedBlock = TimelineBlock(
+            id: "sub_stop",
+            _type: .init(value1: .toolCall),
+            toolCallId: "sub_stop",
+            name: Constants.Research.researchSubtopicsTool,
+            arguments: #"{"tasks":[{"id":"maine","title":"Maine filings"},{"id":"vermont","title":"Vermont filings"}]}"#,
+            complete: true,
+            result: stoppedJson
+        )
+        let unavailableDownloadDisplayData = try JSONSerialization.data(withJSONObject: [
+            "status": "completed",
+            "sources": [["url": "https://uscg.test/unscreened.pdf", "title": "Unscreened PDF", "injectionCheck": "unavailable"]],
+        ])
+        let unavailableDownloadDisplay = try JSONDecoder().decode(Components.Schemas.ToolDisplay.self, from: unavailableDownloadDisplayData)
+        let unavailableDownloadBlock = TimelineBlock(
+            id: "dl_unavail",
+            _type: .init(value1: .toolCall),
+            toolCallId: "dl_unavail",
+            name: Constants.Research.webDownloadTool,
+            arguments: #"{"url":"https://uscg.test/redirect"}"#,
+            complete: true,
+            display: unavailableDownloadDisplay
+        )
+        let stoppedAndUnavailableWire = HarnessMessage(
+            id: "reply_stop",
+            role: .init(value1: .assistant),
+            createdAt: "2026-01-01T00:00:00Z",
+            timeline: [stoppedBlock, unavailableDownloadBlock],
+            research: .init(version: 3)
+        )
+        let stoppedMapped = ChatViewMapping.message(stoppedAndUnavailableWire, streaming: false)
+        let stoppedSubtopics = try #require(stoppedMapped.researchSubtopics.first)
+        #expect(stoppedSubtopics.status == .stopped)
+        #expect(stoppedSubtopics.tasks.allSatisfy { $0.status == .stopped })
+        #expect(stoppedSubtopics.headerTitle == "Researching 2 subtopics — stopped")
+
+        let unavailableDownload = try #require(stoppedMapped.urlFetches.first)
+        #expect(unavailableDownload.isDownload)
+        #expect(unavailableDownload.status == .failed)
+        #expect(unavailableDownload.injectionCheck == .unavailable)
+        #expect(unavailableDownload.sources == [])
+        #expect(fetchInjectionStatus(for: unavailableDownload) == .unavailable)
+        #expect(stoppedMapped.webSearchState == nil)
 
         // Verify coalesced research WorkBox stays active when a post-artifact step is still running or before final text begins, and settles once final text streams.
         var streamingResearch = Message(role: .assistant, content: "")

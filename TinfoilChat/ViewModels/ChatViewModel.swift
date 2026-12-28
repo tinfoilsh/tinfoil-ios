@@ -2433,15 +2433,7 @@ class ChatViewModel: ObservableObject {
         guard steeringQueueIdsByChat[chatId]?.contains(id) != true else { return }
         let queueKey = Self.queueSteerKey(chatId: chatId, queueId: id)
         Task {
-            do {
-                try await session.removeQueued(id, in: chatId)
-                guard self.session === session else { return }
-                steeredQueueKeys.remove(queueKey)
-                queuedSteerNonces[queueKey] = nil
-            } catch {
-                guard self.session === session, session.open.id == chatId else { return }
-                reportActionFailure("Couldn't Remove Message", error)
-            }
+            await removeQueuedItem(queueId: id, queueKey: queueKey, chatId: chatId, session: session)
         }
     }
 
@@ -2503,7 +2495,7 @@ class ChatViewModel: ObservableObject {
             markQueueSteering(queueId: queueId, in: chatId, active: true)
             Task {
                 defer { if self.session === session { markQueueSteering(queueId: queueId, in: chatId, active: false) } }
-                await removeSteeredQueueItem(queueId: queueId, queueKey: queueKey, chatId: chatId, session: session)
+                await removeQueuedItem(queueId: queueId, queueKey: queueKey, chatId: chatId, session: session)
             }
             return true
         }
@@ -2594,13 +2586,13 @@ class ChatViewModel: ObservableObject {
             }
 
             if case .queue(let queueId, let queueKey) = origin {
-                await removeSteeredQueueItem(queueId: queueId, queueKey: queueKey, chatId: chatId, session: session)
+                await removeQueuedItem(queueId: queueId, queueKey: queueKey, chatId: chatId, session: session)
             }
         }
         return true
     }
 
-    private func removeSteeredQueueItem(
+    private func removeQueuedItem(
         queueId: String,
         queueKey: String,
         chatId: String,
@@ -2635,8 +2627,13 @@ class ChatViewModel: ObservableObject {
     }
 
     private func removePendingResearchSteer(id: String, in chatId: String) {
-        guard var list = pendingResearchSteersByChat[chatId] else { return }
-        list.removeAll { $0.id == id }
+        guard var list = pendingResearchSteersByChat[chatId],
+              let removedIndex = list.firstIndex(where: { $0.id == id }) else { return }
+        let removed = list.remove(at: removedIndex)
+        for index in removedIndex..<list.count
+        where list[index].runId == removed.runId && list[index].text == removed.text {
+            list[index].expectedTimelineCount = max(1, list[index].expectedTimelineCount - 1)
+        }
         pendingResearchSteersByChat[chatId] = list.isEmpty ? nil : list
     }
 

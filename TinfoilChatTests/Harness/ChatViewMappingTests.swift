@@ -146,13 +146,20 @@ struct ChatViewMappingTests {
                 "promptInjection": ["status": "unavailable"],
                 "sources": [],
              ]],
+            ["id": "d1", "type": "tool_call", "toolCallId": "d1", "name": Constants.Research.webDownloadTool, "arguments": #"{"url":"https://d.test/redirect"}"#, "complete": true,
+             "display": [
+                "status": "completed",
+                "sources": [["url": "https://d.test/report.pdf", "title": "Report", "injectionCheck": "unavailable"]],
+             ]],
         ])
         let shown = ChatViewMapping.message(wire)
         let search = try #require(shown.webSearches?.first)
         #expect(search.promptInjection == PromptInjectionSummary(status: .passed, passed: 1))
         #expect(search.sources?.first?.injectionCheck == .passed)
-        #expect(shown.urlFetches.map(\.status) == [.completed, .completed, .blocked, .failed])
-        #expect(shown.urlFetches.map(\.injectionCheck) == [.passed, nil, .blocked, .unavailable])
+        #expect(shown.urlFetches.map(\.status) == [.completed, .completed, .blocked, .failed, .failed])
+        #expect(shown.urlFetches.map(\.injectionCheck) == [.passed, nil, .blocked, .unavailable, .unavailable])
+        #expect(shown.urlFetches.last?.sources == [])
+        #expect(shown.urlFetches.last?.url == "https://d.test/redirect")
     }
 
     @Test func aResearchListsEachSourceItFoundReadOrCitedOnceAndAReplyThoseOfItsLastSearch() throws {

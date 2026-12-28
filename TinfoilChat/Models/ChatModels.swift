@@ -505,7 +505,7 @@ struct PendingResearchSteer: Identifiable, Equatable, Sendable {
     let chatId: String
     let runId: String
     let text: String
-    let expectedTimelineCount: Int
+    var expectedTimelineCount: Int
     var isSending: Bool
 }
 
