@@ -3,12 +3,12 @@ import Testing
 
 @Suite("Voice speakers")
 struct VoiceSpeakersTests {
-    private func settled(_ heard: (Int?, String)...) -> [SpokenPart] {
-        VoiceSpeakers.settled(heard.map { (speaker: $0.0, text: $0.1) })
+    private func kept(_ heard: (Int?, String)...) -> [SpokenPart] {
+        VoiceSpeakers.kept(heard.map { (speaker: $0.0, text: $0.1) })
     }
 
     @Test func eachSpeakerGetsOnePartForWhatTheySaidInARow() {
-        let parts = settled(
+        let parts = kept(
             (2, "Hey. Are you still coming for dinner tonight?"),
             (1, "Yes, I will be there at 8."),
             (1, "Should I bring some wine?")
@@ -19,61 +19,29 @@ struct VoiceSpeakersTests {
         ])
     }
 
-    @Test func aSentenceSplitBetweenVoicesGoesToTheOneWhoSaidMostOfItsWords() {
-        #expect(settled((2, "Tinfoil."), (1, "How far is"), (2, "Sydney from Canberra?")) == [
-            SpokenPart(speaker: 2, text: "Tinfoil. How far is Sydney from Canberra?")
+    @Test func aSentenceToldInPartsStaysAsItWasTold() {
+        // Which speaker a whole sentence is given to is the voice service's choice.
+        #expect(kept((2, "Tinfoil."), (1, "How far is"), (2, "Sydney from Canberra?")) == [
+            SpokenPart(speaker: 2, text: "Tinfoil."),
+            SpokenPart(speaker: 1, text: "How far is"),
+            SpokenPart(speaker: 2, text: "Sydney from Canberra?"),
         ])
-        // Four short words outweigh two long ones.
-        #expect(settled((1, "Is it far to"), (2, "Johannesburg international?")) == [
-            SpokenPart(speaker: 1, text: "Is it far to Johannesburg international?")
-        ])
-        #expect(settled((1, "Hello there. I think"), (2, "we should really go now."), (2, "Come on.")) == [
-            SpokenPart(speaker: 1, text: "Hello there."),
-            SpokenPart(speaker: 2, text: "I think we should really go now. Come on."),
-        ])
-    }
-
-    @Test func anEvenlySplitSentenceGoesToTheSpeakerBeforeIt() {
-        #expect(settled((1, "Okay."), (2, "one"), (1, "two")) == [SpokenPart(speaker: 1, text: "Okay. one two")])
-        #expect(settled((2, "Okay."), (1, "one"), (2, "two")) == [SpokenPart(speaker: 2, text: "Okay. one two")])
-        #expect(settled((3, "one"), (2, "two")) == [SpokenPart(speaker: 3, text: "one two")])
-    }
-
-    @Test func aPointInsideANumberEndsNoSentence() {
-        #expect(settled((1, "It costs 1.5 dollars. Is that"), (2, "fine with you now?")) == [
-            SpokenPart(speaker: 1, text: "It costs 1.5 dollars."),
-            SpokenPart(speaker: 2, text: "Is that fine with you now?"),
-        ])
-        #expect(settled((1, "She said \"go.\" Then"), (2, "we all left together.")) == [
-            SpokenPart(speaker: 1, text: "She said \"go.\""),
-            SpokenPart(speaker: 2, text: "Then we all left together."),
-        ])
-    }
-
-    @Test(.timeLimit(.minutes(1))) func aLongRunOfMarksIsReadOnce() {
-        let marks = String(repeating: "!", count: 200_000)
-        let unclosed = settled((1, marks + "a"))
-        #expect(unclosed.count == 1)
-        #expect(unclosed.first?.text.count == marks.count + 1)
-        let closed = settled((2, String(repeating: "! ", count: 100_000)), (3, "Yes."))
-        #expect(closed.map(\.speaker) == [2, 3])
-        #expect(closed.first?.text.count == 199_999)
     }
 
     @Test func wordsOfAVoiceNotToldGoOnWithThoseBeforeThem() {
-        #expect(settled((1, "Hello."), (nil, "and then")) == [SpokenPart(speaker: 1, text: "Hello. and then")])
-        #expect(settled((2, "Good morning to you."), (nil, "How are")) == [
+        #expect(kept((1, "Hello."), (nil, "and then")) == [SpokenPart(speaker: 1, text: "Hello. and then")])
+        #expect(kept((2, "Good morning to you."), (nil, "How are")) == [
             SpokenPart(speaker: 2, text: "Good morning to you. How are")
         ])
-        #expect(settled((nil, "Nobody told"), (0, "whose words"), (-4, "these are.")) == [
+        #expect(kept((nil, "Nobody told"), (0, "whose words"), (-4, "these are.")) == [
             SpokenPart(speaker: 1, text: "Nobody told whose words these are.")
         ])
-        #expect(settled((2, " "), (nil, "First words.")) == [SpokenPart(speaker: 1, text: "First words.")])
-        #expect(settled((nil, "Shall we go?"), (2, "Not this year."), (nil, "Maybe the next.")) == [
+        #expect(kept((2, " "), (nil, "First words.")) == [SpokenPart(speaker: 1, text: "First words.")])
+        #expect(kept((nil, "Shall we go?"), (2, "Not this year."), (nil, "Maybe the next.")) == [
             SpokenPart(speaker: 1, text: "Shall we go?"),
             SpokenPart(speaker: 2, text: "Not this year. Maybe the next."),
         ])
-        #expect(settled().isEmpty)
+        #expect(kept().isEmpty)
     }
 
     @Test func onlyTurnsWithAnotherVoiceShowTheirPartsApart() {

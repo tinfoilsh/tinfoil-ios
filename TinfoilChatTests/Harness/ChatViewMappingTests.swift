@@ -33,9 +33,11 @@ struct ChatViewMappingTests {
         ]
         let question = try Self.message(["id": "u", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": content, "spoken": spoken])
         let shown = ChatViewMapping.message(question)
-        // A sentence split between two voices goes to the one who said most of it.
+        // The parts show as the chat keeps them.
         #expect(shown.spoken == [
-            SpokenPart(speaker: 2, text: "Tinfoil. How far is Sydney from Canberra?"),
+            SpokenPart(speaker: 2, text: "Tinfoil."),
+            SpokenPart(speaker: 1, text: "How far is"),
+            SpokenPart(speaker: 2, text: "Sydney from Canberra?"),
             SpokenPart(speaker: 1, text: "No idea."),
         ])
         #expect(shown.content == content)
