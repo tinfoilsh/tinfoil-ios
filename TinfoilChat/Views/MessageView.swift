@@ -421,6 +421,7 @@ struct MessageView: View, Equatable {
         case step(WorkStep)
         case toolCall(GenUIToolCall)
         case connectorCall(ConnectorCallState)
+        case steerNote(ResearchSteerState)
         case work(WorkRun)
     }
 
@@ -581,11 +582,20 @@ struct MessageView: View, Equatable {
                 work.append(.researchSubtopics(step))
             case .researchSteer(let stepId):
                 guard let step = message.researchSteers.first(where: { $0.id == stepId }) else { continue }
-                absorbPendingText()
-                flushSearches()
-                flushFetches()
-                noteWorkStart(index)
-                work.append(.researchSteer(step))
+                if message.isResearch {
+                    absorbPendingText()
+                    flushSearches()
+                    flushFetches()
+                    noteWorkStart(index)
+                    work.append(.researchSteer(step))
+                } else {
+                    absorbPendingText()
+                    flushWork()
+                    runs.append(IdentifiedInlineSegmentRun(
+                        id: "steer:\(index):\(step.id)",
+                        run: .steerNote(step)
+                    ))
+                }
             }
         }
         flushWork()
@@ -672,7 +682,7 @@ struct MessageView: View, Equatable {
                 )
             case .connectorCall(let call):
                 return call.status == .running
-            case .step, .work:
+            case .step, .work, .steerNote:
                 return false
             }
         }
@@ -711,7 +721,7 @@ struct MessageView: View, Equatable {
                 // A call still running, or waiting for the user, says so in
                 // its own row.
                 return call.status != .running
-            case .text, .toolCall, nil:
+            case .text, .toolCall, .steerNote, nil:
                 return true
             }
         }
@@ -731,8 +741,10 @@ struct MessageView: View, Equatable {
     @ViewBuilder
     private func inlineSegmentsView(segments: [MessageSegment]) -> some View {
         let runs = Self.inlineSegmentRuns(from: segments, message: message)
+        let runningBunkerSteps = (isRenderingStream && !message.isResearch) ? message.bunkerSteps.count : 0
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(runs) { identifiedRun in
+            ForEach(Array(runs.enumerated()), id: \.element.id) { index, identifiedRun in
+                let isLastRun = index == runs.count - 1
                 switch identifiedRun.run {
                 case .text(let text, let isTrailing):
                     let isStreamingText = isTrailing && isRenderingStream
@@ -749,11 +761,20 @@ struct MessageView: View, Equatable {
                             transaction.animation = nil
                         }
                 case .step(let step):
-                    workStepBox(step, rowId: identifiedRun.id, isActive: isRenderingStream && step.isInFlight)
+                    let stepActive = isRenderingStream && step.isInFlight
+                    let stepCount = (isLastRun || stepActive) ? runningBunkerSteps : 0
+                    workStepBox(
+                        step,
+                        rowId: identifiedRun.id,
+                        isActive: stepActive,
+                        runningBunkerSteps: stepCount
+                    )
                 case .toolCall(let toolCall):
                     genUIToolCallView(toolCall)
                 case .connectorCall(let call):
                     connectorCallView(call)
+                case .steerNote(let steer):
+                    steerNoteBubble(steer)
                 case .work(let run):
                     WorkBox(
                         run: run,
@@ -768,6 +789,7 @@ struct MessageView: View, Equatable {
                         isDarkMode: isDarkMode,
                         thinkingSummary: isRenderingStream ? message.thinkingSummary : nil,
                         webSearchSummary: isRenderingStream ? message.webSearchSummary : nil,
+                        runningBunkerSteps: runningBunkerSteps > 0 ? runningBunkerSteps : nil,
                         expansion: stepExpansion
                     )
                 }
@@ -775,9 +797,40 @@ struct MessageView: View, Equatable {
         }
     }
 
+    private func steerNoteBubble(_ steer: ResearchSteerState) -> some View {
+        let caption = steer.isApplied
+            ? Constants.Bunker.steerBubbleCaption
+            : Constants.Bunker.steerBubbleWaitingCaption
+        return VStack(alignment: .trailing, spacing: Constants.Bunker.steerBubbleCaptionSpacing) {
+            Text(steer.content)
+                .font(.body)
+                .foregroundColor(isDarkMode ? .white : .black)
+                .multilineTextAlignment(.leading)
+                .padding(.horizontal, Constants.Bunker.steerBubbleHorizontalPadding)
+                .padding(.vertical, Constants.Bunker.steerBubbleVerticalPadding)
+                .background(
+                    RoundedRectangle(cornerRadius: Constants.Bunker.steerBubbleCornerRadius)
+                        .fill(Color.chatSurface(isDarkMode: isDarkMode))
+                )
+            Text(caption)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .padding(.horizontal, Constants.Bunker.steerBubbleCaptionSpacing)
+        }
+        .modifier(MessageBubbleModifier(isUserMessage: true))
+        .padding(.vertical, Constants.Bunker.steerBubbleVerticalMargin)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(Constants.Bunker.steerBubbleAccessibilityLabel): \(steer.content), \(caption)")
+    }
+
     /// A thought, searches or link reads standing alone. Only a step still
     /// running shows the chat service's live summary of it.
-    private func workStepBox(_ step: WorkStep, rowId: String, isActive: Bool) -> some View {
+    private func workStepBox(
+        _ step: WorkStep,
+        rowId: String,
+        isActive: Bool,
+        runningBunkerSteps: Int = 0
+    ) -> some View {
         WorkStepBox(
             step: step,
             rowId: rowId,
@@ -785,6 +838,7 @@ struct MessageView: View, Equatable {
             isDarkMode: isDarkMode,
             thinkingSummary: isActive ? message.thinkingSummary : nil,
             webSearchSummary: isActive ? message.webSearchSummary : nil,
+            runningBunkerSteps: runningBunkerSteps,
             expansion: stepExpansion
         )
     }

@@ -1115,14 +1115,15 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         ))
     }
 
-    /// Delivers a live steering instruction to the open chat's active deep
-    /// research run without canceling the run.
+    /// Delivers a live steering instruction to the open chat's active run
+    /// without canceling it, returning the server-assigned timeline `toolCallId`.
+    @discardableResult
     func steerResearch(
         _ content: String,
         in targetThreadId: String? = nil,
         runId targetRunId: String? = nil,
         clientRequestId: String = UUID().uuidString.lowercased()
-    ) async throws {
+    ) async throws -> String {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             throw HarnessError(code: HarnessErrorCode.badRequest, message: "Enter a steering instruction.", action: .stop)
@@ -1154,7 +1155,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             threadId = openId
             runId = activeRunId
         }
-        try await controller.steerResearch(SteerInput(
+        return try await controller.steerResearch(SteerInput(
             key: try storeOf(threadId).runKey(),
             threadId: threadId,
             runId: runId,

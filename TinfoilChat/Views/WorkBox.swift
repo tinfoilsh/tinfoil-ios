@@ -459,6 +459,10 @@ struct WorkRun: Equatable {
         return fetches.count == 1 ? "tried to read a link" : "tried to read \(fetches.count) links"
     }
 
+    var hasBunkerSteps: Bool {
+        !bunkerSteps.isEmpty
+    }
+
     private var bunkerSteps: [BunkerStepState] {
         steps.compactMap { step in
             if case .bunkerStep(let bunker) = step { return bunker }
@@ -470,7 +474,10 @@ struct WorkRun: Equatable {
     /// Bunker work once a run spans multiple steps.
     var runningBunkerStepCountText: String? {
         guard !isResearch else { return nil }
-        let count = bunkerSteps.count
+        return Self.runningBunkerStepCountText(for: bunkerSteps.count)
+    }
+
+    static func runningBunkerStepCountText(for count: Int) -> String? {
         guard count > 1 else { return nil }
         return "\(count) steps"
     }
@@ -668,7 +675,15 @@ struct WorkStepBox: View {
     let isDarkMode: Bool
     let thinkingSummary: String?
     let webSearchSummary: String?
+    /// Total Bunker steps across the whole streaming reply so a standalone step
+    /// after a steering bubble still displays the reply-wide step count.
+    var runningBunkerSteps: Int = 0
     @ObservedObject var expansion: WorkStepExpansion
+
+    private var bunkerBadgeText: String? {
+        guard isActive, case .bunkerStep = step else { return nil }
+        return WorkRun.runningBunkerStepCountText(for: runningBunkerSteps)
+    }
 
     var body: some View {
         let isExpanded = expansion.isExpanded(rowId)
@@ -680,6 +695,7 @@ struct WorkStepBox: View {
                 isExpanded: isExpanded,
                 detailsName: step.detailsName,
                 isDarkMode: isDarkMode,
+                badgeText: bunkerBadgeText,
                 onToggle: { expansion.toggleLoneStep(step, rowId: rowId) }
             )
             if isExpanded {
@@ -719,7 +735,18 @@ struct WorkBox: View {
     let isDarkMode: Bool
     let thinkingSummary: String?
     let webSearchSummary: String?
+    /// Total Bunker steps across the whole streaming reply when steering notes
+    /// split work into multiple groups.
+    var runningBunkerSteps: Int? = nil
     @ObservedObject var expansion: WorkStepExpansion
+
+    private var bunkerBadgeText: String? {
+        guard isActive, !run.isResearch, run.hasBunkerSteps else { return nil }
+        if let runningBunkerSteps, runningBunkerSteps > 0 {
+            return WorkRun.runningBunkerStepCountText(for: runningBunkerSteps)
+        }
+        return run.runningBunkerStepCountText
+    }
 
     var body: some View {
         let isExpanded = expansion.isExpanded(rowId)
@@ -731,7 +758,7 @@ struct WorkBox: View {
                 isExpanded: isExpanded,
                 detailsName: "steps",
                 isDarkMode: isDarkMode,
-                badgeText: isActive ? run.runningBunkerStepCountText : nil,
+                badgeText: bunkerBadgeText,
                 runningIcon: run.isResearch ? Constants.Research.icon : nil,
                 onToggle: { expansion.toggle(rowId) }
             )

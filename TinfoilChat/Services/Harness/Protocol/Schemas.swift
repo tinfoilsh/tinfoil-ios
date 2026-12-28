@@ -462,6 +462,7 @@ extension Components {
                 case connectorUnsupported = "CONNECTOR_UNSUPPORTED"
                 case contextTooLarge = "CONTEXT_TOO_LARGE"
                 case credentialRequired = "CREDENTIAL_REQUIRED"
+                case emptyReply = "EMPTY_REPLY"
                 case importInvalid = "IMPORT_INVALID"
                 case importTooLarge = "IMPORT_TOO_LARGE"
                 case keyMismatch = "KEY_MISMATCH"
@@ -1808,6 +1809,8 @@ extension Components {
             internal var thread: Components.Schemas.ThreadInput?
             /// - Remark: Generated from `#/components/schemas/Turn/profile`.
             internal var profile: Components.Schemas.ProfileInput?
+            /// The project a new stored chat is filed under, whose instructions and documents its replies read. It is read only from the turn that creates the chat: a chat that exists keeps its own project, which /v1/threads/update changes, and an ask reads the project of the chat it asks about. A turn with local that names a project is refused, as device chats are in no project.
+            ///
             /// - Remark: Generated from `#/components/schemas/Turn/projectId`.
             internal var projectId: Swift.String?
             /// - Remark: Generated from `#/components/schemas/Turn/presetId`.
@@ -1854,7 +1857,7 @@ extension Components {
             ///   - local: The chat is kept on the device, which sends it as thread.
             ///   - thread:
             ///   - profile:
-            ///   - projectId:
+            ///   - projectId: The project a new stored chat is filed under, whose instructions and documents its replies read. It is read only from the turn that creates the chat: a chat that exists keeps its own project, which /v1/threads/update changes, and an ask reads the project of the chat it asks about. A turn with local that names a project is refused, as device chats are in no project.
             ///   - presetId:
             ///   - content: A send without content, a quote or an attachment sends only the answers the user changed since their last question, and is refused when there are none. At most 1 MiB of UTF-8.
             ///   - quote: At most 1 MiB of UTF-8.

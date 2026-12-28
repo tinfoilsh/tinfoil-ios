@@ -1076,14 +1076,34 @@ class ChatViewModel: ObservableObject {
         activeSteerKind != nil
     }
 
-    /// Whether the composer can offer the live Steer pill for a plain-text
-    /// draft while an active deep research or Bunker run streams.
-    var canSteerResearchWithDraft: Bool {
-        canSteerResearch
-            && messageEditSession == nil
+    /// Whether the composer has a plain-text-eligible draft context (no edit,
+    /// attachments, quote, or held upload).
+    private var hasPlainTextSteerDraftContext: Bool {
+        messageEditSession == nil
             && pendingAttachments.isEmpty
             && pendingQuote == nil
             && heldMessage == nil
+    }
+
+    /// Whether the composer offers the separate live Steer pill for an active
+    /// deep research run.
+    var canSteerResearchWithDraft: Bool {
+        activeSteerKind == .research && hasPlainTextSteerDraftContext
+    }
+
+    /// Whether submitting plain text via Send steers the active Bunker run
+    /// directly instead of queueing a post-run turn.
+    var canSteerBunkerWithDraft: Bool {
+        activeSteerKind == .bunker && hasPlainTextSteerDraftContext
+    }
+
+    /// Whether a live Bunker steering request is currently in flight for the
+    /// open chat.
+    var isSendingBunkerSteer: Bool {
+        guard let session, let chatId = session.open.id else { return false }
+        return pendingResearchSteersByChat[chatId]?.contains {
+            $0.steerKind == .bunker && $0.isSending
+        } == true
     }
 
     /// Validated HTTPS URL pointing subscribers to a dedicated Bunker for
@@ -1100,7 +1120,7 @@ class ChatViewModel: ObservableObject {
 
     var activePendingResearchSteers: [PendingResearchSteer] {
         guard let session, let chatId = session.open.id else { return [] }
-        return pendingResearchSteersByChat[chatId] ?? []
+        return (pendingResearchSteersByChat[chatId] ?? []).filter { $0.steerKind == .research }
     }
 
     var steeringQueueIds: Set<String> {
@@ -1608,6 +1628,26 @@ class ChatViewModel: ObservableObject {
             if id == lastId {
                 view.thinkingSummary = ChatViewMapping.thinkingSummary(of: state)
                 view.webSearchSummary = ChatViewMapping.webSearchSummary(of: state)
+                if view.role == .assistant, !view.isResearch, running, !stopping, !compacting,
+                   let chatId = open.id,
+                   let activeRunId = state.runId ?? state.snapshot.thread?.activeRun?.runId,
+                   let pending = pendingResearchSteersByChat[chatId] {
+                    let appliedIds = Set(view.researchSteers.map(\.id))
+                    let waiting = pending.filter { item in
+                        item.steerKind == .bunker && item.runId == activeRunId
+                            && !(item.toolCallId.map { appliedIds.contains($0) } ?? false)
+                    }
+                    if !waiting.isEmpty {
+                        var segments = view.segments ?? []
+                        for item in waiting {
+                            let stepId = item.toolCallId ?? item.id
+                            guard !view.researchSteers.contains(where: { $0.id == stepId }) else { continue }
+                            view.researchSteers.append(ResearchSteerState(id: stepId, content: item.text, isApplied: false))
+                            segments.append(.researchSteer(stepId: stepId))
+                        }
+                        view.segments = segments
+                    }
+                }
             }
             if open.onDevice, !view.attachments.isEmpty {
                 // An image the previous client stored without a thumbnail
@@ -2347,11 +2387,15 @@ class ChatViewModel: ObservableObject {
     @discardableResult
     func sendMessage(text: String) -> Bool {
         guard let session, canGenerateInCurrentChat else { return false }
+        guard !isSendingBunkerSteer else { return false }
         let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !content.isEmpty || pendingQuote != nil || !pendingAttachments.isEmpty else { return false }
         guard attachmentsCanBeSent(pendingAttachments) else { return false }
         // A message waiting for its files goes before any sent after it.
         guard heldMessage == nil else { return false }
+        if canSteerBunkerWithDraft, !content.isEmpty {
+            return steerResearch(text: content)
+        }
         // A message the chat cannot take now stays in the composer.
         guard session.acceptsTurn else { return false }
         if session.running, isMessageQueueFull { return false }
@@ -2498,6 +2542,9 @@ class ChatViewModel: ObservableObject {
 
     private func submitResearchSteer(rawText: String, origin: ResearchSteerOrigin) -> Bool {
         guard let session, let steerKind = activeSteerKind else { return false }
+        if steerKind == .bunker, case .composer = origin, isSendingBunkerSteer {
+            return false
+        }
         let failureTitle = steerKind == .bunker
             ? Constants.Bunker.steerFailureTitle
             : Constants.Research.steerFailureTitle
@@ -2551,6 +2598,10 @@ class ChatViewModel: ObservableObject {
             expectedTimelineCount: expectedCount,
             isSending: true
         )]
+        if steerKind == .bunker, session.open.id == chatId {
+            sessionGeneration += 1
+            transcript.objectWillChange.send()
+        }
 
         Task {
             defer {
@@ -2558,8 +2609,9 @@ class ChatViewModel: ObservableObject {
                     markQueueSteering(queueId: queueId, in: chatId, active: false)
                 }
             }
+            let toolCallId: String
             do {
-                try await session.steerResearch(content, in: chatId, runId: runId, clientRequestId: requestId)
+                toolCallId = try await session.steerResearch(content, in: chatId, runId: runId, clientRequestId: requestId)
             } catch {
                 guard self.session === session else { return }
                 removePendingResearchSteer(id: requestId, in: chatId)
@@ -2590,7 +2642,7 @@ class ChatViewModel: ObservableObject {
             }
 
             guard self.session === session else { return }
-            markPendingResearchSteerAccepted(id: requestId, in: chatId)
+            markPendingResearchSteerAccepted(id: requestId, toolCallId: toolCallId, in: chatId)
             switch origin {
             case .composer:
                 if composerSteerRetryNonces[chatId]?.clientRequestId == requestId {
@@ -2637,11 +2689,20 @@ class ChatViewModel: ObservableObject {
         steeringQueueIdsByChat[chatId] = ids.isEmpty ? nil : ids
     }
 
-    private func markPendingResearchSteerAccepted(id: String, in chatId: String) {
+    private func markPendingResearchSteerAccepted(id: String, toolCallId: String, in chatId: String) {
         guard var list = pendingResearchSteersByChat[chatId],
               let index = list.firstIndex(where: { $0.id == id }) else { return }
-        list[index].isSending = false
-        pendingResearchSteersByChat[chatId] = list
+        if list.enumerated().contains(where: { $0.offset != index && $0.element.toolCallId == toolCallId }) {
+            list.remove(at: index)
+        } else {
+            list[index].isSending = false
+            list[index].toolCallId = toolCallId
+        }
+        pendingResearchSteersByChat[chatId] = list.isEmpty ? nil : list
+        if session?.open.id == chatId {
+            sessionGeneration += 1
+            transcript.objectWillChange.send()
+        }
     }
 
     private func removePendingResearchSteer(id: String, in chatId: String) {
@@ -2653,6 +2714,10 @@ class ChatViewModel: ObservableObject {
             list[index].expectedTimelineCount = max(1, list[index].expectedTimelineCount - 1)
         }
         pendingResearchSteersByChat[chatId] = list.isEmpty ? nil : list
+        if removed.steerKind == .bunker, session?.open.id == chatId {
+            sessionGeneration += 1
+            transcript.objectWillChange.send()
+        }
     }
 
     private func appliedResearchSteerCounts() -> [String: Int] {
@@ -2668,9 +2733,19 @@ class ChatViewModel: ObservableObject {
         return counts
     }
 
+    private func appliedResearchSteerIds() -> Set<String> {
+        guard let blocks = session?.state.messages.last?.timeline else { return [] }
+        var ids: Set<String> = []
+        for block in blocks where block._type.value1 == .toolCall && block.name == Constants.Research.researchSteerTool {
+            ids.insert(block.toolCallId ?? block.id)
+        }
+        return ids
+    }
+
     func clearPendingResearchSteers() {
         if !pendingResearchSteersByChat.isEmpty {
             pendingResearchSteersByChat = [:]
+            sessionGeneration += 1
         }
         if !steeringQueueIdsByChat.isEmpty {
             steeringQueueIdsByChat = [:]
@@ -2688,14 +2763,19 @@ class ChatViewModel: ObservableObject {
             composerSteerRetryNonces[chatId] = nil
         }
         guard let current = pendingResearchSteersByChat[chatId], !current.isEmpty else { return }
+        let appliedIds = appliedResearchSteerIds()
         let counts = appliedResearchSteerCounts()
         let filtered = current.filter { item in
             if item.isSending { return true }
             guard isRunning, activeRunId == item.runId else { return false }
+            if let toolCallId = item.toolCallId {
+                return !appliedIds.contains(toolCallId)
+            }
             return counts[item.text, default: 0] < item.expectedTimelineCount
         }
         if filtered != current {
             pendingResearchSteersByChat[chatId] = filtered.isEmpty ? nil : filtered
+            sessionGeneration += 1
         }
     }
 

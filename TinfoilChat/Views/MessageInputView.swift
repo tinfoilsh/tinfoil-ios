@@ -11,9 +11,10 @@ import TinfoilIcons
 func shouldShowMessageStopAction(
     isStreaming: Bool,
     hasSubmittableContent: Bool,
-    isMessageQueueFull: Bool
+    isMessageQueueFull: Bool,
+    canSteerOnSend: Bool = false
 ) -> Bool {
-    isStreaming && (!hasSubmittableContent || isMessageQueueFull)
+    isStreaming && (!hasSubmittableContent || (isMessageQueueFull && !canSteerOnSend))
 }
 
 func shouldShowComposerSteerPill(
@@ -205,6 +206,10 @@ struct MessageInputView: View {
         !isEditingMessage && viewModel.canSteerResearchWithDraft
     }
 
+    private var canSteerBunkerOnSend: Bool {
+        !isEditingMessage && viewModel.canSteerBunkerWithDraft && messageTextHasNonWhitespace
+    }
+
     private var showsSteerPill: Bool {
         shouldShowComposerSteerPill(
             canSteerWithDraft: viewModel.canSteerResearchWithDraft,
@@ -214,14 +219,16 @@ struct MessageInputView: View {
     }
 
     /// While a response is streaming, the button stays a send button only
-    /// while a sendable draft can actually be queued; with nothing
-    /// submittable, or the queue already full, it reverts to a stop button
-    /// so the stream can always be cancelled. Mirrors the webapp.
+    /// while a sendable draft can actually be queued, or plain text can steer
+    /// an active Bunker run directly; with nothing submittable, or the queue
+    /// already full otherwise, it reverts to a stop button so the stream can
+    /// always be cancelled. Mirrors the webapp.
     private var showStopAction: Bool {
         shouldShowMessageStopAction(
             isStreaming: viewModel.isLoading && !viewModel.isStopping,
             hasSubmittableContent: hasSubmittableContent,
-            isMessageQueueFull: viewModel.isMessageQueueFull
+            isMessageQueueFull: viewModel.isMessageQueueFull,
+            canSteerOnSend: canSteerBunkerOnSend
         )
     }
 
@@ -272,7 +279,9 @@ struct MessageInputView: View {
         switch trailingAction {
         case .voice: return voiceAccessibilityLabel
         case .send:
-            return isEditingMessage ? "Save edit" : "Send message"
+            if isEditingMessage { return "Save edit" }
+            if canSteerBunkerOnSend { return Constants.Bunker.steerAccessibilityLabel }
+            return "Send message"
         case .stop: return "Stop generating"
         }
     }
@@ -293,8 +302,8 @@ struct MessageInputView: View {
         switch trailingAction {
         case .voice: return isTranscribingAudio || !viewModel.canRecordInCurrentChat
         case .send:
-            let canDispatch = viewModel.canSendInCurrentContext
-            return !canDispatch || !hasSubmittableContent || showsRecordingState || isTranscribingAudio
+            let canDispatch = canSteerBunkerOnSend || viewModel.canSendInCurrentContext
+            return !canDispatch || !hasSubmittableContent || showsRecordingState || isTranscribingAudio || viewModel.isSendingBunkerSteer
         case .stop: return false
         }
     }
@@ -744,9 +753,7 @@ struct MessageInputView: View {
             return "How can I help you?"
         }
         if canSteerDraft {
-            return viewModel.activeSteerKind == .bunker
-                ? Constants.Bunker.steerPlaceholder
-                : Constants.Research.steerPlaceholder
+            return Constants.Research.steerPlaceholder
         }
         return "Reply to Al..."
     }
@@ -805,6 +812,8 @@ struct MessageInputView: View {
 
                 dictationNotice
 
+                steeringStatusNotice
+
                 pendingQuotePreview
 
                 // Attachment preview bar
@@ -845,6 +854,8 @@ struct MessageInputView: View {
 
                 dictationNotice
 
+                steeringStatusNotice
+
                 pendingQuotePreview
 
                 // Attachment preview bar
@@ -877,6 +888,19 @@ struct MessageInputView: View {
             }
             .padding(.horizontal, 12)
             .padding(.bottom, inputBottomPadding)
+        }
+    }
+
+    /// Subtle status line while a live Bunker steering note is in flight.
+    @ViewBuilder
+    private var steeringStatusNotice: some View {
+        if viewModel.isSendingBunkerSteer {
+            Text(Constants.Bunker.steerSendingStatus)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
         }
     }
 

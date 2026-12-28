@@ -553,7 +553,7 @@ struct BunkerDeepResearchTests {
             ],
             configureRouter: { router in
                 router.enqueue(.steer) { request in
-                    try Answers.json(["accepted": true])(request)
+                    try Answers.json(["accepted": true, "toolCallId": "steer_live_1"])(request)
                 }
             },
             readyWhen: { session, _ in session.canSteerResearch }
@@ -638,10 +638,10 @@ struct BunkerDeepResearchTests {
             ],
             configureRouter: { router in
                 router.enqueue(.steer) { request in
-                    try Answers.json(["accepted": true])(request)
+                    try Answers.json(["accepted": true, "toolCallId": "steer_a"])(request)
                 }
                 router.enqueue(.steer) { request in
-                    try Answers.json(["accepted": true])(request)
+                    try Answers.json(["accepted": true, "toolCallId": "steer_b"])(request)
                 }
                 router.enqueue(.queueRemove) { request in
                     try Answers.json([:])(request)
@@ -745,7 +745,7 @@ struct BunkerDeepResearchTests {
                 }
                 // 2nd attempt (exact same text) succeeds.
                 router.enqueue(.steer) { request in
-                    try Answers.json(["accepted": true])(request)
+                    try Answers.json(["accepted": true, "toolCallId": "steer_retry_1"])(request)
                 }
                 // 3rd attempt (same text again after acceptance) gets a fresh nonce and fails transiently.
                 router.enqueue(.steer) { request in
@@ -753,7 +753,7 @@ struct BunkerDeepResearchTests {
                 }
                 // 4th attempt (edited text after failure) gets a fresh nonce and succeeds.
                 router.enqueue(.steer) { request in
-                    try Answers.json(["accepted": true])(request)
+                    try Answers.json(["accepted": true, "toolCallId": "steer_retry_2"])(request)
                 }
             }
         )
@@ -807,7 +807,7 @@ struct BunkerDeepResearchTests {
             configureRouter: { router in
                 router.enqueue(.steer) { request in
                     for await _ in releaseSteerStream { break }
-                    return try Answers.json(["accepted": true])(request)
+                    return try Answers.json(["accepted": true, "toolCallId": "steer_q_retry"])(request)
                 }
                 // First queueRemove fails; second queueRemove succeeds.
                 router.enqueue(.queueRemove) { request in
@@ -856,7 +856,7 @@ struct BunkerDeepResearchTests {
             replyId: "msg_c",
             configureRouter: { router in
                 router.enqueue(.steer) { request in
-                    try Answers.json(["accepted": true])(request)
+                    try Answers.json(["accepted": true, "toolCallId": "steer_cross_1"])(request)
                 }
                 router.enqueue(.steer) { request in
                     for await _ in releaseFailedSteerStream { break }
@@ -917,7 +917,7 @@ struct BunkerDeepResearchTests {
                     return try Answers.refusal(503, code: "UPSTREAM_UNAVAILABLE", action: "retry")(request)
                 }
                 router.enqueue(.steer) { request in
-                    try Answers.json(["accepted": true])(request)
+                    try Answers.json(["accepted": true, "toolCallId": "steer_dup"])(request)
                 }
             }
         )
@@ -1139,30 +1139,86 @@ struct BunkerDeepResearchTests {
             ]
             return try await streamedRun(firstBatch: firstBatch, gates: gates)(request)
         }
+        let (releaseSteerStream, releaseSteerCont) = AsyncStream<Void>.makeStream()
+        router.enqueue(.steer) { request in
+            for await _ in releaseSteerStream { break }
+            return try Answers.json(["accepted": true, "toolCallId": "steer_b1"])(request)
+        }
         router.enqueue(.steer) { request in
             try Answers.json(["accepted": true])(request)
         }
 
         let runningTurn = Task { await session.send(TurnFields(kind: .send, content: "Add a hat to the photo")) }
         try await waitUntil { session.activeSteerKind == .bunker && viewModel.activeSteerKind == .bunker }
+        #expect(viewModel.canSteerBunkerWithDraft)
+        #expect(!viewModel.canSteerResearchWithDraft)
+        #expect(!shouldShowMessageStopAction(
+            isStreaming: true,
+            hasSubmittableContent: true,
+            isMessageQueueFull: true,
+            canSteerOnSend: true
+        ))
 
-        #expect(viewModel.steerResearch(text: "Use a simple cartoon hat and export"))
-        #expect(viewModel.activePendingResearchSteers.first?.steerKind == .bunker)
+        // Plain-text Send steers an active Bunker run directly (matching web #1040) without needing a separate Steer pill.
+        #expect(viewModel.sendMessage(text: "Use a simple cartoon hat and export"))
+        #expect(viewModel.isSendingBunkerSteer)
+        #expect(viewModel.activePendingResearchSteers.isEmpty)
 
+        // Even while the POST is in flight, the steering text stays visible in the reply as a waiting bubble.
+        let inFlightReply = try #require(viewModel.currentChat?.messages.last)
+        let inFlightRuns = MessageView.inlineSegmentRuns(from: inFlightReply.segments ?? [], message: inFlightReply)
+        #expect(inFlightRuns.contains { entry in
+            if case .steerNote(let note) = entry.run {
+                return note.content == "Use a simple cartoon hat and export" && !note.isApplied
+            }
+            return false
+        })
+
+        releaseSteerCont.yield(())
         try await waitUntil {
-            viewModel.activePendingResearchSteers.first?.isSending == false
+            !viewModel.isSendingBunkerSteer
         }
         let steerRequest = try #require(await transport.requests.first { $0.route == .steer })
         #expect(steerRequest.json["runId"] as? String == "run_bunker_1")
         #expect(steerRequest.json["content"] as? String == "Use a simple cartoon hat and export")
+
+        // Before the tool boundary applies it, the accepted Bunker note shows inline reconciled to its toolCallId.
+        let waitingReply = try #require(viewModel.currentChat?.messages.last)
+        let waitingRuns = MessageView.inlineSegmentRuns(from: waitingReply.segments ?? [], message: waitingReply)
+        #expect(waitingRuns.contains { entry in
+            if case .steerNote(let note) = entry.run {
+                return note.id == "steer_b1" && note.content == "Use a simple cartoon hat and export" && !note.isApplied
+            }
+            return false
+        })
+
+        // A malformed steer response missing toolCallId fails with invalidResponse and restores the draft.
+        #expect(viewModel.sendMessage(text: "Malformed response check"))
+        try await waitUntil { !viewModel.isSendingBunkerSteer && viewModel.returnedDraft == "Malformed response check" }
+        _ = viewModel.takeReturnedDraft()
+        viewModel.actionFailure = nil
+        let afterFailureReply = try #require(viewModel.currentChat?.messages.last)
+        #expect(!afterFailureReply.researchSteers.contains { $0.content == "Malformed response check" })
 
         applySteerCont.yield(())
         try await waitUntil {
             (session.state.messages.last?.timeline?.count { $0.name == Constants.Research.researchSteerTool } ?? 0) == 1
         }
         viewModel.reconcilePendingResearchSteers()
-        #expect(viewModel.activePendingResearchSteers.isEmpty)
+        #expect(viewModel.pendingResearchSteers(for: try #require(session.open.id)).isEmpty)
         #expect(session.activeSteerKind == .bunker)
+
+        // Once applied on the timeline, the steer bubble sits between step 1 and step 2 (not folded inside a WorkRun),
+        // and the reply-wide Bunker step count covers both split steps.
+        let appliedReply = try #require(viewModel.currentChat?.messages.last)
+        #expect(appliedReply.bunkerSteps.count == 2)
+        let appliedRuns = MessageView.inlineSegmentRuns(from: appliedReply.segments ?? [], message: appliedReply)
+        #expect(appliedRuns.count { entry in
+            if case .steerNote(let note) = entry.run {
+                return note.id == "steer_b1" && note.isApplied
+            }
+            return false
+        } == 1)
 
         answerCont.yield(())
         try await waitUntil { session.activeSteerKind == nil && !viewModel.canSteerResearch }
