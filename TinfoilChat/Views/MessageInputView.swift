@@ -1067,9 +1067,7 @@ struct MessageInputView: View {
 
     /// Collapsed picker label: "Auto · <level>" for Auto, else the model name.
     private var currentModelLabel: String {
-        viewModel.currentModel.isAuto
-            ? viewModel.autoIntelligence.displayName
-            : viewModel.currentModel.displayName
+        viewModel.currentModel.collapsedPickerLabel(autoIntelligence: viewModel.autoIntelligence)
     }
 
     /// The picker label. For Auto, every level label is laid out invisibly
