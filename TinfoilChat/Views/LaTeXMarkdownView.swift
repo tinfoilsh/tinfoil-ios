@@ -990,7 +990,7 @@ enum MarkdownTableLayout {
     /// Less than this much of the table's width is left unassigned.
     private static let roomTolerance: CGFloat = 0.5
 
-    static func columnWidth(
+    private static func columnWidth(
         intrinsicWidth: CGFloat,
         availableWidth: CGFloat?
     ) -> CGFloat {
