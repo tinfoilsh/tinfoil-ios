@@ -194,6 +194,14 @@ extension ChatViewModel {
             .map(ChatListSummary.init)
     }
 
+    /// The favorited chats belonging to the active project, most recently pinned first.
+    var activeProjectFavoriteChats: [ChatListSummary] {
+        guard let projectId = activeProject?.id else { return [] }
+        return favoriteChats
+            .filter { $0.projectId == projectId && !$0.isTemporary && !$0.isBlankChat }
+            .map(ChatListSummary.init)
+    }
+
     var isLoadingProjectChats: Bool { session?.list.project?.loading == true }
     var hasMoreProjectChats: Bool { session?.list.project?.nextCursor != nil }
     var isLoadingMoreProjectChats: Bool { session?.list.project?.loadingMore == true }
