@@ -5,9 +5,9 @@ import UniformTypeIdentifiers
 
 @Suite("Document Picker Batch Tests")
 struct DocumentPickerBatchTests {
-    @Test("Picker configuration supports documents, optional images, and multiple selection")
+    @Test("Picker configuration filters allowed content types")
     @MainActor
-    func configuresAllowedKindsAndSelection() {
+    func configuresAllowedKinds() {
         let documents = DocumentPickerConfiguration(
             allowedKinds: [.documents],
             allowsMultipleSelection: true

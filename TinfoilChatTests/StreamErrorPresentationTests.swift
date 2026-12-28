@@ -127,17 +127,27 @@ struct StreamErrorPresentationTests {
 
     /// A free plan restriction is explained by its code, and offers only the
     /// upgrade whatever its action asks.
-    @Test(arguments: [
-        (HarnessErrorCode.contextTooLarge, .revise),
-        (HarnessErrorCode.modelUnavailable, .revise),
-        (HarnessErrorCode.attachmentTooLarge, .revise),
-        (HarnessErrorCode.subscriptionRequired, .revise),
-        ("LATER_CODE", .retry),
-    ] as [(String, ErrorAction)])
-    func aFreePlanRestrictionShowsFixedCopyAndOffersOnlyTheUpgrade(_ code: String, _ action: ErrorAction) {
-        let shown = StreamErrorPresentation(Self.error(code, action, kind: "free_chat"), occurredAt: nil)
-        #expect(shown.kind == .freePlan)
-        #expect(shown.offersUpgrade && !shown.offersRetry && !shown.resends && !shown.showsDetails)
+    @Test func aFreePlanRestrictionExplainsEachCodeAndOffersOnlyTheUpgrade() {
+        let knownCodes = [
+            HarnessErrorCode.contextTooLarge,
+            HarnessErrorCode.modelUnavailable,
+            HarnessErrorCode.attachmentTooLarge,
+            HarnessErrorCode.subscriptionRequired,
+        ]
+        var suggestions: Set<String> = []
+        for code in knownCodes {
+            let shown = StreamErrorPresentation(Self.error(code, .revise, kind: "free_chat"), occurredAt: nil)
+            #expect(shown.kind == .freePlan)
+            #expect(shown.offersUpgrade && !shown.offersRetry && !shown.resends && !shown.showsDetails)
+            #expect(!shown.suggestion.isEmpty)
+            suggestions.insert(shown.suggestion)
+        }
+        #expect(suggestions.count == knownCodes.count)
+
+        let unknown = StreamErrorPresentation(Self.error("LATER_CODE", .retry, kind: "free_chat"), occurredAt: nil)
+        #expect(unknown.kind == .freePlan)
+        #expect(unknown.offersUpgrade && !unknown.offersRetry && !unknown.resends && !unknown.showsDetails)
+        #expect(!unknown.suggestion.isEmpty)
     }
 
     /// A first message too long for the free plan is too long in a new chat

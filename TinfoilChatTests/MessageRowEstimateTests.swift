@@ -38,7 +38,8 @@ struct MessageRowEstimateTests {
         #expect(short == unquoted + quoteLine + Constants.HeightEstimation.quoteVerticalChrome)
         // Line breaks make lines of their own.
         #expect(estimate(quoting: "one\ntwo\nthree") == short + 2 * quoteLine)
-        #expect(long > short)
+        let previewOnly = estimate(quoting: String(repeating: "a", count: Constants.Quote.previewMaxLength))
+        #expect(long > previewOnly)
         // What a quote holds past its preview adds nothing until it is opened.
         #expect(estimate(quoting: String(repeating: "a", count: 10 * Constants.Quote.previewMaxLength)) == long)
     }

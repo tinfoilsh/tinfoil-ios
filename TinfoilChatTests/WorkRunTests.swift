@@ -129,7 +129,9 @@ struct WorkRunTests {
     }
 
     @Test func stepHeaderSaysHowItEnded() {
-        #expect(WorkStep.webSearches([search("a"), search("b")]).label(isActive: false).tone == .settled)
+        let completedSearches = WorkStep.webSearches([search("a"), search("b")]).label(isActive: false)
+        #expect(completedSearches.tone == .settled)
+        #expect(completedSearches.text.contains("2"))
         #expect(WorkStep.webSearches([search("a"), search("b", status: .failed)]).label(isActive: false).tone == .failed)
         let partialRead = fetches([.completed, .failed]).label(isActive: false)
         let oneFailed = fetches([.failed]).label(isActive: false)
