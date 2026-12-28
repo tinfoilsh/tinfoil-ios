@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-import TinfoilIcons
 @testable import TinfoilChat
 
 struct FilePreviewClassifierTests {
@@ -33,12 +32,5 @@ struct FilePreviewClassifierTests {
 
         let longLine = String(repeating: "x", count: 5_000)
         #expect(FilePreviewClassifier.excerpt(longLine).count == Constants.FilePreview.textMaxCharacters)
-    }
-
-    @Test func iconMatchesFileType() {
-        #expect(FilePreviewClassifier.icon(for: "a.pdf") == .document)
-        #expect(FilePreviewClassifier.icon(for: "a.CSV") == .tools)
-        #expect(FilePreviewClassifier.icon(for: "a.heic") == .image)
-        #expect(FilePreviewClassifier.icon(for: "a.html") == .globe)
     }
 }

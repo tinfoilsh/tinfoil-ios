@@ -102,7 +102,7 @@ private struct StatCardsView: View {
     }
 }
 
-struct StatCardHeightPreferenceKey: PreferenceKey {
+private struct StatCardHeightPreferenceKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
 
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {

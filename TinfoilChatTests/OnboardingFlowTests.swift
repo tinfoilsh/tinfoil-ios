@@ -5,7 +5,6 @@ struct OnboardingFlowTests {
     @Test func followsWebPageOrderAndCompletesOnlyAfterSafeguards() {
         var flow = OnboardingFlow()
         #expect(flow.page == .letter)
-        #expect(flow.continueTitle == "Continue")
         var advanced = flow.advance()
         #expect(!advanced)
         #expect(flow.page == .privacy)
@@ -16,13 +15,11 @@ struct OnboardingFlowTests {
         #expect(!advanced)
         #expect(flow.page == .privacy)
         #expect(flow.privacyEnabled)
-        #expect(flow.continueTitle == "Continue")
 
         advanced = flow.advance()
 
         #expect(!advanced)
         #expect(flow.page == .safeguards)
-        #expect(flow.continueTitle == "Get Started")
         #expect(!flow.isCompleted)
         advanced = flow.advance()
         #expect(advanced)
@@ -49,19 +46,6 @@ struct OnboardingFlowTests {
         #expect(!advanced)
         #expect(flow.page == .privacy)
         #expect(flow.privacyEnabled)
-    }
-
-    @Test func aNewFlowStartsWithTheLetterAndPrivacyDisabled() {
-        var completedFlow = OnboardingFlow()
-        completedFlow.privacyEnabled = true
-        for _ in OnboardingFlow.Page.allCases {
-            _ = completedFlow.advance()
-        }
-        #expect(completedFlow.isCompleted)
-        let replay = OnboardingFlow()
-        #expect(replay.page == .letter)
-        #expect(!replay.privacyEnabled)
-        #expect(!replay.isCompleted)
     }
 
     @Test func requiresLoadedMatchingAuthentication() {

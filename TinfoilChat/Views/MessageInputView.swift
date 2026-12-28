@@ -8,25 +8,6 @@ import RevenueCat
 import RevenueCatUI
 import TinfoilIcons
 
-enum CameraPermissionAction: Equatable {
-    case presentCamera
-    case requestAccess
-    case showSettingsAlert
-}
-
-func cameraPermissionAction(for status: AVAuthorizationStatus) -> CameraPermissionAction {
-    switch status {
-    case .authorized:
-        return .presentCamera
-    case .notDetermined:
-        return .requestAccess
-    case .denied, .restricted:
-        return .showSettingsAlert
-    @unknown default:
-        return .showSettingsAlert
-    }
-}
-
 func shouldShowMessageStopAction(
     isStreaming: Bool,
     hasSubmittableContent: Bool,
@@ -1422,10 +1403,10 @@ struct MessageInputView: View {
     }
 
     private func requestCameraAccess(for action: PickerAction) {
-        switch cameraPermissionAction(for: AVCaptureDevice.authorizationStatus(for: .video)) {
-        case .presentCamera:
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
             presentCamera(for: action)
-        case .requestAccess:
+        case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { granted in
                 DispatchQueue.main.async {
                     if granted {
@@ -1435,7 +1416,9 @@ struct MessageInputView: View {
                     }
                 }
             }
-        case .showSettingsAlert:
+        case .denied, .restricted:
+            showCameraPermissionAlert = true
+        @unknown default:
             showCameraPermissionAlert = true
         }
     }

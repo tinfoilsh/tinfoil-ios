@@ -6,44 +6,26 @@ import UIKit
 
 @Suite("Markdown Table Layout Tests")
 struct MarkdownTableLayoutTests {
-    @Test("Caps a wide column at half the available table width")
-    func capsWideColumnRelativeToAvailableWidth() {
-        let width = MarkdownTableLayout.columnWidth(
-            intrinsicWidth: 500,
-            availableWidth: 320
-        )
-
-        #expect(width == 160)
-    }
-
-    @Test("Preserves intrinsic width below the responsive cap")
-    func preservesNarrowColumnWidth() {
-        let width = MarkdownTableLayout.columnWidth(
-            intrinsicWidth: 120,
-            availableWidth: 600
-        )
-
-        #expect(width == 120)
-    }
-
     @Test("Gives the room the cap leaves to the columns it wraps")
     func givesLeftoverRoomToWrappedColumns() {
+        let availableWidth: CGFloat = 320
+        let cap = availableWidth * Constants.UI.tableMaximumColumnWidthRatio
         // The short column keeps its width, and the long one wraps across the rest.
-        #expect(MarkdownTableLayout.columnWidths(intrinsic: [100, 500], availableWidth: 320) == [100, 220])
+        #expect(MarkdownTableLayout.columnWidths(intrinsic: [100, 500], availableWidth: availableWidth) == [100, 220])
         // A column that fits its text takes no more than it needs.
-        #expect(MarkdownTableLayout.columnWidths(intrinsic: [100, 180], availableWidth: 320) == [100, 180])
+        #expect(MarkdownTableLayout.columnWidths(intrinsic: [100, 180], availableWidth: availableWidth) == [100, 180])
         // A table wider than the screen at its caps keeps them, and scrolls.
-        #expect(MarkdownTableLayout.columnWidths(intrinsic: [300, 300, 300], availableWidth: 320) == [160, 160, 160])
+        #expect(MarkdownTableLayout.columnWidths(intrinsic: [300, 300, 300], availableWidth: availableWidth) == [cap, cap, cap])
     }
 
     @Test("Preserves intrinsic width before container measurement")
     func preservesIntrinsicWidthWithoutAvailableWidth() {
-        let width = MarkdownTableLayout.columnWidth(
-            intrinsicWidth: 420,
+        let widths = MarkdownTableLayout.columnWidths(
+            intrinsic: [420],
             availableWidth: nil
         )
 
-        #expect(width == 420)
+        #expect(widths == [420])
     }
 }
 

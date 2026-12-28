@@ -7,12 +7,8 @@
 
 import SwiftUI
 
-struct ProjectColorRGB: Equatable {
-    let red: Int
-    let green: Int
-    let blue: Int
-
-    init?(identifier: String?) {
+extension Color {
+    static func projectColor(_ identifier: String?) -> Color {
         let components: (red: Int, green: Int, blue: Int)
         switch identifier {
         case "maya-blue":
@@ -30,23 +26,12 @@ struct ProjectColorRGB: Equatable {
         case "baby-pink":
             components = (255, 158, 195)
         default:
-            return nil
-        }
-        red = components.red
-        green = components.green
-        blue = components.blue
-    }
-}
-
-extension Color {
-    static func projectColor(_ identifier: String?) -> Color {
-        guard let rgb = ProjectColorRGB(identifier: identifier) else {
             return .accentColor
         }
         return Color(
-            red: Double(rgb.red) / 255,
-            green: Double(rgb.green) / 255,
-            blue: Double(rgb.blue) / 255
+            red: Double(components.red) / 255,
+            green: Double(components.green) / 255,
+            blue: Double(components.blue) / 255
         )
     }
 

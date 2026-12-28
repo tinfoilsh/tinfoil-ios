@@ -28,17 +28,7 @@ struct SuggestedQuestion: Identifiable, Equatable {
         SuggestedQuestion(id: "code", text: "Can you help me find a bug in my code?", icon: .bug),
     ]
 
-    /// Distinct questions picked at random from `questions`.
-    static func randomSelection(
-        of count: Int = Constants.SuggestedQuestions.shownCount,
-        from questions: [SuggestedQuestion] = all,
-        using generator: inout some RandomNumberGenerator
-    ) -> [SuggestedQuestion] {
-        Array(questions.shuffled(using: &generator).prefix(count))
-    }
-
     static func randomSelection() -> [SuggestedQuestion] {
-        var generator = SystemRandomNumberGenerator()
-        return randomSelection(using: &generator)
+        Array(all.shuffled().prefix(Constants.SuggestedQuestions.shownCount))
     }
 }

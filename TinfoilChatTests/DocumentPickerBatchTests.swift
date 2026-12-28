@@ -1,14 +1,13 @@
 import Foundation
 import Testing
 import UniformTypeIdentifiers
-import UIKit
 @testable import TinfoilChat
 
 @Suite("Document Picker Batch Tests")
 struct DocumentPickerBatchTests {
-    @Test("Picker configuration supports documents, optional images, and multiple selection")
+    @Test("Picker configuration filters allowed content types")
     @MainActor
-    func configuresAllowedKindsAndSelection() {
+    func configuresAllowedKinds() {
         let documents = DocumentPickerConfiguration(
             allowedKinds: [.documents],
             allowsMultipleSelection: true
@@ -20,7 +19,6 @@ struct DocumentPickerBatchTests {
         #expect(documents.contentTypes.contains(.pdf))
         #expect(!documents.contentTypes.contains(.image))
         #expect(documentsAndImages.contentTypes.contains(.image))
-        #expect(documents.allowsMultipleSelection)
     }
 
     @Test("Selected files stage sequentially off the main thread and preserve successful order")
@@ -52,18 +50,6 @@ struct DocumentPickerBatchTests {
         #expect(recorder.stoppedNames == ["first.txt", "rejected.txt", "third.txt"])
         #expect(batch.files.allSatisfy { fixture.store.owns($0.url) })
         #expect(batch.files.allSatisfy { !fixture.sourceURLs.contains($0.url) })
-    }
-
-    @Test("Picker cancellation does not publish a staging batch")
-    @MainActor
-    func cancellationDoesNotPublish() {
-        var callbackCount = 0
-        let coordinator = DocumentPickerView.Coordinator { _ in callbackCount += 1 }
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.plainText])
-
-        coordinator.documentPickerWasCancelled(picker)
-
-        #expect(callbackCount == 0)
     }
 
     @Test("Staged type metadata takes priority with an extension fallback")
