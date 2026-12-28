@@ -996,9 +996,12 @@ struct MessageInputView: View {
     }
 
     private func submitSteerDraft() {
-        let text = messageText
-        guard viewModel.steerResearch(text: text) else { return }
+        guard !showsRecordingState, !isTranscribingAudio else { return }
+        guard viewModel.steerResearch(text: messageText) else { return }
+        HapticFeedback.trigger(.messageSent)
         messageText = ""
+        editorHandle.clearDraft()
+        textHeight = Layout.defaultHeight
     }
 
     private var voiceButton: some View {
