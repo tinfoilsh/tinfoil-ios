@@ -507,7 +507,7 @@ struct MessageInputView: View {
                         (showContextIndicator
                             ? Constants.AddToChatSheet.heightWithContext
                             : Constants.AddToChatSheet.height)
-                            + (viewModel.canResearch ? Constants.AddToChatSheet.researchRowHeight : 0)
+                            + (viewModel.researchOffered ? Constants.AddToChatSheet.researchRowHeight : 0)
                             + (viewModel.connectorsOffered ? Constants.AddToChatSheet.connectorsRowHeight : 0)
                     )
                 ])
@@ -1853,14 +1853,16 @@ struct AddToSheetView: View {
                     .padding(.horizontal, 20)
                 }
 
-                if viewModel.canResearch {
+                if viewModel.researchOffered {
                     Toggle(isOn: Binding(
-                        get: { viewModel.isResearchEnabled },
-                        set: { viewModel.setResearchEnabled($0) }
+                        get: { viewModel.canResearch && viewModel.isResearchEnabled },
+                        set: { viewModel.setResearchEnabled(viewModel.canResearch && $0) }
                     )) {
                         Label(Constants.Research.label, tinfoil: Constants.Research.icon)
                     }
                     .tint(accent.controlTrack)
+                    .disabled(!viewModel.canResearch)
+                    .accessibilityHint(viewModel.canResearch ? "" : Constants.Research.unavailableOnDeviceAccessibilityHint)
                     .padding(.horizontal, 20)
                 }
 

@@ -239,4 +239,31 @@ struct ProjectExportTests {
         #expect(duringTeardown == nil)
         #expect(viewModel.projectError == nil)
     }
+
+    @Test @MainActor
+    func disablingCloudSyncClearsActiveProjectAndBlocksProjectActions() async throws {
+        let project = Project(ProjectView(
+            id: "proj-cloud",
+            name: "Cloud Only",
+            description: "",
+            systemInstructions: ""
+        ))
+        let (account, session, _, viewModel, _) = Self.makeFixture(answers: [
+            Answers.json(Self.sessionPayload(features: ["projectExport": true])),
+            Answers.json([:]),
+        ])
+        try await account.refresh()
+        viewModel.projects = [project]
+        viewModel.activeProject = project
+        #expect(session.open.projectId == "proj-cloud")
+
+        await account.storageModeChanged(cloudSync: false)
+        await viewModel.loadProjects()
+
+        #expect(viewModel.projects.isEmpty)
+        #expect(viewModel.activeProject == nil)
+        #expect(session.open.projectId == nil)
+        #expect(!viewModel.canExportProject)
+        #expect(await viewModel.createProject(name: "Should Not Create") == nil)
+    }
 }

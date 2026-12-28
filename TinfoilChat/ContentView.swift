@@ -403,7 +403,7 @@ struct ContentView: View {
                 chatViewModel.shouldFocusInput = true
             }
         case .showProjects:
-            guard chatViewModel.hasPremiumAccess else { return }
+            guard chatViewModel.hasPremiumAccess, SettingsManager.shared.isCloudSyncEnabled else { return }
             chatViewModel.requestNavigation(to: .projects)
         case .showFavorites:
             chatViewModel.requestNavigation(to: .favorites)

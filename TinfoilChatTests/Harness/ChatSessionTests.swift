@@ -88,7 +88,7 @@ private let questionsWidget = TypedAnswers.Widget(threadId: threadId, toolCallId
 /// The session the harness opens for a caller who may research questions in
 /// depth.
 private let researchSession: [String: Any] = signedInSession.merging([
-    "user": ["id": "", "anonymous": true], "features": ["research": true],
+    "features": ["research": true],
 ]) { $1 }
 
 /// A device chat's run whose reply researched its question, or only asked
@@ -2963,8 +2963,8 @@ struct ChatSessionTests {
     }
 
     @Test func deepResearchAsksForTheNextQuestionAlone() async throws {
-        let fixture = Fixture(answers: [Answers.json(researchSession)])
-        try await fixture.account.refresh()
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(researchSession)])
+        _ = try await fixture.account.loadedSession()
         let session = fixture.session
         session.newChat()
         session.setResearch(true)
@@ -2994,12 +2994,17 @@ struct ChatSessionTests {
     }
 
     @Test func deepResearchLeavesTurnsThatAskNoQuestionAndEndsWithItsChat() async throws {
-        let fixture = Fixture(answers: [Answers.json(researchSession)])
-        try await fixture.account.refresh()
+        let stoppedWindow = firstQuestionWindow.merging([
+            "messages": [
+                ["id": "u1", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "first question"],
+                ["id": "a1", "role": "assistant", "createdAt": "2026-01-01T00:00:01Z", "content": "Half", "isInterrupted": true,
+                 "timeline": [["id": "b1", "type": "content", "content": "Half"]]],
+            ],
+        ]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(researchSession), Answers.json(stoppedWindow)])
+        _ = try await fixture.account.loadedSession()
         let session = fixture.session
-        _ = try await session.device.add(Self.stoppedReplyChat, originals: [:])
-        session.list.reloadDevice()
-        #expect(try await session.openChat(threadId, local: true) == .opened)
+        #expect(try await session.openChat(threadId, local: false) == .opened)
         session.setResearch(true)
         await fixture.transport.push(Answers.events([
             ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_5", "instance": "i", "messageId": "a1"],
@@ -3018,8 +3023,8 @@ struct ChatSessionTests {
     }
 
     @Test func deepResearchTurnsOffWithWebSearchAndOnInAChatThatSearchesNothingElse() async throws {
-        let fixture = Fixture(answers: [Answers.json(researchSession)])
-        try await fixture.account.refresh()
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(researchSession)])
+        _ = try await fixture.account.loadedSession()
         let session = fixture.session
         session.newChat()
         session.setResearch(true)
@@ -3033,6 +3038,76 @@ struct ChatSessionTests {
         #expect(session.open.webSearch == false)
         session.setWebSearch(true)
         #expect(session.researching)
+    }
+
+    @Test func deepResearchRequiresAStoredCloudChatAndNeverSendsResearchOrBunkerOnDevice() async throws {
+        let offered = signedInSession.merging([
+            "features": [
+                Constants.Research.feature: true,
+                Constants.Bunker.feature: true,
+                Constants.Bunker.managedKeysFeature: true,
+                Constants.Connectors.feature: true,
+            ],
+        ]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(offered), Answers.json([:])])
+        try await fixture.account.refresh()
+        let session = fixture.session
+        let viewModel = ChatViewModel(session: session)
+        let question = TurnFields(kind: .send, content: "Compare lighthouses")
+
+        session.newChat(local: false)
+        #expect(session.researchOffered && session.researchAvailable)
+        #expect(viewModel.researchOffered && viewModel.canResearch)
+        session.setResearch(true)
+        #expect(session.researching && viewModel.isResearchEnabled)
+
+        session.setTemporary(true)
+        #expect(!session.open.research)
+        #expect(session.researchOffered && !session.researchAvailable && !session.researching)
+        #expect(!session.offersBunker && !session.offersConnectors)
+        #expect(viewModel.researchOffered && !viewModel.canResearch && !viewModel.isResearchEnabled)
+        session.setResearch(true)
+        #expect(!session.open.research && !session.researching)
+        let temporaryTurn = try await Self.refusedTurn(fixture, question)
+        #expect(temporaryTurn["local"] as? Bool == true)
+        #expect(temporaryTurn["bunker"] == nil)
+        #expect((temporaryTurn["options"] as? [String: Any])?["research"] == nil)
+        #expect(Self.askedConnectors(temporaryTurn) == nil)
+        session.setTemporary(false)
+        #expect(!session.open.research && !session.researching)
+
+        session.newChat(local: false)
+        session.setResearch(true)
+        #expect(session.researching)
+        _ = try await session.device.add(Self.stoppedReplyChat, originals: [:])
+        session.list.reloadDevice()
+        #expect(try await session.openChat(threadId, local: true) == .opened)
+        #expect(!session.open.research)
+        #expect(session.researchOffered && !session.researchAvailable && !session.researching)
+        #expect(!session.offersBunker && !session.offersConnectors)
+        session.setResearch(true)
+        #expect(!session.open.research && !session.researching)
+        let localTurn = try await Self.refusedTurn(fixture, question)
+        #expect(localTurn["local"] as? Bool == true)
+        #expect(localTurn["bunker"] == nil)
+        #expect((localTurn["options"] as? [String: Any])?["research"] == nil)
+        #expect(Self.askedConnectors(localTurn) == nil)
+
+        session.newChat(local: false)
+        session.setResearch(true)
+        #expect(session.researching)
+        await fixture.account.storageModeChanged(cloudSync: false)
+        #expect(!session.open.research)
+        #expect(session.researchOffered && !session.researchAvailable && !session.researching)
+        #expect(!fixture.account.offersBunker && !session.offersBunker && !session.offersConnectors)
+        #expect(viewModel.researchOffered && !viewModel.canResearch && !viewModel.isResearchEnabled)
+        session.setResearch(true)
+        #expect(!session.open.research && !session.researching)
+        let syncOffTurn = try await Self.refusedTurn(fixture, question)
+        #expect(syncOffTurn["local"] as? Bool == true)
+        #expect(syncOffTurn["bunker"] == nil)
+        #expect((syncOffTurn["options"] as? [String: Any])?["research"] == nil)
+        #expect(Self.askedConnectors(syncOffTurn) == nil)
     }
 
     @Test func anEditedQuestionStillShowsItAskedForDeepResearch() async throws {

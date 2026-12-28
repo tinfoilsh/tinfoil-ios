@@ -43,7 +43,7 @@ extension ChatViewModel {
             projects = []
             projectError = nil
             isLoadingProjects = false
-            if !hasPremiumAccess { revokeProjectAccess() }
+            if !hasPremiumAccess || !session.account.cloud { revokeProjectAccess() }
             return
         }
         if projects.isEmpty, let cached = await session.list.cache.readProjects(),
@@ -148,19 +148,19 @@ extension ChatViewModel {
     }
 
     func returnToProjectLanding() {
-        guard hasPremiumAccess, let projectId = activeProject?.id else { return }
+        guard canUseProjects, let projectId = activeProject?.id else { return }
         isViewingProjectChat = false
         createNewChat(isLocalOnly: false, projectId: projectId, focusInput: false)
     }
 
     func openProjectChat(_ chat: ChatListSummary) {
-        guard hasPremiumAccess, chat.projectId != nil else { return }
+        guard canUseProjects, chat.projectId != nil else { return }
         _ = selectChat(id: chat.id, isLocalOnly: false)
         isViewingProjectChat = true
     }
 
     func startNewProjectChat() {
-        guard hasPremiumAccess, let projectId = activeProject?.id else { return }
+        guard canUseProjects, let projectId = activeProject?.id else { return }
         createNewChat(isLocalOnly: false, projectId: projectId)
         isViewingProjectChat = true
     }

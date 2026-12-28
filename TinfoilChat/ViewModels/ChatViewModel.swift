@@ -797,6 +797,8 @@ class ChatViewModel: ObservableObject {
         await session.account.storageModeChanged(cloudSync: enabled)
         guard self.session === session, enabled == SettingsManager.shared.isCloudSyncEnabled else { return }
         if !session.account.cloud {
+            clearPendingResearchSteers()
+            clearProjectState()
             session.list.clearCloud()
             if session.open.id == nil {
                 session.newChat(local: true)
@@ -1048,6 +1050,8 @@ class ChatViewModel: ObservableObject {
         guard let account, account.cloud, account.keyReady else { return false }
         return account.session?.features.additionalProperties["artifacts"] == true
     }
+
+    var researchOffered: Bool { session?.researchOffered == true }
 
     /// Deep research can be turned on: the chat service offers it to the
     /// account, and web search is not turned off in Settings.

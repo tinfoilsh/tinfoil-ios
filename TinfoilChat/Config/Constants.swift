@@ -917,6 +917,7 @@ enum Constants {
         /// What VoiceOver says of the label under a question that asked for
         /// deep research.
         static let questionAccessibilityLabel = "Asked for deep research"
+        static let unavailableOnDeviceAccessibilityHint = "Works only in chats saved to the cloud"
 
         static let webDownloadTool = "web_download"
         static let researchSubtopicsTool = "research_subtopics"

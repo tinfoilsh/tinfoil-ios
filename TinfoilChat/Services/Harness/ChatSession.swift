@@ -187,6 +187,13 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         for child in [controller.objectWillChange.eraseToAnyPublisher(), list.objectWillChange.eraseToAnyPublisher(), account.objectWillChange.eraseToAnyPublisher()] {
             child.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         }
+        account.$cloud.sink { [weak self] cloud in
+            guard let self, !cloud else { return }
+            self.patch {
+                if $0.id == nil { $0.local = true }
+                $0.research = false
+            }
+        }.store(in: &cancellables)
     }
 
     var state: ChatState { controller.view }
@@ -303,7 +310,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// The open chat's store. A temporary chat runs as a chat on this device
     /// whose thread lives only in memory, with or without cloud sync.
     func openStore() -> ThreadStore {
-        if !open.temporary { return open.local ? deviceStore as ThreadStore : cloudStore }
+        if !open.temporary { return open.local || !account.cloud ? deviceStore as ThreadStore : cloudStore }
         return DeviceThreads(account: account, store: temporaryStore, controller: controller, attachments: attachments, list: NoListEdits()) { [weak self] in self?.markSaved($0) }
     }
 
@@ -964,7 +971,10 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         // Deep research asks for the next question alone. The harness then
         // researches the turns that go on with it, as the answers to what the
         // research asked first, or an edit or regeneration of the question.
-        if researching, Self.researchKinds.contains(fields.kind ?? defaults.kind) {
+        if !isOpenChatStored {
+            fields.options?.research = nil
+            fields.options?.connectors = nil
+        } else if researching, Self.researchKinds.contains(fields.kind ?? defaults.kind) {
             var options = fields.options ?? defaults.options ?? TurnOptions()
             options.research = true
             fields.options = options
@@ -1116,21 +1126,26 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         guard !trimmed.isEmpty else {
             throw HarnessError(code: HarnessErrorCode.badRequest, message: "Enter a steering instruction.", action: .stop)
         }
-        guard offersResearchSteer else {
+        guard offersResearchSteer, account.cloud else {
             throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This research is not accepting steering updates.", action: .reload)
         }
         let threadId: String
         let runId: String
         if let targetThreadId, let targetRunId {
             if open.id == targetThreadId {
-                guard state.isSteerableResearchRun else {
+                guard !open.onDevice, state.isSteerableResearchRun else {
+                    throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This research is not accepting steering updates.", action: .reload)
+                }
+            } else {
+                guard !list.isOnDevice(targetThreadId) else {
                     throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This research is not accepting steering updates.", action: .reload)
                 }
             }
             threadId = targetThreadId
             runId = targetRunId
         } else {
-            guard state.isSteerableResearchRun,
+            guard !open.onDevice,
+                  state.isSteerableResearchRun,
                   let openId = open.id,
                   let activeRunId = state.runId ?? state.snapshot.thread?.activeRun?.runId else {
                 throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This research is not accepting steering updates.", action: .reload)
@@ -1319,9 +1334,13 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
 
     /// Whether the account may research its questions in depth: the harness
     /// offers it to the caller, and web search is not turned off in Settings.
-    var researchAvailable: Bool {
+    var researchOffered: Bool {
         account.session?.features.additionalProperties[Constants.Research.feature] == true
             && (account.effectiveProfile.webSearchAvailable ?? ProfileDefaults.webSearchAvailable)
+    }
+
+    var researchAvailable: Bool {
+        researchOffered && account.cloud && !open.onDevice
     }
 
     /// Whether the harness accepts live steering updates for active deep
@@ -1333,7 +1352,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// Whether the open chat currently streams an active deep research run
     /// that can take live steering instructions.
     var canSteerResearch: Bool {
-        offersResearchSteer && open.id != nil && state.isSteerableResearchRun
+        offersResearchSteer && isOpenChatStored && open.id != nil && state.isSteerableResearchRun
     }
 
     /// The open chat's next question is researched on the web at length
@@ -1354,7 +1373,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     }
 
     func setResearch(_ enabled: Bool) {
-        patch { $0.research = enabled }
+        patch { $0.research = enabled && researchAvailable }
     }
 
     /// Quotes text for the open chat's next message, in place of any quoted
@@ -1373,7 +1392,10 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
 
     func setTemporary(_ temporary: Bool) {
         stopVoice()
-        patch { $0.temporary = temporary }
+        patch {
+            $0.temporary = temporary
+            if temporary { $0.research = false }
+        }
     }
 
     func setProject(_ projectId: String?) {
