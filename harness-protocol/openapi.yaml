@@ -147,16 +147,13 @@ tags:
       uploads stay in storage. A stored fork keeps independent copies of
       uploads and reply attachments through the chosen message. Its fresh
       working directory includes the exported files from those replies,
-      without unexported or later work. The harness copies each file of the
-      chat's questions, images included, into the chat's directory as a
-      run's first Bunker call opens it, unless it is there already; the
-      prompt of such a turn lists each file under the name it has there. A
-      file whose name is taken by an earlier one is named for the first 8
-      characters of its attachment id too, and a file the model wrote under
-      a file's name is not replaced. For chats in a project, the project's
-      documents are staged once per document version and mounted read-only
-      under /workspace/project; small documents up to the combined inline
-      budget remain inline while larger ones are read from disk. Stored chat
+      without unexported or later work. Each remote_bash command selects
+      its read-only inputs: chatFiles under /workspace/uploads and
+      projectFiles under /workspace/project. Together these lists may name
+      up to 64 files. Each directory has a selectable .files.jsonl catalog.
+      Originals and their extracted Markdown can be requested independently.
+      The working directory remains writable for edits and generated files.
+      New small documents may be included in the prompt. Stored chat
       deletion always removes the
       selected directories first, even when the client omits bunker or the
       harness has disabled new commands. Cleanup never creates a Bunker.
@@ -248,7 +245,7 @@ paths:
       operationId: turn
       summary: Run a turn
       tags: [runs]
-      description: Starts a run that carries out one user action on a chat, and streams it. A run lasts at most thirty minutes; one whose time runs out ends with RUN_TIMEOUT, keeping what it replied. While the enclave is low on memory, a new turn is refused with SERVICE_BUSY and a retryAfter, so the replies already running can finish; a request sent again for a turn already started still follows its run. First-party Chat allows four active replies per user across devices and workspaces. Once reported uncached input and output reach 512,000 tokens in a clock minute across models, new replies wait until the next minute. Either limit refuses a new start with HTTP 429, RATE_LIMITED and retryAfter. Queued turns are checked when they start and report a refusal through RUN_ERROR.
+      description: Starts a run that carries out one user action on a chat, and streams it. A non-research run lasts at most thirty minutes; one whose time runs out ends with RUN_TIMEOUT, keeping what it replied. While the enclave is low on memory, a new turn is refused with SERVICE_BUSY and a retryAfter, so the replies already running can finish; a request sent again for a turn already started still follows its run. First-party Chat allows four active replies per user across devices and workspaces. Once reported uncached input and output reach 512,000 tokens in a clock minute across models, new replies wait until the next minute. Either limit refuses a new start with HTTP 429, RATE_LIMITED and retryAfter. Queued turns are checked when they start and report a refusal through RUN_ERROR.
       requestBody:
         required: true
         content:
@@ -1059,7 +1056,13 @@ paths:
         required: true
         content:
           application/json:
-            schema: {$ref: "#/components/schemas/KeyedId"}
+            schema:
+              type: object
+              required: [id]
+              properties:
+                key: {type: string, description: "The account's content key, base64."}
+                id: {$ref: "#/components/schemas/Identifier"}
+                metadataOnly: {type: boolean, description: "When features.projectDocumentMetadata is true, request document metadata without content or thumbnails. Defaults to false."}
       responses:
         "200":
           description: The project and its documents.
@@ -1184,6 +1187,30 @@ paths:
       responses:
         "200":
           description: The stored document.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectDocument"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /v1/projects/documents/get:
+    post:
+      operationId: projectDocumentGet
+      summary: Read one project document with its extracted text
+      tags: [projects]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, projectId, documentId]
+              properties:
+                key: {type: string, description: "The account's content key, base64."}
+                projectId: {$ref: "#/components/schemas/Identifier"}
+                documentId: {$ref: "#/components/schemas/Identifier"}
+      responses:
+        "200":
+          description: The current version of the document.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/ProjectDocument"}
@@ -2568,6 +2595,7 @@ components:
             githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App.
             promptPresetReasoning is true while saved prompts keep thinkingEnabled and reasoningEffort overrides, which apply to a chat when selected.
             projectExport is true while /v1/export accepts format project with a projectId for a signed-in caller.
+            projectDocumentMetadata enables metadataOnly on /v1/projects/get and individual reads at /v1/projects/documents/get.
             timers is true while a turn with options.timers offers set_timer and cancel_timer so web and browser extension clients can schedule follow-up wake-up turns locally.
             researchSteer is true while /v1/threads/steer accepts live steering updates for an active deep research run.
             bunkerSteer is true while /v1/threads/steer accepts live steering updates for an active Bunker run.
@@ -4087,6 +4115,11 @@ components:
       required: [script, summary]
       properties:
         script: {type: string, description: "The bash script the command runs."}
+        chatFiles:
+          type: array
+          maxItems: 64
+          items: {type: string}
+          description: "Chat uploads requested read-only for this command under /workspace/uploads. The .files.jsonl catalog lists available filenames and extracted text copies."
         projectFiles:
           type: array
           maxItems: 64
@@ -4187,7 +4220,7 @@ components:
       type: object
       required: [path, summary]
       properties:
-        path: {type: string, description: "The image file's path within the chat's directory, or a mounted read-only project file under /workspace/project/."}
+        path: {type: string, description: "The image file's path within the chat's directory or a read-only file under /workspace/uploads/, /workspace/project/ or /workspace/sources/."}
         summary: {type: string, description: "What image is being inspected, in a few plain words."}
 
     BunkerViewImageResult:
@@ -4416,6 +4449,7 @@ components:
         content: {type: string}
         thumbnailBase64: {type: string}
         hasFile: {type: boolean, description: "Whether the uploaded file is kept, which /v1/projects/documents/download returns. A document stored or backed up without its file has only its text."}
+        hasText: {type: boolean, description: "True on metadata-only listings when extracted text is available through /v1/projects/documents/get."}
         createdAt: {$ref: "#/components/schemas/Timestamp"}
         updatedAt: {$ref: "#/components/schemas/Timestamp"}
 

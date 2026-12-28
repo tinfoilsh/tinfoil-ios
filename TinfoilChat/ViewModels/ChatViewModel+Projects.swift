@@ -315,7 +315,7 @@ extension ChatViewModel {
                 data = try await HarnessProjects.downloadDocument(session.account, projectId: document.projectId, documentId: document.id)
                 name = document.filename
             } else {
-                guard let content = document.content else {
+                guard let content = try await HarnessProjects.documentText(session.account, document: document) else {
                     projectError = Self.documentWithoutFileMessage
                     return nil
                 }

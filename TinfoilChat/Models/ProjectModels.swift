@@ -90,6 +90,7 @@ struct ProjectDocument: Identifiable, Equatable {
     var createdAt: String?
     var updatedAt: String?
     var content: String?
+    let hasText: Bool
     var thumbnailBase64: String?
     /// Whether the chat service keeps the file the document was read from.
     /// One stored before files were kept has only its text.
@@ -109,6 +110,7 @@ struct ProjectDocument: Identifiable, Equatable {
         createdAt = document.createdAt
         updatedAt = document.updatedAt
         content = document.content
+        hasText = document.hasText == true
         thumbnailBase64 = document.thumbnailBase64
         hasFile = document.hasFile == true
     }
