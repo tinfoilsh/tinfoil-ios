@@ -2999,8 +2999,16 @@ class ChatViewModel: ObservableObject {
 
     /// The latest version of the artifact a card of the open chat drew, when
     /// another version followed it.
-    func laterArtifactVersion(messageId: String, toolCallId: String) -> ListedArtifact? {
-        session?.artifactVersions[ArtifactCall(messageId: messageId, toolCallId: toolCallId)]?.latest
+    func artifactVersion(messageId: String, toolCallId: String) -> ArtifactCardVersion {
+        switch session?.artifactLookup {
+        case .checking: return .checking
+        case .failed: return .failed
+        case .ready(let versions):
+            let call = ArtifactCall(messageId: messageId, toolCallId: toolCallId)
+            if let latest = versions[call]?.latest { return .later(latest) }
+            return .drawn
+        case .notRequired, nil: return .drawn
+        }
     }
 
     /// An artifact's latest version, as its card draws it.

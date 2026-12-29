@@ -181,7 +181,9 @@ private struct ArtifactPreviewView: View {
     @State private var showSheet: Bool = false
     /// The latest version of a page is read before the browser opens it.
     @State private var isOpeningLatest = false
+    /// Failure case to prevent:
     /// The latest version could not be read, so the card opens its own.
+    /// This flag presents a retry alert without opening a page.
     @State private var latestUnreadable = false
     @State private var isDownloading = false
     private var isPromoting: Bool { onPromoteToProject?.isSaving == true }
@@ -325,6 +327,7 @@ private struct ArtifactPreviewView: View {
                 GenUIURLOpener.open(url)
             } catch is CancellationError {
             } catch {
+                // A failed URL lookup must never produce this result:
                 // The sheet shows the drawn page with the notice, rather
                 // than opening an older page without saying so.
                 latestUnreadable = true
@@ -383,7 +386,9 @@ private struct ArtifactPreviewView: View {
 }
 
 /// The latest version of an artifact a card drew, read as the sheet opens.
+/// Failure case to prevent:
 /// The drawn version shows, with a notice, when the latest cannot be read.
+/// Only a successful read presents content; failures offer Retry.
 private struct LatestArtifactSheet: View {
     let title: String
     let isDarkMode: Bool
@@ -437,8 +442,10 @@ private struct LatestArtifactSheet: View {
 struct ArtifactDetailSheet: View {
     let args: ArtifactPreviewWidget.Args
     let isDarkMode: Bool
+    /// A notice alone would be insufficient:
     /// Says why the sheet shows this version, when it is not the one asked
     /// for.
+    /// Saving is tied to the drawing returned by the successful read.
     var onPromoteToProject: ProjectFileSave? = nil
 
     @Environment(\.dismiss) private var dismiss

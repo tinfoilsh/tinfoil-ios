@@ -42,6 +42,7 @@ struct ProjectFileSave {
 
     func callAsFunction() async throws {
         guard isCurrent else { throw CancellationError() }
+        guard !isSaved else { return }
         do {
             try await viewModel.promoteToProjectDocuments(projectId: projectId, source: source)
         } catch {
@@ -366,15 +367,8 @@ extension ChatViewModel {
         }
         let account = session.account
         let key = ProjectFileSaves.Key(projectId: targetProjectId, source: source)
-        if documentId == nil && filename == nil {
-            if let saved = projectDocuments.first(where: { $0.projectId == targetProjectId && $0.promotedFrom == source }) {
-                return saved
-            }
-            guard projectFileSaves.saving.insert(key).inserted else { throw CancellationError() }
-        }
-        defer {
-            if documentId == nil && filename == nil { projectFileSaves.saving.remove(key) }
-        }
+        guard projectFileSaves.saving.insert(key).inserted else { throw CancellationError() }
+        defer { projectFileSaves.saving.remove(key) }
         let operationTask = Task {
             try await HarnessProjects.promoteDocument(
                 account,

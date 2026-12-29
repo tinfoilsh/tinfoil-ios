@@ -22,6 +22,13 @@ struct GenUIRenderContext {
     var promoteArtifact: ProjectFileSave? = nil
 }
 
+enum ArtifactCardVersion: Equatable {
+    case checking
+    case failed
+    case drawn
+    case later(ListedArtifact)
+}
+
 /// The latest version of the artifact a card drew, when another version
 /// followed it in the card's chat or another, and how to read it.
 struct GenUILaterArtifact {

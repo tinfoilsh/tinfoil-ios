@@ -1479,9 +1479,13 @@ struct ChatSessionTests {
         #expect(read.json["key"] as? String == Data(repeating: 7, count: 32).base64EncodedString())
         let first = ArtifactCall(messageId: "a1", toolCallId: "art")
         let second = ArtifactCall(messageId: "a2", toolCallId: "art")
-        #expect(session.artifactVersions[first]?.latest?.threadId == "other-chat")
-        #expect(session.artifactVersions[second]?.artifactId == "art-2")
-        #expect(session.artifactVersions[second]?.latest == nil)
+        guard case .ready(let initial) = session.artifactLookup else {
+            Issue.record("Missing initial artifact lookup")
+            return
+        }
+        #expect(initial[first]?.latest?.threadId == "other-chat")
+        #expect(initial[second]?.artifactId == "art-2")
+        #expect(initial[second]?.latest == nil)
 
         // A reply in this chat revises the second card's artifact.
         await fixture.transport.push(Answers.events([
@@ -1497,9 +1501,55 @@ struct ChatSessionTests {
         await session.artifactsRead?.value
 
         #expect(await fixture.transport.requests.map(\.route) == [.session, .get, .artifactsThread, .turn, .artifactsThread])
-        #expect(session.artifactVersions[second]?.latest?.threadId == threadId)
-        #expect(session.artifactVersions[second]?.latest?.messageId == "msg_6")
-        #expect(session.artifactVersions[first]?.latest?.threadId == "other-chat")
+        guard case .ready(let updated) = session.artifactLookup else {
+            Issue.record("Missing refreshed artifact lookup")
+            return
+        }
+        #expect(updated[second]?.latest?.threadId == threadId)
+        #expect(updated[second]?.latest?.messageId == "msg_6")
+        #expect(updated[first]?.latest?.threadId == "other-chat")
+    }
+
+    @Test func failedArtifactLookupBlocksTheDrawingUntilTheOpenChatRetries() async throws {
+        let window = summary(messageCount: 2).merging([
+            "revision": "rev-1", "presetId": NSNull(), "flagged": false, "hasOlder": false,
+            "messages": [
+                ["id": "u1", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "a plan"],
+                artifactReply("a1", call: "art"),
+            ],
+        ]) { $1 }
+        let opened = signedInSession.merging(["features": ["artifactVersions": true]]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [
+            Answers.json(opened), Answers.json(window),
+            Answers.refusal(502, code: "UPSTREAM_REFUSED", action: "retry"),
+            Answers.json(["artifacts": [
+                ["messageId": "a1", "toolCallId": "art", "artifactId": "art-1", "latest": artifactVersion("art-1", in: "other-chat", message: "new")],
+            ]]),
+        ])
+        _ = try await fixture.account.loadedSession()
+        let session = fixture.session
+        let viewModel = ChatViewModel(session: session)
+        #expect(try await session.openChat(threadId, local: false) == .opened)
+        await session.artifactsRead?.value
+        try #require(viewModel.artifactVersion(messageId: "a1", toolCallId: "art") == .failed)
+        let reply = try #require(viewModel.messages.last)
+        let streamingRow = {
+            MessageRowContext(viewModel, message: reply, messageIndex: 1, isRenderingStream: true)
+        }
+        #expect(streamingRow().artifactVersions["art"] == .failed)
+        session.retryArtifactLookup(in: "other-chat")
+        #expect(session.artifactLookup == .failed)
+        session.retryArtifactLookup(in: threadId)
+        #expect(viewModel.artifactVersion(messageId: "a1", toolCallId: "art") == .checking)
+        #expect(streamingRow().artifactVersions["art"] == .checking)
+        await session.artifactsRead?.value
+        guard case .later(let latest) = viewModel.artifactVersion(messageId: "a1", toolCallId: "art") else {
+            Issue.record("Retry did not open the revised drawing")
+            return
+        }
+        #expect(latest.messageId == "new")
+        #expect(latest.threadId == "other-chat")
+        #expect(await fixture.transport.requests.filter { $0.route == .artifactsThread }.count == 2)
     }
 
     @Test(arguments: zip([true, false], [true, false]))
@@ -1525,7 +1575,7 @@ struct ChatSessionTests {
 
         #expect(session.state.messages.last?.timeline?.first?.name == HarnessArtifacts.widgetName)
         #expect(session.artifactsRead == nil)
-        #expect(session.artifactVersions.isEmpty)
+        #expect(session.artifactLookup == .notRequired)
         #expect(await fixture.transport.requests.map(\.route) == (local ? [.session] : [.session, .get]))
     }
 
