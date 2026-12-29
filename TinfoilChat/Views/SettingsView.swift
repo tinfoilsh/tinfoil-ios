@@ -744,7 +744,9 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Manage Data")
                             .font(.body)
-                        Text("Export or delete your chats and projects")
+                        Text(authManager.isAuthenticated
+                             ? "Export or delete your chats and projects"
+                             : "Export chats on the web or delete chats on this device")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
