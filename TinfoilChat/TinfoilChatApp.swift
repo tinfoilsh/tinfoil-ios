@@ -51,11 +51,9 @@ struct TinfoilChatApp: App {
                             isReplayingOnboarding = false
                         }
                     } else {
-                        AdaptiveTintContainer {
-                            ContentView()
-                                .environment(clerk)
-                                .environmentObject(authManager)
-                        }
+                        ContentView()
+                            .environment(clerk)
+                            .environmentObject(authManager)
                             .task {
                                 // Pass the clerk instance to auth manager
                                 authManager.setClerk(clerk)
@@ -257,21 +255,6 @@ extension AppDelegate: @preconcurrency UNUserNotificationCenterDelegate {
               push[Constants.ReplyNotifications.typeKey] as? String == Constants.ReplyNotifications.replyReadyType,
               let tag = push[Constants.ReplyNotifications.tagKey] as? String else { return }
         AppIntentCoordinator.shared.openReplyChat(tag: tag)
-    }
-}
-
-// MARK: - Adaptive Tint Container
-struct AdaptiveTintContainer<Content: View>: View {
-    @Environment(\.colorScheme) var colorScheme
-    let content: Content
-
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
-
-    var body: some View {
-        content
-            .tint(colorScheme == .dark ? .white : .black)
     }
 }
 

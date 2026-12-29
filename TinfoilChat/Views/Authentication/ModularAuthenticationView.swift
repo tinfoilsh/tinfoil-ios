@@ -79,7 +79,6 @@ struct ModularAuthenticationView: View {
         for: colorScheme,
         background: .settingsBackground(for: colorScheme)
       )
-      .tint(colorScheme == .dark ? .white : .black)
       .toolbar {
         ToolbarItem(placement: .principal) {
           Image(colorScheme == .dark ? "logo-white" : "logo-dark")
