@@ -615,6 +615,24 @@ struct SettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    private var voiceSettingsPage: some View {
+        Form {
+            if let catalog = chatViewModel.voiceCatalog {
+                Section {
+                    VoiceSettingsView(catalog: catalog, viewModel: chatViewModel)
+                        .id(catalog)
+                } footer: {
+                    Text(Constants.Voice.backgroundNotice)
+                }
+                .listRowBackground(Color.cardSurface(for: colorScheme))
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.settingsBackground(for: colorScheme))
+        .navigationTitle("Voice Settings")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
     private var chatSettingsSection: some View {
         Section {
             NavigationLink(destination: LanguagePickerView(
@@ -755,8 +773,6 @@ struct SettingsView: View {
                         .foregroundColor(.primary)
                 }
             }
-        } header: {
-            Text("Privacy")
         }
         .listRowBackground(Color.cardSurface(for: colorScheme))
     }
@@ -1051,6 +1067,12 @@ struct SettingsView: View {
                         Label("Chat Settings", tinfoil: .chat)
                             .foregroundColor(.primary)
                     }
+                    if chatViewModel.voiceCatalog != nil {
+                        NavigationLink(destination: voiceSettingsPage) {
+                            Label("Voice Settings", tinfoil: .microphone)
+                                .foregroundColor(.primary)
+                        }
+                    }
                     if authManager.isAuthenticated && chatViewModel.connectorsOffered {
                         NavigationLink {
                             ConnectorsSettingsView(
@@ -1065,17 +1087,6 @@ struct SettingsView: View {
                 }
                 .listRowBackground(Color.cardSurface(for: colorScheme))
                 privacySection
-                if let catalog = chatViewModel.voiceCatalog {
-                    Section {
-                        VoiceSettingsView(catalog: catalog, viewModel: chatViewModel)
-                        .id(catalog)
-                    } header: {
-                        Text("Voice conversations")
-                    } footer: {
-                        Text(Constants.Voice.backgroundNotice)
-                    }
-                    .listRowBackground(Color.cardSurface(for: colorScheme))
-                }
                 contactSection
                 legalSection
             }
@@ -1170,7 +1181,7 @@ private struct ChatCreditsSetting: View {
         Toggle(isOn: Binding(get: { enabled }, set: save)) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(Constants.RateLimit.Credits.settingLabel)
-                Text("We’ll ask before charging \(payer) API credits at each usage limit. Continuing turns this on. Turn it off to stop using credits for the current limit.")
+                Text("We’ll ask before charging \(payer) API credits at each usage limit. Turn it off to stop using credits for the current limit.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if failed {

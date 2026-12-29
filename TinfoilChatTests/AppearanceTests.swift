@@ -63,6 +63,19 @@ struct AppearanceTests {
         }
     }
 
+    @Test(arguments: [UIUserInterfaceStyle.light, .dark])
+    func globalAccentColorIsMonochromeInEachAppearance(_ style: UIUserInterfaceStyle) throws {
+        let accent = try #require(UIColor(named: "AccentColor", in: .main, compatibleWith: nil))
+        let resolved = accent.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 0
+        #expect(resolved.getRed(&red, green: &green, blue: &blue, alpha: &alpha))
+        let expected: CGFloat = style == .dark ? 1 : 0
+        #expect(red == expected && green == expected && blue == expected && alpha == 1)
+    }
+
     private func backgroundSample<Content: View>(
         _ content: Content,
         colorScheme: ColorScheme
