@@ -10,6 +10,8 @@ Anything shared across chat clients that can be configured or served by the harn
 
 Do not add fallbacks. When required data is unavailable, show a clear error and offer a retry when useful. Never silently substitute stale data or hardcoded defaults.
 
+Keep shared state and business rules on the server. Use client state for presentation and pending actions only. A disabled button or cached result cannot guarantee uniqueness: the server must handle concurrent writes and retries after a lost response.
+
 # Feature Announcements
 
 Record whether a signed-in user has seen a feature announcement or popup in Clerk `unsafeMetadata`, never in `publicMetadata`, the harness profile, or `UserDefaults`. Share the same snake_case boolean key across web, iOS, and Android (`has_seen_<feature>_announcement`), defined as a named constant in `Constants`.
