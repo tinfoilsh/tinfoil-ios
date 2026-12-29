@@ -960,12 +960,15 @@ struct SettingsView: View {
             }
             if chatViewModel.hasPremiumAccess, let account = chatViewModel.usageAccount,
                let user = clerk.user, user.id == chatViewModel.currentUserId {
-                if user.unsafeMetadata?.objectValue != nil {
+                switch authManager.creditRefresh {
+                case .ready:
                     ChatCreditsSetting(account: account, workspace: chatViewModel.workspace, userId: user.id)
                         .id(ObjectIdentifier(account))
-                } else {
+                case .pending:
+                    ProgressView(Constants.RateLimit.Credits.settingLabel)
+                case .failed:
                     Button("Couldn’t load API credit settings. Try again.") {
-                        Task { _ = try? await user.reload() }
+                        Task { await authManager.refreshCreditPreference() }
                     }
                 }
             }

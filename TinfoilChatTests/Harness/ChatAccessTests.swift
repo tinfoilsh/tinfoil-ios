@@ -370,7 +370,8 @@ struct ChatAccessTests {
         #expect(ChatCreditsPreference.enabled(metadata: fields, workspace: "org_a"))
         #expect(ChatCreditsPreference.enabled(metadata: fields, workspace: "org_b"))
         #expect(!ChatCreditsPreference.enabled(metadata: fields, workspace: "org_c"))
-        #expect(!ChatCreditsPreference.enabled(metadata: nil, workspace: nil))
+        #expect(ChatCreditsPreference.enabled(metadata: nil, workspace: nil))
+        #expect(!ChatCreditsPreference.enabled(metadata: .null, workspace: nil))
         #expect(!ChatCreditsPreference.enabled(metadata: .object(["api_credits_enabled_personal": .string("true")]), workspace: nil))
         #expect(ChatCreditsPreference.enabled(metadata: .object(["api_credits_enabled_org_b": .bool(false)]), workspace: nil))
     }
