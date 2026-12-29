@@ -469,6 +469,17 @@ struct SettingsView: View {
         }
     }
 
+    private var generalPage: some View {
+        Form {
+            preferencesSection
+            advancedSection
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.settingsBackground(for: colorScheme))
+        .navigationTitle("General")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
     private var preferencesSection: some View {
         Section {
             VStack(alignment: .leading, spacing: Constants.AccentPicker.rowSpacing) {
@@ -511,18 +522,12 @@ struct SettingsView: View {
                 }
                 .tint(accent.controlTrack)
             }
-            Toggle(isOn: Binding(
-                get: { profileManager.genUIEnabled },
-                set: { profileManager.setGenUIEnabled($0) }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Generative UI")
-                    Text("Let the AI render interactive widgets like charts and timelines. When off, no tool capabilities are sent to the model.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-            }
-            .tint(accent.controlTrack)
+        }
+        .listRowBackground(Color.cardSurface(for: colorScheme))
+    }
+
+    private var advancedSection: some View {
+        Section {
             Toggle(isOn: Binding(
                 get: { profileManager.webSearchAvailable },
                 set: { profileManager.setWebSearchAvailable($0) }
@@ -536,6 +541,23 @@ struct SettingsView: View {
             }
             .tint(accent.controlTrack)
             if profileManager.webSearchAvailable {
+                if chatViewModel.offersWebFetchMaxChars {
+                    NavigationLink(destination: PageTruncationLimitPickerView()) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Page truncation limit")
+                                Text("Maximum text read from each fetched web page.")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            .padding(.leading)
+                            Spacer()
+                            Text(Constants.WebSearch.fetchMaxCharsLabel(for: profileManager.webFetchMaxChars))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
                 Toggle(isOn: Binding(
                     get: { profileManager.piiCheckEnabled },
                     set: { profileManager.setPIICheckEnabled($0) }
@@ -564,28 +586,33 @@ struct SettingsView: View {
                     }
                     .tint(accent.controlTrack)
                 }
-                if chatViewModel.offersWebFetchMaxChars {
-                    NavigationLink(destination: PageTruncationLimitPickerView()) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Page truncation limit")
-                                Text("Maximum text read from each fetched web page.")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                            .padding(.leading)
-                            Spacer()
-                            Text(Constants.WebSearch.fetchMaxCharsLabel(for: profileManager.webFetchMaxChars))
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                        }
-                    }
+            }
+            Toggle(isOn: Binding(
+                get: { profileManager.genUIEnabled },
+                set: { profileManager.setGenUIEnabled($0) }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Generative UI")
+                    Text("Let the AI render interactive widgets like charts and timelines. When off, no tool capabilities are sent to the model.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
                 }
             }
+            .tint(accent.controlTrack)
         } header: {
-            Text("Preferences")
+            Text("Advanced Settings")
         }
         .listRowBackground(Color.cardSurface(for: colorScheme))
+    }
+
+    private var chatSettingsPage: some View {
+        Form {
+            chatSettingsSection
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.settingsBackground(for: colorScheme))
+        .navigationTitle("Chat Settings")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private var chatSettingsSection: some View {
@@ -617,32 +644,6 @@ struct SettingsView: View {
                     Text(settings.chatTextSize.displayName)
                         .foregroundColor(.secondary)
                 }
-            }
-
-            if authManager.isAuthenticated {
-                NavigationLink {
-                    CloudSyncSettingsView(
-                        viewModel: chatViewModel,
-                        onRequestCloseSettings: { dismiss() }
-                    )
-                } label: {
-                    HStack {
-                        Text("Cloud Sync")
-                        if settings.isCloudSyncEnabled && chatViewModel.account?.keyLocked == true {
-                            Circle()
-                                .fill(accent.highlight)
-                                .frame(
-                                    width: Constants.CloudSync.attentionBadgeSize,
-                                    height: Constants.CloudSync.attentionBadgeSize
-                                )
-                                .accessibilityLabel(Constants.CloudSync.attentionAccessibilityLabel)
-                        }
-                        Spacer()
-                        Text(settings.isCloudSyncEnabled ? "On" : "Off")
-                            .foregroundColor(.secondary)
-                    }
-                }
-
             }
 
             NavigationLink(destination: DefaultPromptPresetView()) {
@@ -698,18 +699,64 @@ struct SettingsView: View {
                     }
                 }
             }
+        }
+        .listRowBackground(Color.cardSurface(for: colorScheme))
+    }
 
+    private var privacySection: some View {
+        Section {
+            if authManager.isAuthenticated {
+                NavigationLink {
+                    CloudSyncSettingsView(
+                        viewModel: chatViewModel,
+                        onRequestCloseSettings: { dismiss() }
+                    )
+                } label: {
+                    HStack {
+                        Label("Cloud Sync", tinfoil: .cloudSync)
+                            .foregroundColor(.primary)
+                        if settings.isCloudSyncEnabled && chatViewModel.account?.keyLocked == true {
+                            Circle()
+                                .fill(accent.highlight)
+                                .frame(
+                                    width: Constants.CloudSync.attentionBadgeSize,
+                                    height: Constants.CloudSync.attentionBadgeSize
+                                )
+                                .accessibilityLabel(Constants.CloudSync.attentionAccessibilityLabel)
+                        }
+                        Spacer()
+                        Text(settings.isCloudSyncEnabled ? "On" : "Off")
+                            .foregroundColor(.secondary)
+                    }
+                }
+                NavigationLink {
+                    SafeguardsSettingsView(
+                        store: authManager.safeguards,
+                        onOpenChat: { dismiss() }
+                    )
+                } label: {
+                    Label("Safeguards", tinfoil: .shield)
+                        .foregroundColor(.primary)
+                }
+            }
             NavigationLink(destination: manageDataPage) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Manage Data")
-                        .font(.body)
-                    Text("Export or delete your chats and projects")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Manage Data")
+                            .font(.body)
+                        Text(authManager.isAuthenticated
+                             ? "Export or delete your chats and projects"
+                             : "Export chats on the web or delete chats on this device")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                } icon: {
+                    Image(tinfoil: .folder)
+                        .foregroundColor(.primary)
                 }
             }
         } header: {
-            Text("Chat Settings")
+            Text("Privacy")
         }
         .listRowBackground(Color.cardSurface(for: colorScheme))
     }
@@ -981,7 +1028,29 @@ struct SettingsView: View {
                 if authManager.isAuthenticated {
                     subscriptionSection
                 }
-                chatSettingsSection
+                Section {
+                    NavigationLink(destination: generalPage) {
+                        Label("General", tinfoil: .setting)
+                            .foregroundColor(.primary)
+                    }
+                    NavigationLink(destination: chatSettingsPage) {
+                        Label("Chat Settings", tinfoil: .chat)
+                            .foregroundColor(.primary)
+                    }
+                    if authManager.isAuthenticated && chatViewModel.connectorsOffered {
+                        NavigationLink {
+                            ConnectorsSettingsView(
+                                store: chatViewModel.connectors,
+                                viewModel: chatViewModel
+                            )
+                        } label: {
+                            Label(Constants.Connectors.label, tinfoil: Constants.Connectors.icon)
+                                .foregroundColor(.primary)
+                        }
+                    }
+                }
+                .listRowBackground(Color.cardSurface(for: colorScheme))
+                privacySection
                 if let catalog = chatViewModel.voiceCatalog {
                     Section {
                         VoiceSettingsView(catalog: catalog, viewModel: chatViewModel)
@@ -993,35 +1062,6 @@ struct SettingsView: View {
                     }
                     .listRowBackground(Color.cardSurface(for: colorScheme))
                 }
-                if authManager.isAuthenticated {
-                    Section {
-                        NavigationLink {
-                            SafeguardsSettingsView(
-                                store: authManager.safeguards,
-                                onOpenChat: { dismiss() }
-                            )
-                        } label: {
-                            Label("Safeguards", tinfoil: .shield)
-                                .foregroundColor(.primary)
-                        }
-                    }
-                    .listRowBackground(Color.cardSurface(for: colorScheme))
-                }
-                if authManager.isAuthenticated && chatViewModel.connectorsOffered {
-                    Section {
-                        NavigationLink {
-                            ConnectorsSettingsView(
-                                store: chatViewModel.connectors,
-                                viewModel: chatViewModel
-                            )
-                        } label: {
-                            Label(Constants.Connectors.label, tinfoil: Constants.Connectors.icon)
-                                .foregroundColor(.primary)
-                        }
-                    }
-                    .listRowBackground(Color.cardSurface(for: colorScheme))
-                }
-                preferencesSection
                 contactSection
                 legalSection
             }
