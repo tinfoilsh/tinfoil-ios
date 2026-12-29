@@ -167,9 +167,16 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// questions widgets, which a chat takes as their answers once the user
     /// leaves the field, and before any turn of it.
     let typedAnswers = TypedAnswers()
+    enum ArtifactLookup: Equatable {
+        case notRequired
+        case checking
+        case failed
+        case ready([ArtifactCall: ThreadArtifact])
+    }
+
     /// The artifacts the open stored chat's cards drew, by card, with the
     /// latest version of those another version followed.
-    @Published private(set) var artifactVersions: [ArtifactCall: ThreadArtifact] = [:]
+    @Published private(set) var artifactLookup: ArtifactLookup = .notRequired
     /// The read of the open chat's artifacts under way, or the last one.
     private(set) var artifactsRead: Task<Void, Never>?
 
@@ -328,7 +335,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         attachments.clear()
         artifactsRead?.cancel()
         artifactsRead = nil
-        artifactVersions = [:]
+        artifactLookup = .notRequired
         patch {
             $0.id = nil
             $0.loadingId = nil
@@ -1705,6 +1712,11 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         message.timeline?.contains { $0._type.value1 == .toolCall && $0.name == HarnessArtifacts.widgetName } == true
     }
 
+    func retryArtifactLookup(in threadId: String) {
+        guard open.id == threadId, artifactLookup == .failed else { return }
+        followArtifacts()
+    }
+
     /// Reads which of the open stored chat's artifact cards another version
     /// followed, where the harness keeps artifacts apart from the chats that
     /// drew them. A chat on this device keeps its artifacts to itself, and a
@@ -1712,17 +1724,24 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     private func followArtifacts() {
         guard account.session?.features.additionalProperties[HarnessArtifacts.versionsFeature] == true,
               !open.onDevice, let threadId = open.id, open.unsaved != threadId,
-              state.messages.contains(where: Self.drawsArtifact) else { return }
+              state.messages.contains(where: Self.drawsArtifact) else {
+            artifactsRead?.cancel()
+            artifactsRead = nil
+            artifactLookup = .notRequired
+            return
+        }
         let shown = controller.track()
         let account = account
         artifactsRead?.cancel()
+        artifactLookup = .checking
         artifactsRead = Task { [weak self] in
             do {
                 let drawn = try await HarnessArtifacts.thread(account, threadId: threadId)
                 guard !Task.isCancelled, let self, shown(), self.open.id == threadId else { return }
-                self.artifactVersions = Dictionary(drawn.map { ($0.call, $0) }) { _, last in last }
+                self.artifactLookup = .ready(Dictionary(drawn.map { ($0.call, $0) }) { _, last in last })
             } catch {
-                guard !(error is CancellationError) else { return }
+                guard !Task.isCancelled, let self, shown(), self.open.id == threadId else { return }
+                self.artifactLookup = .failed
                 Self.logger.error("Failed to read the artifacts of a chat: \(error, privacy: .public)")
             }
         }

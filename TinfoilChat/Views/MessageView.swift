@@ -127,7 +127,7 @@ struct MessageRowContext: Equatable {
     var connectorApprovals: [String: ConnectorApprovalState] = [:]
     /// The latest versions of the artifacts the row's cards drew that
     /// another version followed, by widget call.
-    var laterArtifacts: [String: ListedArtifact] = [:]
+    var artifactVersions: [String: ArtifactCardVersion] = [:]
     /// The open chat's error, which only the row that failed shows.
     var failure: HarnessErrorBody?
     var failureAt: Date?
@@ -157,9 +157,10 @@ struct MessageRowContext: Equatable {
             if toolCall.name == QuestionSet.widgetName {
                 answers[toolCall.id] = viewModel.answersState(of: toolCall, isRenderingStream: isRenderingStream)
             }
-            if toolCall.name == HarnessArtifacts.widgetName,
-               let latest = viewModel.laterArtifactVersion(messageId: viewModel.messageId(ofRow: message.id), toolCallId: toolCall.id) {
-                laterArtifacts[toolCall.id] = latest
+            if toolCall.name == HarnessArtifacts.widgetName && !isRenderingStream {
+                artifactVersions[toolCall.id] = viewModel.artifactVersion(
+                    messageId: viewModel.messageId(ofRow: message.id), toolCallId: toolCall.id
+                )
             }
         }
         for call in message.connectorCalls {
@@ -896,7 +897,28 @@ struct MessageView: View, Equatable {
     private static let legacySearchRowId = "legacy:search"
     private static let legacyFetchesRowId = "legacy:fetches"
 
+    @ViewBuilder
     private func genUIToolCallView(_ toolCall: GenUIToolCall) -> some View {
+        switch context.artifactVersions[toolCall.id] {
+        case .checking:
+            ProgressView("Checking the latest version…")
+        case .failed:
+            HStack {
+                Text("Couldn't check the latest version.")
+                Button("Retry") {
+                    if let chatId = context.chatId {
+                        viewModel.session?.retryArtifactLookup(in: chatId)
+                    }
+                }
+            }
+        case .later(let latest):
+            widgetView(toolCall, latest: latest)
+        case .drawn, nil:
+            widgetView(toolCall, latest: nil)
+        }
+    }
+
+    private func widgetView(_ toolCall: GenUIToolCall, latest: ListedArtifact?) -> some View {
         GenUIToolCallView(
             toolCall: toolCall,
             isStreaming: GenUIToolCallPresentation.showsPlaceholder(
@@ -919,22 +941,22 @@ struct MessageView: View, Equatable {
                     submit: { viewModel.submitAnswers() }
                 )
             },
-            laterArtifact: context.laterArtifacts[toolCall.id].map { latest in
+            laterArtifact: latest.map { latest in
                 GenUILaterArtifact(latest: latest, inThisChat: latest.threadId == context.chatId) {
                     try await viewModel.latestArtifact(latest.artifactId)
                 }
             },
-            promoteArtifact: promoteArtifactHandler(for: toolCall)
+            promoteArtifact: promoteArtifactHandler(for: toolCall, latest: latest)
         )
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func promoteArtifactHandler(for toolCall: GenUIToolCall) -> ProjectFileSave? {
+    private func promoteArtifactHandler(for toolCall: GenUIToolCall, latest: ListedArtifact?) -> ProjectFileSave? {
         guard toolCall.name == HarnessArtifacts.widgetName,
               !isRenderingStream,
               let projectId = context.promotionProjectId,
               let chatId = context.chatId else { return nil }
-        let source = context.laterArtifacts[toolCall.id]?.drawing ?? ProjectDocumentPromoteSource(
+        let source = latest?.drawing ?? ProjectDocumentPromoteSource(
             threadId: chatId, messageId: viewModel.messageId(ofRow: message.id), toolCallId: toolCall.id
         )
         return viewModel.projectFileSave(source, projectId: projectId, chatId: chatId)
