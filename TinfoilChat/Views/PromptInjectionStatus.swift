@@ -117,7 +117,7 @@ func summarizeWorkStepsInjection(_ steps: [WorkStep], isActive: Bool) -> PromptI
 
     for step in steps {
         switch step {
-        case .thinking, .bunkerStep, .note:
+        case .thinking, .bunkerStep, .researchSubtopics, .researchSteer, .note:
             continue
         case .connectorCall:
             hasUnscreened = true
@@ -180,7 +180,7 @@ extension WorkStep {
     /// Whether every search or link read in this step passed screening.
     var allScreenedContentPassed: Bool {
         switch self {
-        case .thinking, .connectorCall, .bunkerStep, .note:
+        case .thinking, .connectorCall, .bunkerStep, .researchSubtopics, .researchSteer, .note:
             return false
         case .webSearches(let group):
             return areAllSearchesPassed(group)

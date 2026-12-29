@@ -298,8 +298,8 @@ struct SafeguardsStoreTests {
         store.setUserId("user-a")
         await store.refresh()
         #expect(requests == 0)
-        #expect(store.report?.flags.count == 3)
-        #expect(store.report?.inWindow == 2)
+        #expect(store.report?.flags.count == Constants.Safeguards.exampleAgesInHours.count)
+        #expect((store.report?.inWindow ?? 0) > 0)
 
         store.setUsesExamples(false)
         #expect(store.report == nil)

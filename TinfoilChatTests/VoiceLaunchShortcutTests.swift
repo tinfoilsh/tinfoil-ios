@@ -40,7 +40,8 @@ struct VoiceLaunchShortcutTests {
     func quickActionsIncludeVoiceModeOnlyWhenOffered() {
         let withVoice = HomeScreenQuickActionSceneDelegate.quickActions(
             hasPremiumAccess: true,
-            offersVoice: true
+            offersVoice: true,
+            isCloudSyncEnabled: true
         )
         #expect(withVoice.map(\.type) == [
             Constants.HomeScreenQuickActions.newChat,
@@ -51,7 +52,8 @@ struct VoiceLaunchShortcutTests {
 
         let withoutVoice = HomeScreenQuickActionSceneDelegate.quickActions(
             hasPremiumAccess: true,
-            offersVoice: false
+            offersVoice: false,
+            isCloudSyncEnabled: true
         )
         #expect(withoutVoice.map(\.type) == [
             Constants.HomeScreenQuickActions.newChat,
@@ -59,9 +61,21 @@ struct VoiceLaunchShortcutTests {
             Constants.HomeScreenQuickActions.favorites
         ])
 
+        let withoutCloudSync = HomeScreenQuickActionSceneDelegate.quickActions(
+            hasPremiumAccess: true,
+            offersVoice: true,
+            isCloudSyncEnabled: false
+        )
+        #expect(withoutCloudSync.map(\.type) == [
+            Constants.HomeScreenQuickActions.newChat,
+            Constants.HomeScreenQuickActions.voiceMode,
+            Constants.HomeScreenQuickActions.favorites
+        ])
+
         let freeUser = HomeScreenQuickActionSceneDelegate.quickActions(
             hasPremiumAccess: false,
-            offersVoice: false
+            offersVoice: false,
+            isCloudSyncEnabled: true
         )
         #expect(freeUser.map(\.type) == [
             Constants.HomeScreenQuickActions.newChat,

@@ -239,6 +239,7 @@ extension ChatViewModel {
         cancelAudioRecording()
         clearPendingAttachments()
         returnedDraft = nil
+        clearPendingResearchSteers()
         clearProjectState()
     }
 

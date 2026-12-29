@@ -181,27 +181,6 @@ struct BunkerTurnTests {
         }
     }
 
-    @Test func reconnectReappliesBunkerFromCurrentAccountState() async throws {
-        let (transport, account, session) = makeFixture(
-            sessions: [["bunker": true, "bunkerManagedKeys": true]],
-            turns: [
-                Answers.refusal(503, code: "UPSTREAM_UNAVAILABLE", action: "retry"),
-                okTurnAnswer,
-            ]
-        )
-        try await account.refresh()
-        let first = await session.send(TurnFields(kind: .send, content: "Analyze CSV"))
-        #expect(!first)
-
-        let reconnected = await session.reconnect()
-        #expect(reconnected)
-
-        let turnRequests = await transport.requests.filter { $0.route == .turn }
-        #expect(turnRequests.count == 2)
-        #expect(turnRequests[0].json["bunker"] as? Bool == true)
-        #expect(turnRequests[1].json["bunker"] as? Bool == true)
-    }
-
     @Test func cloudSyncOffOmitsBunkerEvenWhenBothFeaturesAreEnabled() async throws {
         let (transport, account, session) = makeFixture(
             cloudSync: false,

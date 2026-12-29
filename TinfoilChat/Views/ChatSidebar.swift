@@ -759,7 +759,7 @@ struct ChatSidebar: View, Equatable {
                         )
                     }
                 }
-                if viewModel.hasPremiumAccess && !chat.isBlankChat {
+                if viewModel.hasPremiumAccess && settings.isCloudSyncEnabled && !chat.isBlankChat {
                     MoveToProjectMenu(
                         title: chat.projectId == nil ? "Add to Project" : "Move to Project",
                         projects: viewModel.projects.filter {
@@ -1223,7 +1223,7 @@ struct ChatSidebar: View, Equatable {
             showArtifacts = true
         } label: {
             HStack {
-                Label("Artifacts", tinfoil: .applicationWindow)
+                Label("Artifacts", tinfoil: .documentWithCode)
                     .font(.subheadline)
                     .fontWeight(.medium)
                 Spacer()

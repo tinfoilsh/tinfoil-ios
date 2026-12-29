@@ -361,9 +361,9 @@ final class HarnessAccount: ObservableObject {
 
     /// The user allowed API credits to pay for chat until the hourly limit
     /// resets, on this device and in this workspace.
-    func useCredits() async throws {
+    func useCredits(until: Date) async throws {
         guard !disposed else { throw CancellationError() }
-        try await credentials.allowCredits()
+        try await credentials.allowCredits(until: until)
     }
 
     /// A run that ended at the hourly limit has the account's chat access

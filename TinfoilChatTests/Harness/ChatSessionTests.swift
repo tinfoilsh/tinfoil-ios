@@ -88,7 +88,7 @@ private let questionsWidget = TypedAnswers.Widget(threadId: threadId, toolCallId
 /// The session the harness opens for a caller who may research questions in
 /// depth.
 private let researchSession: [String: Any] = signedInSession.merging([
-    "user": ["id": "", "anonymous": true], "features": ["research": true],
+    "features": ["research": true],
 ]) { $1 }
 
 /// A device chat's run whose reply researched its question, or only asked
@@ -784,17 +784,6 @@ struct ChatSessionTests {
         #expect(viewModel.askForNewKeyAfterReset(isPresenting: true))
     }
 
-    @Test func aPresentedSheetIsNoticedUntilItIsGone() async throws {
-        let host = UIViewController()
-        let window = try window(showing: host)
-        defer { window.isHidden = true }
-        #expect(!window.isPresenting)
-        await withCheckedContinuation { done in host.present(UIViewController(), animated: false) { done.resume() } }
-        #expect(window.isPresenting)
-        await withCheckedContinuation { done in host.dismiss(animated: false) { done.resume() } }
-        #expect(!window.isPresenting)
-    }
-
     @Test func stopAndKeyLossCancelPendingVoiceBeforeCapture() async throws {
         let (fixture, viewModel, _) = try await voiceFixture(organization: false)
         let catalog = try #require(viewModel.voiceCatalog)
@@ -1032,6 +1021,42 @@ struct ChatSessionTests {
         #expect(request.json["thread"] != nil)
         #expect(try await session.device.get(threadId)?.title == "Dogs")
         #expect(session.state.snapshot.thread?.title == "Dogs")
+    }
+
+    @Test(arguments: [true, false])
+    func refreshingDuringDeletionKeepsTheChatHiddenUntilTheServiceAnswers(succeeds: Bool) async throws {
+        let id = Chat.generateReverseId()
+        let favorite = summary(id: id).merging(["pinned": true]) { $1 }
+        let updated = favorite.merging(["title": "Updated elsewhere"]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [
+            Answers.json(signedInSession), Answers.json([:]),
+            Answers.json(["threads": [favorite], "pinned": [favorite]]),
+            Answers.json(["threads": [updated, summary()], "pinned": [updated]]),
+            succeeds ? Answers.json([:]) : Answers.refusal(503, code: "BUNKER_UNAVAILABLE", action: "retry"),
+        ])
+        try await fixture.account.refresh()
+        let list = fixture.session.list
+        try await list.refresh()
+        try #require(list.cloudListed.map(\.id) == [id])
+        try #require(list.pinnedListed.map(\.id) == [id])
+
+        await fixture.transport.hold(route: .delete)
+        let deletion = Task { try await fixture.session.remove(id) }
+        await fixture.transport.arrived()
+        try await list.refresh()
+        #expect(list.cloudListed.map(\.id) == [threadId])
+        #expect(list.pinnedListed.isEmpty)
+        await fixture.transport.release()
+
+        if succeeds {
+            try await deletion.value
+            #expect(list.cloudListed.map(\.id) == [threadId])
+            #expect(list.pinnedListed.isEmpty)
+        } else {
+            await #expect(throws: HarnessError.self) { try await deletion.value }
+            #expect(list.cloudListed.map(\.id) == [id, threadId])
+            #expect(list.pinnedListed.map(\.title) == ["Updated elsewhere"])
+        }
     }
 
     @Test func deletingDeviceChatsTellsTheHarnessWithoutAKey() async throws {
@@ -1463,9 +1488,13 @@ struct ChatSessionTests {
         #expect(read.json["key"] as? String == Data(repeating: 7, count: 32).base64EncodedString())
         let first = ArtifactCall(messageId: "a1", toolCallId: "art")
         let second = ArtifactCall(messageId: "a2", toolCallId: "art")
-        #expect(session.artifactVersions[first]?.latest?.threadId == "other-chat")
-        #expect(session.artifactVersions[second]?.artifactId == "art-2")
-        #expect(session.artifactVersions[second]?.latest == nil)
+        guard case .ready(let initial) = session.artifactLookup else {
+            Issue.record("Missing initial artifact lookup")
+            return
+        }
+        #expect(initial[first]?.latest?.threadId == "other-chat")
+        #expect(initial[second]?.artifactId == "art-2")
+        #expect(initial[second]?.latest == nil)
 
         // A reply in this chat revises the second card's artifact.
         await fixture.transport.push(Answers.events([
@@ -1481,9 +1510,55 @@ struct ChatSessionTests {
         await session.artifactsRead?.value
 
         #expect(await fixture.transport.requests.map(\.route) == [.session, .get, .artifactsThread, .turn, .artifactsThread])
-        #expect(session.artifactVersions[second]?.latest?.threadId == threadId)
-        #expect(session.artifactVersions[second]?.latest?.messageId == "msg_6")
-        #expect(session.artifactVersions[first]?.latest?.threadId == "other-chat")
+        guard case .ready(let updated) = session.artifactLookup else {
+            Issue.record("Missing refreshed artifact lookup")
+            return
+        }
+        #expect(updated[second]?.latest?.threadId == threadId)
+        #expect(updated[second]?.latest?.messageId == "msg_6")
+        #expect(updated[first]?.latest?.threadId == "other-chat")
+    }
+
+    @Test func failedArtifactLookupBlocksTheDrawingUntilTheOpenChatRetries() async throws {
+        let window = summary(messageCount: 2).merging([
+            "revision": "rev-1", "presetId": NSNull(), "flagged": false, "hasOlder": false,
+            "messages": [
+                ["id": "u1", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "a plan"],
+                artifactReply("a1", call: "art"),
+            ],
+        ]) { $1 }
+        let opened = signedInSession.merging(["features": ["artifactVersions": true]]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [
+            Answers.json(opened), Answers.json(window),
+            Answers.refusal(502, code: "UPSTREAM_REFUSED", action: "retry"),
+            Answers.json(["artifacts": [
+                ["messageId": "a1", "toolCallId": "art", "artifactId": "art-1", "latest": artifactVersion("art-1", in: "other-chat", message: "new")],
+            ]]),
+        ])
+        _ = try await fixture.account.loadedSession()
+        let session = fixture.session
+        let viewModel = ChatViewModel(session: session)
+        #expect(try await session.openChat(threadId, local: false) == .opened)
+        await session.artifactsRead?.value
+        try #require(viewModel.artifactVersion(messageId: "a1", toolCallId: "art") == .failed)
+        let reply = try #require(viewModel.messages.last)
+        let streamingRow = {
+            MessageRowContext(viewModel, message: reply, messageIndex: 1, isRenderingStream: true)
+        }
+        #expect(streamingRow().artifactVersions["art"] == .failed)
+        session.retryArtifactLookup(in: "other-chat")
+        #expect(session.artifactLookup == .failed)
+        session.retryArtifactLookup(in: threadId)
+        #expect(viewModel.artifactVersion(messageId: "a1", toolCallId: "art") == .checking)
+        #expect(streamingRow().artifactVersions["art"] == .checking)
+        await session.artifactsRead?.value
+        guard case .later(let latest) = viewModel.artifactVersion(messageId: "a1", toolCallId: "art") else {
+            Issue.record("Retry did not open the revised drawing")
+            return
+        }
+        #expect(latest.messageId == "new")
+        #expect(latest.threadId == "other-chat")
+        #expect(await fixture.transport.requests.filter { $0.route == .artifactsThread }.count == 2)
     }
 
     @Test(arguments: zip([true, false], [true, false]))
@@ -1509,7 +1584,7 @@ struct ChatSessionTests {
 
         #expect(session.state.messages.last?.timeline?.first?.name == HarnessArtifacts.widgetName)
         #expect(session.artifactsRead == nil)
-        #expect(session.artifactVersions.isEmpty)
+        #expect(session.artifactLookup == .notRequired)
         #expect(await fixture.transport.requests.map(\.route) == (local ? [.session] : [.session, .get]))
     }
 
@@ -2983,8 +3058,8 @@ struct ChatSessionTests {
     }
 
     @Test func deepResearchAsksForTheNextQuestionAlone() async throws {
-        let fixture = Fixture(answers: [Answers.json(researchSession)])
-        try await fixture.account.refresh()
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(researchSession)])
+        _ = try await fixture.account.loadedSession()
         let session = fixture.session
         session.newChat()
         session.setResearch(true)
@@ -3014,12 +3089,17 @@ struct ChatSessionTests {
     }
 
     @Test func deepResearchLeavesTurnsThatAskNoQuestionAndEndsWithItsChat() async throws {
-        let fixture = Fixture(answers: [Answers.json(researchSession)])
-        try await fixture.account.refresh()
+        let stoppedWindow = firstQuestionWindow.merging([
+            "messages": [
+                ["id": "u1", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "first question"],
+                ["id": "a1", "role": "assistant", "createdAt": "2026-01-01T00:00:01Z", "content": "Half", "isInterrupted": true,
+                 "timeline": [["id": "b1", "type": "content", "content": "Half"]]],
+            ],
+        ]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(researchSession), Answers.json(stoppedWindow)])
+        _ = try await fixture.account.loadedSession()
         let session = fixture.session
-        _ = try await session.device.add(Self.stoppedReplyChat, originals: [:])
-        session.list.reloadDevice()
-        #expect(try await session.openChat(threadId, local: true) == .opened)
+        #expect(try await session.openChat(threadId, local: false) == .opened)
         session.setResearch(true)
         await fixture.transport.push(Answers.events([
             ["type": "RUN_STARTED", "threadId": threadId, "runId": "run_5", "instance": "i", "messageId": "a1"],
@@ -3038,8 +3118,8 @@ struct ChatSessionTests {
     }
 
     @Test func deepResearchTurnsOffWithWebSearchAndOnInAChatThatSearchesNothingElse() async throws {
-        let fixture = Fixture(answers: [Answers.json(researchSession)])
-        try await fixture.account.refresh()
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(researchSession)])
+        _ = try await fixture.account.loadedSession()
         let session = fixture.session
         session.newChat()
         session.setResearch(true)
@@ -3053,6 +3133,67 @@ struct ChatSessionTests {
         #expect(session.open.webSearch == false)
         session.setWebSearch(true)
         #expect(session.researching)
+    }
+
+    @Test func deepResearchRequiresAStoredCloudChatAndNeverSendsResearchOrBunkerOnDevice() async throws {
+        let offered = signedInSession.merging([
+            "features": [
+                Constants.Research.feature: true,
+                Constants.Bunker.feature: true,
+                Constants.Bunker.managedKeysFeature: true,
+                Constants.Connectors.feature: true,
+            ],
+        ]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [Answers.json(offered), Answers.json([:])])
+        try await fixture.account.refresh()
+        let session = fixture.session
+        let viewModel = ChatViewModel(session: session)
+        let question = TurnFields(kind: .send, content: "Compare lighthouses")
+
+        session.newChat(local: false)
+        #expect(session.researchOffered && session.researchAvailable)
+        #expect(viewModel.researchOffered && viewModel.canResearch)
+        session.setResearch(true)
+        #expect(session.researching && viewModel.isResearchEnabled)
+
+        session.setTemporary(true)
+        #expect(!session.open.research)
+        #expect(session.researchOffered && !session.researchAvailable && !session.researching)
+        #expect(!session.offersBunker && !session.offersConnectors)
+        #expect(viewModel.researchOffered && !viewModel.canResearch && !viewModel.isResearchEnabled)
+        session.setResearch(true)
+        #expect(!session.open.research && !session.researching)
+        Self.assertRefusedLocally(try await Self.refusedTurn(fixture, question))
+        session.setTemporary(false)
+        #expect(!session.open.research && !session.researching)
+
+        session.newChat(local: false)
+        session.setResearch(true)
+        #expect(session.researching)
+        _ = try await session.device.add(Self.stoppedReplyChat, originals: [:])
+        session.list.reloadDevice()
+        #expect(try await session.openChat(threadId, local: true) == .opened)
+        #expect(!session.open.research)
+        #expect(session.researchOffered && !session.researchAvailable && !session.researching)
+        #expect(!session.offersBunker && !session.offersConnectors)
+        session.setResearch(true)
+        #expect(!session.open.research && !session.researching)
+        Self.assertRefusedLocally(try await Self.refusedTurn(fixture, question))
+
+        await fixture.transport.push(Answers.json(firstQuestionWindow))
+        #expect(try await session.openChat(threadId, local: false) == .opened)
+        #expect(!session.open.onDevice && !session.openStore().local)
+        session.setResearch(true)
+        #expect(session.researching)
+        await fixture.account.storageModeChanged(cloudSync: false)
+        #expect(session.open.id == nil && session.open.local && session.open.onDevice && session.openStore().local)
+        #expect(!session.open.research)
+        #expect(session.researchOffered && !session.researchAvailable && !session.researching)
+        #expect(!fixture.account.offersBunker && !session.offersBunker && !session.offersConnectors)
+        #expect(viewModel.researchOffered && !viewModel.canResearch && !viewModel.isResearchEnabled)
+        session.setResearch(true)
+        #expect(!session.open.research && !session.researching)
+        Self.assertRefusedLocally(try await Self.refusedTurn(fixture, question))
     }
 
     @Test func anEditedQuestionStillShowsItAskedForDeepResearch() async throws {
@@ -3427,6 +3568,16 @@ struct ChatSessionTests {
     /// What a turn says of the account's connectors, if it says anything.
     private static func askedConnectors(_ turn: [String: Any]) -> Any? {
         (turn["options"] as? [String: Any])?["connectors"]
+    }
+
+    private static func assertRefusedLocally(
+        _ turn: [String: Any],
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        #expect(turn["local"] as? Bool == true, sourceLocation: sourceLocation)
+        #expect(turn["bunker"] == nil, sourceLocation: sourceLocation)
+        #expect((turn["options"] as? [String: Any])?["research"] == nil, sourceLocation: sourceLocation)
+        #expect(askedConnectors(turn) == nil, sourceLocation: sourceLocation)
     }
 
     @Test func onlyATurnOfAStoredChatAsksForTheConnectorsTheChatServiceOffers() async throws {

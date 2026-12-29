@@ -8,31 +8,21 @@ import RevenueCat
 import RevenueCatUI
 import TinfoilIcons
 
-enum CameraPermissionAction: Equatable {
-    case presentCamera
-    case requestAccess
-    case showSettingsAlert
-}
-
-func cameraPermissionAction(for status: AVAuthorizationStatus) -> CameraPermissionAction {
-    switch status {
-    case .authorized:
-        return .presentCamera
-    case .notDetermined:
-        return .requestAccess
-    case .denied, .restricted:
-        return .showSettingsAlert
-    @unknown default:
-        return .showSettingsAlert
-    }
-}
-
 func shouldShowMessageStopAction(
     isStreaming: Bool,
     hasSubmittableContent: Bool,
-    isMessageQueueFull: Bool
+    isMessageQueueFull: Bool,
+    canSteerOnSend: Bool = false
 ) -> Bool {
-    isStreaming && (!hasSubmittableContent || isMessageQueueFull)
+    isStreaming && (!hasSubmittableContent || (isMessageQueueFull && !canSteerOnSend))
+}
+
+func shouldShowComposerSteerPill(
+    canSteerWithDraft: Bool,
+    isEditingMessage: Bool,
+    hasDraftText: Bool
+) -> Bool {
+    !isEditingMessage && canSteerWithDraft && hasDraftText
 }
 
 func hasNonWhitespaceContent(_ text: String) -> Bool {
@@ -140,7 +130,6 @@ struct MessageInputView: View {
     @State private var textHeight: CGFloat = Layout.defaultHeight
     @State private var messageTextHasNonWhitespace = false
     @State private var isCheckingRateLimit = false
-    @State private var isConfirmingCredits = false
     @State private var isUnlockingChats = false
     /// Reflects whether the editor has grown beyond a single line, so callers
     /// can hide content that would otherwise be pushed off-screen.
@@ -212,15 +201,33 @@ struct MessageInputView: View {
             || !viewModel.pendingAttachments.isEmpty
     }
 
+    private var canSteerDraft: Bool {
+        !isEditingMessage && viewModel.canSteerResearchWithDraft
+    }
+
+    private var canSteerBunkerOnSend: Bool {
+        !isEditingMessage && viewModel.canSteerBunkerWithDraft && messageTextHasNonWhitespace
+    }
+
+    private var showsSteerPill: Bool {
+        shouldShowComposerSteerPill(
+            canSteerWithDraft: viewModel.canSteerResearchWithDraft,
+            isEditingMessage: isEditingMessage,
+            hasDraftText: messageTextHasNonWhitespace
+        )
+    }
+
     /// While a response is streaming, the button stays a send button only
-    /// while a sendable draft can actually be queued; with nothing
-    /// submittable, or the queue already full, it reverts to a stop button
-    /// so the stream can always be cancelled. Mirrors the webapp.
+    /// while a sendable draft can actually be queued, or plain text can steer
+    /// an active Bunker run directly; with nothing submittable, or the queue
+    /// already full otherwise, it reverts to a stop button so the stream can
+    /// always be cancelled. Mirrors the webapp.
     private var showStopAction: Bool {
         shouldShowMessageStopAction(
             isStreaming: viewModel.isLoading && !viewModel.isStopping,
             hasSubmittableContent: hasSubmittableContent,
-            isMessageQueueFull: viewModel.isMessageQueueFull
+            isMessageQueueFull: viewModel.isMessageQueueFull,
+            canSteerOnSend: canSteerBunkerOnSend
         )
     }
 
@@ -270,7 +277,10 @@ struct MessageInputView: View {
     private var trailingActionAccessibilityLabel: String {
         switch trailingAction {
         case .voice: return voiceAccessibilityLabel
-        case .send: return isEditingMessage ? "Save edit" : "Send message"
+        case .send:
+            if isEditingMessage { return "Save edit" }
+            if canSteerBunkerOnSend { return Constants.Bunker.steerAccessibilityLabel }
+            return "Send message"
         case .stop: return "Stop generating"
         }
     }
@@ -291,7 +301,8 @@ struct MessageInputView: View {
         switch trailingAction {
         case .voice: return isTranscribingAudio || !viewModel.canRecordInCurrentChat
         case .send:
-            return !viewModel.canSendInCurrentContext || !hasSubmittableContent || showsRecordingState || isTranscribingAudio
+            let canDispatch = canSteerBunkerOnSend || viewModel.canSendInCurrentContext
+            return !canDispatch || !hasSubmittableContent || showsRecordingState || isTranscribingAudio || viewModel.isSendingBunkerSteer
         case .stop: return false
         }
     }
@@ -428,15 +439,6 @@ struct MessageInputView: View {
             } message: {
                 Text(viewModel.attachmentError ?? "An error occurred")
             }
-            .alert(Constants.RateLimit.Credits.consentTitle, isPresented: $isConfirmingCredits) {
-                Button(Constants.RateLimit.Credits.useLabel) {
-                    Task { await viewModel.useCredits() }
-                }
-                .keyboardShortcut(.defaultAction)
-                Button(Constants.RateLimit.Credits.declineLabel, role: .cancel) {}
-            } message: {
-                Text(viewModel.creditsConsentMessage)
-            }
             .sheet(isPresented: $viewModel.showDocumentPicker) {
                 DocumentPickerView(
                     allowedKinds: viewModel.currentModel.isMultimodal
@@ -517,7 +519,7 @@ struct MessageInputView: View {
                         (showContextIndicator
                             ? Constants.AddToChatSheet.heightWithContext
                             : Constants.AddToChatSheet.height)
-                            + (viewModel.canResearch ? Constants.AddToChatSheet.researchRowHeight : 0)
+                            + (viewModel.researchOffered ? Constants.AddToChatSheet.researchRowHeight : 0)
                             + (viewModel.connectorsOffered ? Constants.AddToChatSheet.connectorsRowHeight : 0)
                     )
                 ])
@@ -540,10 +542,55 @@ struct MessageInputView: View {
             }
     }
 
+    private func creditPrompt(until: Date) -> some View {
+        VStack(alignment: .leading) {
+            Text(Constants.RateLimit.Credits.consentTitle)
+                .font(.subheadline.weight(.semibold))
+            Text(viewModel.creditsConsentMessage)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let failure = viewModel.creditsFailure {
+                Text(failure).font(.caption).foregroundStyle(accent.highlight)
+            }
+            HStack {
+                Spacer()
+                Button(Constants.RateLimit.Credits.declineLabel) {
+                    viewModel.dismissedCreditLimit = until
+                    viewModel.creditsFailure = nil
+                }
+                .foregroundStyle(.secondary)
+                .buttonStyle(.bordered)
+                Button(Constants.RateLimit.Credits.continueLabel) {
+                    Task { await viewModel.useCredits(until: until) }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(accent.primary)
+                .foregroundStyle(accent.primaryForeground)
+            }
+            .disabled(viewModel.acceptingCredits)
+        }
+        .padding()
+        .background(accent.highlight.opacity(Constants.Research.queueSteerBackgroundOpacity))
+    }
+
     /// Small label shown with the input when remaining free requests are low
     @ViewBuilder
     private var rateLimitLabel: some View {
-        if let creditsInUse = viewModel.creditsInUseNotice {
+        if let reset = viewModel.credits?.until, reset > Date() {
+            TimelineView(.explicit([Date(), reset])) { _ in
+                usageNotice
+            }
+        } else {
+            usageNotice
+        }
+    }
+
+    @ViewBuilder
+    private var usageNotice: some View {
+        if viewModel.offersCredits, let offer = viewModel.credits, offer.until != viewModel.dismissedCreditLimit {
+            creditPrompt(until: offer.until)
+        } else if let creditsInUse = viewModel.creditsInUseNotice {
             Text(creditsInUse)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundColor(.secondary)
@@ -556,7 +603,7 @@ struct MessageInputView: View {
                 HStack {
                     Text("\(rl.usageWindow ?? "Usage") limit reached")
                     if viewModel.offersCredits {
-                        Button(Constants.RateLimit.Credits.useLabel) { isConfirmingCredits = true }
+                        Button(Constants.RateLimit.Credits.useLabel) { viewModel.dismissedCreditLimit = nil }
                             .buttonStyle(.plain)
                             .underline()
                     }
@@ -736,11 +783,21 @@ struct MessageInputView: View {
         }
     }
 
+    private var composerPlaceholderText: String {
+        if (viewModel.currentChat?.messages.isEmpty ?? true) && !viewModel.isOpeningChat {
+            return "How can I help you?"
+        }
+        if canSteerDraft {
+            return Constants.Research.steerPlaceholder
+        }
+        return "Reply to Al..."
+    }
+
     /// Shared between the iOS 26 and pre-26 input layouts so the editor's
     /// growing list of paste/send hooks stays defined in one place.
     private var messageTextEditor: some View {
         CustomTextEditor(text: $messageText,
-                         placeholderText: (viewModel.currentChat?.messages.isEmpty ?? true) && !viewModel.isOpeningChat ? "How can I help you?" : "Reply to Al...",
+                         placeholderText: composerPlaceholderText,
                          shouldFocusInput: viewModel.shouldFocusInput,
                          handle: editorHandle,
                          allowsImagePaste: !isEditingMessage && viewModel.currentModel.isMultimodal,
@@ -790,6 +847,8 @@ struct MessageInputView: View {
 
                 dictationNotice
 
+                steeringStatusNotice
+
                 pendingQuotePreview
 
                 // Attachment preview bar
@@ -830,6 +889,8 @@ struct MessageInputView: View {
 
                 dictationNotice
 
+                steeringStatusNotice
+
                 pendingQuotePreview
 
                 // Attachment preview bar
@@ -862,6 +923,19 @@ struct MessageInputView: View {
             }
             .padding(.horizontal, 12)
             .padding(.bottom, inputBottomPadding)
+        }
+    }
+
+    /// Subtle status line while a live Bunker steering note is in flight.
+    @ViewBuilder
+    private var steeringStatusNotice: some View {
+        if viewModel.isSendingBunkerSteer {
+            Text(Constants.Bunker.steerSendingStatus)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
         }
     }
 
@@ -932,9 +1006,10 @@ struct MessageInputView: View {
             modelControlsSelector
             researchChip
             Spacer(minLength: 0)
+            steerPill
             if offersConversation {
                 if showAudioButton { conversationMicrophone }
-                if !showStopAction { voiceButton }
+                if !showStopAction && !showsSteerPill { voiceButton }
                 if hasSubmittableContent || showStopAction { trailingActionButton }
             } else {
                 microphoneButton
@@ -942,6 +1017,50 @@ struct MessageInputView: View {
             }
         }
         .padding(.vertical, 8)
+    }
+
+    @ViewBuilder
+    private var steerPill: some View {
+        if showsSteerPill {
+            let isBunker = viewModel.activeSteerKind == .bunker
+            Button(action: submitSteerDraft) {
+                HStack(spacing: Constants.Research.queueSteerLabelSpacing) {
+                    Image(tinfoil: isBunker ? Constants.Bunker.icon : Constants.Research.icon)
+                        .font(.system(size: Constants.Research.composerSteerIconSize, weight: .semibold))
+                    Text(Constants.Research.steerActionLabel)
+                        .font(.system(size: Constants.Research.queueSteerFontSize, weight: .semibold))
+                        .lineLimit(1)
+                }
+                .foregroundColor(accent.highlight)
+                .padding(.horizontal, Constants.Research.composerSteerHorizontalPadding)
+                .padding(.vertical, Constants.Research.composerSteerVerticalPadding)
+                .background(
+                    Capsule()
+                        .fill(accent.primary.opacity(Constants.Research.queueSteerBackgroundOpacity))
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(
+                                    accent.highlight.opacity(Constants.Research.composerSteerBorderOpacity),
+                                    lineWidth: Constants.Research.composerSteerBorderWidth
+                                )
+                        )
+                )
+                .accessibleHitTarget(minSize: Constants.Research.queueSteerHitTargetSize)
+            }
+            .buttonStyle(.plain)
+            .disabled(showsRecordingState || isTranscribingAudio)
+            .opacity(showsRecordingState || isTranscribingAudio ? Constants.Research.queueSteerDisabledOpacity : 1)
+            .accessibilityLabel(isBunker ? Constants.Bunker.steerAccessibilityLabel : Constants.Research.steerAccessibilityLabel)
+        }
+    }
+
+    private func submitSteerDraft() {
+        guard !showsRecordingState, !isTranscribingAudio else { return }
+        guard viewModel.steerResearch(text: messageText) else { return }
+        HapticFeedback.trigger(.messageSent)
+        messageText = ""
+        editorHandle.clearDraft()
+        textHeight = Layout.defaultHeight
     }
 
     private var voiceButton: some View {
@@ -1422,10 +1541,10 @@ struct MessageInputView: View {
     }
 
     private func requestCameraAccess(for action: PickerAction) {
-        switch cameraPermissionAction(for: AVCaptureDevice.authorizationStatus(for: .video)) {
-        case .presentCamera:
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
             presentCamera(for: action)
-        case .requestAccess:
+        case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { granted in
                 DispatchQueue.main.async {
                     if granted {
@@ -1435,7 +1554,9 @@ struct MessageInputView: View {
                     }
                 }
             }
-        case .showSettingsAlert:
+        case .denied, .restricted:
+            showCameraPermissionAlert = true
+        @unknown default:
             showCameraPermissionAlert = true
         }
     }
@@ -1851,14 +1972,16 @@ struct AddToSheetView: View {
                     .padding(.horizontal, 20)
                 }
 
-                if viewModel.canResearch {
+                if viewModel.researchOffered {
                     Toggle(isOn: Binding(
-                        get: { viewModel.isResearchEnabled },
-                        set: { viewModel.setResearchEnabled($0) }
+                        get: { viewModel.canResearch && viewModel.isResearchEnabled },
+                        set: { viewModel.setResearchEnabled(viewModel.canResearch && $0) }
                     )) {
                         Label(Constants.Research.label, tinfoil: Constants.Research.icon)
                     }
                     .tint(accent.controlTrack)
+                    .disabled(!viewModel.canResearch)
+                    .accessibilityHint(viewModel.canResearch ? "" : Constants.Research.unavailableOnDeviceAccessibilityHint)
                     .padding(.horizontal, 20)
                 }
 

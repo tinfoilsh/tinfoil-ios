@@ -17,6 +17,7 @@ struct ContentView: View {
     @StateObject private var chatViewModel = TinfoilChat.ChatViewModel()
     @ObservedObject private var passkeyManager = PasskeyManager.shared
     @ObservedObject private var intentCoordinator = AppIntentCoordinator.shared
+    @ObservedObject private var settings = SettingsManager.shared
     @Environment(\.scenePhase) var scenePhase
     @Environment(\.requestReview) private var requestReview
     @State private var showKeyInputModal = false
@@ -51,6 +52,10 @@ struct ContentView: View {
                 ChatContainer()
                     .environmentObject(chatViewModel)
             }
+        }
+        .task(id: safeguardsRefreshID) {
+            guard scenePhase == .active, authManager.creditRefresh == .pending else { return }
+            await authManager.refreshCreditPreference()
         }
         .task(id: safeguardsRefreshID) {
             authManager.safeguards.setSessionId(clerk.session?.id)
@@ -217,7 +222,10 @@ struct ContentView: View {
             }
         }
         .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .background { chatViewModel.enterBackground() }
+            if newPhase == .background {
+                authManager.requireCreditRefresh()
+                chatViewModel.enterBackground()
+            }
             updateAppPresentationReadiness()
 
             if newPhase == .active {
@@ -279,6 +287,9 @@ struct ContentView: View {
         .onChange(of: chatViewModel.offersVoice) { _, _ in
             refreshHomeScreenQuickActions()
         }
+        .onChange(of: settings.isCloudSyncEnabled) { _, _ in
+            refreshHomeScreenQuickActions()
+        }
         // A key entered for one workspace is never set for another.
         .onChange(of: chatViewModel.workspaceOwnerId) { _, _ in
             showKeyInputModal = false
@@ -322,6 +333,7 @@ struct ContentView: View {
 
     private var canProcessPendingActions: Bool {
         scenePhase == .active
+            && authManager.creditRefresh != .pending
             && !authManager.isLoading
             && !authManager.needsOnboarding
             && AccountActionReadiness.canPerform(
@@ -403,7 +415,7 @@ struct ContentView: View {
                 chatViewModel.shouldFocusInput = true
             }
         case .showProjects:
-            guard chatViewModel.hasPremiumAccess else { return }
+            guard chatViewModel.hasPremiumAccess, settings.isCloudSyncEnabled else { return }
             chatViewModel.requestNavigation(to: .projects)
         case .showFavorites:
             chatViewModel.requestNavigation(to: .favorites)
@@ -419,7 +431,8 @@ struct ContentView: View {
                 hasActiveSubscription: authManager.hasActiveSubscription,
                 workspace: chatViewModel.workspace
             ),
-            offersVoice: chatViewModel.offersVoice
+            offersVoice: chatViewModel.offersVoice,
+            isCloudSyncEnabled: settings.isCloudSyncEnabled
         )
     }
 }

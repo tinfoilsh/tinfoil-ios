@@ -14,14 +14,16 @@ struct ProjectExportTests {
     private final class RouteQueue: @unchecked Sendable {
         private let lock = NSLock()
         private var queued: [ScriptedTransport.Answer]
+        private let pinned: [[String: Any]]
 
-        init(_ answers: [ScriptedTransport.Answer]) {
+        init(_ answers: [ScriptedTransport.Answer], pinned: [[String: Any]] = []) {
             self.queued = answers
+            self.pinned = pinned
         }
 
         func answer(_ request: HarnessRequest) throws -> HarnessResponse {
             if request.route == .list {
-                return try Answers.json(["threads": [], "pinned": [], "nextCursor": ""])(request)
+                return try Answers.json(["threads": [], "pinned": pinned, "nextCursor": ""])(request)
             }
             lock.lock()
             let next = queued.isEmpty ? nil : queued.removeFirst()
@@ -56,9 +58,10 @@ struct ProjectExportTests {
     @MainActor
     private static func makeFixture(
         cloudSync: Bool = true,
+        pinned: [[String: Any]] = [],
         answers: [ScriptedTransport.Answer]
     ) -> (account: HarnessAccount, session: ChatSession, transport: ScriptedTransport, viewModel: ChatViewModel, auth: AuthManager) {
-        let queue = RouteQueue(answers)
+        let queue = RouteQueue(answers, pinned: pinned)
         let transport = ScriptedTransport(Array(repeating: { try queue.answer($0) }, count: max(answers.count + 16, 24)))
         let controlPlane = StaticControlPlane()
         let credentials = HarnessCredentialProvider(
@@ -103,6 +106,51 @@ struct ProjectExportTests {
         #expect(HarnessProjects.exportFileName(for: "Q4 Roadmap") == "q4-roadmap-export.zip")
         #expect(HarnessProjects.exportFileName(for: "My Research / Plan!") == "my-research-plan-export.zip")
         #expect(HarnessProjects.exportFileName(for: "   ") == "project-export.zip")
+    }
+
+    @Test(arguments: [true, false]) @MainActor
+    func textOnlyDocumentDownloadsOnDemandWhenOffered(metadata: Bool) async throws {
+        let document: [String: Any] = [
+            "projectId": "work", "id": "notes", "filename": "notes.pdf", "contentType": "application/pdf",
+            "sizeBytes": 100, "updatedAt": "2026-01-01T00:00:00Z",
+        ]
+        let full = document.merging(["content": "# Notes"]) { _, new in new }
+        let summary = document.merging(["hasText": true]) { _, new in new }
+        let project: [String: Any] = [
+            "id": "work", "name": "Work", "description": "", "systemInstructions": "",
+            "documents": [metadata ? summary : full],
+        ]
+        var answers = [
+            Answers.json(Self.sessionPayload(features: metadata ? ["projectDocumentMetadata": true] : [:])),
+            Answers.json([:]), Answers.json(project),
+        ]
+        if metadata {
+            answers.append(Answers.json(full))
+            answers.append(Answers.json(full.merging(["updatedAt": "2026-01-02T00:00:00Z"]) { _, new in new }))
+        }
+        let (account, _, transport, viewModel, _) = Self.makeFixture(answers: answers)
+        try await account.refresh()
+        let opened = try await HarnessProjects.get(account, id: "work")
+        viewModel.activeProject = Project(opened)
+        let selected = ProjectDocument(try #require(opened.documents?.first))
+        let list = try #require(await transport.requests.first { $0.route == .projectsGet })
+        let body = try #require(try JSONSerialization.jsonObject(with: list.body) as? [String: Any])
+        #expect(body["id"] as? String == "work")
+        #expect(body["metadataOnly"] as? Bool == (metadata ? true : nil))
+        #expect(await transport.requests.allSatisfy { $0.route != .projectDocumentGet })
+        let file = try #require(await viewModel.exportProjectDocument(selected))
+        defer { file.remove() }
+        #expect(file.url.lastPathComponent == "notes.pdf.md")
+        #expect(try Data(contentsOf: file.url) == Data("# Notes".utf8))
+        let reads = await transport.requests.filter { $0.route == .projectDocumentGet }
+        #expect(reads.count == (metadata ? 1 : 0))
+        if metadata {
+            let read = try #require(reads.first)
+            let request = try #require(try JSONSerialization.jsonObject(with: read.body) as? [String: String])
+            #expect(request == ["projectId": "work", "documentId": "notes", "key": Self.keyBytes.base64EncodedString()])
+            #expect(await viewModel.exportProjectDocument(selected) == nil)
+            #expect(viewModel.projectError != nil)
+        }
     }
 
     @Test @MainActor
@@ -238,5 +286,168 @@ struct ProjectExportTests {
         let duringTeardown = await viewModel.exportActiveProject()
         #expect(duringTeardown == nil)
         #expect(viewModel.projectError == nil)
+    }
+
+    @Test @MainActor
+    func disablingCloudSyncClearsActiveProjectAndBlocksProjectActions() async throws {
+        let project = Project(ProjectView(
+            id: "proj-cloud",
+            name: "Cloud Only",
+            description: "",
+            systemInstructions: ""
+        ))
+        let (account, session, _, viewModel, _) = Self.makeFixture(answers: [
+            Answers.json(Self.sessionPayload(features: ["projectExport": true])),
+            Answers.json([:]),
+        ])
+        try await account.refresh()
+        viewModel.projects = [project]
+        viewModel.activeProject = project
+        #expect(session.open.projectId == "proj-cloud")
+
+        await account.storageModeChanged(cloudSync: false)
+        await viewModel.loadProjects()
+
+        #expect(viewModel.projects.isEmpty)
+        #expect(viewModel.activeProject == nil)
+        #expect(session.open.projectId == nil)
+        #expect(!viewModel.canExportProject)
+        #expect(await viewModel.createProject(name: "Should Not Create") == nil)
+    }
+
+    @Test @MainActor
+    func projectFavoritesIncludeOnlyChatsInTheActiveProjectWhileMainFavoritesKeepAll() async throws {
+        func pinnedRow(id: String, title: String, projectId: String?) -> [String: Any] {
+            [
+                "id": id,
+                "title": title,
+                "titleState": "manual",
+                "createdAt": "2026-01-01T00:00:00Z",
+                "updatedAt": "2026-01-01T00:00:00Z",
+                "activityAt": "2026-01-01T00:00:00Z",
+                "model": "gpt-oss-120b",
+                "projectId": projectId ?? NSNull(),
+                "pinned": true,
+                "webSearchEnabled": false,
+                "messageCount": 2,
+                "contextUsage": NSNull(),
+                "activeRun": NSNull(),
+            ]
+        }
+        let pinned = [
+            pinnedRow(id: "main-fav", title: "Main favorite", projectId: nil),
+            pinnedRow(id: "other-fav", title: "Other project favorite", projectId: "proj-other"),
+            pinnedRow(id: "work-fav", title: "Work favorite", projectId: "proj-work"),
+        ]
+        let (account, session, _, viewModel, _) = Self.makeFixture(
+            pinned: pinned,
+            answers: [
+                Answers.json(Self.sessionPayload(features: [:])),
+                Answers.json([:]),
+            ]
+        )
+        try await account.refresh()
+        try await session.list.refresh()
+        viewModel.activeProject = Project(ProjectView(
+            id: "proj-work",
+            name: "Work",
+            description: "",
+            systemInstructions: ""
+        ))
+
+        #expect(Constants.ChatFavorites.maxChats == 100)
+        #expect(viewModel.favoriteChats.map(\.id) == ["work-fav", "other-fav", "main-fav"])
+        #expect(viewModel.activeProjectFavoriteChats.map(\.id) == ["work-fav"])
+    }
+
+    @Test @MainActor
+    func promotesAttachmentAndArtifactIntoProjectDocuments() async throws {
+        let project = Project(ProjectView(
+            id: "proj-promote",
+            name: "Analysis",
+            description: "",
+            systemInstructions: ""
+        ))
+        let csvDoc: [String: Any] = [
+            "id": "doc-csv",
+            "promotedFrom": ["threadId": "chat-1", "attachmentId": "att-1"],
+            "projectId": "proj-promote",
+            "filename": "results.csv",
+            "contentType": "text/csv",
+            "sizeBytes": 42,
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z",
+            "hasFile": true,
+            "hasText": true,
+        ]
+        let mdDoc: [String: Any] = [
+            "id": "doc-md",
+            "promotedFrom": ["threadId": "chat-1", "messageId": "reply", "toolCallId": "draw"],
+            "projectId": "proj-promote",
+            "filename": "Report.md",
+            "contentType": "text/markdown",
+            "sizeBytes": 64,
+            "createdAt": "2026-01-01T00:01:00Z",
+            "updatedAt": "2026-01-01T00:01:00Z",
+            "hasFile": true,
+            "hasText": true,
+        ]
+        let projectAfterCsv: [String: Any] = [
+            "id": "proj-promote", "name": "Analysis", "description": "", "systemInstructions": "",
+            "documents": [csvDoc],
+        ]
+        let projectAfterMd: [String: Any] = [
+            "id": "proj-promote", "name": "Analysis", "description": "", "systemInstructions": "",
+            "documents": [csvDoc, mdDoc],
+        ]
+        let (account, _, transport, viewModel, _) = Self.makeFixture(answers: [
+            Answers.json(Self.sessionPayload(features: ["projectDocumentPromote": true])),
+            Answers.json([:]),
+            Answers.json(csvDoc),
+            Answers.json(projectAfterCsv),
+            Answers.json(mdDoc),
+            Answers.json(projectAfterMd),
+        ])
+        try await account.refresh()
+        viewModel.activeProject = project
+        #expect(viewModel.canPromoteToProjectDocuments)
+
+        let attachment = ProjectDocumentPromoteSource(threadId: "chat-1", attachmentId: "att-1")
+        let promotedAttachment = try await viewModel.promoteToProjectDocuments(source: attachment)
+        #expect(promotedAttachment.id == "doc-csv")
+        #expect(viewModel.projectDocuments.map(\.id) == ["doc-csv"])
+        #expect(viewModel.projectFileSave(attachment, projectId: project.id)?.isSaved == true)
+
+        let drawing = ProjectDocumentPromoteSource(threadId: "chat-1", messageId: "reply", toolCallId: "draw")
+        let card = try #require(viewModel.projectFileSave(drawing, projectId: project.id))
+        let sheet = try #require(viewModel.projectFileSave(drawing, projectId: project.id))
+        #expect(!sheet.isSaved)
+        await transport.hold(route: .projectDocumentPromote)
+        let saving = Task { try await card() }
+        await transport.arrived()
+        #expect(sheet.isSaving)
+        await #expect(throws: CancellationError.self) { try await sheet() }
+        await transport.release()
+        try await saving.value
+        #expect(!sheet.isSaving)
+        #expect(sheet.isSaved)
+        try await sheet()
+        #expect(!card.forDrawing(.init(threadId: "chat-1", messageId: "edited", toolCallId: "draw")).isSaved)
+        #expect(viewModel.projectDocuments.map(\.id) == ["doc-csv", "doc-md"])
+        viewModel.projectDocuments.removeLast()
+        #expect(!card.isSaved)
+
+        let promoteRequests = await transport.requests.filter { $0.route == .projectDocumentPromote }
+        #expect(promoteRequests.count == 2)
+        let firstBody = try #require(try JSONSerialization.jsonObject(with: promoteRequests[0].body) as? [String: Any])
+        #expect(firstBody["projectId"] as? String == "proj-promote")
+        #expect(firstBody["threadId"] as? String == "chat-1")
+        #expect(firstBody["attachmentId"] as? String == "att-1")
+        let secondBody = try #require(try JSONSerialization.jsonObject(with: promoteRequests[1].body) as? [String: Any])
+        #expect(secondBody["projectId"] as? String == "proj-promote")
+        #expect(secondBody["threadId"] as? String == "chat-1")
+        #expect(secondBody["messageId"] as? String == "reply")
+        #expect(secondBody["toolCallId"] as? String == "draw")
+        #expect(secondBody["artifactId"] == nil)
     }
 }

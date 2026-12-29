@@ -129,7 +129,17 @@ struct MessageAttachmentIndicator: View {
     let attachments: [Attachment]
     let isDarkMode: Bool
     var alignment: HorizontalAlignment = .trailing
+    var allowPromoteToProject: Bool = false
     @EnvironmentObject private var viewModel: TinfoilChat.ChatViewModel
+    @State private var promoteError: String?
+
+    private func promotion(for attachment: Attachment) -> ProjectFileSave? {
+        guard allowPromoteToProject, viewModel.canPromoteCurrentChatToActiveProject,
+              let projectId = viewModel.activeProject?.id, let chatId = viewModel.currentChat?.id else { return nil }
+        return viewModel.projectFileSave(
+            .init(threadId: chatId, attachmentId: attachment.id), projectId: projectId, chatId: chatId
+        )
+    }
 
     private var imageAttachments: [Attachment] {
         attachments.filter { $0.type == .image }
@@ -146,28 +156,55 @@ struct MessageAttachmentIndicator: View {
             }
 
             ForEach(documentAttachments) { attachment in
-                if attachment.hasOriginalFile {
+                let save = promotion(for: attachment)
+                if attachment.hasOriginalFile || save != nil {
                     Menu {
-                        Button {
-                            viewModel.downloadOriginalFile(of: attachment)
-                        } label: {
-                            Label("Download original", tinfoil: .download)
+                        if attachment.hasOriginalFile {
+                            Button {
+                                viewModel.downloadOriginalFile(of: attachment)
+                            } label: {
+                                Label("Download original", tinfoil: .download)
+                            }
+                            .disabled(viewModel.downloadingAttachmentId != nil)
                         }
-                        .disabled(viewModel.downloadingAttachmentId != nil)
+                        if let save { promotionButton(save) }
                     } label: {
                         AttachmentChip(
                             attachment: attachment,
                             isDarkMode: isDarkMode,
-                            download: viewModel.downloadingAttachmentId == attachment.id ? .running : .offered
+                            download: (viewModel.downloadingAttachmentId == attachment.id || save?.isSaving == true)
+                                ? .running
+                                : (attachment.hasOriginalFile ? .offered : nil)
                         )
                     }
-                    .accessibilityHint("Shows download options")
+                    .accessibilityHint("Shows file options")
                 } else {
                     AttachmentChip(attachment: attachment, isDarkMode: isDarkMode)
                 }
             }
         }
         .padding(.bottom, 4)
+        .alert("Couldn't Add to Project Files", isPresented: Binding(
+            get: { promoteError != nil },
+            set: { if !$0 { promoteError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(promoteError ?? "An error occurred")
+        }
+    }
+
+    private func promotionButton(_ save: ProjectFileSave) -> some View {
+        Button {
+            Task {
+                do { try await save() }
+                catch is CancellationError {}
+                catch { promoteError = error.localizedDescription }
+            }
+        } label: {
+            Label(save.isSaved ? "Added to Project Files" : "Add to Project Files", tinfoil: save.isSaved ? .checkmark : .documentPlus)
+        }
+        .disabled(save.isSaving || save.isSaved)
     }
 
     /// Opens the chat's images at the one tapped. An image without a preview
@@ -199,6 +236,7 @@ struct MessageAttachmentIndicator: View {
                                         Label("Download original", tinfoil: .download)
                                     }
                                 }
+                                if let save = promotion(for: attachment) { promotionButton(save) }
                             }
                             .accessibilityElement()
                             .accessibilityLabel("Image attachment")

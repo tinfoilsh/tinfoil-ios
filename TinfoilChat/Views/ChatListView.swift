@@ -273,7 +273,12 @@ struct ChatListView: View {
                     }
                     MessageQueueView(
                         queue: viewModel.queuedMessages,
+                        pendingSteers: viewModel.activePendingResearchSteers,
+                        steeringQueueIds: viewModel.steeringQueueIds,
+                        canSteerResearch: viewModel.canSteerResearch,
+                        activeSteerKind: viewModel.activeSteerKind,
                         isDarkMode: isDarkMode,
+                        onSteer: { viewModel.steerQueuedMessage(id: $0) },
                         onRemove: { viewModel.removeQueuedMessage(id: $0) }
                     )
                     ReplyNotificationBannerView(

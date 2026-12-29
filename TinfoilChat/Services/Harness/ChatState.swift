@@ -64,6 +64,88 @@ struct ChatState: Equatable, Sendable {
         return reply.id
     }
 
+    enum SteerKind: Equatable, Sendable {
+        case research
+        case bunker
+    }
+
+    /// Whether the chat's active exchange is a deep research turn.
+    private var isActiveResearchTurn: Bool {
+        if let last = messages.last, last.role.value1 == .user {
+            return last.research != nil
+        }
+        guard let reply = messages.last, reply.role.value1 == .assistant,
+              let question = messages.dropLast().last, question.role.value1 == .user else {
+            return false
+        }
+        return question.research != nil
+    }
+
+    /// Whether the chat streams an active deep research exploration that can
+    /// accept live steering instructions before writing its final report.
+    var isSteerableResearchRun: Bool {
+        guard status == .streaming, !stopping, !compactTurn, continued == nil,
+              (runId ?? snapshot.thread?.activeRun?.runId) != nil,
+              isActiveResearchTurn else {
+            return false
+        }
+        if let last = messages.last, last.role.value1 == .user {
+            return true
+        }
+        guard let reply = messages.last, reply.role.value1 == .assistant else {
+            return false
+        }
+        return !(reply.timeline ?? []).contains(where: Self.endsResearchSteering)
+    }
+
+    /// Whether the chat streams an active non-research Bunker run that can
+    /// accept live steering instructions before trailing answer text streams.
+    var isSteerableBunkerRun: Bool {
+        guard status == .streaming, !stopping, !compactTurn,
+              (runId ?? snapshot.thread?.activeRun?.runId) != nil,
+              !isActiveResearchTurn,
+              let reply = messages.last, reply.role.value1 == .assistant else {
+            return false
+        }
+        let blocks = reply.timeline ?? []
+        let hasBunkerStep = blocks.contains {
+            $0._type.value1 == .toolCall && $0.name.map { Constants.Bunker.allTools.contains($0) } == true
+        }
+        guard hasBunkerStep else { return false }
+        guard let lastVisible = blocks.last(where: Self.isVisibleTimelineBlock) else {
+            return true
+        }
+        return !Self.endsBunkerSteering(lastVisible)
+    }
+
+    private static func isVisibleTimelineBlock(_ block: TimelineBlock) -> Bool {
+        switch block._type.value1 {
+        case .content:
+            return !(block.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .thinking:
+            return !(block.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || block.complete != true
+        default:
+            return true
+        }
+    }
+
+    private static func endsBunkerSteering(_ block: TimelineBlock) -> Bool {
+        if block._type.value1 == .content {
+            return true
+        }
+        return block._type.value1 == .toolCall && block.name == QuestionSet.widgetName
+    }
+
+    private static func endsResearchSteering(_ block: TimelineBlock) -> Bool {
+        if block._type.value1 == .content {
+            return !(block.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard block._type.value1 == .toolCall else { return false }
+        return block.name == Constants.Bunker.publishArtifactTool
+            || block.name == HarnessArtifacts.widgetName
+            || block.name == QuestionSet.widgetName
+    }
+
     /// Whether compacting the chat on request has anything to summarize, as
     /// the harness decides it. A turn that compacts the latest exchange too
     /// needs a reply after the latest compaction marker. Any other needs a

@@ -161,11 +161,12 @@ enum URLFetchStatus: String, Equatable {
     case blocked
 }
 
-/// Tracks the state of a single URL being fetched during web search
+/// Tracks the state of a single URL being fetched or downloaded during web search
 struct URLFetchState: Equatable, Identifiable {
     let id: String
     let url: String
     var status: URLFetchStatus
+    var isDownload: Bool
     var sources: [WebSearchSource]?
     var injectionCheck: PromptInjectionCheckStatus?
     /// When the read started, in epoch ms, from which its header counts
@@ -178,6 +179,7 @@ struct URLFetchState: Equatable, Identifiable {
         id: String = UUID().uuidString.lowercased(),
         url: String,
         status: URLFetchStatus = .fetching,
+        isDownload: Bool = false,
         sources: [WebSearchSource]? = nil,
         injectionCheck: PromptInjectionCheckStatus? = nil,
         startedAt: Double? = nil,
@@ -186,10 +188,110 @@ struct URLFetchState: Equatable, Identifiable {
         self.id = id
         self.url = url
         self.status = status
+        self.isDownload = isDownload
         self.sources = sources
         self.injectionCheck = injectionCheck
         self.startedAt = startedAt
         self.endedAt = endedAt
+    }
+}
+
+/// One delegated sub-researcher task within a `research_subtopics` step.
+struct ResearchSubtopicTask: Identifiable, Equatable, Sendable {
+    enum Status: Equatable, Sendable {
+        case running
+        case completed
+        case failed
+        case stopped
+
+        var accessibilityLabel: String {
+            switch self {
+            case .running: return Constants.Research.taskRunningAccessibilityValue
+            case .completed: return Constants.Research.taskCompletedAccessibilityValue
+            case .failed: return Constants.Research.taskFailedAccessibilityValue
+            case .stopped: return Constants.Research.taskStoppedAccessibilityValue
+            }
+        }
+    }
+
+    let id: String
+    let title: String
+    var question: String?
+    var status: Status
+    var searches: Int = 0
+    var pagesRead: Int = 0
+    var commandsRun: Int = 0
+    var error: String?
+}
+
+/// A parallel `research_subtopics` fan-out step in a deep research reply.
+struct ResearchSubtopicsState: Identifiable, Equatable, Sendable {
+    enum Status: Equatable, Sendable {
+        case running
+        case completed
+        case failed
+        case stopped
+    }
+
+    let id: String
+    var status: Status
+    var tasks: [ResearchSubtopicTask]
+    var progressNotes: [String] = []
+    var error: String?
+    var startedAt: Double?
+    var endedAt: Double?
+
+    var totalSearches: Int {
+        tasks.reduce(0) { $0 + $1.searches }
+    }
+
+    var totalPagesRead: Int {
+        tasks.reduce(0) { $0 + $1.pagesRead }
+    }
+
+    var headerTitle: String {
+        let count = tasks.count
+        switch status {
+        case .running:
+            guard count > 0 else { return Constants.Research.researchingSubtopicsTitle }
+            if count == 1 { return "Researching subtopic: \(tasks[0].title)" }
+            return "Researching \(count) subtopics"
+        case .completed:
+            guard count > 0 else { return Constants.Research.researchedSubtopicsTitle }
+            return "Researched \(count) subtopic\(count == 1 ? "" : "s")"
+        case .failed:
+            return Constants.Research.failedSubtopicsTitle
+        case .stopped:
+            let base = count > 0
+                ? "Researching \(count) subtopic\(count == 1 ? "" : "s")"
+                : Constants.Research.researchingSubtopicsTitle
+            return base + Constants.Research.stoppedSubtopicsSuffix
+        }
+    }
+}
+
+/// A live user steering instruction applied to an active deep research run.
+struct ResearchSteerState: Identifiable, Equatable, Sendable {
+    let id: String
+    let content: String
+    var isApplied: Bool
+    var startedAt: Double?
+    var endedAt: Double?
+
+    var headerTitle: String {
+        let singleLine = content
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard !singleLine.isEmpty else {
+            return isApplied ? Constants.Research.steeredTitle : Constants.Research.steeringTitle
+        }
+        let limit = Constants.Research.steerPreviewMaxLength
+        let preview = singleLine.count > limit
+            ? String(singleLine.prefix(limit)).trimmingCharacters(in: .whitespaces) + "…"
+            : singleLine
+        return Constants.Research.steerPrefix + preview
     }
 }
 
@@ -221,6 +323,8 @@ enum MessageSegment: Equatable {
     case toolCall(toolCallId: String)
     case connectorCall(callId: String)
     case bunkerStep(stepId: String)
+    case researchSubtopics(stepId: String)
+    case researchSteer(stepId: String)
 }
 
 private struct DynamicCodingKey: CodingKey {
@@ -382,6 +486,29 @@ struct QueuedMessage: Identifiable, Equatable {
         self.attachments = attachments
         self.waitsForUploads = waitsForUploads
     }
+
+    /// Whether this queued item holds plain text alone (no attachments, no
+    /// quote, not waiting on uploads) so it can steer an active research run
+    /// instead of waiting for the run to end.
+    var canBeSentAsResearchSteer: Bool {
+        !waitsForUploads
+            && attachments.isEmpty
+            && (quote?.isEmpty ?? true)
+            && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+/// A live steering update submitted to an active deep research run, shown
+/// above the composer until the run applies it on its next step.
+struct PendingResearchSteer: Identifiable, Equatable, Sendable {
+    let id: String
+    let chatId: String
+    let runId: String
+    let text: String
+    var steerKind: ChatState.SteerKind = .research
+    var toolCallId: String? = nil
+    var expectedTimelineCount: Int
+    var isSending: Bool
 }
 
 /// Represents a single message in a chat
@@ -412,6 +539,7 @@ struct Message: Identifiable, Equatable {
     var thinkingDuration: Double? = nil
     var isError: Bool? = nil
     var annotations: [Annotation]? = nil
+    var citationUrls: Set<String> = []
     var segments: [MessageSegment]? = nil
     var webSearches: [WebSearchInstance]? = nil
     var toolCalls: [GenUIToolCall] = []
@@ -419,6 +547,10 @@ struct Message: Identifiable, Equatable {
     var connectorCalls: [ConnectorCallState] = []
     /// The steps the reply ran in the chat's Tinfoil Bunker.
     var bunkerSteps: [BunkerStepState] = []
+    /// Parallel sub-researcher steps delegated during deep research.
+    var researchSubtopics: [ResearchSubtopicsState] = []
+    /// Live user steering instructions applied during deep research.
+    var researchSteers: [ResearchSteerState] = []
     /// The chat service's live summaries of the step the reply streams: the
     /// reasoning it is thinking through, and the search or page read under
     /// way.
@@ -478,6 +610,8 @@ struct Message: Identifiable, Equatable {
                 || !urlFetches.isEmpty
                 || !toolCalls.isEmpty
                 || !bunkerSteps.isEmpty
+                || !researchSubtopics.isEmpty
+                || !researchSteers.isEmpty
                 || !attachments.isEmpty
                 || annotations?.isEmpty == false
         )
@@ -486,7 +620,7 @@ struct Message: Identifiable, Equatable {
     /// True when a continuation request would show the model something to
     /// resume: text or tool calls. Thoughts alone are not always sent back.
     var hasContinuableResponse: Bool {
-        role == .assistant && (!content.isEmpty || !toolCalls.isEmpty || !connectorCalls.isEmpty || !bunkerSteps.isEmpty)
+        role == .assistant && (!content.isEmpty || !toolCalls.isEmpty || !connectorCalls.isEmpty || !bunkerSteps.isEmpty || !researchSubtopics.isEmpty || !researchSteers.isEmpty)
     }
 
     /// Returns the unfolded response text when intermediate narration appeared
@@ -546,6 +680,14 @@ struct Message: Identifiable, Equatable {
                 }
             case .bunkerStep(let stepId):
                 if bunkerSteps.contains(where: { $0.id == stepId }) {
+                    enterTraceStep()
+                }
+            case .researchSubtopics(let stepId):
+                if researchSubtopics.contains(where: { $0.id == stepId }) {
+                    enterTraceStep()
+                }
+            case .researchSteer(let stepId):
+                if researchSteers.contains(where: { $0.id == stepId }) {
                     enterTraceStep()
                 }
             case .connectorCall(let callId):

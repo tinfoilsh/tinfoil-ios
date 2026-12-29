@@ -178,7 +178,7 @@ enum Constants {
         enum CodeBlock {
             static let cornerRadius: CGFloat = 6
             static let padding: CGFloat = 16
-            static let bottomSpacing: CGFloat = 16
+            static let bottomSpacing = Rendering.blockSpacing
             /// The size of the code and of its header, as a share of the
             /// size of the text around the block.
             static let fontScale: CGFloat = 0.85
@@ -298,6 +298,9 @@ enum Constants {
         /// Individual markdown segments larger than this are split at
         /// paragraph boundaries to bound CoreText measurement time.
         static let maxMarkdownSegmentCharacters = 8_000
+        /// Once a live block reaches this size, start the next independent
+        /// paragraph in its own view so Textual only reparses the growing end.
+        static let streamingBlockUTF16Length = 512
         /// Assistant messages larger than this render without inline text
         /// selection. The selection overlay installs a custom UITextInput per
         /// fragment, which is the most expensive and crash-prone path on long
@@ -315,7 +318,15 @@ enum Constants {
         /// How much smaller than the text around it Textual's GitHub style
         /// sets inline code, which a reply set in a bundled font repeats.
         static let inlineCodeFontScale: CGFloat = 0.85
+        /// Textual's GitHub paragraphs leave this much space below each block.
+        static let blockSpacing: CGFloat = 16
+        static let headingTopSpacing: CGFloat = 8
+        static let headingDividerSpacing: CGFloat = 12
+        static let headingFontScales: [CGFloat] = [2, 1.5, 1.25, 1, 0.875, 0.85]
+        static let headingLineSpacingScale: CGFloat = 0.125
+        static let lastUnderlinedHeadingLevel = 2
         static let displayMathFontSize: CGFloat = 18
+        static let displayMathInset: CGFloat = 2
 
         enum InlineMath {
             static let drawingFontSize: CGFloat = 24
@@ -716,6 +727,8 @@ enum Constants {
 
     enum Projects {
         static let exportFeature = "projectExport"
+        static let documentMetadataFeature = "projectDocumentMetadata"
+        static let documentPromoteFeature = "projectDocumentPromote"
         static let exportFormat = "project"
         static let exportOptionsField = "options"
         static let exportDefaultSlug = "project"
@@ -736,7 +749,7 @@ enum Constants {
 
     enum ChatFavorites {
         /// The most chats a user can pin to favorites.
-        static let maxChats = 50
+        static let maxChats = 100
     }
 
     /// The open chat's title in the top bar, and the prompt it opens to
@@ -823,7 +836,26 @@ enum Constants {
     enum Bunker {
         static let feature = "bunker"
         static let managedKeysFeature = "bunkerManagedKeys"
-        static let securityURL = URL(string: "https://docs.tinfoil.sh/bunkers/security")!
+        static let steerFeature = "bunkerSteer"
+        static let icon: TinfoilIcon = .bunker
+
+        static let steerAccessibilityLabel = "Steer Bunker"
+        static let steerQueuedAccessibilityLabel = "Steer Bunker with queued message"
+        static let steerPendingStatus = "Applies on next Bunker step"
+        static let steerFailureTitle = "Couldn't Steer Bunker"
+        static let steerBubbleCaption = "Steering"
+        static let steerBubbleWaitingCaption = "Steering · Waiting for next step"
+        static let steerBubbleAccessibilityLabel = "Your steering message"
+        static let steerSendingStatus = "Sending steering message…"
+        static let steerBubbleCornerRadius: CGFloat = 16
+        static let steerBubbleHorizontalPadding: CGFloat = 14
+        static let steerBubbleVerticalPadding: CGFloat = 10
+        static let steerBubbleCaptionSpacing: CGFloat = 4
+        static let steerBubbleVerticalMargin: CGFloat = 6
+        static let runTimeoutFallbackTitle = "This job reached the time limit"
+        static let maxTurnsFallbackTitle = "This job reached the step limit"
+        static let limitFallbackSuggestion = "Files made so far are still in this chat, so you can ask Chat to continue."
+        static let dedicatedLinkLabel = "Use a Bunker of your own"
 
         static let remoteBashTool = "remote_bash"
         static let exportTool = "bunker_export"
@@ -871,7 +903,7 @@ enum Constants {
             static let metadataKey = "has_seen_bunker_announcement"
             static let bannerResource = "bunker-agent"
             static let bannerExtension = "gif"
-            static let bannerAspectRatio: CGFloat = 1280.0 / 560.0
+            static let bannerAspectRatio: CGFloat = 640.0 / 280.0
             static let bannerAccessibilityLabel = "Pixel art Tinfoil agent walking to a private computer desk"
             static let eyebrow = "New in Tinfoil Chat"
             static let title = "Introducing Tinfoil Bunkers"
@@ -880,7 +912,8 @@ enum Constants {
             static let isolatedHighlight = "Isolated with no internet access"
             static let verifiedHighlight = "Verified before every use"
             static let primaryButton = "Get started"
-            static let learnMore = "Learn how Tinfoil Bunkers are secured"
+            static let learnMore = "Read the announcement"
+            static let blogURL = URL(string: "https://tinfoil.sh/blog/2026-12-28-bunkers-in-tinfoil-chat")!
             static let closeLabel = "Close"
 
             static let contentPadding: CGFloat = 24
@@ -909,11 +942,71 @@ enum Constants {
     /// Deep research: a turn that researches its question on the web at
     /// length before it answers with a report.
     enum Research {
+        static let feature = "research"
+        static let steerFeature = "researchSteer"
+        static let defaultVersion = 3
         static let label = "Deep Research"
         static let icon: TinfoilIcon = .webSearch
         /// What VoiceOver says of the label under a question that asked for
         /// deep research.
         static let questionAccessibilityLabel = "Asked for deep research"
+        static let unavailableOnDeviceAccessibilityHint = "Works only in chats saved to the cloud"
+
+        static let webDownloadTool = "web_download"
+        static let researchSubtopicsTool = "research_subtopics"
+        static let researchSteerTool = "research_steer"
+
+        static let subtopicsDetailsName = "subtopic details"
+        static let steerDetailsName = "steering instruction"
+
+        static let researchingSubtopicsTitle = "Researching subtopics"
+        static let researchedSubtopicsTitle = "Researched subtopics"
+        static let failedSubtopicsTitle = "Subtopic research failed"
+        static let stoppedSubtopicsSuffix = " — stopped"
+        static let progressHeading = "Progress"
+        static let steerPrefix = "Steered: "
+        static let steeringTitle = "Steering research"
+        static let steeredTitle = "Steered research"
+        static let steerPreviewMaxLength = 96
+
+        static let steerPlaceholder = "Steer research or reply…"
+        static let steerActionLabel = "Steer"
+        static let steerAccessibilityLabel = "Steer research"
+        static let steerQueuedAccessibilityLabel = "Steer research with queued message"
+        static let steerSendingStatus = "Sending steering update…"
+        static let steerPendingStatus = "Applies on next research step"
+        static let steerFailureTitle = "Couldn't Steer Research"
+
+        static let taskRunningAccessibilityValue = "Running"
+        static let taskCompletedAccessibilityValue = "Completed"
+        static let taskFailedAccessibilityValue = "Failed"
+        static let taskStoppedAccessibilityValue = "Stopped"
+
+        static let sectionSpacing: CGFloat = 8
+        static let taskRowSpacing: CGFloat = 8
+        static let taskTextSpacing: CGFloat = 2
+        static let taskHorizontalPadding: CGFloat = 10
+        static let taskVerticalPadding: CGFloat = 8
+        static let taskCornerRadius: CGFloat = 6
+        static let taskIconSize: CGFloat = 14
+        static let progressMaxHeight: CGFloat = 160
+        static let progressPadding: CGFloat = 10
+        static let progressLineSpacing: CGFloat = 4
+        static let queueActionSpacing: CGFloat = 6
+        static let queueSteerLabelSpacing: CGFloat = 3
+        static let queueSteerIconSize: CGFloat = 10
+        static let queueSteerHorizontalPadding: CGFloat = 8
+        static let queueSteerVerticalPadding: CGFloat = 4
+        static let queueSteerCornerRadius: CGFloat = 8
+        static let queueSteerFontSize: CGFloat = 12
+        static let queueSteerHitTargetSize: CGFloat = 44
+        static let queueSteerBackgroundOpacity: Double = 0.15
+        static let queueSteerDisabledOpacity: Double = 0.5
+        static let composerSteerBorderOpacity: Double = 0.4
+        static let composerSteerBorderWidth: CGFloat = 1
+        static let composerSteerIconSize: CGFloat = 12
+        static let composerSteerHorizontalPadding: CGFloat = 10
+        static let composerSteerVerticalPadding: CGFloat = 6
     }
 
     enum Context {
@@ -1466,11 +1559,17 @@ enum Constants {
         /// Chat paid with the workspace owner's API credits past the hourly
         /// limit. The app offers no way to buy them.
         enum Credits {
+            static let choicePrefix = "api_credits_enabled_"
+            static let personalWorkspace = "personal"
+            static let legacyWorkspaces = "api_credits_workspaces"
+            static let maximumLegacyRepairs = 3
+            static let settingLabel = "Use API credits past the usage limit"
             static let useLabel = "Use API credits"
-            static let consentTitle = "Keep chatting with API credits?"
+            static let consentTitle = "Limit reached. Would you like to continue with API credits?"
+            static let continueLabel = "Continue"
             static let declineLabel = "Not now"
             static let spendLimitNotice = "Your API spend limit has been reached."
-            static let failureTitle = "Couldn't Use API Credits"
+            static let failureTitle = "Couldn’t use API credits. Try again."
             /// Who the API credits are charged to, in the confirmation.
             static let personalPayer = "your"
             static let unnamedOrganizationPayer = "the organization's"

@@ -219,22 +219,6 @@ struct ChatListTests {
         #expect(account.syncStatus.lastSyncedAt != nil)
     }
 
-    @Test func aPageLoadsWithTheListMarkedLoading() async throws {
-        let (list, transport) = await makeList()
-        await transport.push(ListPage.json(fullPage, pinned: [], next: "c2"))
-        try await list.refresh()
-        #expect(!list.loading)
-        await transport.push(ListPage.json([summary("b")], next: ""))
-        await transport.hold()
-        let load = list.loadMore()
-        await transport.arrived()
-        #expect(list.loading)
-        await transport.release()
-        await load?.value
-        #expect(!list.loading)
-        #expect(list.cloudListed.last?.id == "b")
-    }
-
     @Test func onlyAPageAfterThoseListedShowsAsLoadingMore() async throws {
         let (list, transport) = await makeList()
         await transport.push(ListPage.json(fullPage, pinned: [], next: "c2"))
@@ -245,13 +229,16 @@ struct ChatListTests {
         #expect(!list.loadingMore)
         await transport.release()
         await reload.value
+        #expect(!list.loading)
         await transport.push(ListPage.json([summary("b")], next: ""))
         await transport.hold()
         let load = list.loadMore()
         await transport.arrived()
+        #expect(list.loading)
         #expect(list.loadingMore)
         await transport.release()
         await load?.value
+        #expect(!list.loading)
         #expect(!list.loadingMore)
         #expect(list.cloudListed.last?.id == "b")
     }

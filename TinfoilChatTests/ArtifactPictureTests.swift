@@ -38,6 +38,31 @@ struct ArtifactKindTests {
         #expect(ArtifactDetailSheet.fencedCode(code, language: "markdown") == "````markdown\n\(code)\n````")
         #expect(ArtifactDetailSheet.fencedCode("a", language: "c++ ```") == "```\na\n```")
     }
+
+    @Test("Builds downloadable payloads with matching filenames and extensions")
+    func downloadablePayloads() throws {
+        let cases: [(String, String, String)] = [
+            (##"{"title":"Q4 Report","source":{"type":"markdown","markdown":"# Summary"}}"##, "Q4-Report.md", "# Summary"),
+            (#"{"title":"notes.md","source":{"type":"markdown","markdown":"hello"}}"#, "notes.md", "hello"),
+            (#"{"title":"Dashboard","source":{"type":"html","html":"<h1>Hi</h1>"}}"#, "Dashboard.html", "<h1>Hi</h1>"),
+            (#"{"title":"Chart","source":{"type":"svg","svg":"<svg/>"}}"#, "Chart.svg", "<svg/>"),
+            (#"{"title":"Flow","source":{"type":"mermaid","mermaid":"graph TD"}}"#, "Flow.mmd", "graph TD"),
+            (#"{"title":"Parser","source":{"type":"code","language":"python","filename":"dir/parse.py","code":"print(1)"}}"#, "parse.py", "print(1)"),
+            (#"{"title":"Script","source":{"type":"code","language":"swift","code":"let x = 1"}}"#, "Script.swift", "let x = 1"),
+            (#"{"title":"Docs","source":{"type":"url","url":"https://docs.tinfoil.sh"}}"#, "Docs.url.txt", "https://docs.tinfoil.sh"),
+        ]
+        for (raw, expectedName, expectedText) in cases {
+            let args = try JSONDecoder().decode(ArtifactPreviewWidget.Args.self, from: Data(raw.utf8))
+            let payload = try #require(args.downloadablePayload(), "\(raw)")
+            #expect(payload.filename == expectedName)
+            #expect(String(decoding: payload.data, as: UTF8.self) == expectedText)
+        }
+        let unknown = try JSONDecoder().decode(
+            ArtifactPreviewWidget.Args.self,
+            from: Data(#"{"title":"Model","source":{"type":"cad","cad":"SOLID"}}"#.utf8)
+        )
+        #expect(unknown.downloadablePayload() == nil)
+    }
 }
 
 /// The time limits leave room for WebKit's first start in a simulator that

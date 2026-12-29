@@ -25,7 +25,6 @@ private struct FreeKeyControlPlane: ControlPlaneTransport {
 /// text in.
 struct BundledChatFont: Sendable, CustomTestStringConvertible {
     let value: String
-    let name: String
     let regular: String
     let bold: String
     let italic: String
@@ -34,14 +33,14 @@ struct BundledChatFont: Sendable, CustomTestStringConvertible {
     var testDescription: String { value }
 
     static let all = [
-        BundledChatFont(value: "serif", name: "Serif", regular: "Lora-Regular", bold: "Lora-Bold", italic: "Lora-Italic", boldItalic: "Lora-BoldItalic"),
-        BundledChatFont(value: "book", name: "Book", regular: "Literata-Regular", bold: "Literata-Bold", italic: "Literata-Italic", boldItalic: "Literata-BoldItalic"),
+        BundledChatFont(value: "serif", regular: "Lora-Regular", bold: "Lora-Bold", italic: "Lora-Italic", boldItalic: "Lora-BoldItalic"),
+        BundledChatFont(value: "book", regular: "Literata-Regular", bold: "Literata-Bold", italic: "Literata-Italic", boldItalic: "Literata-BoldItalic"),
         // Aeonik Fono has no italic faces: italic text stays upright, in the
         // weight asked for.
-        BundledChatFont(value: "mono", name: "Mono", regular: "AeonikFono-Regular", bold: "AeonikFono-Bold", italic: "AeonikFono-Regular", boldItalic: "AeonikFono-Bold"),
-        BundledChatFont(value: "code", name: "Code", regular: "OpenMono-Regular", bold: "OpenMono-Bold", italic: "OpenMono-Italic", boldItalic: "OpenMono-BoldItalic"),
-        BundledChatFont(value: "hyperlegible", name: "High legibility", regular: "AtkinsonHyperlegibleNext-Regular", bold: "AtkinsonHyperlegibleNext-Bold", italic: "AtkinsonHyperlegibleNext-Italic", boldItalic: "AtkinsonHyperlegibleNext-BoldItalic"),
-        BundledChatFont(value: "dyslexic", name: "Dyslexic friendly", regular: "OpenDyslexic-Regular", bold: "OpenDyslexic-Bold", italic: "OpenDyslexic-Italic", boldItalic: "OpenDyslexic-BoldItalic"),
+        BundledChatFont(value: "mono", regular: "AeonikFono-Regular", bold: "AeonikFono-Bold", italic: "AeonikFono-Regular", boldItalic: "AeonikFono-Bold"),
+        BundledChatFont(value: "code", regular: "OpenMono-Regular", bold: "OpenMono-Bold", italic: "OpenMono-Italic", boldItalic: "OpenMono-BoldItalic"),
+        BundledChatFont(value: "hyperlegible", regular: "AtkinsonHyperlegibleNext-Regular", bold: "AtkinsonHyperlegibleNext-Bold", italic: "AtkinsonHyperlegibleNext-Italic", boldItalic: "AtkinsonHyperlegibleNext-BoldItalic"),
+        BundledChatFont(value: "dyslexic", regular: "OpenDyslexic-Regular", bold: "OpenDyslexic-Bold", italic: "OpenDyslexic-Italic", boldItalic: "OpenDyslexic-BoldItalic"),
     ]
 }
 
@@ -83,7 +82,6 @@ struct ChatFontTests {
     func aBundledFontIsNamedAndDrawnInTheFacesOfItsFamily(bundled: BundledChatFont) throws {
         let font = try #require(ChatFont(rawValue: bundled.value))
 
-        #expect(font.displayName == bundled.name)
         #expect(font.uiFont(forTextStyle: .body, at: .large).fontName == bundled.regular)
         #expect(font.uiFont(forTextStyle: .body, traits: .traitBold, at: .large).fontName == bundled.bold)
         #expect(font.uiFont(forTextStyle: .body, traits: .traitItalic, at: .large).fontName == bundled.italic)
@@ -95,7 +93,6 @@ struct ChatFontTests {
         let body = UIFont.preferredFont(forTextStyle: .body)
         let boldItalic = try #require(body.fontDescriptor.withSymbolicTraits([.traitBold, .traitItalic]))
 
-        #expect(ChatFont.system.displayName == "System")
         #expect(ChatFont.system.font(.body) == Font.body)
         #expect(ChatFont.system.font(.subheadline) == Font.subheadline)
         #expect(ChatFont.system.uiFont(forTextStyle: .body, at: .system) == body)

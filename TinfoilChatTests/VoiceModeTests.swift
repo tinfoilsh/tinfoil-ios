@@ -94,14 +94,14 @@ struct VoiceModeTests {
         let start = ContinuousClock.now
         #expect(Status.connecting.silenceDeadline(previous: nil, now: start) == nil)
         let first = Status.listening.silenceDeadline(previous: nil, now: start)
-        #expect(first == start.advanced(by: .seconds(10)))
+        #expect(first == start.advanced(by: Constants.Voice.silence))
         #expect(Status.listening.silenceDeadline(previous: first, now: start.advanced(by: .seconds(7))) == first)
         for active in [Status.hearing, .thinking, .speaking] {
             let quiet = active.silenceDeadline(previous: first, now: start.advanced(by: .seconds(9)))
             #expect(quiet == nil)
             let end = start.advanced(by: .seconds(21))
             #expect(active.silenceDeadline(previous: quiet, now: end) == nil)
-            #expect(Status.listening.silenceDeadline(previous: quiet, now: end) == end.advanced(by: .seconds(10)))
+            #expect(Status.listening.silenceDeadline(previous: quiet, now: end) == end.advanced(by: Constants.Voice.silence))
         }
     }
 

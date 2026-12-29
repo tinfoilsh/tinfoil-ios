@@ -13,7 +13,7 @@ let package = Package(
         .package(url: "https://github.com/RevenueCat/purchases-ios.git", from: "4.31.0"),
         
         // SwiftMath for native LaTeX rendering
-        .package(url: "https://github.com/mgriebling/SwiftMath.git", from: "1.3.2"),
+        .package(url: "https://github.com/mgriebling/SwiftMath.git", from: "1.8.1"),
         
         // Existing dependencies should be added here as well
         // Add any other SPM dependencies your project uses

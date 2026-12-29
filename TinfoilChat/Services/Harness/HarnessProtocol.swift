@@ -39,6 +39,8 @@ typealias Accent = Components.Schemas.Profile.AccentPayload.Value1Payload
 /// A run whose end its caller asks to be notified of, under a tag the
 /// notification carries.
 typealias NotifyInput = Components.Schemas.NotifyInput
+/// A live steering instruction sent to an active deep research run.
+typealias SteerInput = Components.Schemas.SteerInput
 
 /// The harness's routes. Every one is a POST.
 enum HarnessRoute: String, CaseIterable, Sendable {
@@ -55,6 +57,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case keysMigrateAll = "/v1/keys/migrate-all"
     case turn = "/v1/threads/turn"
     case approve = "/v1/threads/approve"
+    case steer = "/v1/threads/steer"
     case browserResult = "/v1/threads/browser/result"
     case follow = "/v1/threads/follow"
     case cancel = "/v1/threads/cancel"
@@ -88,6 +91,8 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case projectsDelete = "/v1/projects/delete"
     case projectsDeleteAll = "/v1/projects/delete-all"
     case projectDocumentUpload = "/v1/projects/documents/upload"
+    case projectDocumentPromote = "/v1/projects/documents/promote"
+    case projectDocumentGet = "/v1/projects/documents/get"
     case projectDocumentDownload = "/v1/projects/documents/download"
     case projectDocumentDelete = "/v1/projects/documents/delete"
     case artifactsList = "/v1/artifacts/list"
@@ -118,7 +123,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     /// The routes about a chat's run, which go to the instance holding it.
     var aboutRun: Bool {
         switch self {
-        case .approve, .browserResult, .follow, .cancel, .notify, .queueSend, .queueRemove: return true
+        case .approve, .steer, .browserResult, .follow, .cancel, .notify, .queueSend, .queueRemove: return true
         default: return false
         }
     }
@@ -129,7 +134,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     var onlyReads: Bool {
         switch self {
         case .session, .voiceRuns, .changes, .profileGet, .keysCurrent, .list, .search, .get, .shareStatus, .shareOpen,
-             .transcript, .attachmentGet, .attachmentGetPublic, .projectsList, .projectsGet,
+             .transcript, .attachmentGet, .attachmentGetPublic, .projectsList, .projectsGet, .projectDocumentGet,
              .projectDocumentDownload, .artifactsList, .artifactGet, .artifactsThread, .connectorsCatalog, .connectorsList, .favicon, .linkMetadata, .remoteImage,
              .importStatus:
             return true
@@ -198,6 +203,8 @@ enum HarnessErrorCode {
     /// The run is not live on the instance that answered.
     static let runNotFound = "RUN_NOT_FOUND"
     static let runInFlight = "RUN_IN_FLIGHT"
+    static let runTimeout = "RUN_TIMEOUT"
+    static let maxTurns = "MAX_TURNS"
     static let voiceSessionEnded = "VOICE_SESSION_ENDED"
     static let quotaExhausted = "QUOTA_EXHAUSTED"
     static let rateLimited = "RATE_LIMITED"

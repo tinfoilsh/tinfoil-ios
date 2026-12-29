@@ -167,9 +167,16 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     /// questions widgets, which a chat takes as their answers once the user
     /// leaves the field, and before any turn of it.
     let typedAnswers = TypedAnswers()
+    enum ArtifactLookup: Equatable {
+        case notRequired
+        case checking
+        case failed
+        case ready([ArtifactCall: ThreadArtifact])
+    }
+
     /// The artifacts the open stored chat's cards drew, by card, with the
     /// latest version of those another version followed.
-    @Published private(set) var artifactVersions: [ArtifactCall: ThreadArtifact] = [:]
+    @Published private(set) var artifactLookup: ArtifactLookup = .notRequired
     /// The read of the open chat's artifacts under way, or the last one.
     private(set) var artifactsRead: Task<Void, Never>?
 
@@ -187,6 +194,14 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         for child in [controller.objectWillChange.eraseToAnyPublisher(), list.objectWillChange.eraseToAnyPublisher(), account.objectWillChange.eraseToAnyPublisher()] {
             child.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         }
+        account.$cloud.dropFirst().sink { [weak self] cloud in
+            guard let self, !cloud else { return }
+            if !self.open.onDevice {
+                self.newChat(local: true)
+            } else if self.open.research {
+                self.patch { $0.research = false }
+            }
+        }.store(in: &cancellables)
     }
 
     var state: ChatState { controller.view }
@@ -320,7 +335,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         attachments.clear()
         artifactsRead?.cancel()
         artifactsRead = nil
-        artifactVersions = [:]
+        artifactLookup = .notRequired
         patch {
             $0.id = nil
             $0.loadingId = nil
@@ -860,9 +875,12 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         let sent = (turn.attachments ?? []).compactMap(\.uploaded)
         let answers = QuestionAnswering.unsent(in: state.messages, changes: answerDrafts[turn.threadId]?.widgets.mapValues(\.changes) ?? [:])
         guard !(turn.content ?? "").isEmpty || !(turn.quote ?? "").isEmpty || !sent.isEmpty || !answers.isEmpty else { return nil }
+        let research = turn.options?.research == true
+            ? Components.Schemas.Research(version: Constants.Research.defaultVersion)
+            : nil
         return Components.Schemas.MessageRecord(
             id: turn.clientRequestId, role: .named(.user), createdAt: StoredThread.timestamp(Date()), content: turn.content ?? "", quote: turn.quote,
-            attachments: sent.isEmpty ? nil : sent, answers: answers.isEmpty ? nil : answers
+            attachments: sent.isEmpty ? nil : sent, answers: answers.isEmpty ? nil : answers, research: research
         )
     }
 
@@ -875,7 +893,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             attachments: record.attachments?.map {
                 Components.Schemas.AttachmentView(id: $0.id, kind: $0.kind, fileName: $0.fileName, mimeType: $0.mimeType, size: $0.size, thumbnail: $0.thumbnail, textContent: $0.textContent, description: $0.description)
             },
-            answers: record.answers
+            answers: record.answers, research: record.research
         )
     }
 
@@ -967,7 +985,10 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         // Deep research asks for the next question alone. The harness then
         // researches the turns that go on with it, as the answers to what the
         // research asked first, or an edit or regeneration of the question.
-        if researching, Self.researchKinds.contains(fields.kind ?? defaults.kind) {
+        if !isOpenChatStored {
+            fields.options?.research = nil
+            fields.options?.connectors = nil
+        } else if researching, Self.researchKinds.contains(fields.kind ?? defaults.kind) {
             var options = fields.options ?? defaults.options ?? TurnOptions()
             options.research = true
             fields.options = options
@@ -1107,6 +1128,55 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         ))
     }
 
+    /// Delivers a live steering instruction to the open chat's active run
+    /// without canceling it, returning the server-assigned timeline `toolCallId`.
+    @discardableResult
+    func steerResearch(
+        _ content: String,
+        in targetThreadId: String? = nil,
+        runId targetRunId: String? = nil,
+        clientRequestId: String = UUID().uuidString.lowercased()
+    ) async throws -> String {
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw HarnessError(code: HarnessErrorCode.badRequest, message: "Enter a steering instruction.", action: .stop)
+        }
+        guard offersResearchSteer || offersBunkerSteer, account.cloud else {
+            throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This reply is not accepting steering updates.", action: .reload)
+        }
+        let threadId: String
+        let runId: String
+        if let targetThreadId, let targetRunId {
+            if open.id == targetThreadId {
+                guard !open.onDevice, activeSteerKind != nil else {
+                    throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This reply is not accepting steering updates.", action: .reload)
+                }
+            } else {
+                guard !list.isOnDevice(targetThreadId) else {
+                    throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This reply is not accepting steering updates.", action: .reload)
+                }
+            }
+            threadId = targetThreadId
+            runId = targetRunId
+        } else {
+            guard !open.onDevice,
+                  activeSteerKind != nil,
+                  let openId = open.id,
+                  let activeRunId = state.runId ?? state.snapshot.thread?.activeRun?.runId else {
+                throw HarnessError(code: HarnessErrorCode.runInFlight, message: "This reply is not accepting steering updates.", action: .reload)
+            }
+            threadId = openId
+            runId = activeRunId
+        }
+        return try await controller.steerResearch(SteerInput(
+            key: try storeOf(threadId).runKey(),
+            threadId: threadId,
+            runId: runId,
+            clientRequestId: clientRequestId,
+            content: trimmed
+        ))
+    }
+
     /// Has the account notified, on the device the push token names alone,
     /// once a run of a chat ends, and says whether it will be. The request
     /// carries what a stop of the run would: the content key of a chat the
@@ -1234,8 +1304,10 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         try await controller.sendQueued(RunRequest(key: try openStore().runKey(), threadId: open.id ?? "", queueId: queueId))
     }
 
-    func removeQueued(_ queueId: String) async throws {
-        try await controller.removeQueued(RunRequest(key: try openStore().runKey(), threadId: open.id ?? "", queueId: queueId))
+    func removeQueued(_ queueId: String, in targetThreadId: String? = nil) async throws {
+        let threadId = targetThreadId ?? open.id ?? ""
+        let key = try targetThreadId.map { try storeOf($0).runKey() } ?? openStore().runKey()
+        try await controller.removeQueued(RunRequest(key: key, threadId: threadId, queueId: queueId))
     }
 
     // MARK: - Settings of the open chat
@@ -1277,9 +1349,39 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
 
     /// Whether the account may research its questions in depth: the harness
     /// offers it to the caller, and web search is not turned off in Settings.
-    var researchAvailable: Bool {
-        account.session?.features.additionalProperties["research"] == true
+    var researchOffered: Bool {
+        account.session?.features.additionalProperties[Constants.Research.feature] == true
             && (account.effectiveProfile.webSearchAvailable ?? ProfileDefaults.webSearchAvailable)
+    }
+
+    var researchAvailable: Bool {
+        researchOffered && account.cloud && !open.onDevice
+    }
+
+    /// Whether the harness accepts live steering updates for active deep
+    /// research runs.
+    var offersResearchSteer: Bool {
+        account.session?.features.additionalProperties[Constants.Research.steerFeature] == true
+    }
+
+    /// Whether the harness accepts live steering updates for active Bunker runs.
+    var offersBunkerSteer: Bool {
+        account.session?.features.additionalProperties[Constants.Bunker.steerFeature] == true
+    }
+
+    /// Which kind of active run in the open chat can currently accept live
+    /// steering updates.
+    var activeSteerKind: ChatState.SteerKind? {
+        guard isOpenChatStored, open.id != nil else { return nil }
+        if offersResearchSteer && state.isSteerableResearchRun { return .research }
+        if offersBunkerSteer && state.isSteerableBunkerRun { return .bunker }
+        return nil
+    }
+
+    /// Whether the open chat currently streams an active deep research or
+    /// Bunker run that can take live steering instructions.
+    var canSteerResearch: Bool {
+        activeSteerKind != nil
     }
 
     /// The open chat's next question is researched on the web at length
@@ -1300,7 +1402,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     }
 
     func setResearch(_ enabled: Bool) {
-        patch { $0.research = enabled }
+        patch { $0.research = enabled && researchAvailable }
     }
 
     /// Quotes text for the open chat's next message, in place of any quoted
@@ -1319,7 +1421,10 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
 
     func setTemporary(_ temporary: Bool) {
         stopVoice()
-        patch { $0.temporary = temporary }
+        patch {
+            $0.temporary = temporary
+            if temporary { $0.research = false }
+        }
     }
 
     func setProject(_ projectId: String?) {
@@ -1446,14 +1551,10 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             Task { try? await controller.cancel(RunRequest(threadId: threadId, runId: runId)) }
         }
         let store = storeOf(threadId)
-        let undo = list.previewRemoval(threadId)
+        let finishRemoval = list.previewRemoval(threadId)
+        defer { finishRemoval() }
         if open.id == threadId { reset() }
-        do {
-            try await store.remove(threadId)
-        } catch {
-            undo()
-            throw error
-        }
+        try await store.remove(threadId)
         controller.forgetReceipt(of: threadId)
     }
 
@@ -1617,6 +1718,11 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
         message.timeline?.contains { $0._type.value1 == .toolCall && $0.name == HarnessArtifacts.widgetName } == true
     }
 
+    func retryArtifactLookup(in threadId: String) {
+        guard open.id == threadId, artifactLookup == .failed else { return }
+        followArtifacts()
+    }
+
     /// Reads which of the open stored chat's artifact cards another version
     /// followed, where the harness keeps artifacts apart from the chats that
     /// drew them. A chat on this device keeps its artifacts to itself, and a
@@ -1624,17 +1730,24 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
     private func followArtifacts() {
         guard account.session?.features.additionalProperties[HarnessArtifacts.versionsFeature] == true,
               !open.onDevice, let threadId = open.id, open.unsaved != threadId,
-              state.messages.contains(where: Self.drawsArtifact) else { return }
+              state.messages.contains(where: Self.drawsArtifact) else {
+            artifactsRead?.cancel()
+            artifactsRead = nil
+            artifactLookup = .notRequired
+            return
+        }
         let shown = controller.track()
         let account = account
         artifactsRead?.cancel()
+        artifactLookup = .checking
         artifactsRead = Task { [weak self] in
             do {
                 let drawn = try await HarnessArtifacts.thread(account, threadId: threadId)
                 guard !Task.isCancelled, let self, shown(), self.open.id == threadId else { return }
-                self.artifactVersions = Dictionary(drawn.map { ($0.call, $0) }) { _, last in last }
+                self.artifactLookup = .ready(Dictionary(drawn.map { ($0.call, $0) }) { _, last in last })
             } catch {
-                guard !(error is CancellationError) else { return }
+                guard !Task.isCancelled, let self, shown(), self.open.id == threadId else { return }
+                self.artifactLookup = .failed
                 Self.logger.error("Failed to read the artifacts of a chat: \(error, privacy: .public)")
             }
         }

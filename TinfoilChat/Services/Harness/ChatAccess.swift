@@ -319,6 +319,8 @@ actor ChatAccessCache {
     /// The organization whose workspace the access is for, or nil for the
     /// personal workspace.
     private let workspace: String?
+    private let creditsPreference: @Sendable () async -> Bool
+    private var creditsEnabled = false
     private let onRateLimit: @Sendable (ChatQuota) -> Void
     private let onCredits: @Sendable (ChatCredits?) -> Void
     private let now: @Sendable () -> Date
@@ -347,6 +349,7 @@ actor ChatAccessCache {
         controlPlane: ControlPlaneTransport,
         workspace: String? = nil,
         gateStore: WorkspaceTokenStore? = nil,
+        creditsPreference: @escaping @Sendable () async -> Bool = { false },
         onRateLimit: @escaping @Sendable (ChatQuota) -> Void,
         onCredits: @escaping @Sendable (ChatCredits?) -> Void = { _ in },
         now: @escaping @Sendable () -> Date = { Date() }
@@ -354,6 +357,7 @@ actor ChatAccessCache {
         self.controlPlane = controlPlane
         self.workspace = workspace
         self.gateStore = gateStore
+        self.creditsPreference = creditsPreference
         self.onRateLimit = onRateLimit
         self.onCredits = onCredits
         self.now = now
@@ -382,6 +386,13 @@ actor ChatAccessCache {
     /// at once when refreshing. A transient failure to mint keeps the access
     /// held while it lasts.
     func get(identity: String, refresh: Bool = false) async throws -> String {
+        let enabled = await creditsPreference()
+        if !enabled && (creditsEnabled || creditsConsent != nil) {
+            creditsConsent = nil
+            reset()
+            if creditsOffered == nil { onCredits(nil) }
+        }
+        creditsEnabled = enabled
         endCreditsAtReset()
         if !refresh, let cached, cached.expiresAt.addingTimeInterval(-Constants.Harness.ChatAccess.renewBeforeExpirySeconds) > now() {
             return cached.key
@@ -421,10 +432,16 @@ actor ChatAccessCache {
     /// The user allowed API credits to pay for chat until the hourly limit
     /// they were offered past resets, and the access is minted again. A
     /// mint already asked for without the consent is superseded.
-    func allowCredits(identity: String) async throws {
-        if let creditsOffered, creditsOffered > now() { creditsConsent = creditsOffered }
+    func allowCredits(identity: String, until: Date) async throws {
+        creditsConsent = creditsOffered == until && until > now() ? until : nil
         reset()
-        try await renew(identity: identity)
+        let attempt = generation
+        do {
+            try await renew(identity: identity)
+        } catch {
+            if generation == attempt { creditsConsent = nil }
+            throw error
+        }
     }
 
     /// The API credits paying for chat can pay no more: the consent to them
@@ -455,6 +472,7 @@ actor ChatAccessCache {
             transient = !(cause is CancellationError)
         }
         guard transient, let cached, cached.expiresAt > now() else { return nil }
+        if let until = cached.creditsUntil, until <= now() { return nil }
         return cached.key
     }
 
@@ -463,7 +481,9 @@ actor ChatAccessCache {
         let sessionToken = Constants.API.SessionToken.self
         var query = workspace.map { [URLQueryItem(name: sessionToken.workspaceQuery, value: $0)] } ?? []
         let consent = creditsConsent.flatMap { $0 > now() ? $0 : nil }
-        if consent != nil { query.append(URLQueryItem(name: sessionToken.billingQuery, value: sessionToken.creditsBilling)) }
+        if consent != nil {
+            query.append(URLQueryItem(name: sessionToken.billingQuery, value: sessionToken.creditsBilling))
+        }
         var answer = try await controlPlane.get(sessionToken.chatPath, query: query, identity: identity)
         try superseded(generation)
         var kind = RateLimitKind.hourly
@@ -489,11 +509,15 @@ actor ChatAccessCache {
         // limit; any other is the subscription's again.
         var creditsUntil: Date?
         if kind == .hourly, value["billing"] as? String == sessionToken.creditsBilling {
+            guard await creditsPreference() else { throw CancellationError() }
+            try superseded(generation)
+            guard let consent, consent > now() else { throw HarnessError.invalidResponse }
             let limit = ControlPlaneQuota.hourlyLimitReached(of: value["rate_limit"], resetsAt: nil)
-            let resets = limit.resetsAt.flatMap(Self.date(of:)) ?? consent ?? expiresAt
+            let resets = limit.resetsAt.flatMap(Self.date(of:)) ?? consent
             // Usage counted since the offer can move the limit's reset later
             // than the time the user allowed API credits until.
-            let until = consent.map { min(resets, $0) } ?? resets
+            let until = min(resets, consent)
+            guard until > now() else { throw HarnessError.invalidResponse }
             creditsUntil = until
             report(limit, from: value)
             onCredits(ChatCredits(mode: .using, until: until, balanceDollars: ChatCredits.balance(of: value["credits"])))
@@ -503,6 +527,7 @@ actor ChatAccessCache {
             onCredits(nil)
         }
         refused = nil
+        creditsConsent = creditsUntil
         creditsOffered = nil
         let credential = Credential(key: key, expiresAt: expiresAt, kind: kind, creditsUntil: creditsUntil)
         cached = credential
@@ -555,6 +580,7 @@ actor ChatAccessCache {
             let rateLimit = ControlPlaneQuota.hourlyLimitReached(of: value["rate_limit"], resetsAt: resetsAt)
             report(rateLimit, from: value)
             let credits = ChatCredits(offer: value["credits"], until: resetsAt.flatMap(Self.date(of:)))
+            creditsConsent = nil
             creditsOffered = credits?.mode == .offered ? credits?.until : nil
             onCredits(credits)
             error = HarnessError(HarnessErrorBody(
@@ -730,9 +756,9 @@ final class HarnessCredentialProvider: HarnessCredentials {
 
     /// The user allowed API credits to pay for chat until the hourly limit
     /// resets: the account's chat access is minted again, paid with them.
-    func allowCredits() async throws {
+    func allowCredits(until: Date) async throws {
         guard let identity = try await identityProvider(false) else { throw HarnessError.unauthenticated }
-        try await chatAccess.allowCredits(identity: identity)
+        try await chatAccess.allowCredits(identity: identity, until: until)
     }
 
     /// Mints the account's chat access again now, as after a reply ended at

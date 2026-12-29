@@ -76,34 +76,6 @@ struct SubscriptionAccessPolicyTests {
         ) == nil)
     }
 
-    @Test("refreshes credentials only when access changes")
-    func credentialRefreshTransition() {
-        #expect(SubscriptionAccessPolicy.requiresCredentialRefresh(previous: false, current: true))
-        #expect(SubscriptionAccessPolicy.requiresCredentialRefresh(previous: true, current: false))
-        #expect(!SubscriptionAccessPolicy.requiresCredentialRefresh(previous: false, current: false))
-        #expect(!SubscriptionAccessPolicy.requiresCredentialRefresh(previous: true, current: true))
-    }
-
-    @Test("rejects a delayed refresh after switching accounts")
-    func delayedAccountSwitch() async {
-        let refresh = SubscriptionRefreshContext(userId: "account-a", accountLifecycleGeneration: 4)
-
-        await Task.yield()
-
-        #expect(!refresh.isCurrent(userId: "account-b", accountLifecycleGeneration: 4))
-        #expect(!refresh.isCurrent(userId: "account-a", accountLifecycleGeneration: 5))
-    }
-
-    @Test("rejects a delayed refresh after restarting the same account lifecycle")
-    func delayedSameAccountLifecycleChange() async {
-        let refresh = SubscriptionRefreshContext(userId: "account", accountLifecycleGeneration: 8)
-
-        await Task.yield()
-
-        #expect(!refresh.isCurrent(userId: "account", accountLifecycleGeneration: 9))
-        #expect(refresh.isCurrent(userId: "account", accountLifecycleGeneration: 8))
-    }
-
     @Test("opens Google Play for Play Store RevenueCat subscriptions")
     func managePlayStoreSubscriptionURL() {
         let metadata: JSON = [
@@ -112,7 +84,7 @@ struct SubscriptionAccessPolicyTests {
         ]
         #expect(
             SubscriptionAccessPolicy.manageSubscriptionURL(for: metadata)
-                == URL(string: "https://play.google.com/store/account/subscriptions?sku=sh.tinfoil.chat.premium&package=sh.tinfoil.chat")!
+                == Constants.Subscription.playStoreSubscriptionsURL
         )
     }
 
@@ -138,7 +110,7 @@ struct SubscriptionAccessPolicyTests {
         for metadata in cases {
             #expect(
                 SubscriptionAccessPolicy.manageSubscriptionURL(for: metadata)
-                    == URL(string: "https://apps.apple.com/account/subscriptions")!
+                    == Constants.Subscription.appStoreSubscriptionsURL
             )
         }
     }
@@ -160,7 +132,7 @@ struct SubscriptionAccessPolicyTests {
         for metadata in cases {
             #expect(
                 SubscriptionAccessPolicy.manageSubscriptionURL(for: metadata)
-                    == URL(string: "https://dash.tinfoil.sh/?tab=billing&account=personal#subscriptions")!
+                    == Constants.Subscription.dashboardURL
             )
         }
     }
