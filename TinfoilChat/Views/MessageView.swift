@@ -118,7 +118,7 @@ struct MessageRowContext: Equatable {
     var canUseReadAloud = false
     var chatId: String?
     var downloadingAttachmentId: String?
-    var canPromoteToProject = false
+    var promotionProjectId: String?
     var genUIRetryStates: [String: GenUIRetryState] = [:]
     /// The answers of the row's questions widgets, by widget call.
     var answers: [String: GenUIAnswersState] = [:]
@@ -151,7 +151,7 @@ struct MessageRowContext: Equatable {
         canUseReadAloud = viewModel.canUseReadAloud
         chatId = viewModel.currentChat?.id
         downloadingAttachmentId = viewModel.downloadingAttachmentId
-        canPromoteToProject = viewModel.canPromoteCurrentChatToActiveProject
+        promotionProjectId = viewModel.canPromoteCurrentChatToActiveProject ? viewModel.activeProject?.id : nil
         for toolCall in message.toolCalls {
             if let state = viewModel.genUIRetryState(toolCallId: toolCall.id) { genUIRetryStates[toolCall.id] = state }
             if toolCall.name == QuestionSet.widgetName {
@@ -833,27 +833,14 @@ struct MessageView: View, Equatable {
         .accessibilityLabel("\(Constants.Bunker.steerBubbleAccessibilityLabel): \(steer.content), \(caption)")
     }
 
-    private var promoteAttachmentHandler: (@MainActor (Attachment) async throws -> Void)? {
-        guard context.canPromoteToProject,
-              let chatId = context.chatId,
-              !chatId.isEmpty else { return nil }
+    private var promoteAttachmentHandler: (@MainActor (Attachment) -> ProjectFileSave?)? {
+        guard let projectId = context.promotionProjectId, let chatId = context.chatId else { return nil }
         return { attachment in
-            try await promoteInChat(
-                chatId,
-                source: .attachment(threadId: chatId, attachmentId: attachment.id)
+            viewModel.projectFileSave(
+                .init(threadId: chatId, attachmentId: attachment.id),
+                projectId: projectId, chatId: chatId
             )
         }
-    }
-
-    @MainActor
-    private func promoteInChat(_ chatId: String, source: ProjectDocumentPromoteSource) async throws {
-        do {
-            _ = try await viewModel.promoteToProjectDocuments(source: source)
-        } catch {
-            guard viewModel.currentChat?.id == chatId else { throw CancellationError() }
-            throw error
-        }
-        guard viewModel.currentChat?.id == chatId else { throw CancellationError() }
     }
 
     /// A thought, searches or link reads standing alone. Only a step still
@@ -942,22 +929,15 @@ struct MessageView: View, Equatable {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func promoteArtifactHandler(for toolCall: GenUIToolCall) -> (@MainActor () async throws -> Void)? {
+    private func promoteArtifactHandler(for toolCall: GenUIToolCall) -> ProjectFileSave? {
         guard toolCall.name == HarnessArtifacts.widgetName,
               !isRenderingStream,
-              context.canPromoteToProject,
-              let chatId = context.chatId,
-              !chatId.isEmpty else { return nil }
-        let source: ProjectDocumentPromoteSource
-        if let latest = context.laterArtifacts[toolCall.id] {
-            source = .artifact(artifactId: latest.artifactId)
-        } else {
-            let messageId = viewModel.messageId(ofRow: message.id)
-            source = .drawnArtifact(threadId: chatId, messageId: messageId, toolCallId: toolCall.id)
-        }
-        return {
-            try await promoteInChat(chatId, source: source)
-        }
+              let projectId = context.promotionProjectId,
+              let chatId = context.chatId else { return nil }
+        let source = context.laterArtifacts[toolCall.id]?.drawing ?? ProjectDocumentPromoteSource(
+            threadId: chatId, messageId: viewModel.messageId(ofRow: message.id), toolCallId: toolCall.id
+        )
+        return viewModel.projectFileSave(source, projectId: projectId, chatId: chatId)
     }
 
     private func connectorCallView(_ call: ConnectorCallState) -> some View {

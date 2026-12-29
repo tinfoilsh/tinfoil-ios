@@ -8,10 +8,8 @@ struct BunkerStepDetailsView: View {
     var savedFileAttachments: [String: Attachment] = [:]
     var downloadingAttachmentId: String? = nil
     var onDownloadAttachment: ((Attachment) -> Void)? = nil
-    var onPromoteAttachment: (@MainActor (Attachment) async throws -> Void)? = nil
+    var onPromoteAttachment: (@MainActor (Attachment) -> ProjectFileSave?)? = nil
 
-    @State private var isPromoting = false
-    @State private var isPromoted = false
     @State private var promoteError: String?
 
     var body: some View {
@@ -127,22 +125,22 @@ struct BunkerStepDetailsView: View {
                 }
             }
             Spacer(minLength: 0)
-            if let attachment, let onPromoteAttachment {
+            if let attachment, let save = onPromoteAttachment?(attachment) {
                 Button {
-                    promote(attachment, using: onPromoteAttachment)
+                    promote(save)
                 } label: {
-                    if isPromoting {
+                    if save.isSaving {
                         ProgressView()
                             .scaleEffect(0.7)
                     } else {
-                        Image(tinfoil: isPromoted ? .checkmark : .documentPlus)
+                        Image(tinfoil: save.isSaved ? .checkmark : .documentPlus)
                             .font(.subheadline)
                             .foregroundColor(primaryColor)
                     }
                 }
                 .buttonStyle(.plain)
-                .disabled(isPromoting || isPromoted)
-                .accessibilityLabel(isPromoted ? "Added \(saved.fileName) to project files" : "Add \(saved.fileName) to project files")
+                .disabled(save.isSaving || save.isSaved)
+                .accessibilityLabel(save.isSaved ? "Added \(saved.fileName) to project files" : "Add \(saved.fileName) to project files")
             }
             if canDownload, let attachment, let onDownloadAttachment {
                 Button {
@@ -176,14 +174,10 @@ struct BunkerStepDetailsView: View {
         }
     }
 
-    private func promote(_ attachment: Attachment, using action: @escaping @MainActor (Attachment) async throws -> Void) {
-        guard !isPromoting, !isPromoted else { return }
-        isPromoting = true
+    private func promote(_ save: ProjectFileSave) {
         Task {
-            defer { isPromoting = false }
             do {
-                try await action(attachment)
-                isPromoted = true
+                try await save()
             } catch is CancellationError {
             } catch {
                 promoteError = error.localizedDescription
