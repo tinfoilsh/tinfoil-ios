@@ -682,7 +682,7 @@ struct WorkStepBox: View {
     var savedFileAttachments: [String: Attachment] = [:]
     var downloadingAttachmentId: String? = nil
     var onDownloadAttachment: ((Attachment) -> Void)? = nil
-    var onPromoteAttachment: (@MainActor (Attachment) async throws -> Void)? = nil
+    var onPromoteAttachment: (@MainActor (Attachment) -> ProjectFileSave?)? = nil
 
     var bunkerBadgeText: String? {
         guard case .bunkerStep = step else { return nil }
@@ -750,7 +750,7 @@ struct WorkBox: View {
     var savedFileAttachments: [String: Attachment] = [:]
     var downloadingAttachmentId: String? = nil
     var onDownloadAttachment: ((Attachment) -> Void)? = nil
-    var onPromoteAttachment: (@MainActor (Attachment) async throws -> Void)? = nil
+    var onPromoteAttachment: (@MainActor (Attachment) -> ProjectFileSave?)? = nil
 
     private var bunkerBadgeText: String? {
         guard isActive, !run.isResearch, run.hasBunkerSteps else { return nil }
@@ -905,7 +905,7 @@ private struct WorkStepDetails: View {
     var savedFileAttachments: [String: Attachment] = [:]
     var downloadingAttachmentId: String? = nil
     var onDownloadAttachment: ((Attachment) -> Void)? = nil
-    var onPromoteAttachment: (@MainActor (Attachment) async throws -> Void)? = nil
+    var onPromoteAttachment: (@MainActor (Attachment) -> ProjectFileSave?)? = nil
 
     var body: some View {
         switch step {

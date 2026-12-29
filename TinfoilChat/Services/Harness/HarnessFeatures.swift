@@ -53,10 +53,12 @@ private struct ProjectDocumentRequest: Encodable {
 }
 
 /// Identifies the stored attachment or artifact to promote into a project's documents.
-enum ProjectDocumentPromoteSource: Equatable, Sendable {
-    case attachment(threadId: String, attachmentId: String)
-    case artifact(artifactId: String)
-    case drawnArtifact(threadId: String, messageId: String, toolCallId: String)
+typealias ProjectDocumentPromoteSource = Components.Schemas.ProjectDocument.PromotedFromPayload
+
+extension ListedArtifact {
+    var drawing: ProjectDocumentPromoteSource {
+        .init(threadId: threadId, messageId: messageId, toolCallId: toolCallId)
+    }
 }
 
 private struct ProjectDocumentPromoteRequest: Encodable {
@@ -65,7 +67,6 @@ private struct ProjectDocumentPromoteRequest: Encodable {
     var filename: String?
     var threadId: String?
     var attachmentId: String?
-    var artifactId: String?
     var messageId: String?
     var toolCallId: String?
 }
@@ -153,22 +154,15 @@ enum HarnessProjects {
         replacing documentId: String? = nil,
         filename: String? = nil
     ) async throws -> Components.Schemas.ProjectDocument {
-        var request = ProjectDocumentPromoteRequest(
+        let request = ProjectDocumentPromoteRequest(
             projectId: projectId,
             documentId: documentId,
-            filename: filename
+            filename: filename,
+            threadId: source.threadId,
+            attachmentId: source.attachmentId,
+            messageId: source.messageId,
+            toolCallId: source.toolCallId
         )
-        switch source {
-        case .attachment(let threadId, let attachmentId):
-            request.threadId = threadId
-            request.attachmentId = attachmentId
-        case .artifact(let artifactId):
-            request.artifactId = artifactId
-        case .drawnArtifact(let threadId, let messageId, let toolCallId):
-            request.threadId = threadId
-            request.messageId = messageId
-            request.toolCallId = toolCallId
-        }
         return try await account.post(.projectDocumentPromote, request)
     }
 

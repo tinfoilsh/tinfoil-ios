@@ -1,5 +1,55 @@
 import Foundation
+import Observation
 import UniformTypeIdentifiers
+
+@MainActor @Observable
+final class ProjectFileSaves {
+    struct Key: Hashable {
+        let projectId: String
+        let source: ProjectDocumentPromoteSource
+    }
+
+    private(set) var saved: Set<Key> = []
+    fileprivate var saving: Set<Key> = []
+
+    func update(_ documents: [ProjectDocument]) {
+        saved = Set(documents.compactMap { document in
+            document.promotedFrom.map { Key(projectId: document.projectId, source: $0) }
+        })
+    }
+}
+
+@MainActor
+struct ProjectFileSave {
+    let viewModel: ChatViewModel
+    let account: HarnessAccount
+    let projectId: String
+    let chatId: String?
+    let source: ProjectDocumentPromoteSource
+
+    private var key: ProjectFileSaves.Key { .init(projectId: projectId, source: source) }
+    var isSaving: Bool { viewModel.projectFileSaves.saving.contains(key) }
+    var isSaved: Bool { viewModel.projectFileSaves.saved.contains(key) }
+
+    private var isCurrent: Bool {
+        viewModel.account === account && !account.disposed && viewModel.activeProject?.id == projectId
+            && (chatId == nil || (viewModel.currentChat?.id == chatId && viewModel.canPromoteCurrentChatToActiveProject))
+    }
+
+    func forDrawing(_ drawing: ProjectDocumentPromoteSource) -> Self {
+        Self(viewModel: viewModel, account: account, projectId: projectId, chatId: chatId, source: drawing)
+    }
+
+    func callAsFunction() async throws {
+        guard isCurrent else { throw CancellationError() }
+        do {
+            try await viewModel.promoteToProjectDocuments(projectId: projectId, source: source)
+        } catch {
+            guard isCurrent else { throw CancellationError() }
+            throw error
+        }
+    }
+}
 
 extension ChatViewModel {
     // MARK: - Projects
@@ -294,6 +344,11 @@ extension ChatViewModel {
             && !isCurrentChatSafeguardFlagged
     }
 
+    func projectFileSave(_ source: ProjectDocumentPromoteSource, projectId: String, chatId: String? = nil) -> ProjectFileSave? {
+        guard canPromoteToProjectDocuments, let account, activeProject?.id == projectId else { return nil }
+        return ProjectFileSave(viewModel: self, account: account, projectId: projectId, chatId: chatId, source: source)
+    }
+
     @discardableResult
     func promoteToProjectDocuments(
         projectId: String? = nil,
@@ -310,6 +365,16 @@ extension ChatViewModel {
             throw HarnessError(code: HarnessErrorCode.badRequest, message: "Select a project first.", action: .stop)
         }
         let account = session.account
+        let key = ProjectFileSaves.Key(projectId: targetProjectId, source: source)
+        if documentId == nil && filename == nil {
+            if let saved = projectDocuments.first(where: { $0.projectId == targetProjectId && $0.promotedFrom == source }) {
+                return saved
+            }
+            guard projectFileSaves.saving.insert(key).inserted else { throw CancellationError() }
+        }
+        defer {
+            if documentId == nil && filename == nil { projectFileSaves.saving.remove(key) }
+        }
         let operationTask = Task {
             try await HarnessProjects.promoteDocument(
                 account,

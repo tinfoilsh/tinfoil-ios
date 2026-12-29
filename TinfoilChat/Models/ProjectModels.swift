@@ -95,6 +95,7 @@ struct ProjectDocument: Identifiable, Equatable {
     /// Whether the chat service keeps the file the document was read from.
     /// One stored before files were kept has only its text.
     var hasFile: Bool
+    let promotedFrom: ProjectDocumentPromoteSource?
 
     /// The extensions of the names a document's text is saved under as it
     /// is.
@@ -113,6 +114,7 @@ struct ProjectDocument: Identifiable, Equatable {
         hasText = document.hasText == true
         thumbnailBase64 = document.thumbnailBase64
         hasFile = document.hasFile == true
+        promotedFrom = document.promotedFrom
     }
 
     /// The name a document's text is saved under when no file of it is

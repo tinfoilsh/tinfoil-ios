@@ -28,7 +28,7 @@ struct GenUIToolCallView: View {
     let onRetry: (() -> Void)?
     var answering: GenUIAnswering? = nil
     var laterArtifact: GenUILaterArtifact? = nil
-    var promoteArtifact: (@MainActor () async throws -> Void)? = nil
+    var promoteArtifact: ProjectFileSave? = nil
 
     var body: some View {
         let widget = GenUIRegistry.shared.widget(named: toolCall.name)

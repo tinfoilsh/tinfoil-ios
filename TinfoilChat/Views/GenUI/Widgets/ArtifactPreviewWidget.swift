@@ -145,6 +145,16 @@ struct ArtifactPreviewWidget: GenUIWidget {
         }
     }
 
+    struct Loaded: Identifiable {
+        let id: ProjectDocumentPromoteSource
+        let args: Args
+
+        init(_ opened: OpenedArtifact) throws {
+            id = opened.artifact.drawing
+            args = try JSONDecoder().decode(Args.self, from: Data(opened.arguments.utf8))
+        }
+    }
+
     let name = HarnessArtifacts.widgetName
 
     @MainActor
@@ -166,7 +176,7 @@ private struct ArtifactPreviewView: View {
     /// The latest version of the artifact, when another version followed
     /// the one this card drew.
     let later: GenUILaterArtifact?
-    let onPromoteToProject: (@MainActor () async throws -> Void)?
+    let onPromoteToProject: ProjectFileSave?
 
     @State private var showSheet: Bool = false
     /// The latest version of a page is read before the browser opens it.
@@ -174,8 +184,8 @@ private struct ArtifactPreviewView: View {
     /// The latest version could not be read, so the card opens its own.
     @State private var latestUnreadable = false
     @State private var isDownloading = false
-    @State private var isPromoting = false
-    @State private var isPromoted = false
+    private var isPromoting: Bool { onPromoteToProject?.isSaving == true }
+    private var isPromoted: Bool { onPromoteToProject?.isSaved == true }
     @State private var exportedFile: ExportedFile?
     @State private var downloadError: String?
     @State private var promoteError: String?
@@ -272,23 +282,24 @@ private struct ArtifactPreviewView: View {
         } message: {
             Text(promoteError ?? "An error occurred")
         }
+        .alert(Self.unreadableLatestNotice, isPresented: $latestUnreadable) {
+            Button("Retry") { openArtifact() }
+            Button("Cancel", role: .cancel) {}
+        }
         .sheet(isPresented: $showSheet) {
-            if let later, !latestUnreadable {
+            if let later {
                 LatestArtifactSheet(
-                    drawn: args,
                     title: title,
                     isDarkMode: isDarkMode,
                     load: later.load,
-                    onPromoteToProject: onPromoteToProject,
-                    promoted: $isPromoted
+                    onPromoteToProject: onPromoteToProject
                 )
+                .id(later.latest.drawing)
             } else {
                 ArtifactDetailSheet(
                     args: args,
                     isDarkMode: isDarkMode,
-                    notice: latestUnreadable ? Self.unreadableLatestNotice : nil,
-                    onPromoteToProject: onPromoteToProject,
-                    promoted: $isPromoted
+                    onPromoteToProject: onPromoteToProject
                 )
             }
         }
@@ -304,13 +315,19 @@ private struct ArtifactPreviewView: View {
         isOpeningLatest = true
         Task {
             defer { isOpeningLatest = false }
-            if let url = try? await later.load().source.url {
+            do {
+                let loaded = try await later.load()
+                guard let url = loaded.args.source.url else {
+                    latestUnreadable = true
+                    return
+                }
+                try Task.checkCancellation()
                 GenUIURLOpener.open(url)
-            } else {
+            } catch is CancellationError {
+            } catch {
                 // The sheet shows the drawn page with the notice, rather
                 // than opening an older page without saying so.
                 latestUnreadable = true
-                showSheet = true
             }
         }
     }
@@ -333,7 +350,7 @@ private struct ArtifactPreviewView: View {
             do {
                 let target: ArtifactPreviewWidget.Args
                 if let later {
-                    target = try await later.load()
+                    target = try await later.load().args
                 } else {
                     target = args
                 }
@@ -354,12 +371,9 @@ private struct ArtifactPreviewView: View {
 
     private func promoteArtifact() {
         guard !isPromoting, !isPromoted, let onPromoteToProject else { return }
-        isPromoting = true
         Task {
-            defer { isPromoting = false }
             do {
                 try await onPromoteToProject()
-                isPromoted = true
             } catch is CancellationError {
             } catch {
                 promoteError = error.localizedDescription
@@ -371,40 +385,49 @@ private struct ArtifactPreviewView: View {
 /// The latest version of an artifact a card drew, read as the sheet opens.
 /// The drawn version shows, with a notice, when the latest cannot be read.
 private struct LatestArtifactSheet: View {
-    let drawn: ArtifactPreviewWidget.Args
     let title: String
     let isDarkMode: Bool
-    let load: @MainActor () async throws -> ArtifactPreviewWidget.Args
-    var onPromoteToProject: (@MainActor () async throws -> Void)? = nil
-    var promoted: Binding<Bool>? = nil
+    let load: @MainActor () async throws -> ArtifactPreviewWidget.Loaded
+    let onPromoteToProject: ProjectFileSave?
 
     @Environment(\.dismiss) private var dismiss
-    @State private var latest: ArtifactPreviewWidget.Args?
+    @State private var latest: ArtifactPreviewWidget.Loaded?
     @State private var unreadable = false
 
     var body: some View {
         if let latest {
-            ArtifactDetailSheet(args: latest, isDarkMode: isDarkMode, onPromoteToProject: onPromoteToProject, promoted: promoted)
-        } else if unreadable {
-            ArtifactDetailSheet(args: drawn, isDarkMode: isDarkMode, notice: ArtifactPreviewView.unreadableLatestNotice, onPromoteToProject: onPromoteToProject, promoted: promoted)
+            ArtifactDetailSheet(args: latest.args, isDarkMode: isDarkMode, onPromoteToProject: onPromoteToProject?.forDrawing(latest.id))
         } else {
             NavigationStack {
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .navigationTitle(title)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button("Done") { dismiss() }
+                Group {
+                    if unreadable {
+                        ContentUnavailableView {
+                            Label(ArtifactPreviewView.unreadableLatestNotice, systemImage: "exclamationmark.triangle")
+                        } actions: {
+                            Button("Retry") { unreadable = false }
                         }
+                    } else {
+                        ProgressView()
+                            .task {
+                                do {
+                                    let loaded = try await load()
+                                    try Task.checkCancellation()
+                                    latest = loaded
+                                } catch is CancellationError {
+                                    if !Task.isCancelled { dismiss() }
+                                } catch {
+                                    if !Task.isCancelled { unreadable = true }
+                                }
+                            }
                     }
-            }
-            .task {
-                do {
-                    latest = try await load()
-                } catch is CancellationError {
-                } catch {
-                    unreadable = true
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") { dismiss() }
+                    }
                 }
             }
         }
@@ -416,23 +439,18 @@ struct ArtifactDetailSheet: View {
     let isDarkMode: Bool
     /// Says why the sheet shows this version, when it is not the one asked
     /// for.
-    var notice: String? = nil
-    var onPromoteToProject: (@MainActor () async throws -> Void)? = nil
-    var promoted: Binding<Bool>? = nil
+    var onPromoteToProject: ProjectFileSave? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var showsSource = false
     @State private var isPreviewUnavailable = false
     @State private var isExporting = false
-    @State private var isPromoting = false
-    @State private var localPromoted = false
     @State private var exportedFile: ExportedFile?
     @State private var exportError: String?
     @State private var promoteError: String?
 
-    private var isPromoted: Bool {
-        promoted?.wrappedValue ?? localPromoted
-    }
+    private var isPromoting: Bool { onPromoteToProject?.isSaving == true }
+    private var isPromoted: Bool { onPromoteToProject?.isSaved == true }
 
     private static let unknownKindNotice = "This artifact can't be shown in this version of the app. Update the app to see it."
 
@@ -449,7 +467,6 @@ struct ArtifactDetailSheet: View {
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 8) {
-                            noticeText
                             descriptionText
                             Divider()
                             contentBody
@@ -528,16 +545,9 @@ struct ArtifactDetailSheet: View {
 
     private func promoteArtifact() {
         guard !isPromoting, !isPromoted, let onPromoteToProject else { return }
-        isPromoting = true
         Task {
-            defer { isPromoting = false }
             do {
                 try await onPromoteToProject()
-                if let promoted {
-                    promoted.wrappedValue = true
-                } else {
-                    localPromoted = true
-                }
             } catch is CancellationError {
             } catch {
                 promoteError = error.localizedDescription
@@ -571,15 +581,6 @@ struct ArtifactDetailSheet: View {
     }
 
     @ViewBuilder
-    private var noticeText: some View {
-        if let notice {
-            Text(notice)
-                .font(.caption)
-                .foregroundColor(GenUIStyle.mutedText(isDarkMode))
-        }
-    }
-
-    @ViewBuilder
     private var descriptionText: some View {
         if let description = args.description, !description.isEmpty {
             Text(description)
@@ -601,12 +602,6 @@ struct ArtifactDetailSheet: View {
     /// footer sit outside it rather than in a surrounding scroll view.
     private var preview: some View {
         VStack(spacing: 0) {
-            if notice != nil {
-                noticeText
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding()
-                Divider()
-            }
             if hasDescription {
                 descriptionText
                     .frame(maxWidth: .infinity, alignment: .leading)

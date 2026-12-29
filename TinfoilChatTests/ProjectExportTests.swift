@@ -370,6 +370,7 @@ struct ProjectExportTests {
         ))
         let csvDoc: [String: Any] = [
             "id": "doc-csv",
+            "promotedFrom": ["threadId": "chat-1", "attachmentId": "att-1"],
             "projectId": "proj-promote",
             "filename": "results.csv",
             "contentType": "text/csv",
@@ -381,6 +382,7 @@ struct ProjectExportTests {
         ]
         let mdDoc: [String: Any] = [
             "id": "doc-md",
+            "promotedFrom": ["threadId": "chat-1", "messageId": "reply", "toolCallId": "draw"],
             "projectId": "proj-promote",
             "filename": "Report.md",
             "contentType": "text/markdown",
@@ -410,17 +412,30 @@ struct ProjectExportTests {
         viewModel.activeProject = project
         #expect(viewModel.canPromoteToProjectDocuments)
 
-        let promotedAttachment = try await viewModel.promoteToProjectDocuments(
-            source: .attachment(threadId: "chat-1", attachmentId: "att-1")
-        )
+        let attachment = ProjectDocumentPromoteSource(threadId: "chat-1", attachmentId: "att-1")
+        let promotedAttachment = try await viewModel.promoteToProjectDocuments(source: attachment)
         #expect(promotedAttachment.id == "doc-csv")
         #expect(viewModel.projectDocuments.map(\.id) == ["doc-csv"])
+        #expect(viewModel.projectFileSave(attachment, projectId: project.id)?.isSaved == true)
 
-        let promotedArtifact = try await viewModel.promoteToProjectDocuments(
-            source: .artifact(artifactId: "0123456789abcdef")
-        )
-        #expect(promotedArtifact.id == "doc-md")
+        let drawing = ProjectDocumentPromoteSource(threadId: "chat-1", messageId: "reply", toolCallId: "draw")
+        let card = try #require(viewModel.projectFileSave(drawing, projectId: project.id))
+        let sheet = try #require(viewModel.projectFileSave(drawing, projectId: project.id))
+        #expect(!sheet.isSaved)
+        await transport.hold(route: .projectDocumentPromote)
+        let saving = Task { try await card() }
+        await transport.arrived()
+        #expect(sheet.isSaving)
+        await #expect(throws: CancellationError.self) { try await sheet() }
+        await transport.release()
+        try await saving.value
+        #expect(!sheet.isSaving)
+        #expect(sheet.isSaved)
+        try await sheet()
+        #expect(!card.forDrawing(.init(threadId: "chat-1", messageId: "edited", toolCallId: "draw")).isSaved)
         #expect(viewModel.projectDocuments.map(\.id) == ["doc-csv", "doc-md"])
+        viewModel.projectDocuments.removeLast()
+        #expect(!card.isSaved)
 
         let promoteRequests = await transport.requests.filter { $0.route == .projectDocumentPromote }
         #expect(promoteRequests.count == 2)
@@ -430,6 +445,9 @@ struct ProjectExportTests {
         #expect(firstBody["attachmentId"] as? String == "att-1")
         let secondBody = try #require(try JSONSerialization.jsonObject(with: promoteRequests[1].body) as? [String: Any])
         #expect(secondBody["projectId"] as? String == "proj-promote")
-        #expect(secondBody["artifactId"] as? String == "0123456789abcdef")
+        #expect(secondBody["threadId"] as? String == "chat-1")
+        #expect(secondBody["messageId"] as? String == "reply")
+        #expect(secondBody["toolCallId"] as? String == "draw")
+        #expect(secondBody["artifactId"] == nil)
     }
 }

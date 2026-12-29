@@ -19,7 +19,7 @@ struct GenUIRenderContext {
     /// followed it.
     var laterArtifact: GenUILaterArtifact? = nil
     /// Promotes the rendered artifact into the active project's files.
-    var promoteArtifact: (@MainActor () async throws -> Void)? = nil
+    var promoteArtifact: ProjectFileSave? = nil
 }
 
 /// The latest version of the artifact a card drew, when another version
@@ -30,7 +30,7 @@ struct GenUILaterArtifact {
     let inThisChat: Bool
     /// Reads the latest version's arguments, which the card draws as it
     /// draws its own.
-    let load: @MainActor () async throws -> ArtifactPreviewWidget.Args
+    let load: @MainActor () async throws -> ArtifactPreviewWidget.Loaded
 }
 
 /// What a widget the user answers in place shows of its answers, as the

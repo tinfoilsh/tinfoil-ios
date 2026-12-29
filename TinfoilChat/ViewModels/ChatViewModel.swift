@@ -394,7 +394,10 @@ class ChatViewModel: ObservableObject {
             session?.list.listProject(activeProject?.id)
         }
     }
-    @Published var projectDocuments: [ProjectDocument] = []
+    let projectFileSaves = ProjectFileSaves()
+    @Published var projectDocuments: [ProjectDocument] = [] {
+        didSet { projectFileSaves.update(projectDocuments) }
+    }
     @Published var isLoadingProjects: Bool = false
     @Published var isLoadingProject: Bool = false
     @Published var isUploadingProjectDocument: Bool = false
@@ -3001,10 +3004,11 @@ class ChatViewModel: ObservableObject {
     }
 
     /// An artifact's latest version, as its card draws it.
-    func latestArtifact(_ artifactId: String) async throws -> ArtifactPreviewWidget.Args {
+    func latestArtifact(_ artifactId: String) async throws -> ArtifactPreviewWidget.Loaded {
         guard let account else { throw CancellationError() }
         let opened = try await HarnessArtifacts.get(account, artifactId: artifactId)
-        return try JSONDecoder().decode(ArtifactPreviewWidget.Args.self, from: Data(opened.arguments.utf8))
+        guard self.account === account, !account.disposed else { throw CancellationError() }
+        return try ArtifactPreviewWidget.Loaded(opened)
     }
 
     // MARK: - Questions widgets
