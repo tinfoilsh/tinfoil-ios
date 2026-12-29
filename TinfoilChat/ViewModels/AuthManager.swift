@@ -292,6 +292,9 @@ class AuthManager: ObservableObject {
                   self.accountLifecycleGeneration == generation else { throw CancellationError() }
             return try await user.updateMetadata(unsafeMetadata: patch).unsafeMetadata
         }
+        guard !Task.isCancelled, isAuthenticated, localUserId == userId, clerk?.user?.id == userId,
+              accountLifecycleGeneration == generation else { throw CancellationError() }
+        creditRefresh = .ready
     }
 
     func requireCreditRefresh() {
@@ -312,7 +315,8 @@ class AuthManager: ObservableObject {
                   generation == accountLifecycleGeneration else { return }
             creditRefresh = .ready
         } catch {
-            guard !Task.isCancelled, localUserId == id, generation == accountLifecycleGeneration else { return }
+            guard !Task.isCancelled, creditRefresh == .pending, localUserId == id,
+                  generation == accountLifecycleGeneration else { return }
             creditRefresh = .failed
         }
     }

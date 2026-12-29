@@ -62,8 +62,8 @@ extension ChatViewModel {
             guard self.session === session, credits?.until == until else { return }
             // A refusal at the limit shows in the composer, as what the
             // control plane said of API credits.
-            if (error as? HarnessError)?.code != HarnessErrorCode.quotaExhausted {
-                creditsFailure = Constants.RateLimit.Credits.failureTitle
+            if let message = actionFailureMessage(error), (error as? HarnessError)?.code != HarnessErrorCode.quotaExhausted {
+                creditsFailure = "\(Constants.RateLimit.Credits.failureTitle) \(message)"
             }
             return
         }

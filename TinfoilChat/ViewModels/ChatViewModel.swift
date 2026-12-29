@@ -2042,12 +2042,17 @@ class ChatViewModel: ObservableObject {
     /// An action on a chat failed outside the open chat's turn: an alert
     /// explains it, rather than the open chat's last reply.
     func reportActionFailure(_ title: String, _ cause: Error) {
-        guard !(cause is CancellationError), let account, !account.disposed else { return }
+        guard let message = actionFailureMessage(cause) else { return }
+        actionFailure = ChatActionFailure(title: title, message: message)
+    }
+
+    func actionFailureMessage(_ cause: Error) -> String? {
+        guard !(cause is CancellationError), let account, !account.disposed else { return nil }
         if let error = cause as? HarnessError {
             account.reportRateLimit(error.detail.rateLimit)
             HarnessAccount.noteAuthenticationRequired(error)
         }
-        actionFailure = ChatActionFailure(title: title, message: cause.localizedDescription)
+        return cause.localizedDescription
     }
 
     func openSummaryChat(id: String, projectId: String?, isLocalOnly: Bool) {
