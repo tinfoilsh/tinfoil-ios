@@ -723,6 +723,10 @@ struct SettingsView: View {
 
     private var privacySection: some View {
         Section {
+            NavigationLink(destination: DevicePrivacySettings()) {
+                Label("Privacy", tinfoil: .lock)
+                    .foregroundColor(.primary)
+            }
             if authManager.isAuthenticated {
                 NavigationLink {
                     CloudSyncSettingsView(

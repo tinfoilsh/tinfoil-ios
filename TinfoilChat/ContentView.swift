@@ -17,6 +17,7 @@ struct ContentView: View {
     @StateObject private var chatViewModel = TinfoilChat.ChatViewModel()
     @ObservedObject private var passkeyManager = PasskeyManager.shared
     @ObservedObject private var intentCoordinator = AppIntentCoordinator.shared
+    @ObservedObject private var appLock = AppLock.shared
     @ObservedObject private var settings = SettingsManager.shared
     @Environment(\.scenePhase) var scenePhase
     @Environment(\.requestReview) private var requestReview
@@ -221,6 +222,7 @@ struct ContentView: View {
                 }
             }
         }
+        .onChange(of: appLock.locked) { updateAppPresentationReadiness() }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .background {
                 authManager.requireCreditRefresh()
@@ -328,11 +330,12 @@ struct ContentView: View {
     }
 
     private func updateAppPresentationReadiness() {
-        chatViewModel.setAppPresentationReady(scenePhase == .active && !authManager.needsOnboarding)
+        chatViewModel.setAppPresentationReady(scenePhase == .active && !appLock.locked && !authManager.needsOnboarding)
     }
 
     private var canProcessPendingActions: Bool {
         scenePhase == .active
+            && !appLock.locked
             && authManager.creditRefresh != .pending
             && !authManager.isLoading
             && !authManager.needsOnboarding

@@ -23,6 +23,8 @@
 	<false/>
 	<key>FirebaseMessagingInstallationIdEnabled</key>
 	<true/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Use Face ID to unlock Tinfoil and change App Lock on this device.</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>AeonikFono-Bold.otf</string>
