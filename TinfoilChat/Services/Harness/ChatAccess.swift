@@ -319,6 +319,8 @@ actor ChatAccessCache {
     /// The organization whose workspace the access is for, or nil for the
     /// personal workspace.
     private let workspace: String?
+    private let creditsPreference: @Sendable () async -> Bool
+    private var automaticCredits = false
     private let onRateLimit: @Sendable (ChatQuota) -> Void
     private let onCredits: @Sendable (ChatCredits?) -> Void
     private let now: @Sendable () -> Date
@@ -347,6 +349,7 @@ actor ChatAccessCache {
         controlPlane: ControlPlaneTransport,
         workspace: String? = nil,
         gateStore: WorkspaceTokenStore? = nil,
+        creditsPreference: @escaping @Sendable () async -> Bool = { false },
         onRateLimit: @escaping @Sendable (ChatQuota) -> Void,
         onCredits: @escaping @Sendable (ChatCredits?) -> Void = { _ in },
         now: @escaping @Sendable () -> Date = { Date() }
@@ -354,6 +357,7 @@ actor ChatAccessCache {
         self.controlPlane = controlPlane
         self.workspace = workspace
         self.gateStore = gateStore
+        self.creditsPreference = creditsPreference
         self.onRateLimit = onRateLimit
         self.onCredits = onCredits
         self.now = now
@@ -382,6 +386,14 @@ actor ChatAccessCache {
     /// at once when refreshing. A transient failure to mint keeps the access
     /// held while it lasts.
     func get(identity: String, refresh: Bool = false) async throws -> String {
+        let enabled = await creditsPreference()
+        if enabled != automaticCredits {
+            automaticCredits = enabled
+            creditsConsent = nil
+            creditsOffered = nil
+            reset()
+            onCredits(nil)
+        }
         endCreditsAtReset()
         if !refresh, let cached, cached.expiresAt.addingTimeInterval(-Constants.Harness.ChatAccess.renewBeforeExpirySeconds) > now() {
             return cached.key
@@ -463,7 +475,9 @@ actor ChatAccessCache {
         let sessionToken = Constants.API.SessionToken.self
         var query = workspace.map { [URLQueryItem(name: sessionToken.workspaceQuery, value: $0)] } ?? []
         let consent = creditsConsent.flatMap { $0 > now() ? $0 : nil }
-        if consent != nil { query.append(URLQueryItem(name: sessionToken.billingQuery, value: sessionToken.creditsBilling)) }
+        if automaticCredits || consent != nil {
+            query.append(URLQueryItem(name: sessionToken.billingQuery, value: sessionToken.creditsBilling))
+        }
         var answer = try await controlPlane.get(sessionToken.chatPath, query: query, identity: identity)
         try superseded(generation)
         var kind = RateLimitKind.hourly
@@ -489,6 +503,10 @@ actor ChatAccessCache {
         // limit; any other is the subscription's again.
         var creditsUntil: Date?
         if kind == .hourly, value["billing"] as? String == sessionToken.creditsBilling {
+            if automaticCredits {
+                guard await creditsPreference() else { throw CancellationError() }
+                try superseded(generation)
+            }
             let limit = ControlPlaneQuota.hourlyLimitReached(of: value["rate_limit"], resetsAt: nil)
             let resets = limit.resetsAt.flatMap(Self.date(of:)) ?? consent ?? expiresAt
             // Usage counted since the offer can move the limit's reset later

@@ -54,6 +54,10 @@ struct ContentView: View {
             }
         }
         .task(id: safeguardsRefreshID) {
+            guard scenePhase == .active, authManager.creditRefresh == .pending else { return }
+            await authManager.refreshCreditPreference()
+        }
+        .task(id: safeguardsRefreshID) {
             authManager.safeguards.setSessionId(clerk.session?.id)
             guard safeguardsRefreshID.isActive,
                   safeguardsRefreshID.userId != nil else { return }
@@ -218,7 +222,10 @@ struct ContentView: View {
             }
         }
         .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .background { chatViewModel.enterBackground() }
+            if newPhase == .background {
+                authManager.requireCreditRefresh()
+                chatViewModel.enterBackground()
+            }
             updateAppPresentationReadiness()
 
             if newPhase == .active {
@@ -326,6 +333,7 @@ struct ContentView: View {
 
     private var canProcessPendingActions: Bool {
         scenePhase == .active
+            && authManager.creditRefresh != .pending
             && !authManager.isLoading
             && !authManager.needsOnboarding
             && AccountActionReadiness.canPerform(

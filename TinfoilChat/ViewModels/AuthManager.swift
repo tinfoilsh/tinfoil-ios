@@ -177,9 +177,12 @@ class AuthManager: ObservableObject {
         }
     }
     @Published var isLoading = true
+    enum CreditRefresh { case ready, pending, failed }
+    @Published private(set) var creditRefresh: CreditRefresh = .ready
     @Published var localUserData: [String: Any]? = nil {
         didSet {
             if oldValue?[Self.userIdKey] as? String != localUserId {
+                creditRefresh = .ready
                 chatViewModel?.invalidateAccountPlayback()
             }
             synchronizeSafeguardsAccount()
@@ -273,6 +276,35 @@ class AuthManager: ObservableObject {
         return action == .showAndSave
     }
 
+    func automaticCredits(userId: String?, workspace: String?) -> Bool {
+        guard creditRefresh == .ready, isAuthenticated, let userId, localUserId == userId,
+              let user = clerk?.user, user.id == userId else { return false }
+        return ChatCreditsPreference.enabled(metadata: user.unsafeMetadata, workspace: workspace)
+    }
+
+    func requireCreditRefresh() {
+        if isAuthenticated { creditRefresh = .pending }
+    }
+
+    func refreshCreditPreference() async {
+        guard isAuthenticated, let id = localUserId else { return }
+        let generation = accountLifecycleGeneration
+        creditRefresh = .pending
+        guard let user = clerk?.user, user.id == id else {
+            creditRefresh = .failed
+            return
+        }
+        do {
+            try await user.reload()
+            guard !Task.isCancelled, localUserId == id, clerk?.user?.id == id,
+                  generation == accountLifecycleGeneration else { return }
+            creditRefresh = .ready
+        } catch {
+            guard !Task.isCancelled, localUserId == id, generation == accountLifecycleGeneration else { return }
+            creditRefresh = .failed
+        }
+    }
+
     var hasCompletedVoiceOnboarding: Bool {
         guard let id = localUserId else { return false }
         if clerk?.user?.id == id, clerk?.user?.unsafeMetadata?[Constants.Voice.onboardingKey]?.boolValue == true { return true }
@@ -287,10 +319,8 @@ class AuthManager: ObservableObject {
         Task { @MainActor [weak self] in
             guard let self, accountLifecycleGeneration == generation, localUserId == id,
                   let user = clerk?.user, user.id == id, user.unsafeMetadata?[key]?.boolValue != true else { return }
-            var metadata = user.unsafeMetadata?.objectValue ?? [:]
-            metadata[key] = .bool(true)
             do {
-                try await user.updateMetadata(unsafeMetadata: .object(metadata))
+                try await user.updateMetadata(unsafeMetadata: .object([key: .bool(true)]))
             } catch {
                 SentrySDK.capture(error: error)
             }

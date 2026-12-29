@@ -1,3 +1,4 @@
+import ClerkKit
 import Foundation
 import Testing
 @testable import TinfoilChat
@@ -357,6 +358,76 @@ struct ChatAccessTests {
 
     private func at(_ time: String) -> Date {
         ChatAccessCache.date(of: time)!
+    }
+
+    @Test func automaticCreditsRespectWorkspaceChoicesAndLegacyExclusions() {
+        let fields: JSON = .object([
+            "api_credits_enabled_personal": .bool(false),
+            "api_credits_enabled_org_b": .bool(true),
+            "api_credits_workspaces": .array([.string("personal"), .string("org_a")]),
+        ])
+        #expect(!ChatCreditsPreference.enabled(metadata: fields, workspace: nil))
+        #expect(ChatCreditsPreference.enabled(metadata: fields, workspace: "org_a"))
+        #expect(ChatCreditsPreference.enabled(metadata: fields, workspace: "org_b"))
+        #expect(!ChatCreditsPreference.enabled(metadata: fields, workspace: "org_c"))
+        #expect(ChatCreditsPreference.enabled(metadata: nil, workspace: nil))
+        #expect(!ChatCreditsPreference.enabled(metadata: .null, workspace: nil))
+        #expect(!ChatCreditsPreference.enabled(metadata: .object(["api_credits_enabled_personal": .string("true")]), workspace: nil))
+        #expect(ChatCreditsPreference.enabled(metadata: .object(["api_credits_enabled_org_b": .bool(false)]), workspace: nil))
+        #expect(ChatCreditsPreference.patch(metadata: fields, workspace: "org_a", enabled: false) == .object([
+            "api_credits_enabled_org_a": .bool(false),
+            "api_credits_workspaces": .array([.string("org_b")]),
+        ]))
+        #expect(ChatCreditsPreference.patch(metadata: nil, workspace: nil, enabled: false) == .object([
+            "api_credits_enabled_personal": .bool(false),
+        ]))
+    }
+
+    @Test @MainActor func aConcurrentOptOutRepairsOnlyTheLegacyArray() async throws {
+        let before: JSON = .object(["api_credits_workspaces": .array([.string("personal"), .string("org_a")])])
+        var current: [String: JSON] = ["api_credits_enabled_personal": .bool(false)]
+        var requests: [JSON] = []
+        try await ChatCreditsPreference.save(metadata: before, workspace: "org_a", enabled: false) { patch in
+            requests.append(patch)
+            current.merge(try #require(patch.objectValue)) { _, new in new }
+            return .object(current)
+        }
+        #expect(requests == [
+            .object(["api_credits_enabled_org_a": .bool(false), "api_credits_workspaces": .array([.string("personal")])]),
+            .object(["api_credits_workspaces": .array([])]),
+        ])
+        #expect(current["api_credits_enabled_personal"] == .bool(false))
+        #expect(current["api_credits_enabled_org_a"] == .bool(false))
+    }
+
+    @Test func syncedChoiceSurvivesResetAndDisablingDropsPaidAccessAndEnablingDropsRefusal() async throws {
+        actor Preference {
+            var metadata = JSON.object([:])
+            func set(_ value: Bool) { metadata = .object(["api_credits_enabled_org_b": .bool(value)]) }
+        }
+        let preference = Preference()
+        let plane = ScriptedControlPlane([
+            paidWithCredits("first", expiresAt: inAnHour),
+            paidWithCredits("next", expiresAt: inAnHour, resetsAt: inAnHour),
+            atTheLimit(resetsAt: inAnHour),
+            paidWithCredits("again", expiresAt: inAnHour, resetsAt: inAnHour),
+        ])
+        let clock = Clock(now)
+        let access = ChatAccessCache(
+            controlPlane: plane, workspace: "org_b",
+            creditsPreference: { ChatCreditsPreference.enabled(metadata: await preference.metadata, workspace: "org_b") },
+            onRateLimit: { _ in }, now: { clock.now }
+        )
+        #expect(try await access.get(identity: "jwt") == "first")
+        clock.now = at(resets).addingTimeInterval(1)
+        #expect(try await access.get(identity: "jwt") == "next")
+        await preference.set(false)
+        let refused = await failure { _ = try await access.get(identity: "jwt") }
+        #expect(refused?.code == HarnessErrorCode.quotaExhausted)
+        await preference.set(true)
+        #expect(try await access.get(identity: "jwt") == "again")
+        let org = URLQueryItem(name: Constants.API.SessionToken.workspaceQuery, value: "org_b")
+        #expect(await plane.calls.map(\.query) == [[org, billedToCredits], [org, billedToCredits], [org], [org, billedToCredits]])
     }
 
     @Test func aConsentAsksForCreditsOnlyUntilTheLimitResets() async throws {
