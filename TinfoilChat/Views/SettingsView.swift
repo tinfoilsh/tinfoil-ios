@@ -721,64 +721,62 @@ struct SettingsView: View {
         .listRowBackground(Color.cardSurface(for: colorScheme))
     }
 
-    private var privacySection: some View {
-        Section {
-            NavigationLink(destination: DevicePrivacySettings()) {
-                Label("Privacy", tinfoil: .lock)
+    @ViewBuilder
+    private var privacyRows: some View {
+        NavigationLink(destination: DevicePrivacySettings()) {
+            Label("Privacy", tinfoil: .lock)
+                .foregroundColor(.primary)
+        }
+        if authManager.isAuthenticated {
+            NavigationLink {
+                CloudSyncSettingsView(
+                    viewModel: chatViewModel,
+                    onRequestCloseSettings: { dismiss() }
+                )
+            } label: {
+                HStack {
+                    Label("Cloud Sync", tinfoil: .cloudSync)
+                        .foregroundColor(.primary)
+                    if settings.isCloudSyncEnabled && chatViewModel.account?.keyLocked == true {
+                        Circle()
+                            .fill(accent.highlight)
+                            .frame(
+                                width: Constants.CloudSync.attentionBadgeSize,
+                                height: Constants.CloudSync.attentionBadgeSize
+                            )
+                            .accessibilityLabel(Constants.CloudSync.attentionAccessibilityLabel)
+                    }
+                    Spacer()
+                    Text(settings.isCloudSyncEnabled ? "On" : "Off")
+                        .foregroundColor(.secondary)
+                }
+            }
+            NavigationLink {
+                SafeguardsSettingsView(
+                    store: authManager.safeguards,
+                    onOpenChat: { dismiss() }
+                )
+            } label: {
+                Label("Safeguards", tinfoil: .shield)
                     .foregroundColor(.primary)
             }
-            if authManager.isAuthenticated {
-                NavigationLink {
-                    CloudSyncSettingsView(
-                        viewModel: chatViewModel,
-                        onRequestCloseSettings: { dismiss() }
-                    )
-                } label: {
-                    HStack {
-                        Label("Cloud Sync", tinfoil: .cloudSync)
-                            .foregroundColor(.primary)
-                        if settings.isCloudSyncEnabled && chatViewModel.account?.keyLocked == true {
-                            Circle()
-                                .fill(accent.highlight)
-                                .frame(
-                                    width: Constants.CloudSync.attentionBadgeSize,
-                                    height: Constants.CloudSync.attentionBadgeSize
-                                )
-                                .accessibilityLabel(Constants.CloudSync.attentionAccessibilityLabel)
-                        }
-                        Spacer()
-                        Text(settings.isCloudSyncEnabled ? "On" : "Off")
-                            .foregroundColor(.secondary)
-                    }
+        }
+        NavigationLink(destination: manageDataPage) {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Manage Data")
+                        .font(.body)
+                    Text(authManager.isAuthenticated
+                         ? "Export or delete your chats and projects"
+                         : "Export chats on the web or delete chats on this device")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
                 }
-                NavigationLink {
-                    SafeguardsSettingsView(
-                        store: authManager.safeguards,
-                        onOpenChat: { dismiss() }
-                    )
-                } label: {
-                    Label("Safeguards", tinfoil: .shield)
-                        .foregroundColor(.primary)
-                }
-            }
-            NavigationLink(destination: manageDataPage) {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Manage Data")
-                            .font(.body)
-                        Text(authManager.isAuthenticated
-                             ? "Export or delete your chats and projects"
-                             : "Export chats on the web or delete chats on this device")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                } icon: {
-                    Image(tinfoil: .folder)
-                        .foregroundColor(.primary)
-                }
+            } icon: {
+                Image(tinfoil: .folder)
+                    .foregroundColor(.primary)
             }
         }
-        .listRowBackground(Color.cardSurface(for: colorScheme))
     }
 
     private var manageDataPage: some View {
@@ -1088,9 +1086,9 @@ struct SettingsView: View {
                                 .foregroundColor(.primary)
                         }
                     }
+                    privacyRows
                 }
                 .listRowBackground(Color.cardSurface(for: colorScheme))
-                privacySection
                 contactSection
                 legalSection
             }
