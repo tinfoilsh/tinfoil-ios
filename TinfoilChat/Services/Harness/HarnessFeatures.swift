@@ -52,6 +52,24 @@ private struct ProjectDocumentRequest: Encodable {
     var documentId: String
 }
 
+/// Identifies the stored attachment or artifact to promote into a project's documents.
+enum ProjectDocumentPromoteSource: Equatable, Sendable {
+    case attachment(threadId: String, attachmentId: String)
+    case artifact(artifactId: String)
+    case drawnArtifact(threadId: String, messageId: String, toolCallId: String)
+}
+
+private struct ProjectDocumentPromoteRequest: Encodable {
+    var projectId: String
+    var documentId: String?
+    var filename: String?
+    var threadId: String?
+    var attachmentId: String?
+    var artifactId: String?
+    var messageId: String?
+    var toolCallId: String?
+}
+
 /// Multipart `options` payload sent to `/v1/export` for a single project.
 private struct ProjectExportOptions: Encodable {
     var format: String
@@ -124,6 +142,34 @@ enum HarnessProjects {
         var fields = ["projectId": projectId]
         if let documentId { fields["documentId"] = documentId }
         return try await account.upload(.projectDocumentUpload, file: prepared.data, fileName: prepared.fileName, mimeType: prepared.mimeType, fields: fields, original: original)
+    }
+
+    /// Promotes a stored chat attachment or rendered artifact into a project's
+    /// documents server-side without routing file bytes through the client.
+    static func promoteDocument(
+        _ account: HarnessAccount,
+        projectId: String,
+        source: ProjectDocumentPromoteSource,
+        replacing documentId: String? = nil,
+        filename: String? = nil
+    ) async throws -> Components.Schemas.ProjectDocument {
+        var request = ProjectDocumentPromoteRequest(
+            projectId: projectId,
+            documentId: documentId,
+            filename: filename
+        )
+        switch source {
+        case .attachment(let threadId, let attachmentId):
+            request.threadId = threadId
+            request.attachmentId = attachmentId
+        case .artifact(let artifactId):
+            request.artifactId = artifactId
+        case .drawnArtifact(let threadId, let messageId, let toolCallId):
+            request.threadId = threadId
+            request.messageId = messageId
+            request.toolCallId = toolCallId
+        }
+        return try await account.post(.projectDocumentPromote, request)
     }
 
     /// The file a document was read from, as it was uploaded. The harness

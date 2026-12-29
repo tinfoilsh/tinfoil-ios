@@ -679,6 +679,10 @@ struct WorkStepBox: View {
     /// after a steering bubble still displays the reply-wide step count.
     var runningBunkerSteps: Int = 0
     @ObservedObject var expansion: WorkStepExpansion
+    var savedFileAttachments: [String: Attachment] = [:]
+    var downloadingAttachmentId: String? = nil
+    var onDownloadAttachment: ((Attachment) -> Void)? = nil
+    var onPromoteAttachment: (@MainActor (Attachment) async throws -> Void)? = nil
 
     private var bunkerBadgeText: String? {
         guard isActive, case .bunkerStep = step else { return nil }
@@ -704,7 +708,11 @@ struct WorkStepBox: View {
                     WorkStepDetails(
                         step: step,
                         isDarkMode: isDarkMode,
-                        hidePassedFooter: showsPassedFooter || isActive
+                        hidePassedFooter: showsPassedFooter || isActive,
+                        savedFileAttachments: savedFileAttachments,
+                        downloadingAttachmentId: downloadingAttachmentId,
+                        onDownloadAttachment: onDownloadAttachment,
+                        onPromoteAttachment: onPromoteAttachment
                     )
                     .padding(.horizontal, Constants.UI.WorkSteps.boxPadding)
                     .padding(.top, step.detailsInsets.top)
@@ -739,6 +747,10 @@ struct WorkBox: View {
     /// split work into multiple groups.
     var runningBunkerSteps: Int? = nil
     @ObservedObject var expansion: WorkStepExpansion
+    var savedFileAttachments: [String: Attachment] = [:]
+    var downloadingAttachmentId: String? = nil
+    var onDownloadAttachment: ((Attachment) -> Void)? = nil
+    var onPromoteAttachment: (@MainActor (Attachment) async throws -> Void)? = nil
 
     private var bunkerBadgeText: String? {
         guard isActive, !run.isResearch, run.hasBunkerSteps else { return nil }
@@ -823,7 +835,11 @@ struct WorkBox: View {
                     WorkStepDetails(
                         step: step,
                         isDarkMode: isDarkMode,
-                        hidePassedFooter: hidePassedFooter
+                        hidePassedFooter: hidePassedFooter,
+                        savedFileAttachments: savedFileAttachments,
+                        downloadingAttachmentId: downloadingAttachmentId,
+                        onDownloadAttachment: onDownloadAttachment,
+                        onPromoteAttachment: onPromoteAttachment
                     )
                     .padding(.bottom, step.detailsInsets.bottom)
                 }
@@ -886,6 +902,10 @@ private struct WorkStepDetails: View {
     let step: WorkStep
     let isDarkMode: Bool
     var hidePassedFooter: Bool = false
+    var savedFileAttachments: [String: Attachment] = [:]
+    var downloadingAttachmentId: String? = nil
+    var onDownloadAttachment: ((Attachment) -> Void)? = nil
+    var onPromoteAttachment: (@MainActor (Attachment) async throws -> Void)? = nil
 
     var body: some View {
         switch step {
@@ -900,7 +920,14 @@ private struct WorkStepDetails: View {
                 ConnectorCallArguments(arguments: call.arguments)
             }
         case .bunkerStep(let step):
-            BunkerStepDetailsView(step: step, isDarkMode: isDarkMode)
+            BunkerStepDetailsView(
+                step: step,
+                isDarkMode: isDarkMode,
+                savedFileAttachments: savedFileAttachments,
+                downloadingAttachmentId: downloadingAttachmentId,
+                onDownloadAttachment: onDownloadAttachment,
+                onPromoteAttachment: onPromoteAttachment
+            )
         case .researchSubtopics(let step):
             ResearchSubtopicsDetailsView(step: step, isDarkMode: isDarkMode)
         case .researchSteer(let step):

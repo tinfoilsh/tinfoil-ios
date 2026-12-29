@@ -18,6 +18,8 @@ struct GenUIRenderContext {
     /// The latest version of the artifact a card drew, when another version
     /// followed it.
     var laterArtifact: GenUILaterArtifact? = nil
+    /// Promotes the rendered artifact into the active project's files.
+    var promoteArtifact: (@MainActor () async throws -> Void)? = nil
 }
 
 /// The latest version of the artifact a card drew, when another version

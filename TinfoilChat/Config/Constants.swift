@@ -717,6 +717,7 @@ enum Constants {
     enum Projects {
         static let exportFeature = "projectExport"
         static let documentMetadataFeature = "projectDocumentMetadata"
+        static let documentPromoteFeature = "projectDocumentPromote"
         static let exportFormat = "project"
         static let exportOptionsField = "options"
         static let exportDefaultSlug = "project"
@@ -737,7 +738,7 @@ enum Constants {
 
     enum ChatFavorites {
         /// The most chats a user can pin to favorites.
-        static let maxChats = 50
+        static let maxChats = 100
     }
 
     /// The open chat's title in the top bar, and the prompt it opens to

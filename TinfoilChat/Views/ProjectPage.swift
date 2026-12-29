@@ -93,6 +93,15 @@ struct ProjectPage: View {
                 }
                 .listRowBackground(Color.cardSurface(for: colorScheme))
 
+                if !viewModel.activeProjectFavoriteChats.isEmpty {
+                    Section("Favorites") {
+                        ForEach(viewModel.activeProjectFavoriteChats) { chat in
+                            chatRow(chat)
+                        }
+                    }
+                    .listRowBackground(Color.cardSurface(for: colorScheme))
+                }
+
                 Section {
                     Button {
                         viewModel.startNewProjectChat()

@@ -83,13 +83,78 @@ struct ArtifactPreviewWidget: GenUIWidget {
         let description: String?
         let source: Source
         let footer: String?
+
+        struct DownloadablePayload: Equatable, Sendable {
+            let data: Data
+            let filename: String
+        }
+
+        private static let codeExtensions: [String: String] = [
+            "python": ".py", "py": ".py", "javascript": ".js", "js": ".js", "jsx": ".jsx",
+            "typescript": ".ts", "ts": ".ts", "tsx": ".tsx", "go": ".go", "golang": ".go",
+            "rust": ".rs", "rs": ".rs", "ruby": ".rb", "rb": ".rb", "java": ".java",
+            "kotlin": ".kt", "kt": ".kt", "swift": ".swift", "c": ".c", "cpp": ".cpp",
+            "c++": ".cpp", "csharp": ".cs", "cs": ".cs", "php": ".php", "sql": ".sql",
+            "bash": ".sh", "sh": ".sh", "shell": ".sh", "css": ".css", "scss": ".scss",
+            "json": ".json", "yaml": ".yaml", "yml": ".yaml", "toml": ".toml", "xml": ".xml",
+            "html": ".html", "markdown": ".md", "md": ".md", "svg": ".svg", "r": ".r",
+            "lua": ".lua", "text": ".txt", "plaintext": ".txt",
+        ]
+
+        private static func safeFilename(_ raw: String) -> String {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cleaned = trimmed.replacingOccurrences(of: #"[^\w.-]+"#, with: "-", options: .regularExpression)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "-."))
+            return cleaned.isEmpty ? "artifact" : cleaned
+        }
+
+        private static func withExtension(_ base: String, _ ext: String) -> String {
+            if base.lowercased().hasSuffix(ext.lowercased()) { return base }
+            return base + ext
+        }
+
+        func downloadablePayload() -> DownloadablePayload? {
+            guard let kind = source.type else { return nil }
+            let base = Self.safeFilename(title ?? "artifact")
+            switch kind {
+            case .url:
+                guard let url = source.url else { return nil }
+                return DownloadablePayload(data: Data(url.utf8), filename: Self.withExtension(base, ".url.txt"))
+            case .html:
+                guard let html = source.html else { return nil }
+                return DownloadablePayload(data: Data(html.utf8), filename: Self.withExtension(base, ".html"))
+            case .markdown:
+                guard let markdown = source.markdown else { return nil }
+                return DownloadablePayload(data: Data(markdown.utf8), filename: Self.withExtension(base, ".md"))
+            case .svg:
+                guard let svg = source.svg else { return nil }
+                return DownloadablePayload(data: Data(svg.utf8), filename: Self.withExtension(base, ".svg"))
+            case .mermaid:
+                guard let mermaid = source.mermaid else { return nil }
+                return DownloadablePayload(data: Data(mermaid.utf8), filename: Self.withExtension(base, ".mmd"))
+            case .code:
+                guard let code = source.code else { return nil }
+                if let name = source.filename?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+                    let last = URL(fileURLWithPath: name).lastPathComponent
+                    return DownloadablePayload(data: Data(code.utf8), filename: Self.safeFilename(last))
+                }
+                let lang = (source.language ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let ext = Self.codeExtensions[lang] ?? ".txt"
+                return DownloadablePayload(data: Data(code.utf8), filename: Self.withExtension(base, ext))
+            }
+        }
     }
 
     let name = HarnessArtifacts.widgetName
 
     @MainActor
     func renderInline(args: Args, context: GenUIRenderContext) -> AnyView? {
-        AnyView(ArtifactPreviewView(args: args, isDarkMode: context.isDarkMode, later: context.laterArtifact))
+        AnyView(ArtifactPreviewView(
+            args: args,
+            isDarkMode: context.isDarkMode,
+            later: context.laterArtifact,
+            onPromoteToProject: context.promoteArtifact
+        ))
     }
 }
 
@@ -101,12 +166,19 @@ private struct ArtifactPreviewView: View {
     /// The latest version of the artifact, when another version followed
     /// the one this card drew.
     let later: GenUILaterArtifact?
+    let onPromoteToProject: (@MainActor () async throws -> Void)?
 
     @State private var showSheet: Bool = false
     /// The latest version of a page is read before the browser opens it.
     @State private var isOpeningLatest = false
     /// The latest version could not be read, so the card opens its own.
     @State private var latestUnreadable = false
+    @State private var isDownloading = false
+    @State private var isPromoting = false
+    @State private var isPromoted = false
+    @State private var exportedFile: ExportedFile?
+    @State private var downloadError: String?
+    @State private var promoteError: String?
 
     private var sourceLabel: String { args.source.type?.label ?? ArtifactPreviewWidget.unknownKindLabel }
 
@@ -148,7 +220,7 @@ private struct ArtifactPreviewView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                    if isOpeningLatest {
+                    if isOpeningLatest || isDownloading || isPromoting {
                         ProgressView()
                             .scaleEffect(0.8)
                     } else {
@@ -161,15 +233,63 @@ private struct ArtifactPreviewView: View {
             .genUICard(isDarkMode: isDarkMode, padding: 14)
         }
         .buttonStyle(.plain)
-        .disabled(isOpeningLatest)
+        .disabled(isOpeningLatest || isDownloading || isPromoting)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(title)
         .accessibilityHint("Opens preview")
+        .contextMenu {
+            if args.downloadablePayload() != nil || later != nil {
+                Button {
+                    downloadArtifact()
+                } label: {
+                    Label("Download", tinfoil: .download)
+                }
+            }
+            let effectiveKind = later != nil ? later?.latest.kind : args.source.type
+            if onPromoteToProject != nil, let effectiveKind, effectiveKind != .url {
+                Button {
+                    promoteArtifact()
+                } label: {
+                    Label(isPromoted ? "Added to Project Files" : "Add to Project Files", tinfoil: isPromoted ? .checkmark : .documentPlus)
+                }
+                .disabled(isPromoting || isPromoted)
+            }
+        }
+        .shareSheet(for: $exportedFile)
+        .alert("Couldn't Download Artifact", isPresented: Binding(
+            get: { downloadError != nil },
+            set: { if !$0 { downloadError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(downloadError ?? "An error occurred")
+        }
+        .alert("Couldn't Add to Project Files", isPresented: Binding(
+            get: { promoteError != nil },
+            set: { if !$0 { promoteError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(promoteError ?? "An error occurred")
+        }
         .sheet(isPresented: $showSheet) {
             if let later, !latestUnreadable {
-                LatestArtifactSheet(drawn: args, title: title, isDarkMode: isDarkMode, load: later.load)
+                LatestArtifactSheet(
+                    drawn: args,
+                    title: title,
+                    isDarkMode: isDarkMode,
+                    load: later.load,
+                    onPromoteToProject: onPromoteToProject,
+                    promoted: $isPromoted
+                )
             } else {
-                ArtifactDetailSheet(args: args, isDarkMode: isDarkMode, notice: latestUnreadable ? Self.unreadableLatestNotice : nil)
+                ArtifactDetailSheet(
+                    args: args,
+                    isDarkMode: isDarkMode,
+                    notice: latestUnreadable ? Self.unreadableLatestNotice : nil,
+                    onPromoteToProject: onPromoteToProject,
+                    promoted: $isPromoted
+                )
             }
         }
     }
@@ -204,6 +324,48 @@ private struct ArtifactPreviewView: View {
             showSheet = true
         }
     }
+
+    private func downloadArtifact() {
+        guard !isDownloading else { return }
+        isDownloading = true
+        Task {
+            defer { isDownloading = false }
+            do {
+                let target: ArtifactPreviewWidget.Args
+                if let later {
+                    target = try await later.load()
+                } else {
+                    target = args
+                }
+                guard let payload = target.downloadablePayload() else {
+                    downloadError = "This artifact can't be downloaded."
+                    return
+                }
+                let file = try await Task.detached(priority: .userInitiated) {
+                    try ExportedFile.write(payload.data, named: payload.filename)
+                }.value
+                exportedFile = file
+            } catch is CancellationError {
+            } catch {
+                downloadError = error.localizedDescription
+            }
+        }
+    }
+
+    private func promoteArtifact() {
+        guard !isPromoting, !isPromoted, let onPromoteToProject else { return }
+        isPromoting = true
+        Task {
+            defer { isPromoting = false }
+            do {
+                try await onPromoteToProject()
+                isPromoted = true
+            } catch is CancellationError {
+            } catch {
+                promoteError = error.localizedDescription
+            }
+        }
+    }
 }
 
 /// The latest version of an artifact a card drew, read as the sheet opens.
@@ -213,6 +375,8 @@ private struct LatestArtifactSheet: View {
     let title: String
     let isDarkMode: Bool
     let load: @MainActor () async throws -> ArtifactPreviewWidget.Args
+    var onPromoteToProject: (@MainActor () async throws -> Void)? = nil
+    var promoted: Binding<Bool>? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var latest: ArtifactPreviewWidget.Args?
@@ -220,9 +384,9 @@ private struct LatestArtifactSheet: View {
 
     var body: some View {
         if let latest {
-            ArtifactDetailSheet(args: latest, isDarkMode: isDarkMode)
+            ArtifactDetailSheet(args: latest, isDarkMode: isDarkMode, onPromoteToProject: onPromoteToProject, promoted: promoted)
         } else if unreadable {
-            ArtifactDetailSheet(args: drawn, isDarkMode: isDarkMode, notice: ArtifactPreviewView.unreadableLatestNotice)
+            ArtifactDetailSheet(args: drawn, isDarkMode: isDarkMode, notice: ArtifactPreviewView.unreadableLatestNotice, onPromoteToProject: onPromoteToProject, promoted: promoted)
         } else {
             NavigationStack {
                 ProgressView()
@@ -253,10 +417,22 @@ struct ArtifactDetailSheet: View {
     /// Says why the sheet shows this version, when it is not the one asked
     /// for.
     var notice: String? = nil
+    var onPromoteToProject: (@MainActor () async throws -> Void)? = nil
+    var promoted: Binding<Bool>? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var showsSource = false
     @State private var isPreviewUnavailable = false
+    @State private var isExporting = false
+    @State private var isPromoting = false
+    @State private var localPromoted = false
+    @State private var exportedFile: ExportedFile?
+    @State private var exportError: String?
+    @State private var promoteError: String?
+
+    private var isPromoted: Bool {
+        promoted?.wrappedValue ?? localPromoted
+    }
 
     private static let unknownKindNotice = "This artifact can't be shown in this version of the app. Update the app to see it."
 
@@ -294,9 +470,94 @@ struct ArtifactDetailSheet: View {
                         Button(showsSource ? "Preview" : "Source") { showsSource.toggle() }
                     }
                 }
+                if onPromoteToProject != nil, let kind = args.source.type, kind != .url {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            promoteArtifact()
+                        } label: {
+                            if isPromoting {
+                                ProgressView()
+                                    .scaleEffect(0.8)
+                            } else {
+                                Image(tinfoil: isPromoted ? .checkmark : .documentPlus)
+                            }
+                        }
+                        .disabled(isPromoting || isPromoted)
+                        .accessibilityLabel(isPromoted ? "Added to project files" : "Add to project files")
+                    }
+                }
+                if args.downloadablePayload() != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            exportArtifact()
+                        } label: {
+                            if isExporting {
+                                ProgressView()
+                                    .scaleEffect(0.8)
+                            } else {
+                                Image(tinfoil: .download)
+                            }
+                        }
+                        .disabled(isExporting)
+                        .accessibilityLabel("Download artifact")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
                 }
+            }
+        }
+        .shareSheet(for: $exportedFile)
+        .alert("Couldn't Download Artifact", isPresented: Binding(
+            get: { exportError != nil },
+            set: { if !$0 { exportError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(exportError ?? "An error occurred")
+        }
+        .alert("Couldn't Add to Project Files", isPresented: Binding(
+            get: { promoteError != nil },
+            set: { if !$0 { promoteError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(promoteError ?? "An error occurred")
+        }
+    }
+
+    private func promoteArtifact() {
+        guard !isPromoting, !isPromoted, let onPromoteToProject else { return }
+        isPromoting = true
+        Task {
+            defer { isPromoting = false }
+            do {
+                try await onPromoteToProject()
+                if let promoted {
+                    promoted.wrappedValue = true
+                } else {
+                    localPromoted = true
+                }
+            } catch is CancellationError {
+            } catch {
+                promoteError = error.localizedDescription
+            }
+        }
+    }
+
+    private func exportArtifact() {
+        guard !isExporting, let payload = args.downloadablePayload() else { return }
+        isExporting = true
+        Task {
+            defer { isExporting = false }
+            do {
+                let file = try await Task.detached(priority: .userInitiated) {
+                    try ExportedFile.write(payload.data, named: payload.filename)
+                }.value
+                exportedFile = file
+            } catch is CancellationError {
+            } catch {
+                exportError = error.localizedDescription
             }
         }
     }

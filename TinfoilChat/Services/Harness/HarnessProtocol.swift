@@ -91,6 +91,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case projectsDelete = "/v1/projects/delete"
     case projectsDeleteAll = "/v1/projects/delete-all"
     case projectDocumentUpload = "/v1/projects/documents/upload"
+    case projectDocumentPromote = "/v1/projects/documents/promote"
     case projectDocumentGet = "/v1/projects/documents/get"
     case projectDocumentDownload = "/v1/projects/documents/download"
     case projectDocumentDelete = "/v1/projects/documents/delete"

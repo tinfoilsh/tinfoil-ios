@@ -129,7 +129,15 @@ struct MessageAttachmentIndicator: View {
     let attachments: [Attachment]
     let isDarkMode: Bool
     var alignment: HorizontalAlignment = .trailing
+    var allowPromoteToProject: Bool = false
     @EnvironmentObject private var viewModel: TinfoilChat.ChatViewModel
+    @State private var promotingAttachmentId: String?
+    @State private var promotedAttachmentIds: Set<String> = []
+    @State private var promoteError: String?
+
+    private var canPromoteAttachments: Bool {
+        allowPromoteToProject && viewModel.canPromoteCurrentChatToActiveProject
+    }
 
     private var imageAttachments: [Attachment] {
         attachments.filter { $0.type == .image }
@@ -146,28 +154,83 @@ struct MessageAttachmentIndicator: View {
             }
 
             ForEach(documentAttachments) { attachment in
-                if attachment.hasOriginalFile {
+                if attachment.hasOriginalFile || canPromoteAttachments {
                     Menu {
-                        Button {
-                            viewModel.downloadOriginalFile(of: attachment)
-                        } label: {
-                            Label("Download original", tinfoil: .download)
+                        if attachment.hasOriginalFile {
+                            Button {
+                                viewModel.downloadOriginalFile(of: attachment)
+                            } label: {
+                                Label("Download original", tinfoil: .download)
+                            }
+                            .disabled(viewModel.downloadingAttachmentId != nil)
                         }
-                        .disabled(viewModel.downloadingAttachmentId != nil)
+                        if canPromoteAttachments {
+                            Button {
+                                promote(attachment)
+                            } label: {
+                                Label(
+                                    promotedAttachmentIds.contains(attachment.id) ? "Added to Project Files" : "Add to Project Files",
+                                    tinfoil: promotedAttachmentIds.contains(attachment.id) ? .checkmark : .documentPlus
+                                )
+                            }
+                            .disabled(promotingAttachmentId != nil || promotedAttachmentIds.contains(attachment.id))
+                        }
                     } label: {
                         AttachmentChip(
                             attachment: attachment,
                             isDarkMode: isDarkMode,
-                            download: viewModel.downloadingAttachmentId == attachment.id ? .running : .offered
+                            download: (viewModel.downloadingAttachmentId == attachment.id || promotingAttachmentId == attachment.id)
+                                ? .running
+                                : (attachment.hasOriginalFile ? .offered : nil)
                         )
                     }
-                    .accessibilityHint("Shows download options")
+                    .accessibilityHint("Shows file options")
                 } else {
                     AttachmentChip(attachment: attachment, isDarkMode: isDarkMode)
                 }
             }
         }
         .padding(.bottom, 4)
+        .alert("Couldn't Add to Project Files", isPresented: Binding(
+            get: { promoteError != nil },
+            set: { if !$0 { promoteError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(promoteError ?? "An error occurred")
+        }
+    }
+
+    private func promote(_ attachment: Attachment) {
+        guard promotingAttachmentId == nil,
+              !promotedAttachmentIds.contains(attachment.id),
+              let account = viewModel.account,
+              let chatId = viewModel.currentChat?.id,
+              !chatId.isEmpty else { return }
+        promotingAttachmentId = attachment.id
+        Task {
+            defer {
+                if promotingAttachmentId == attachment.id {
+                    promotingAttachmentId = nil
+                }
+            }
+            do {
+                _ = try await viewModel.promoteToProjectDocuments(
+                    source: .attachment(threadId: chatId, attachmentId: attachment.id)
+                )
+                guard viewModel.account === account,
+                      !account.disposed,
+                      viewModel.currentChat?.id == chatId else { return }
+                promotedAttachmentIds.insert(attachment.id)
+            } catch is CancellationError {
+            } catch {
+                if viewModel.account === account,
+                   !account.disposed,
+                   viewModel.currentChat?.id == chatId {
+                    promoteError = error.localizedDescription
+                }
+            }
+        }
     }
 
     /// Opens the chat's images at the one tapped. An image without a preview
@@ -198,6 +261,15 @@ struct MessageAttachmentIndicator: View {
                                     Button { viewModel.downloadOriginalFile(of: attachment) } label: {
                                         Label("Download original", tinfoil: .download)
                                     }
+                                }
+                                if canPromoteAttachments {
+                                    Button { promote(attachment) } label: {
+                                        Label(
+                                            promotedAttachmentIds.contains(attachment.id) ? "Added to Project Files" : "Add to Project Files",
+                                            tinfoil: promotedAttachmentIds.contains(attachment.id) ? .checkmark : .documentPlus
+                                        )
+                                    }
+                                    .disabled(promotingAttachmentId != nil || promotedAttachmentIds.contains(attachment.id))
                                 }
                             }
                             .accessibilityElement()

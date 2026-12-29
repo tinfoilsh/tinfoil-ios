@@ -194,6 +194,14 @@ extension ChatViewModel {
             .map(ChatListSummary.init)
     }
 
+    /// The favorited chats belonging to the active project, most recently pinned first.
+    var activeProjectFavoriteChats: [ChatListSummary] {
+        guard let projectId = activeProject?.id else { return [] }
+        return favoriteChats
+            .filter { $0.projectId == projectId && !$0.isTemporary && !$0.isBlankChat }
+            .map(ChatListSummary.init)
+    }
+
     var isLoadingProjectChats: Bool { session?.list.project?.loading == true }
     var hasMoreProjectChats: Bool { session?.list.project?.nextCursor != nil }
     var isLoadingMoreProjectChats: Bool { session?.list.project?.loadingMore == true }
@@ -263,6 +271,78 @@ extension ChatViewModel {
     /// subscription.
     var canReplaceProjectDocuments: Bool {
         hasPremiumAccess && account?.session?.features.additionalProperties["documentVersions"] == true
+    }
+
+    /// Whether chat attachments and artifacts can be promoted into project
+    /// documents server-side.
+    var canPromoteToProjectDocuments: Bool {
+        hasPremiumAccess
+            && account?.cloud == true
+            && account?.keyReady == true
+            && account?.session?.features.additionalProperties[Constants.Projects.documentPromoteFeature] == true
+    }
+
+    /// Whether the currently open chat can promote attachments or artifacts
+    /// into the active project's documents.
+    var canPromoteCurrentChatToActiveProject: Bool {
+        canPromoteToProjectDocuments
+            && activeProject != nil
+            && currentChat?.id.isEmpty == false
+            && currentChat?.isLocalOnly != true
+            && currentChat?.isTemporary != true
+            && safeguardsHaveLoaded
+            && !isCurrentChatSafeguardFlagged
+    }
+
+    @discardableResult
+    func promoteToProjectDocuments(
+        projectId: String? = nil,
+        source: ProjectDocumentPromoteSource,
+        replacing documentId: String? = nil,
+        filename: String? = nil
+    ) async throws -> ProjectDocument {
+        guard !isAccountTeardownInProgress,
+              !isSwitchingWorkspace,
+              let session,
+              !session.account.disposed,
+              canPromoteToProjectDocuments,
+              let targetProjectId = projectId ?? activeProject?.id else {
+            throw HarnessError(code: HarnessErrorCode.badRequest, message: "Select a project first.", action: .stop)
+        }
+        let account = session.account
+        let operationTask = Task {
+            try await HarnessProjects.promoteDocument(
+                account,
+                projectId: targetProjectId,
+                source: source,
+                replacing: documentId,
+                filename: filename
+            )
+        }
+        guard let operationToken = accountOperationTracker.begin(task: operationTask) else {
+            operationTask.cancel()
+            throw CancellationError()
+        }
+        defer { accountOperationTracker.end(operationToken) }
+        let stored = try await operationTask.value
+        let document = ProjectDocument(stored)
+        guard !isAccountTeardownInProgress,
+              !isSwitchingWorkspace,
+              self.session === session,
+              self.account === account,
+              !account.disposed else {
+            throw CancellationError()
+        }
+        if activeProject?.id == targetProjectId {
+            projectDocumentChanges += 1
+            if let index = projectDocuments.firstIndex(where: { $0.id == document.id }) {
+                projectDocuments[index] = document
+            } else {
+                projectDocuments.append(document)
+            }
+            await refreshProjectDocuments()
+        }
+        return document
     }
 
     /// Stores the picked file as a new version of a document of the active
