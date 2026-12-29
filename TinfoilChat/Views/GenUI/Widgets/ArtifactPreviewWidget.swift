@@ -315,9 +315,16 @@ private struct ArtifactPreviewView: View {
         isOpeningLatest = true
         Task {
             defer { isOpeningLatest = false }
-            if let url = try? await later.load().args.source.url {
+            do {
+                let loaded = try await later.load()
+                guard let url = loaded.args.source.url else {
+                    latestUnreadable = true
+                    return
+                }
+                try Task.checkCancellation()
                 GenUIURLOpener.open(url)
-            } else {
+            } catch is CancellationError {
+            } catch {
                 // The sheet shows the drawn page with the notice, rather
                 // than opening an older page without saying so.
                 latestUnreadable = true
@@ -403,7 +410,11 @@ private struct LatestArtifactSheet: View {
                         ProgressView()
                             .task {
                                 do {
-                                    latest = try await load()
+                                    let loaded = try await load()
+                                    try Task.checkCancellation()
+                                    latest = loaded
+                                } catch is CancellationError {
+                                    if !Task.isCancelled { dismiss() }
                                 } catch {
                                     if !Task.isCancelled { unreadable = true }
                                 }
