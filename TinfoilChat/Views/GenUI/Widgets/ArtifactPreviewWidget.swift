@@ -189,7 +189,10 @@ private struct ArtifactPreviewView: View {
     private var isPromoting: Bool { onPromoteToProject?.isSaving == true }
     private var isPromoted: Bool { onPromoteToProject?.isSaved == true }
     private var isBusy: Bool { isOpeningLatest || isDownloading || isPromoting }
-    private var canDownload: Bool { args.downloadablePayload() != nil || later != nil }
+    private var canDownload: Bool {
+        if let later { return later.latest.kind != nil }
+        return args.downloadablePayload() != nil
+    }
     @State private var exportedFile: ExportedFile?
     @State private var downloadError: String?
     @State private var promoteError: String?
@@ -270,10 +273,15 @@ private struct ArtifactPreviewView: View {
                     ProgressView()
                         .scaleEffect(0.8)
                 } else {
-                    Image(tinfoil: .chevronRight)
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(GenUIStyle.mutedText(isDarkMode))
-                        .accessibilityHidden(true)
+                    Button(action: openArtifact) {
+                        Image(tinfoil: .chevronRight)
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(GenUIStyle.mutedText(isDarkMode))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isBusy)
+                    .accessibilityHidden(true)
                 }
             }
         }
