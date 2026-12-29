@@ -5,6 +5,18 @@ import UIKit
 
 private typealias InlineMath = Constants.Rendering.InlineMath
 
+extension MTMathUILabel {
+    convenience init(mode: MTMathUILabelMode, fontSize: CGFloat, inset: CGFloat) {
+        self.init(frame: .zero)
+        labelMode = mode
+        self.fontSize = fontSize
+        contentInsets = UIEdgeInsets(top: inset, left: inset, bottom: inset, right: inset)
+        // SwiftUI scales inline math and scrolls wide displays. Wrapping again
+        // at the rounded view bounds can clip a line after measuring it.
+        preferredMaxLayoutWidth = .greatestFiniteMagnitude
+    }
+}
+
 extension AttributedStringMarkdownParser.SyntaxExtension {
     static var swiftMathInline: Self {
         .inlineMath(cacheIdentity: "swiftMathInline") { latex, source in
@@ -74,12 +86,8 @@ private final class InlineMathDrawing: NSObject, Sendable {
     }()
 
     @MainActor private static let scratchLabel: MTMathUILabel = {
-        let label = MTMathUILabel()
-        label.labelMode = .text
-        label.fontSize = InlineMath.drawingFontSize
+        let label = MTMathUILabel(mode: .text, fontSize: InlineMath.drawingFontSize, inset: InlineMath.drawingInset)
         label.displayErrorInline = false
-        let inset = InlineMath.drawingInset
-        label.contentInsets = UIEdgeInsets(top: inset, left: inset, bottom: inset, right: inset)
         return label
     }()
 

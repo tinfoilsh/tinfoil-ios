@@ -119,6 +119,7 @@ struct ChatViewMappingTests {
         #expect(search.sources?.map(\.title) == ["Cats"])
         #expect(shown.urlFetches.map(\.url) == ["https://a.test", "https://b.test"])
         #expect(shown.urlFetches.map(\.status) == [.completed, .failed])
+        #expect(ChatViewMapping.message(wire, streaming: true).citationUrls == ["https://cats.test", "https://a.test"])
         #expect(shown.segments == [.webSearch(searchId: "s"), .urlFetch(fetchId: "f"), .urlFetch(fetchId: "f-1"), .text("Found it.")])
     }
 
@@ -183,6 +184,7 @@ struct ChatViewMappingTests {
         let answered = try ChatViewMapping.message(Self.message(reply))
         #expect(!answered.isResearch)
         #expect(answered.webSearchState?.sources.map(\.url) == ["https://b.test", "https://d.test"])
+        #expect(answered.citationUrls == ["https://a.test", "https://b.test", "https://c.test", "https://d.test", "https://e.test"])
 
         let researched = try ChatViewMapping.message(Self.message(reply.merging(["research": ["version": 1]]) { $1 }))
         #expect(researched.isResearch)
@@ -246,6 +248,7 @@ struct ChatViewMappingTests {
         ]
         let mixedBlocked = try ChatViewMapping.message(Self.message(mixedBlockedReply))
         #expect(mixedBlocked.webSearchState?.sources.map(\.url) == ["https://clean.test"])
+        #expect(mixedBlocked.citationUrls == ["https://clean.test"])
     }
 
     @Test func aToolStillRunningOnceTheReplyStoppedWasCutOff() throws {

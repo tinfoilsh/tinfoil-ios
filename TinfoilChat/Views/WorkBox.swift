@@ -265,9 +265,7 @@ final class WorkStepExpansion: ObservableObject {
     }
 
     func toggle(_ rowId: String) {
-        if expandedRows.remove(rowId) == nil {
-            expandedRows.insert(rowId)
-        }
+        expandedRows.formSymmetricDifference([rowId])
     }
 
     /// Opens or closes a step standing alone, and with it the same step as
@@ -275,11 +273,11 @@ final class WorkStepExpansion: ObservableObject {
     /// open when more steps join it.
     func toggleLoneStep(_ step: WorkStep, rowId: String) {
         let firstStepRowId = WorkRun.stepRowId(step, at: 0, in: rowId)
-        if expandedRows.remove(rowId) == nil {
-            expandedRows.insert(rowId)
-            expandedRows.insert(firstStepRowId)
+        let rows = [rowId, firstStepRowId]
+        if isExpanded(rowId) {
+            expandedRows.subtract(rows)
         } else {
-            expandedRows.remove(firstStepRowId)
+            expandedRows.formUnion(rows)
         }
     }
 }
