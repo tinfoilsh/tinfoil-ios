@@ -2318,8 +2318,11 @@ extension Components {
             ///
             /// The turn's question is stored with research, so a client may show
             /// that it asked for deep research. An edit, regenerate or retry of
-            /// such a question researches it again without this option, and a
-            /// continue goes on with its report without researching.
+            /// such a question normally researches it again without this option.
+            /// If a research run used its allowance but failed before delivering
+            /// a report, retry writes the report from the saved results without
+            /// running tools or using another research allowance. A continue
+            /// goes on with the report without researching.
             ///
             /// On a stored chat when the harness offers Bunkers, the research
             /// also archives retrieved search results, full pages, and
@@ -4030,7 +4033,7 @@ extension Components {
                 case metadata
             }
         }
-        /// Ends a run that failed, with the members of ErrorBody. One a stream ends with after its run was lost names neither the chat nor the run. EMPTY_REPLY can follow web searches and page fetches if the model gives no answer beyond progress updates. A widget can answer on its own.
+        /// Ends a run that failed, with the members of ErrorBody. One a stream ends with after its run was lost names neither the chat nor the run. EMPTY_REPLY can follow searches, internal lookups and rejected calls if the model gives no answer beyond progress updates. A widget, a delivered file or a completed user action can answer on its own.
         ///
         /// - Remark: Generated from `#/components/schemas/RunErrorEvent`.
         internal struct RunErrorEvent: Codable, Hashable, Sendable {
@@ -9094,6 +9097,53 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ProjectDocument/hasText`.
             internal var hasText: Swift.Bool?
+            /// The attachment or exact drawing saved in this file. Absent for regular uploads and files saved before sources were recorded.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProjectDocument/promotedFrom`.
+            internal struct PromotedFromPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/ProjectDocument/promotedFrom/threadId`.
+                internal var threadId: Swift.String
+                /// The attachment in the chat.
+                ///
+                /// - Remark: Generated from `#/components/schemas/ProjectDocument/promotedFrom/attachmentId`.
+                internal var attachmentId: Swift.String?
+                /// The reply that drew this artifact version.
+                ///
+                /// - Remark: Generated from `#/components/schemas/ProjectDocument/promotedFrom/messageId`.
+                internal var messageId: Swift.String?
+                /// The drawing call within that reply.
+                ///
+                /// - Remark: Generated from `#/components/schemas/ProjectDocument/promotedFrom/toolCallId`.
+                internal var toolCallId: Swift.String?
+                /// Creates a new `PromotedFromPayload`.
+                ///
+                /// - Parameters:
+                ///   - threadId:
+                ///   - attachmentId: The attachment in the chat.
+                ///   - messageId: The reply that drew this artifact version.
+                ///   - toolCallId: The drawing call within that reply.
+                internal init(
+                    threadId: Swift.String,
+                    attachmentId: Swift.String? = nil,
+                    messageId: Swift.String? = nil,
+                    toolCallId: Swift.String? = nil
+                ) {
+                    self.threadId = threadId
+                    self.attachmentId = attachmentId
+                    self.messageId = messageId
+                    self.toolCallId = toolCallId
+                }
+                internal enum CodingKeys: String, CodingKey {
+                    case threadId
+                    case attachmentId
+                    case messageId
+                    case toolCallId
+                }
+            }
+            /// The attachment or exact drawing saved in this file. Absent for regular uploads and files saved before sources were recorded.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProjectDocument/promotedFrom`.
+            internal var promotedFrom: Components.Schemas.ProjectDocument.PromotedFromPayload?
             /// - Remark: Generated from `#/components/schemas/ProjectDocument/createdAt`.
             internal var createdAt: Components.Schemas.Timestamp?
             /// - Remark: Generated from `#/components/schemas/ProjectDocument/updatedAt`.
@@ -9110,6 +9160,7 @@ extension Components {
             ///   - thumbnailBase64:
             ///   - hasFile: Whether the uploaded file is kept, which /v1/projects/documents/download returns. A document stored or backed up without its file has only its text.
             ///   - hasText: True on metadata-only listings when extracted text is available through /v1/projects/documents/get.
+            ///   - promotedFrom: The attachment or exact drawing saved in this file. Absent for regular uploads and files saved before sources were recorded.
             ///   - createdAt:
             ///   - updatedAt:
             internal init(
@@ -9122,6 +9173,7 @@ extension Components {
                 thumbnailBase64: Swift.String? = nil,
                 hasFile: Swift.Bool? = nil,
                 hasText: Swift.Bool? = nil,
+                promotedFrom: Components.Schemas.ProjectDocument.PromotedFromPayload? = nil,
                 createdAt: Components.Schemas.Timestamp? = nil,
                 updatedAt: Components.Schemas.Timestamp? = nil
             ) {
@@ -9134,6 +9186,7 @@ extension Components {
                 self.thumbnailBase64 = thumbnailBase64
                 self.hasFile = hasFile
                 self.hasText = hasText
+                self.promotedFrom = promotedFrom
                 self.createdAt = createdAt
                 self.updatedAt = updatedAt
             }
@@ -9147,6 +9200,7 @@ extension Components {
                 case thumbnailBase64
                 case hasFile
                 case hasText
+                case promotedFrom
                 case createdAt
                 case updatedAt
             }
