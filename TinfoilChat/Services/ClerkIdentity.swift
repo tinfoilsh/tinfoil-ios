@@ -1,6 +1,29 @@
 import ClerkKit
 import Foundation
 
+enum ChatCreditsPreference {
+    private typealias Credits = Constants.RateLimit.Credits
+
+    static func key(workspace: String?) -> String {
+        Credits.choicePrefix + (workspace ?? Credits.personalWorkspace)
+    }
+
+    static func enabled(metadata: JSON?, workspace: String?) -> Bool {
+        guard case let .object(fields) = metadata else { return false }
+        if let choice = fields[key(workspace: workspace)] { return choice == .bool(true) }
+        // A workspace missing from a saved allowlist may have been explicitly disabled.
+        guard let legacy = fields[Credits.legacyWorkspaces] else { return true }
+        guard case let .array(workspaces) = legacy else { return false }
+        return workspaces.contains(.string(workspace ?? Credits.personalWorkspace))
+    }
+
+    @MainActor
+    static func enabled(userId: String?, workspace: String?) -> Bool {
+        guard let userId, let user = Clerk.shared.user, user.id == userId else { return false }
+        return enabled(metadata: user.unsafeMetadata, workspace: workspace)
+    }
+}
+
 /// The signed-in account's identity, as its Clerk session token.
 enum ClerkIdentity {
     /// The signed-in user's id, or nil when signed out.

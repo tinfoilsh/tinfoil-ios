@@ -711,7 +711,10 @@ class ChatViewModel: ObservableObject {
         let owner = userId.map { ChatWorkspaceStore.scoped($0, workspace: workspace?.orgId) }
         var gateStore: WorkspaceTokenStore?
         if workspace != nil, let owner { gateStore = KeychainWorkspaceTokenStore(owner: owner) }
-        let chatAccess = ChatAccessCache(controlPlane: controlPlane, workspace: workspace?.orgId, gateStore: gateStore) { limit in
+        let chatAccess = ChatAccessCache(
+            controlPlane: controlPlane, workspace: workspace?.orgId, gateStore: gateStore,
+            creditsPreference: { await ChatCreditsPreference.enabled(userId: userId, workspace: workspace?.orgId) }
+        ) { limit in
             Task { @MainActor in quota.account?.reportMintedRateLimit(limit) }
         } onCredits: { credits in
             Task { @MainActor in quota.account?.reportCredits(credits) }

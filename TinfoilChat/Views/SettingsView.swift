@@ -958,6 +958,17 @@ struct SettingsView: View {
                     await account.credentials.renewChatAccess(creditsRanOut: false)
                 }
             }
+            if chatViewModel.hasPremiumAccess, let account = chatViewModel.usageAccount,
+               let user = clerk.user, user.id == chatViewModel.currentUserId {
+                if user.unsafeMetadata?.objectValue != nil {
+                    ChatCreditsSetting(account: account, workspace: chatViewModel.workspace, userId: user.id)
+                        .id(ObjectIdentifier(account))
+                } else {
+                    Button("Couldn’t load API credit settings. Try again.") {
+                        Task { _ = try? await user.reload() }
+                    }
+                }
+            }
         } header: {
             Text("Subscription")
         }
@@ -1130,6 +1141,62 @@ struct SettingsView: View {
         }
         
         isUpdatingProfile = false
+    }
+}
+
+private struct ChatCreditsSetting: View {
+    @Environment(Clerk.self) private var clerk
+    @EnvironmentObject private var chatViewModel: ChatViewModel
+    @Environment(\.accent) private var accent
+    @State private var saving = false
+    @State private var failed = false
+    let account: HarnessAccount
+    let workspace: ChatWorkspace?
+    let userId: String
+
+    private var enabled: Bool {
+        ChatCreditsPreference.enabled(metadata: clerk.user?.unsafeMetadata, workspace: account.workspace)
+    }
+
+    private var payer: String {
+        guard let workspace else { return Constants.RateLimit.Credits.personalPayer }
+        return workspace.name.isEmpty ? Constants.RateLimit.Credits.unnamedOrganizationPayer : "\(workspace.name)'s"
+    }
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { enabled }, set: save)) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Constants.RateLimit.Credits.settingLabel)
+                Text("When you reach your usage limit, replies are charged to \(payer) API credits at API rates, including web search, instead of waiting for the limit to reset.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if failed {
+                    Text("Couldn’t save this setting. Try again.")
+                        .font(.caption)
+                        .foregroundStyle(accent.highlight)
+                }
+            }
+        }
+        .tint(accent.controlTrack)
+        .disabled(saving)
+    }
+
+    private func save(_ allowed: Bool) {
+        guard !saving else { return }
+        saving = true
+        failed = false
+        Task { @MainActor in
+            defer { saving = false }
+            guard let user = clerk.user, user.id == userId, chatViewModel.usageAccount === account else { return }
+            let key = ChatCreditsPreference.key(workspace: account.workspace)
+            do {
+                try await user.updateMetadata(unsafeMetadata: .object([key: .bool(allowed)]))
+                guard clerk.user?.id == userId, chatViewModel.usageAccount === account else { return }
+                await account.credentials.renewChatAccess(creditsRanOut: false)
+            } catch {
+                failed = true
+            }
+        }
     }
 }
 

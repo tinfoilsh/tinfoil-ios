@@ -222,6 +222,9 @@ struct ContentView: View {
             updateAppPresentationReadiness()
 
             if newPhase == .active {
+                if let user = clerk.user, user.id == authManager.localUserId {
+                    Task { _ = try? await user.reload() }
+                }
                 importSharedAttachmentsIfReady()
                 performPendingIntentActionsIfReady()
             }

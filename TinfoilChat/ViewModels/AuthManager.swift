@@ -287,10 +287,8 @@ class AuthManager: ObservableObject {
         Task { @MainActor [weak self] in
             guard let self, accountLifecycleGeneration == generation, localUserId == id,
                   let user = clerk?.user, user.id == id, user.unsafeMetadata?[key]?.boolValue != true else { return }
-            var metadata = user.unsafeMetadata?.objectValue ?? [:]
-            metadata[key] = .bool(true)
             do {
-                try await user.updateMetadata(unsafeMetadata: .object(metadata))
+                try await user.updateMetadata(unsafeMetadata: .object([key: .bool(true)]))
             } catch {
                 SentrySDK.capture(error: error)
             }
