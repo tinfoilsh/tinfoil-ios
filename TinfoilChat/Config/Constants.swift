@@ -1547,10 +1547,11 @@ enum Constants {
             static let maximumLegacyRepairs = 3
             static let settingLabel = "Use API credits past the usage limit"
             static let useLabel = "Use API credits"
-            static let consentTitle = "Keep chatting with API credits?"
+            static let consentTitle = "Limit reached. Would you like to continue with API credits?"
+            static let continueLabel = "Continue"
             static let declineLabel = "Not now"
             static let spendLimitNotice = "Your API spend limit has been reached."
-            static let failureTitle = "Couldn't Use API Credits"
+            static let failureTitle = "Couldn’t use API credits. Try again."
             /// Who the API credits are charged to, in the confirmation.
             static let personalPayer = "your"
             static let unnamedOrganizationPayer = "the organization's"

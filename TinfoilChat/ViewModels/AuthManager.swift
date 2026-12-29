@@ -276,10 +276,25 @@ class AuthManager: ObservableObject {
         return action == .showAndSave
     }
 
-    func automaticCredits(userId: String?, workspace: String?) -> Bool {
+    func creditsEnabled(userId: String?, workspace: String?) -> Bool {
         guard creditRefresh == .ready, isAuthenticated, let userId, localUserId == userId,
               let user = clerk?.user, user.id == userId else { return false }
         return ChatCreditsPreference.enabled(metadata: user.unsafeMetadata, workspace: workspace)
+    }
+
+    func enableCredits(userId: String, workspace: String?) async throws {
+        guard isAuthenticated, localUserId == userId, let user = clerk?.user, user.id == userId else {
+            throw HarnessError.unauthenticated
+        }
+        let generation = accountLifecycleGeneration
+        try await ChatCreditsPreference.save(metadata: user.unsafeMetadata, workspace: workspace, enabled: true) { patch in
+            guard self.localUserId == userId, self.clerk?.user?.id == userId,
+                  self.accountLifecycleGeneration == generation else { throw CancellationError() }
+            return try await user.updateMetadata(unsafeMetadata: patch).unsafeMetadata
+        }
+        guard !Task.isCancelled, isAuthenticated, localUserId == userId, clerk?.user?.id == userId,
+              accountLifecycleGeneration == generation else { throw CancellationError() }
+        creditRefresh = .ready
     }
 
     func requireCreditRefresh() {
@@ -300,7 +315,8 @@ class AuthManager: ObservableObject {
                   generation == accountLifecycleGeneration else { return }
             creditRefresh = .ready
         } catch {
-            guard !Task.isCancelled, localUserId == id, generation == accountLifecycleGeneration else { return }
+            guard !Task.isCancelled, creditRefresh == .pending, localUserId == id,
+                  generation == accountLifecycleGeneration else { return }
             creditRefresh = .failed
         }
     }

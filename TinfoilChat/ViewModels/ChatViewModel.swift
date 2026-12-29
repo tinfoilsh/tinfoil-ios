@@ -423,7 +423,14 @@ class ChatViewModel: ObservableObject {
         didSet { if readyForAccountActionsUserId != nil { passkeyManager.resumeAccountOperations() } }
     }
     @Published var rateLimit: RateLimitInfo?
-    @Published var credits: ChatCredits?
+    @Published var credits: ChatCredits? {
+        didSet {
+            if credits?.until != oldValue?.until { creditsFailure = nil }
+        }
+    }
+    @Published var dismissedCreditLimit: Date?
+    @Published var acceptingCredits = false
+    @Published var creditsFailure: String?
 
     // MARK: - Workspaces
 
@@ -610,6 +617,8 @@ class ChatViewModel: ObservableObject {
         connectorApprovals = [:]
         rateLimit = nil
         credits = nil
+        dismissedCreditLimit = nil
+        acceptingCredits = false
         dictation.reset()
         showsKeptModels = true
         verification = VerificationInfo(isVerifying: true)
@@ -717,7 +726,7 @@ class ChatViewModel: ObservableObject {
         let chatAccess = ChatAccessCache(
             controlPlane: controlPlane, workspace: workspace?.orgId, gateStore: gateStore,
             creditsPreference: { [weak authManager] in
-                await authManager?.automaticCredits(userId: userId, workspace: workspace?.orgId) == true
+                await authManager?.creditsEnabled(userId: userId, workspace: workspace?.orgId) == true
             }
         ) { limit in
             Task { @MainActor in quota.account?.reportMintedRateLimit(limit) }
@@ -2033,12 +2042,17 @@ class ChatViewModel: ObservableObject {
     /// An action on a chat failed outside the open chat's turn: an alert
     /// explains it, rather than the open chat's last reply.
     func reportActionFailure(_ title: String, _ cause: Error) {
-        guard !(cause is CancellationError), let account, !account.disposed else { return }
+        guard let message = actionFailureMessage(cause) else { return }
+        actionFailure = ChatActionFailure(title: title, message: message)
+    }
+
+    func actionFailureMessage(_ cause: Error) -> String? {
+        guard !(cause is CancellationError), let account, !account.disposed else { return nil }
         if let error = cause as? HarnessError {
             account.reportRateLimit(error.detail.rateLimit)
             HarnessAccount.noteAuthenticationRequired(error)
         }
-        actionFailure = ChatActionFailure(title: title, message: cause.localizedDescription)
+        return cause.localizedDescription
     }
 
     func openSummaryChat(id: String, projectId: String?, isLocalOnly: Bool) {

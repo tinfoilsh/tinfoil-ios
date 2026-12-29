@@ -1170,7 +1170,7 @@ private struct ChatCreditsSetting: View {
         Toggle(isOn: Binding(get: { enabled }, set: save)) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(Constants.RateLimit.Credits.settingLabel)
-                Text("When you reach your usage limit, replies are charged to \(payer) API credits at API rates, including web search, instead of waiting for the limit to reset.")
+                Text("We’ll ask before charging \(payer) API credits at each usage limit. Continuing turns this on. Turn it off to stop using credits for the current limit.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if failed {
