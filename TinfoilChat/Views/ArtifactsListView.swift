@@ -97,7 +97,8 @@ struct ArtifactsListView: View {
             ArtifactDetailSheet(
                 args: shown.args,
                 isDarkMode: colorScheme == .dark,
-                onPromoteToProject: projectId.flatMap { viewModel.projectFileSave(shown.id, projectId: $0) }
+                onPromoteToProject: projectId.flatMap { viewModel.projectFileSave(shown.id, projectId: $0) },
+                onOpenChat: { openChat(of: shown.artifact) }
             )
             .environmentObject(viewModel)
         }
@@ -113,42 +114,67 @@ struct ArtifactsListView: View {
     }
 
     private func artifactRow(_ artifact: ListedArtifact) -> some View {
-        Button {
-            open(artifact)
-        } label: {
-            HStack(spacing: 10) {
-                Image(tinfoil: Self.icon(of: artifact.kind))
-                    .foregroundColor(.secondary)
-                    .frame(width: Constants.FilePreview.projectRowSize)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(Self.title(of: artifact))
-                        .font(.subheadline)
-                        .foregroundColor(.primary)
-                        .lineLimit(1)
-                    Text("\(Self.kindName(of: artifact.kind)) · \(artifact.threadTitle.isEmpty ? Chat.defaultTitle : artifact.threadTitle)")
-                        .font(.caption)
+        HStack(spacing: 10) {
+            Button {
+                open(artifact)
+            } label: {
+                HStack(spacing: 10) {
+                    Image(tinfoil: Self.icon(of: artifact.kind))
                         .foregroundColor(.secondary)
-                        .lineLimit(1)
-                    if let date = ChatAccessCache.date(of: artifact.createdAt) {
-                        Text(date, format: .dateTime.month(.abbreviated).day().year())
+                        .frame(width: Constants.FilePreview.projectRowSize)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(Self.title(of: artifact))
+                            .font(.subheadline)
+                            .foregroundColor(.primary)
+                            .lineLimit(1)
+                        Text("\(Self.kindName(of: artifact.kind)) · \(artifact.threadTitle.isEmpty ? Chat.defaultTitle : artifact.threadTitle)")
                             .font(.caption)
-                            .foregroundColor(Color(UIColor.tertiaryLabel))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                        if let date = ChatAccessCache.date(of: artifact.createdAt) {
+                            Text(date, format: .dateTime.month(.abbreviated).day().year())
+                                .font(.caption)
+                                .foregroundColor(Color(UIColor.tertiaryLabel))
+                        }
                     }
+                    Spacer()
                 }
-                Spacer()
-                if openingArtifact == artifact.artifactId {
-                    ProgressView()
-                        .scaleEffect(0.8)
-                } else {
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(openingArtifact != nil)
+            .accessibilityHint("Opens the artifact")
+
+            Button {
+                openChat(of: artifact)
+            } label: {
+                Image(tinfoil: .chat)
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+            }
+            .buttonStyle(.plain)
+            .disabled(openingArtifact != nil)
+            .accessibilityLabel("Open chat")
+            .accessibleHitTarget()
+
+            if openingArtifact == artifact.artifactId {
+                ProgressView()
+                    .scaleEffect(0.8)
+            } else {
+                Button {
+                    open(artifact)
+                } label: {
                     Image(tinfoil: .chevronRight)
                         .font(.caption.weight(.semibold))
                         .foregroundColor(.secondary)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .disabled(openingArtifact != nil)
+                .accessibilityHidden(true)
             }
         }
-        .disabled(openingArtifact != nil)
-        .accessibilityHint("Opens the artifact")
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
                 openChat(of: artifact)
@@ -297,6 +323,7 @@ struct ArtifactsListView: View {
     private func openChat(of artifact: ListedArtifact) {
         viewModel.openSummaryChat(id: artifact.threadId, projectId: artifact.projectId, isLocalOnly: false)
         viewModel.requestNavigation(to: .chat)
+        shownArtifact = nil
         dismiss()
     }
 }

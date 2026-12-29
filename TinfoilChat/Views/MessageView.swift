@@ -941,14 +941,29 @@ struct MessageView: View, Equatable {
                     submit: { viewModel.submitAnswers() }
                 )
             },
-            laterArtifact: latest.map { latest in
-                GenUILaterArtifact(latest: latest, inThisChat: latest.threadId == context.chatId) {
-                    try await viewModel.latestArtifact(latest.artifactId)
-                }
-            },
+            laterArtifact: latest.map(laterArtifactHandler(for:)),
             promoteArtifact: promoteArtifactHandler(for: toolCall, latest: latest)
         )
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func laterArtifactHandler(for latest: ListedArtifact) -> GenUILaterArtifact {
+        let inThisChat = latest.threadId == context.chatId
+        let openChat: (@MainActor () -> Void)?
+        if inThisChat {
+            openChat = nil
+        } else {
+            openChat = { @MainActor in
+                viewModel.openSummaryChat(id: latest.threadId, projectId: latest.projectId, isLocalOnly: false)
+                viewModel.requestNavigation(to: .chat)
+            }
+        }
+        return GenUILaterArtifact(
+            latest: latest,
+            inThisChat: inThisChat,
+            load: { try await viewModel.latestArtifact(latest.artifactId) },
+            openChat: openChat
+        )
     }
 
     private func promoteArtifactHandler(for toolCall: GenUIToolCall, latest: ListedArtifact?) -> ProjectFileSave? {
