@@ -9850,6 +9850,14 @@ extension Components {
                 ])
             }
         }
+        /// Use projects with a content key to store only Claude projects and their documents in the cloud. This target never imports chats, even from a combined export.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ImportTarget`.
+        internal enum ImportTarget: String, Codable, Hashable, Sendable, CaseIterable {
+            case device = "device"
+            case cloud = "cloud"
+            case projects = "projects"
+        }
         /// One line of a device import.
         ///
         /// - Remark: Generated from `#/components/schemas/ImportLine`.
