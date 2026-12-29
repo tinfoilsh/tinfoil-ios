@@ -81,7 +81,7 @@ struct ProjectPage: View {
                             ArtifactsListView(viewModel: viewModel, projectId: project.id)
                                 .id(viewModel.account.map(ObjectIdentifier.init))
                         } label: {
-                            Label("Artifacts", tinfoil: .applicationWindow)
+                            Label("Artifacts", tinfoil: .documentWithCode)
                         }
                     }
 
