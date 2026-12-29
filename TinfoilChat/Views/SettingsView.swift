@@ -1069,7 +1069,7 @@ struct SettingsView: View {
                     }
                     if chatViewModel.voiceCatalog != nil {
                         NavigationLink(destination: voiceSettingsPage) {
-                            Label("Voice Settings", tinfoil: .microphone)
+                            Label("Voice Settings", tinfoil: .soundWave)
                                 .foregroundColor(.primary)
                         }
                     }
