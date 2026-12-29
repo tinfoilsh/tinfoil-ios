@@ -103,7 +103,7 @@ struct SafeguardsSettingsView: View {
     }
 
     private var howItWorks: some View {
-        DisclosureGroup("How it works") {
+        DisclosureGroup {
             explanation(
                 title: "Your conversations stay private",
                 text: "Safeguards run entirely inside secure enclaves. Tinfoil cannot read your conversations, and there is no human review of your private chats."
@@ -119,6 +119,9 @@ struct SafeguardsSettingsView: View {
             Link(destination: Constants.Safeguards.infoURL) {
                 Label("Learn how safeguards work", tinfoil: .externalLink)
             }
+        } label: {
+            Text("How it works")
+                .accessibilityAddTraits(.isHeader)
         }
     }
 
