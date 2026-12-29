@@ -606,13 +606,25 @@ struct WorkHeader: View {
                 }
                 labelText
                 if let badgeText {
-                    Text("· \(badgeText)")
+                    Text("·")
+                        .font(.subheadline)
+                        .foregroundColor(isDarkMode ? .white.opacity(0.5) : .black.opacity(0.45))
+                        .fixedSize()
+                        .accessibilityHidden(true)
+                    Text(badgeText)
                         .font(.subheadline)
                         .monospacedDigit()
                         .foregroundColor(isDarkMode ? .white.opacity(0.5) : .black.opacity(0.45))
                         .fixedSize()
                 }
                 if let elapsed {
+                    if badgeText != nil {
+                        Text("·")
+                            .font(.subheadline)
+                            .foregroundColor(isDarkMode ? .white.opacity(0.5) : .black.opacity(0.45))
+                            .fixedSize()
+                            .accessibilityHidden(true)
+                    }
                     Text(ElapsedTime.label(elapsed))
                         .font(.subheadline)
                         .monospacedDigit()
