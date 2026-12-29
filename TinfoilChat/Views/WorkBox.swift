@@ -680,8 +680,8 @@ struct WorkStepBox: View {
     var runningBunkerSteps: Int = 0
     @ObservedObject var expansion: WorkStepExpansion
 
-    private var bunkerBadgeText: String? {
-        guard isActive, case .bunkerStep = step else { return nil }
+    var bunkerBadgeText: String? {
+        guard case .bunkerStep = step else { return nil }
         return WorkRun.runningBunkerStepCountText(for: runningBunkerSteps)
     }
 
