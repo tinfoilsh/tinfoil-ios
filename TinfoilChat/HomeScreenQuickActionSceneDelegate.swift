@@ -74,6 +74,7 @@ final class HomeScreenQuickActionSceneDelegate: NSObject, UIWindowSceneDelegate 
         willConnectTo session: UISceneSession,
         options connectionOptions: UIScene.ConnectionOptions
     ) {
+        if let scene = scene as? UIWindowScene { PrivacyCover.shared.observeCapture(in: scene) }
         guard let shortcutItem = connectionOptions.shortcutItem else { return }
         _ = handle(shortcutItem)
     }

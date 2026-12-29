@@ -1047,6 +1047,10 @@ enum Constants {
     /// The cover shown while the app is not active, and the placeholder
     /// over keys while the screen is recorded or shared.
     enum Privacy {
+        static let unlockReason = "Unlock Tinfoil"
+        static let changeLockReason = "Change App Lock for Tinfoil"
+        static let needsPasscode = "Set a device passcode in Settings, then try again."
+        static let authenticationFailed = "Couldn’t verify your identity. Please try again."
         static let coverLogoHeight: CGFloat = 48
         static let concealedLabel = "Hidden"
         static let concealedAccessibilityLabel = "Hidden while the screen is recorded or shared"
@@ -1424,6 +1428,9 @@ enum Constants {
         enum Settings {
             static let selectedModel = "tinfoil-settings-selected-model"
             static let hapticFeedbackEnabled = "tinfoil-settings-haptic-feedback-enabled"
+            static let appLock = "tinfoil-settings-app-lock"
+            static let hideDuringCapture = "tinfoil-settings-hide-during-capture"
+            static let blockAppIntents = "tinfoil-settings-block-app-intents"
             static let selectedLanguage = "tinfoil-settings-selected-language"
             static let webSearchEnabled = "tinfoil-settings-web-search-enabled"
             static let webSearchAvailable = "tinfoil-settings-web-search-available"

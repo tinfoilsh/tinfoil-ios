@@ -22,6 +22,7 @@ struct TinfoilChatApp: App {
     @State private var clerk: Clerk
     @StateObject private var appConfig = AppConfig.shared
     @StateObject private var authManager = AuthManager()
+    @ObservedObject private var appLock = AppLock.shared
     @ObservedObject private var profileManager = ProfileManager.shared
     @State private var isReplayingOnboarding = false
 
@@ -43,7 +44,9 @@ struct TinfoilChatApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if appConfig.isInitialized {
+                if !appLock.hasOpened {
+                    LoadingScreen()
+                } else if appConfig.isInitialized {
                     if !appConfig.isAppVersionSupported {
                         UpdateRequiredView()
                     } else if isReplayingOnboarding {
