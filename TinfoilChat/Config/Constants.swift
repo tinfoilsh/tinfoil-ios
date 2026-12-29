@@ -298,6 +298,9 @@ enum Constants {
         /// Individual markdown segments larger than this are split at
         /// paragraph boundaries to bound CoreText measurement time.
         static let maxMarkdownSegmentCharacters = 8_000
+        /// Once a live block reaches this size, start the next independent
+        /// paragraph in its own view so Textual only reparses the growing end.
+        static let streamingBlockUTF16Length = 512
         /// Assistant messages larger than this render without inline text
         /// selection. The selection overlay installs a custom UITextInput per
         /// fragment, which is the most expensive and crash-prone path on long

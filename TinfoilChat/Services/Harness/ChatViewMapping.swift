@@ -220,6 +220,11 @@ enum ChatViewMapping {
         message.bunkerSteps = bunkerSteps
         message.researchSubtopics = subtopicSteps
         message.researchSteers = steerSteps
+        // Tool results arrive before the final annotations. A link can cite
+        // any of the reply's screened sources, even after another search.
+        message.citationUrls = Set(found.lazy.map(\.url))
+        message.citationUrls.formUnion((message.annotations ?? []).lazy.map(\.url_citation.url))
+        message.citationUrls.remove("")
         if wire.research != nil {
             // A research lists every source it searched and read, and those
             // its report cites, once each.

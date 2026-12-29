@@ -1003,19 +1003,7 @@ struct MessageView: View, Equatable {
     /// Used by the markdown renderer to rewrite plain markdown citation links
     /// to use the host domain as their display text.
     private var citationUrls: Set<String>? {
-        var urls: Set<String> = []
-        if let annotations = message.annotations {
-            for annotation in annotations where annotation.type == "url_citation" {
-                let url = annotation.url_citation.url
-                if !url.isEmpty { urls.insert(url) }
-            }
-        }
-        if let sources = message.webSearchState?.sources {
-            for source in sources where !source.url.isEmpty {
-                urls.insert(source.url)
-            }
-        }
-        return urls.isEmpty ? nil : urls
+        message.citationUrls.isEmpty ? nil : message.citationUrls
     }
 
     var body: some View {

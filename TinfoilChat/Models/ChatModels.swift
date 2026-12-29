@@ -539,6 +539,7 @@ struct Message: Identifiable, Equatable {
     var thinkingDuration: Double? = nil
     var isError: Bool? = nil
     var annotations: [Annotation]? = nil
+    var citationUrls: Set<String> = []
     var segments: [MessageSegment]? = nil
     var webSearches: [WebSearchInstance]? = nil
     var toolCalls: [GenUIToolCall] = []

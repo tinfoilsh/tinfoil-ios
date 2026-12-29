@@ -1334,6 +1334,7 @@ class ObservableMessageWrapper: ObservableObject {
                             self.message.thinkingSummary != message.thinkingSummary ||
                             self.message.webSearchSummary != message.webSearchSummary ||
                             self.message.annotations != message.annotations ||
+                            self.message.citationUrls != message.citationUrls ||
                             self.message.compaction != message.compaction ||
                             self.message.compactionAfter != message.compactionAfter ||
                             self.message.isResearch != message.isResearch ||
