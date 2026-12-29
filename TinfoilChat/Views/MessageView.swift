@@ -671,9 +671,8 @@ struct MessageView: View, Equatable {
         isRenderingStream: Bool
     ) -> Bool {
         guard isRenderingStream else { return false }
-        if id == runs.last?.id { return true }
+        if id == runs.last?.id || run.steps.contains(where: \.isInFlight) { return true }
         guard run.isResearch else { return false }
-        if run.steps.contains(where: \.isInFlight) { return true }
         guard let workIndex = runs.firstIndex(where: { $0.id == id }) else { return false }
         let hasPostWorkOutput = runs[(workIndex + 1)...].contains { entry in
             switch entry.run {
@@ -705,13 +704,16 @@ struct MessageView: View, Equatable {
         }
         if !segments.isEmpty {
             let runs = inlineSegmentRuns(from: segments, message: message)
-            let hasActiveWorkRun = runs.contains { entry in
+            let hasActiveWork = runs.contains { entry in
                 if case .work(let run) = entry.run {
                     return isWorkRunActive(run, id: entry.id, in: runs, isRenderingStream: true)
                 }
+                if case .steerNote = runs.last?.run, case .step(let step) = entry.run {
+                    return step.isInFlight
+                }
                 return false
             }
-            if hasActiveWorkRun {
+            if hasActiveWork {
                 if case .text = runs.last?.run { return true }
                 return false
             }

@@ -733,7 +733,7 @@ struct BunkerDeepResearchTests {
         #expect(await live.finish())
     }
 
-    @Test func composerSteerReusesClientRequestIdOnUncertainRetryAndClearsAfterAcceptanceOrTextChange() async throws {
+    @Test func composerSteerRetriesKeepTheirRequestIdsAcrossOtherNotesUntilAccepted() async throws {
         let live = try await startLiveResearchRun(
             runId: "run_retry_1",
             instance: "inst_retry",
@@ -754,6 +754,9 @@ struct BunkerDeepResearchTests {
                 // 4th attempt (edited text after failure) gets a fresh nonce and succeeds.
                 router.enqueue(.steer) { request in
                     try Answers.json(["accepted": true, "toolCallId": "steer_retry_2"])(request)
+                }
+                router.enqueue(.steer) { request in
+                    try Answers.json(["accepted": true, "toolCallId": "steer_retry_3"])(request)
                 }
             }
         )
@@ -784,13 +787,19 @@ struct BunkerDeepResearchTests {
             viewModel.activePendingResearchSteers.count == 2 && viewModel.activePendingResearchSteers.allSatisfy { !$0.isSending }
         }
 
+        #expect(viewModel.steerResearch(text: "Check Maine harbor records"))
+        try await waitUntil {
+            viewModel.activePendingResearchSteers.contains { $0.toolCallId == "steer_retry_3" }
+        }
+
         let steerRequests = await transport.requests.filter { $0.route == .steer }
-        #expect(steerRequests.count == 4)
+        #expect(steerRequests.count == 5)
         let nonces = steerRequests.compactMap { $0.json["clientRequestId"] as? String }
-        #expect(nonces.count == 4)
+        try #require(nonces.count == 5)
         #expect(nonces[0] == nonces[1])
         #expect(nonces[2] != nonces[1])
         #expect(nonces[3] != nonces[2])
+        #expect(nonces[4] == nonces[2])
 
         #expect(await live.finish())
     }

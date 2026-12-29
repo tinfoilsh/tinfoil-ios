@@ -684,8 +684,8 @@ struct WorkStepBox: View {
     var onDownloadAttachment: ((Attachment) -> Void)? = nil
     var onPromoteAttachment: (@MainActor (Attachment) async throws -> Void)? = nil
 
-    private var bunkerBadgeText: String? {
-        guard isActive, case .bunkerStep = step else { return nil }
+    var bunkerBadgeText: String? {
+        guard case .bunkerStep = step else { return nil }
         return WorkRun.runningBunkerStepCountText(for: runningBunkerSteps)
     }
 

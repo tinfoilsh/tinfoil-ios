@@ -163,10 +163,10 @@ class ChatViewModel: ObservableObject {
 
     // MARK: - Session
 
-    private struct ComposerSteerRetry: Equatable {
+    private struct ComposerSteerRetryKey: Hashable {
+        let chatId: String
         let runId: String
         let content: String
-        let clientRequestId: String
     }
 
     /// The account's use of the chat service, made anew as the account
@@ -370,7 +370,7 @@ class ChatViewModel: ObservableObject {
     /// chat id so switching chats preserves pending steers until reconciled.
     @Published private(set) var pendingResearchSteersByChat: [String: [PendingResearchSteer]] = [:]
     @Published private var steeringQueueIdsByChat: [String: Set<String>] = [:]
-    private var composerSteerRetryNonces: [String: ComposerSteerRetry] = [:]
+    private var composerSteerRetryNonces: [ComposerSteerRetryKey: String] = [:]
     private var queuedSteerNonces: [String: String] = [:]
     private var steeredQueueKeys: Set<String> = []
     /// The attachment of the open chat whose file, as it was uploaded, is
@@ -2564,16 +2564,11 @@ class ChatViewModel: ObservableObject {
             return true
         }
 
+        let retryKey = ComposerSteerRetryKey(chatId: chatId, runId: runId, content: content)
         let requestId: String
         switch origin {
         case .composer:
-            if let cached = composerSteerRetryNonces[chatId],
-               cached.runId == runId, cached.content == content {
-                requestId = cached.clientRequestId
-            } else {
-                composerSteerRetryNonces[chatId] = nil
-                requestId = UUID().uuidString.lowercased()
-            }
+            requestId = composerSteerRetryNonces.removeValue(forKey: retryKey) ?? UUID().uuidString.lowercased()
         case .queue(let queueId, let queueKey):
             if let existing = queuedSteerNonces[queueKey] {
                 requestId = existing
@@ -2618,13 +2613,7 @@ class ChatViewModel: ObservableObject {
                 switch origin {
                 case .composer:
                     if Self.isUncertainSteerFailure(error) {
-                        composerSteerRetryNonces[chatId] = ComposerSteerRetry(
-                            runId: runId,
-                            content: content,
-                            clientRequestId: requestId
-                        )
-                    } else if composerSteerRetryNonces[chatId]?.clientRequestId == requestId {
-                        composerSteerRetryNonces[chatId] = nil
+                        composerSteerRetryNonces[retryKey] = requestId
                     }
                     if session.open.id == chatId {
                         returnedDraft = returnedDraft.map { composerDraft(returning: $0, before: content) } ?? content
@@ -2643,12 +2632,7 @@ class ChatViewModel: ObservableObject {
 
             guard self.session === session else { return }
             markPendingResearchSteerAccepted(id: requestId, toolCallId: toolCallId, in: chatId)
-            switch origin {
-            case .composer:
-                if composerSteerRetryNonces[chatId]?.clientRequestId == requestId {
-                    composerSteerRetryNonces[chatId] = nil
-                }
-            case .queue(_, let queueKey):
+            if case .queue(_, let queueKey) = origin {
                 steeredQueueKeys.insert(queueKey)
             }
             if session.open.id == chatId {
@@ -2759,8 +2743,10 @@ class ChatViewModel: ObservableObject {
         guard let session, let chatId = session.open.id else { return }
         let activeRunId = session.state.runId ?? session.state.snapshot.thread?.activeRun?.runId
         let isRunning = session.running
-        if let cached = composerSteerRetryNonces[chatId], (!isRunning || activeRunId != cached.runId) {
-            composerSteerRetryNonces[chatId] = nil
+        if !composerSteerRetryNonces.isEmpty {
+            composerSteerRetryNonces = composerSteerRetryNonces.filter { key, _ in
+                key.chatId != chatId || (isRunning && key.runId == activeRunId)
+            }
         }
         guard let current = pendingResearchSteersByChat[chatId], !current.isEmpty else { return }
         let appliedIds = appliedResearchSteerIds()

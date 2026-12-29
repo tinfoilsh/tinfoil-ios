@@ -157,6 +157,17 @@ struct BunkerStepTests {
         #expect(outcomes.bunkerSteps[1].failureMessage == Constants.Bunker.unavailableFailureTitle)
     }
 
+    @Test func latestStandaloneStepKeepsTheReplyCountAfterItsTimerStops() {
+        let step = WorkStep.bunkerStep(BunkerStepState(id: "export", tool: .export, status: .completed))
+        var box = WorkStepBox(
+            step: step, rowId: step.id, isActive: false, isDarkMode: false,
+            thinkingSummary: nil, webSearchSummary: nil, runningBunkerSteps: 2, expansion: WorkStepExpansion()
+        )
+        #expect(box.bunkerBadgeText == "2 steps")
+        box.runningBunkerSteps = 0
+        #expect(box.bunkerBadgeText == nil)
+    }
+
     @Test func foldsConsecutiveBunkerStepsIntoWorkRunAndIgnoresInPromptInjectionSummary() throws {
         let message = assistantMessage(timeline: [
             TimelineBlock(id: "th1", _type: .init(value1: .thinking), content: "Plan", complete: true, duration: 2),
