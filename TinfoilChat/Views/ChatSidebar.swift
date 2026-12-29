@@ -1223,7 +1223,7 @@ struct ChatSidebar: View, Equatable {
             showArtifacts = true
         } label: {
             HStack {
-                Label("Artifacts", tinfoil: .applicationWindow)
+                Label("Artifacts", tinfoil: .documentWithCode)
                     .font(.subheadline)
                     .fontWeight(.medium)
                 Spacer()
