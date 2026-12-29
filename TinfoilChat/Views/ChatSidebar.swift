@@ -375,14 +375,18 @@ struct ChatSidebar: View, Equatable {
                     }
 
                     if authManager.isAuthenticated && settings.isCloudSyncEnabled {
+                        if viewModel.listsArtifacts {
+                            artifactsRow
+                            Divider()
+                                .background(Color.gray.opacity(0.3))
+                                .sidebarRow(top: 4, bottom: 4)
+                                .accessibilityHidden(true)
+                        }
+
                         favoritesSection(projectColors: projectColors)
 
                         if viewModel.hasPremiumAccess {
                             projectsSection
-                        }
-
-                        if viewModel.listsArtifacts {
-                            artifactsRow
                         }
                     }
 
