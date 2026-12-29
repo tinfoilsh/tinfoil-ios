@@ -130,7 +130,6 @@ struct MessageInputView: View {
     @State private var textHeight: CGFloat = Layout.defaultHeight
     @State private var messageTextHasNonWhitespace = false
     @State private var isCheckingRateLimit = false
-    @State private var isConfirmingCredits = false
     @State private var isUnlockingChats = false
     /// Reflects whether the editor has grown beyond a single line, so callers
     /// can hide content that would otherwise be pushed off-screen.
@@ -440,15 +439,6 @@ struct MessageInputView: View {
             } message: {
                 Text(viewModel.attachmentError ?? "An error occurred")
             }
-            .alert(Constants.RateLimit.Credits.consentTitle, isPresented: $isConfirmingCredits) {
-                Button(Constants.RateLimit.Credits.useLabel) {
-                    Task { await viewModel.useCredits() }
-                }
-                .keyboardShortcut(.defaultAction)
-                Button(Constants.RateLimit.Credits.declineLabel, role: .cancel) {}
-            } message: {
-                Text(viewModel.creditsConsentMessage)
-            }
             .sheet(isPresented: $viewModel.showDocumentPicker) {
                 DocumentPickerView(
                     allowedKinds: viewModel.currentModel.isMultimodal
@@ -552,10 +542,55 @@ struct MessageInputView: View {
             }
     }
 
+    private func creditPrompt(until: Date) -> some View {
+        VStack(alignment: .leading) {
+            Text(Constants.RateLimit.Credits.consentTitle)
+                .font(.subheadline.weight(.semibold))
+            Text(viewModel.creditsConsentMessage)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let failure = viewModel.creditsFailure {
+                Text(failure).font(.caption).foregroundStyle(accent.highlight)
+            }
+            HStack {
+                Spacer()
+                Button(Constants.RateLimit.Credits.declineLabel) {
+                    viewModel.dismissedCreditLimit = until
+                    viewModel.creditsFailure = nil
+                }
+                .foregroundStyle(.secondary)
+                .buttonStyle(.bordered)
+                Button(Constants.RateLimit.Credits.continueLabel) {
+                    Task { await viewModel.useCredits(until: until) }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(accent.primary)
+                .foregroundStyle(accent.primaryForeground)
+            }
+            .disabled(viewModel.acceptingCredits)
+        }
+        .padding()
+        .background(accent.highlight.opacity(Constants.Research.queueSteerBackgroundOpacity))
+    }
+
     /// Small label shown with the input when remaining free requests are low
     @ViewBuilder
     private var rateLimitLabel: some View {
-        if let creditsInUse = viewModel.creditsInUseNotice {
+        if let reset = viewModel.credits?.until, reset > Date() {
+            TimelineView(.explicit([Date(), reset])) { _ in
+                usageNotice
+            }
+        } else {
+            usageNotice
+        }
+    }
+
+    @ViewBuilder
+    private var usageNotice: some View {
+        if viewModel.offersCredits, let offer = viewModel.credits, offer.until != viewModel.dismissedCreditLimit {
+            creditPrompt(until: offer.until)
+        } else if let creditsInUse = viewModel.creditsInUseNotice {
             Text(creditsInUse)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundColor(.secondary)
@@ -568,7 +603,7 @@ struct MessageInputView: View {
                 HStack {
                     Text("\(rl.usageWindow ?? "Usage") limit reached")
                     if viewModel.offersCredits {
-                        Button(Constants.RateLimit.Credits.useLabel) { isConfirmingCredits = true }
+                        Button(Constants.RateLimit.Credits.useLabel) { viewModel.dismissedCreditLimit = nil }
                             .buttonStyle(.plain)
                             .underline()
                     }
