@@ -157,7 +157,7 @@ struct MessageRowContext: Equatable {
             if toolCall.name == QuestionSet.widgetName {
                 answers[toolCall.id] = viewModel.answersState(of: toolCall, isRenderingStream: isRenderingStream)
             }
-            if toolCall.name == HarnessArtifacts.widgetName && !isRenderingStream {
+            if toolCall.name == HarnessArtifacts.widgetName {
                 artifactVersions[toolCall.id] = viewModel.artifactVersion(
                     messageId: viewModel.messageId(ofRow: message.id), toolCallId: toolCall.id
                 )

@@ -1532,10 +1532,16 @@ struct ChatSessionTests {
         #expect(try await session.openChat(threadId, local: false) == .opened)
         await session.artifactsRead?.value
         try #require(viewModel.artifactVersion(messageId: "a1", toolCallId: "art") == .failed)
+        let reply = try #require(viewModel.messages.last)
+        let streamingRow = {
+            MessageRowContext(viewModel, message: reply, messageIndex: 1, isRenderingStream: true)
+        }
+        #expect(streamingRow().artifactVersions["art"] == .failed)
         session.retryArtifactLookup(in: "other-chat")
         #expect(session.artifactLookup == .failed)
         session.retryArtifactLookup(in: threadId)
         #expect(viewModel.artifactVersion(messageId: "a1", toolCallId: "art") == .checking)
+        #expect(streamingRow().artifactVersions["art"] == .checking)
         await session.artifactsRead?.value
         guard case .later(let latest) = viewModel.artifactVersion(messageId: "a1", toolCallId: "art") else {
             Issue.record("Retry did not open the revised drawing")
