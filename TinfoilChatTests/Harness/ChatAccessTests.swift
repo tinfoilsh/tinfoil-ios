@@ -374,6 +374,13 @@ struct ChatAccessTests {
         #expect(!ChatCreditsPreference.enabled(metadata: .null, workspace: nil))
         #expect(!ChatCreditsPreference.enabled(metadata: .object(["api_credits_enabled_personal": .string("true")]), workspace: nil))
         #expect(ChatCreditsPreference.enabled(metadata: .object(["api_credits_enabled_org_b": .bool(false)]), workspace: nil))
+        #expect(ChatCreditsPreference.patch(metadata: fields, workspace: "org_a", enabled: false) == .object([
+            "api_credits_enabled_org_a": .bool(false),
+            "api_credits_workspaces": .array([.string("personal")]),
+        ]))
+        #expect(ChatCreditsPreference.patch(metadata: nil, workspace: nil, enabled: false) == .object([
+            "api_credits_enabled_personal": .bool(false),
+        ]))
     }
 
     @Test func syncedChoiceSurvivesResetAndDisablingDropsPaidAccessAndEnablingDropsRefusal() async throws {

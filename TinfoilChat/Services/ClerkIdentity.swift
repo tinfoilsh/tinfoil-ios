@@ -8,6 +8,15 @@ enum ChatCreditsPreference {
         Credits.choicePrefix + (workspace ?? Credits.personalWorkspace)
     }
 
+    static func patch(metadata: JSON?, workspace: String?, enabled: Bool) -> JSON {
+        var fields: [String: JSON] = [key(workspace: workspace): .bool(enabled)]
+        let payer = JSON.string(workspace ?? Credits.personalWorkspace)
+        if !enabled, case let .array(legacy) = metadata?[Credits.legacyWorkspaces], legacy.contains(payer) {
+            fields[Credits.legacyWorkspaces] = .array(legacy.filter { $0 != payer })
+        }
+        return .object(fields)
+    }
+
     static func enabled(metadata: JSON?, workspace: String?) -> Bool {
         guard let metadata else { return true }
         guard case let .object(fields) = metadata else { return false }

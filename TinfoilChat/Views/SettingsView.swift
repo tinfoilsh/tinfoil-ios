@@ -1191,9 +1191,9 @@ private struct ChatCreditsSetting: View {
         Task { @MainActor in
             defer { saving = false }
             guard let user = clerk.user, user.id == userId, chatViewModel.usageAccount === account else { return }
-            let key = ChatCreditsPreference.key(workspace: account.workspace)
+            let patch = ChatCreditsPreference.patch(metadata: user.unsafeMetadata, workspace: account.workspace, enabled: allowed)
             do {
-                try await user.updateMetadata(unsafeMetadata: .object([key: .bool(allowed)]))
+                try await user.updateMetadata(unsafeMetadata: patch)
                 guard clerk.user?.id == userId, chatViewModel.usageAccount === account else { return }
                 await account.credentials.renewChatAccess(creditsRanOut: false)
             } catch {
