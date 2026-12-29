@@ -188,6 +188,8 @@ private struct ArtifactPreviewView: View {
     @State private var isDownloading = false
     private var isPromoting: Bool { onPromoteToProject?.isSaving == true }
     private var isPromoted: Bool { onPromoteToProject?.isSaved == true }
+    private var isBusy: Bool { isOpeningLatest || isDownloading || isPromoting }
+    private var canDownload: Bool { args.downloadablePayload() != nil || later != nil }
     @State private var exportedFile: ExportedFile?
     @State private var downloadError: String?
     @State private var promoteError: String?
@@ -207,55 +209,83 @@ private struct ArtifactPreviewView: View {
     }
 
     var body: some View {
-        Button(action: openArtifact) {
-            VStack(spacing: 12) {
-                // A card that follows its artifact to a later version shows
-                // no picture, which would be of the version it drew.
-                if later == nil, let kind = args.source.type, kind.isPicture, let picture = args.source.picture {
+        VStack(spacing: 12) {
+            // A card that follows its artifact to a later version shows
+            // no picture, which would be of the version it drew.
+            if later == nil, let kind = args.source.type, kind.isPicture, let picture = args.source.picture {
+                Button(action: openArtifact) {
                     ArtifactPictureThumbnail(kind: kind, source: picture, isDarkMode: isDarkMode)
                 }
-                HStack(spacing: 12) {
-                    Image(tinfoil: .document)
-                        .font(.system(size: 22, weight: .regular))
+                .buttonStyle(.plain)
+                .disabled(isBusy)
+                .accessibilityLabel(title)
+                .accessibilityHint("Opens preview")
+            }
+            HStack(spacing: 12) {
+                Button(action: openArtifact) {
+                    HStack(spacing: 12) {
+                        Image(tinfoil: .document)
+                            .font(.system(size: 22, weight: .regular))
+                            .foregroundColor(GenUIStyle.mutedText(isDarkMode))
+                            .frame(width: 28)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundColor(GenUIStyle.primaryText(isDarkMode))
+                                .lineLimit(1)
+                            Text(subtitle)
+                                .font(.caption)
+                                .foregroundColor(GenUIStyle.mutedText(isDarkMode))
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isBusy)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(title)
+                .accessibilityHint("Opens preview")
+
+                if canDownload {
+                    Button(action: downloadArtifact) {
+                        if isDownloading {
+                            ProgressView()
+                                .scaleEffect(0.8)
+                        } else {
+                            Image(tinfoil: .download)
+                                .font(.subheadline)
+                                .foregroundColor(GenUIStyle.mutedText(isDarkMode))
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isBusy)
+                    .accessibilityLabel("Download artifact")
+                    .accessibleHitTarget()
+                }
+
+                if isOpeningLatest || isPromoting {
+                    ProgressView()
+                        .scaleEffect(0.8)
+                } else {
+                    Image(tinfoil: .chevronRight)
+                        .font(.caption.weight(.semibold))
                         .foregroundColor(GenUIStyle.mutedText(isDarkMode))
-                        .frame(width: 28)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundColor(GenUIStyle.primaryText(isDarkMode))
-                            .lineLimit(1)
-                        Text(subtitle)
-                            .font(.caption)
-                            .foregroundColor(GenUIStyle.mutedText(isDarkMode))
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    if isOpeningLatest || isDownloading || isPromoting {
-                        ProgressView()
-                            .scaleEffect(0.8)
-                    } else {
-                        Image(tinfoil: .chevronRight)
-                            .font(.caption.weight(.semibold))
-                            .foregroundColor(GenUIStyle.mutedText(isDarkMode))
-                    }
+                        .accessibilityHidden(true)
                 }
             }
-            .genUICard(isDarkMode: isDarkMode, padding: 14)
         }
-        .buttonStyle(.plain)
-        .disabled(isOpeningLatest || isDownloading || isPromoting)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(title)
-        .accessibilityHint("Opens preview")
+        .genUICard(isDarkMode: isDarkMode, padding: 14)
         .contextMenu {
-            if args.downloadablePayload() != nil || later != nil {
+            if canDownload {
                 Button {
                     downloadArtifact()
                 } label: {
                     Label("Download", tinfoil: .download)
                 }
+                .disabled(isBusy)
             }
             let effectiveKind = later != nil ? later?.latest.kind : args.source.type
             if onPromoteToProject != nil, let effectiveKind, effectiveKind != .url {
