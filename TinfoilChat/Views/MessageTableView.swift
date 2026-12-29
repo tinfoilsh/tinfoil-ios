@@ -1242,11 +1242,9 @@ final class MessageListTableView: UITableView {
         }
         laidOutWidth = bounds.width
         let offset = contentOffset.y
-        if voiceMode {
+        UIView.performWithoutAnimation {
             // A self-sizing cell otherwise animates toward each new line's
             // height, moving the thought header while the text already fits.
-            UIView.performWithoutAnimation { super.layoutSubviews() }
-        } else {
             super.layoutSubviews()
         }
 
