@@ -87,7 +87,7 @@ struct VoiceOnboardingView: View {
             Form {
                 Section {
                     Label("Speak naturally. You can interrupt a reply by speaking again.", tinfoil: .soundWave)
-                    Label(Constants.Voice.backgroundNotice, systemImage: "mic")
+                    Label(Constants.Voice.backgroundNotice, tinfoil: .microphone)
                     Label("Audio is processed in secure enclaves. Tinfoil doesn’t see or log recordings. The transcript stays in this chat.", tinfoil: .lockLocked)
                     Label("Voice mode stops after 10 seconds of silence while it’s waiting for you to speak.", tinfoil: .stop)
                 }
