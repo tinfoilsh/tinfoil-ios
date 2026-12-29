@@ -210,6 +210,35 @@ struct LaTeXRenderingTests {
         #expect(try link(start + "\n\n[source]: \(url)")?.absoluteString == url)
     }
 
+    @Test func completingACitationKeepsLaterBlocksAtTheirSourceOffsets() throws {
+        let paragraph = String(repeating: "a", count: Constants.Rendering.streamingBlockUTF16Length)
+        let opening = paragraph + " [1](#cite-1~https://example.test~Title"
+        let tail = "\n\nNext paragraph.\n\n\\[z_0 = 0\\]\n\nMore"
+        // The closing parenthesis takes the place of a space in a new snapshot.
+        let before = LaTeXMarkdownView.segments(of: opening + " " + tail, isStreaming: true)
+        let after = LaTeXMarkdownView.segments(of: opening + ")" + tail + " text", isStreaming: true)
+        try #require(before.count == 4)
+        #expect(before.map(\.id) == after.map(\.id))
+        guard case .markdown(let text) = after.first?.kind else {
+            Issue.record("Expected the paragraph before the equation")
+            return
+        }
+        #expect(text == paragraph + "\n\n")
+    }
+
+    @Test func anUnmatchedBacktickOnlyProtectsAnEquationWhileTheCodeSpanCanStillClose() throws {
+        let source = #"A backtick ` then \[z_0 = 0\]"#
+        let growing = LaTeXMarkdownView.parseContent(source, isStreaming: true)
+        try #require(growing.count == 1)
+        let finished = LaTeXMarkdownView.parseContent(source)
+        guard case .displayMath(let equation) = finished.last?.kind else {
+            Issue.record("A literal backtick must not suppress the following equation")
+            return
+        }
+        #expect(equation == "z_0 = 0")
+        #expect(LaTeXMarkdownView.parseContent(source + "`").count == 1)
+    }
+
     @Test func aStreamCanCiteAnEarlierSearchBeforeTheFinalAnnotationsArrive() throws {
         let recording = try #require(try HarnessProtocolFixtures.recordedRuns().first { $0.name == "research.json" })
         var state = ChatState()

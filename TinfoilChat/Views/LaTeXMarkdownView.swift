@@ -63,7 +63,8 @@ struct ContentSegment: Sendable {
 
     // Textual tracks newly appended characters in the growing block's view.
     fileprivate static func streamingMarkdown(_ text: String, at offset: Int) -> Self {
-        ContentSegment(id: "md_\(offset)", kind: .markdown(text))
+        // Hide legacy markers only after measuring the block in the source.
+        ContentSegment(id: "md_\(offset)", kind: .markdown(LaTeXMarkdownView.stripCitations(from: text)))
     }
 }
 
@@ -206,9 +207,10 @@ struct LaTeXMarkdownView: View, Equatable {
     // Pre-compiled regex patterns (compiled once, reused across all renders)
     private nonisolated static let codeBlockRegex = try? NSRegularExpression(pattern: "```[\\s\\S]*?```", options: [])
     // A streamed code example can contain a complete equation before its fence closes.
+    private nonisolated static let partialSpan = "partial"
     private nonisolated static let verbatimCodeRegex = try? NSRegularExpression(
-        pattern: #"(`{3,}+|~{3,}+).*?(?:\1|\z)|(`{1,2}+)[^\r\n]*?(?:\2|$)"#,
-        options: [.dotMatchesLineSeparators, .anchorsMatchLines]
+        pattern: #"(`{3,}+|~{3,}+).*?(?:\1|\z)|(`{1,2}+)[^\r\n]*?(?:\2|(?<\#(partialSpan)>\z))"#,
+        options: [.dotMatchesLineSeparators]
     )
     // Only break before unindented prose or a heading. List items, their
     // continuations, block quotes and table rows need the preceding context.
@@ -269,9 +271,9 @@ struct LaTeXMarkdownView: View, Equatable {
     /// Finished content shows parsed from its first draw. Parsing takes a
     /// fraction of a millisecond, while drawing the content unparsed first
     /// and parsed after would lay a long reply out twice as it finishes.
-    private static func segments(of content: String, isStreaming: Bool) -> [ContentSegment] {
+    static func segments(of content: String, isStreaming: Bool) -> [ContentSegment] {
         if isStreaming {
-            return parseContent(stripCitations(from: content), isStreaming: true)
+            return parseContent(content, isStreaming: true)
         }
         if let cached = MarkdownRenderCache.shared.get(for: content) { return cached }
         let parsed = parseContent(content)
@@ -425,6 +427,7 @@ struct LaTeXMarkdownView: View, Equatable {
 
         if (hasDisplayMath || groupParagraphs) && (contains("`") || contains("~~~")) {
             for match in Self.verbatimCodeRegex?.matches(in: content, range: fullRange) ?? [] {
+                if !isStreaming && match.range(withName: partialSpan).location != NSNotFound { continue }
                 excludedRanges.add(in: match.range)
             }
         }
