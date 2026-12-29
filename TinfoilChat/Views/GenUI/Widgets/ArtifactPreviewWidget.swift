@@ -542,8 +542,6 @@ struct ArtifactDetailSheet: View {
                     .padding(.horizontal)
                     .padding(.vertical, 10)
                     Divider()
-                }
-                if canPreview, !showsSource {
                     preview
                 } else {
                     ScrollView {
@@ -699,7 +697,19 @@ struct ArtifactDetailSheet: View {
                     .padding()
                 Divider()
             }
-            previewContent
+            ZStack {
+                previewContent
+                    .opacity(showsSource ? 0 : 1)
+                    .allowsHitTesting(!showsSource)
+                    .accessibilityHidden(showsSource)
+                if showsSource {
+                    ScrollView {
+                        contentBody
+                            .padding()
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             if hasFooter {
                 Divider()
                 footerText

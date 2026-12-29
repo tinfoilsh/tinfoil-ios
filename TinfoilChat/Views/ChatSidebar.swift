@@ -291,8 +291,10 @@ struct ChatSidebar: View, Equatable {
                 ArtifactsListView(viewModel: viewModel, projectId: nil)
                     .id(viewModel.account.map(ObjectIdentifier.init))
                     .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { showArtifacts = false }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button { showArtifacts = false } label: {
+                                Label("Close", tinfoil: .xmark)
+                            }
                         }
                     }
             }
@@ -377,8 +379,10 @@ struct ChatSidebar: View, Equatable {
                     if authManager.isAuthenticated && settings.isCloudSyncEnabled {
                         if viewModel.listsArtifacts {
                             artifactsRow
-                            Divider()
-                                .background(Color.gray.opacity(0.3))
+                            Rectangle()
+                                .fill(Color.gray.opacity(0.25))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 1)
                                 .sidebarRow(top: 4, bottom: 4)
                                 .accessibilityHidden(true)
                         }
