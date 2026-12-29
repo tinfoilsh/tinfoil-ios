@@ -10,11 +10,40 @@ enum ChatCreditsPreference {
 
     static func patch(metadata: JSON?, workspace: String?, enabled: Bool) -> JSON {
         var fields: [String: JSON] = [key(workspace: workspace): .bool(enabled)]
-        let payer = JSON.string(workspace ?? Credits.personalWorkspace)
-        if !enabled, case let .array(legacy) = metadata?[Credits.legacyWorkspaces], legacy.contains(payer) {
-            fields[Credits.legacyWorkspaces] = .array(legacy.filter { $0 != payer })
+        if case let .object(current) = metadata {
+            fields[Credits.legacyWorkspaces] = correctedAllowlist(current.merging(fields) { _, new in new })
         }
         return .object(fields)
+    }
+
+    private static func correctedAllowlist(_ fields: [String: JSON]) -> JSON? {
+        guard case let .array(list) = fields[Credits.legacyWorkspaces] else { return nil }
+        var payers = list
+        for (name, value) in fields where name.hasPrefix(Credits.choicePrefix) {
+            let payer = JSON.string(String(name.dropFirst(Credits.choicePrefix.count)))
+            if value == .bool(true) {
+                if !payers.contains(payer) { payers.append(payer) }
+            } else {
+                payers.removeAll { $0 == payer }
+            }
+        }
+        return list == payers ? nil : .array(payers)
+    }
+
+    enum SyncError: Error { case conflictingChanges }
+
+    // Clerk merges flags independently but replaces arrays. Repair only the
+    // legacy list when the response includes a concurrent workspace edit.
+    @MainActor
+    static func save(metadata: JSON?, workspace: String?, enabled: Bool, update: (JSON) async throws -> JSON?) async throws {
+        var request = patch(metadata: metadata, workspace: workspace, enabled: enabled)
+        for _ in 0...Credits.maximumLegacyRepairs {
+            guard case let .object(saved) = try await update(request),
+                  saved[key(workspace: workspace)] == .bool(enabled) else { throw SyncError.conflictingChanges }
+            guard let list = correctedAllowlist(saved) else { return }
+            request = .object([Credits.legacyWorkspaces: list])
+        }
+        throw SyncError.conflictingChanges
     }
 
     static func enabled(metadata: JSON?, workspace: String?) -> Bool {

@@ -376,11 +376,28 @@ struct ChatAccessTests {
         #expect(ChatCreditsPreference.enabled(metadata: .object(["api_credits_enabled_org_b": .bool(false)]), workspace: nil))
         #expect(ChatCreditsPreference.patch(metadata: fields, workspace: "org_a", enabled: false) == .object([
             "api_credits_enabled_org_a": .bool(false),
-            "api_credits_workspaces": .array([.string("personal")]),
+            "api_credits_workspaces": .array([.string("org_b")]),
         ]))
         #expect(ChatCreditsPreference.patch(metadata: nil, workspace: nil, enabled: false) == .object([
             "api_credits_enabled_personal": .bool(false),
         ]))
+    }
+
+    @Test @MainActor func aConcurrentOptOutRepairsOnlyTheLegacyArray() async throws {
+        let before: JSON = .object(["api_credits_workspaces": .array([.string("personal"), .string("org_a")])])
+        var current: [String: JSON] = ["api_credits_enabled_personal": .bool(false)]
+        var requests: [JSON] = []
+        try await ChatCreditsPreference.save(metadata: before, workspace: "org_a", enabled: false) { patch in
+            requests.append(patch)
+            current.merge(try #require(patch.objectValue)) { _, new in new }
+            return .object(current)
+        }
+        #expect(requests == [
+            .object(["api_credits_enabled_org_a": .bool(false), "api_credits_workspaces": .array([.string("personal")])]),
+            .object(["api_credits_workspaces": .array([])]),
+        ])
+        #expect(current["api_credits_enabled_personal"] == .bool(false))
+        #expect(current["api_credits_enabled_org_a"] == .bool(false))
     }
 
     @Test func syncedChoiceSurvivesResetAndDisablingDropsPaidAccessAndEnablingDropsRefusal() async throws {

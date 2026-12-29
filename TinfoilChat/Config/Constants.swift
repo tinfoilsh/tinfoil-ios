@@ -1544,6 +1544,7 @@ enum Constants {
             static let choicePrefix = "api_credits_enabled_"
             static let personalWorkspace = "personal"
             static let legacyWorkspaces = "api_credits_workspaces"
+            static let maximumLegacyRepairs = 3
             static let settingLabel = "Use API credits past the usage limit"
             static let useLabel = "Use API credits"
             static let consentTitle = "Keep chatting with API credits?"
