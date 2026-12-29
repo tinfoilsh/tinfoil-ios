@@ -1130,7 +1130,7 @@ private struct MarkdownTableView: View {
         } action: { width in
             availableWidth = width > 0 && width.isFinite ? width : nil
         }
-        .padding(.vertical, 8)
+        .padding(.bottom, Constants.Rendering.blockSpacing)
     }
 
     private var tableContainer: some View {
@@ -1228,27 +1228,21 @@ struct LaTeXView: View {
     }
 
     var body: some View {
-        if isUnsupportedEnvironment {
-            UnsupportedLaTeXView(isDarkMode: isDarkMode)
-        } else {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    MathView(
-                        latex: latex,
-                        isDarkMode: isDarkMode
-                    )
-                    .fixedSize()
-                    Spacer(minLength: 0)
+        Group {
+            if isUnsupportedEnvironment {
+                UnsupportedLaTeXView(isDarkMode: isDarkMode)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    MathView(latex: latex, isDarkMode: isDarkMode)
+                        .fixedSize()
                 }
-                .padding(.horizontal, 4)
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Math equation")
+                .accessibilityValue(latex)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Math equation")
-            .accessibilityValue(latex)
         }
+        .padding(.bottom, Constants.Rendering.blockSpacing)
     }
 }
 
@@ -1296,7 +1290,6 @@ private struct UnsupportedLaTeXView: View {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(isDarkMode ? Color.white.opacity(0.1) : Color.black.opacity(0.1), lineWidth: 1)
         )
-        .padding(.vertical, 8)
     }
 }
 
@@ -1345,15 +1338,14 @@ struct MathView: UIViewRepresentable {
     let isDarkMode: Bool
     
     func makeUIView(context: Context) -> MTMathUILabel {
-        let label = MTMathUILabel()
+        let label = MTMathUILabel(
+            mode: .display, fontSize: Constants.Rendering.displayMathFontSize, inset: Constants.Rendering.displayMathInset
+        )
         label.latex = latex
-        label.labelMode = .display
         label.textColor = isDarkMode ? .white : .black.withAlphaComponent(0.8)
-        label.fontSize = Constants.Rendering.displayMathFontSize
         label.textAlignment = .center
         label.backgroundColor = .clear
         label.isUserInteractionEnabled = true
-        label.contentInsets = UIEdgeInsets(top: 6, left: 2, bottom: 6, right: 2)
         label.setContentCompressionResistancePriority(.required, for: .vertical)
         label.setContentHuggingPriority(.required, for: .vertical)
         label.sizeToFit()

@@ -1515,9 +1515,37 @@ struct MarkdownStyleHost: ViewModifier {
             // Set inside the GitHub style, whose own code block style would
             // otherwise replace it.
             .textual.codeBlockStyle(CopyableCodeBlockStyle())
+            .textual.headingStyle(ReplyHeadingStyle())
+            .textual.thematicBreakStyle(ReplyThematicBreakStyle())
             .textual.structuredTextStyle(.gitHub)
             .environment(\.chatFont, chatFont)
             .environment(\.colorScheme, isDarkMode ? .dark : .light)
+    }
+}
+
+private struct ReplyHeadingStyle: StructuredText.HeadingStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let layout = Constants.Rendering.self
+        let level = configuration.headingLevel
+        VStack(alignment: .leading, spacing: layout.headingDividerSpacing) {
+            configuration.label
+                .textual.fontScale(layout.headingFontScales[level - 1])
+                .textual.lineSpacing(.fontScaled(layout.headingLineSpacingScale))
+                .fontWeight(.semibold)
+                .if(level == layout.headingFontScales.count) { $0.foregroundStyle(.secondary) }
+            if level <= layout.lastUnderlinedHeadingLevel {
+                Divider()
+            }
+        }
+        .padding(.top, layout.headingTopSpacing)
+        .padding(.bottom, layout.headingDividerSpacing)
+    }
+}
+
+private struct ReplyThematicBreakStyle: StructuredText.ThematicBreakStyle {
+    func makeBody(configuration _: Configuration) -> some View {
+        Divider()
+            .padding(.bottom, Constants.Rendering.blockSpacing)
     }
 }
 

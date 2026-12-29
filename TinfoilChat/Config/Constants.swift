@@ -178,7 +178,7 @@ enum Constants {
         enum CodeBlock {
             static let cornerRadius: CGFloat = 6
             static let padding: CGFloat = 16
-            static let bottomSpacing: CGFloat = 16
+            static let bottomSpacing = Rendering.blockSpacing
             /// The size of the code and of its header, as a share of the
             /// size of the text around the block.
             static let fontScale: CGFloat = 0.85
@@ -315,7 +315,15 @@ enum Constants {
         /// How much smaller than the text around it Textual's GitHub style
         /// sets inline code, which a reply set in a bundled font repeats.
         static let inlineCodeFontScale: CGFloat = 0.85
+        /// Textual's GitHub paragraphs leave this much space below each block.
+        static let blockSpacing: CGFloat = 16
+        static let headingTopSpacing: CGFloat = 8
+        static let headingDividerSpacing: CGFloat = 12
+        static let headingFontScales: [CGFloat] = [2, 1.5, 1.25, 1, 0.875, 0.85]
+        static let headingLineSpacingScale: CGFloat = 0.125
+        static let lastUnderlinedHeadingLevel = 2
         static let displayMathFontSize: CGFloat = 18
+        static let displayMathInset: CGFloat = 2
 
         enum InlineMath {
             static let drawingFontSize: CGFloat = 24

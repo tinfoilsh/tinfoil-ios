@@ -846,7 +846,7 @@
 			repositoryURL = "https://github.com/mgriebling/SwiftMath";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 1.7.3;
+				minimumVersion = 1.8.1;
 			};
 		};
 		A1B2C3D40100000000000002 /* XCRemoteSwiftPackageReference "tinfoil-passkey-kit" */ = {
