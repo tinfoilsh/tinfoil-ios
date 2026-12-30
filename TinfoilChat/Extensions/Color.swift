@@ -47,6 +47,12 @@ extension Color {
     static let userMessageBackgroundLight = chatSurfaceLight
     static let userMessageForegroundDark = Color.white
     static let userMessageForegroundLight = Color.black
+    // The fills that set the speakers of a spoken question apart, and the
+    // text they carry. They are the same in light and dark.
+    static let speakerShadeBlue = Color(hex: "C0D9E3")
+    static let speakerShadeGreen = Color(hex: "B3D6D1")
+    static let speakerShadeGray = Color(hex: "C9D0D4")
+    static let speakerShadeForeground = midnightPetrol
     // The background Textual's GitHub style gives inline code, which a
     // reply set in a bundled font repeats.
     static let inlineCodeBackgroundDark = Color(hex: "25262A")
@@ -90,6 +96,14 @@ extension Color {
 
     static func userMessageForeground(isDarkMode: Bool) -> Color {
         isDarkMode ? userMessageForegroundDark : userMessageForegroundLight
+    }
+
+    static func speakerShade(_ shade: SpeakerShade) -> Color {
+        switch shade {
+        case .blue: return speakerShadeBlue
+        case .green: return speakerShadeGreen
+        case .gray: return speakerShadeGray
+        }
     }
 
     static func codeBlockBackground(for colorScheme: ColorScheme) -> Color {

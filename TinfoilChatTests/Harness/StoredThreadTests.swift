@@ -31,6 +31,20 @@ struct StoredThreadTests {
         #expect(thread.presetId == "user:p")
     }
 
+    @Test func aSpokenQuestionKeepsWhoSaidWhatWhereTheChatIsStoredAndShown() throws {
+        var record = Self.record
+        var messages = try #require(record["messages"] as? [[String: Any]])
+        let spoken: [[String: Any]] = [["speaker": 1, "text": "Look"], ["speaker": 2, "text": "at this."], ["name": "Ada", "text": "Where?"]]
+        messages[0]["spoken"] = spoken
+        record["messages"] = messages
+        let thread = try #require(StoredThread(json: record))
+        let written = try JSONSerialization.jsonObject(with: thread.data()) as! NSDictionary
+        #expect(written == NSDictionary(dictionary: record))
+        let shown = try #require(thread.window.messages.first?.spoken)
+        #expect(shown.map(\.speaker) == [1, 2, nil])
+        #expect(shown.map(\.name) == [nil, nil, "Ada"])
+    }
+
     @Test func aRecordWithoutMessagesIsNotAThread() {
         #expect(StoredThread(json: ["id": "t"]) == nil)
     }

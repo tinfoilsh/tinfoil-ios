@@ -13,8 +13,11 @@ struct VoiceTranscript {
     private let before: String?
     private var turns: [Turn] = []
     private var draft = UUID().uuidString
+    private var trailing = UUID().uuidString
     private var partial = ""
     private var committed = ""
+    private var told: [VoiceSpeakers.Heard] = []
+    private var parts: [VoiceSpeakers.Heard] = []
     private var createdAt = StoredThread.timestamp(Date())
 
     init(history: [HarnessMessage]) {
@@ -25,11 +28,21 @@ struct VoiceTranscript {
         [committed, partial.trimmingCharacters(in: .whitespacesAndNewlines)].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
+    /// Who said each part of the turn whose words come next.
+    mutating func tell(_ parts: [VoiceSpeakers.Heard]) {
+        told = parts
+    }
+
     mutating func hear(_ words: String, final: Bool) {
         if final {
             partial = words
             committed = heard
             partial = ""
+            if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let untold: VoiceSpeakers.Heard = (speaker: nil, text: words)
+                parts += told.isEmpty ? [untold] : told
+            }
+            told = []
         } else {
             partial += words
         }
@@ -39,8 +52,11 @@ struct VoiceTranscript {
         if let last = turns.indices.last, turns[last].interrupted == nil { turns[last].interrupted = true }
         turns.append(Turn(question: currentQuestion))
         draft = UUID().uuidString
+        trailing = UUID().uuidString
         committed = ""
         partial = ""
+        told = []
+        parts = []
         createdAt = StoredThread.timestamp(Date())
     }
 
@@ -54,8 +70,18 @@ struct VoiceTranscript {
         turns[last].interrupted = interrupted
     }
 
+    private var heardParts: [VoiceSpeakers.Heard] {
+        let hearing: VoiceSpeakers.Heard = (speaker: nil, text: partial)
+        return parts + [hearing]
+    }
+
+    private func heardMessage(_ id: String, content: String, parts: [VoiceSpeakers.Heard]) -> HarnessMessage {
+        let apart = VoiceSpeakers.apart(parts).map { Components.Schemas.SpokenPart(speaker: $0.speaker, text: $0.text) }
+        return HarnessMessage(id: id, role: .named(.user), createdAt: createdAt, content: content, spoken: apart.isEmpty ? nil : apart)
+    }
+
     private var currentQuestion: HarnessMessage {
-        HarnessMessage(id: draft, role: .named(.user), createdAt: createdAt, content: heard)
+        heardMessage(draft, content: heard, parts: heardParts)
     }
 
     func display(_ history: [HarnessMessage], onMatch: (_ live: String, _ stored: String) -> Void = { _, _ in }) -> [HarnessMessage] {
@@ -65,21 +91,36 @@ struct VoiceTranscript {
         var shown = Array(history.prefix(start))
         var remaining = history[start...]
         var visible = turns
-        if !heard.isEmpty { visible.append(Turn(question: currentQuestion)) }
+        let hearing = !heard.isEmpty
+        if hearing { visible.append(Turn(question: currentQuestion)) }
+        // What is heard and the chat's own copy does not show, which goes last.
+        var unshown: HarnessMessage?
         for (index, turn) in visible.enumerated() {
             let text = turn.question.content ?? ""
             let words = text.split(whereSeparator: \.isWhitespace)
             var question = remaining.firstIndex {
                 $0.role.value1 == .user && $0.content?.split(whereSeparator: \.isWhitespace) == words
             }
-            if question == nil, index == visible.indices.last, turn.interrupted == nil {
+            if question == nil, hearing, index == visible.indices.last {
+                // A run shows a turn while more is said: only the rest is
+                // still being heard. Other words in the chat's last question
+                // leave all of it heard.
+                let kept = remaining.lastIndex { $0.role.value1 == .user }
+                if let kept, let rest = VoiceSpeakers.after(history[kept].content ?? "", in: heardParts) {
+                    question = kept
+                    let later = rest.flatMap { $0.text.split(whereSeparator: \.isWhitespace) }.joined(separator: " ")
+                    if !later.isEmpty { unshown = heardMessage(trailing, content: later, parts: rest) }
+                } else {
+                    unshown = turn.question
+                }
+            } else if question == nil, index == visible.indices.last, turn.interrupted == nil {
                 question = remaining.lastIndex { $0.role.value1 == .user }
             }
             if let question {
                 onMatch(turn.question.id, history[question].id)
                 shown.append(contentsOf: remaining[...question])
                 remaining = remaining[(question + 1)...]
-            } else if !remaining.isEmpty {
+            } else if unshown != nil || !remaining.isEmpty {
                 continue
             } else if !text.isEmpty {
                 shown.append(turn.question)
@@ -103,6 +144,7 @@ struct VoiceTranscript {
         } else {
             shown.append(contentsOf: remaining)
         }
+        if let unshown { shown.append(unshown) }
         return shown
     }
 
