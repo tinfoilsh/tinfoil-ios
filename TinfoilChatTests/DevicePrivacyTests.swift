@@ -8,13 +8,14 @@ import UIKit
 struct DevicePrivacyTests {
     private enum Snapshot {
         static let size = CGSize(width: 390, height: 844)
-        static let scale: CGFloat = 1
+        static let scale: CGFloat = 2
         static let channelCount = 4
         static let bitsPerComponent = 8
         static let fullChannel = 255.0
-        static let cornerInset = 20
-        static let paddingSampleRowOffset = 4
-        static let minimumButtonRows = 12
+        static let cornerInset = 40
+        static let paddingSampleRowOffset = 8
+        static let minimumButtonRows = 24
+        static let minimumLabelColumns = 60
         static let expectedBands = 2
         static let luminanceOffset = 0.05
         static let redLuminanceWeight = 0.2126
@@ -179,21 +180,29 @@ struct DevicePrivacyTests {
                 maxX = max(maxX, x)
             }
         }
+        try #require(minX + Snapshot.cornerInset <= maxX - Snapshot.cornerInset)
+        try #require(
+            buttonRows.lowerBound + Snapshot.paddingSampleRowOffset
+                <= buttonRows.upperBound - Snapshot.paddingSampleRowOffset
+        )
         let innerColumns = (minX + Snapshot.cornerInset)...(maxX - Snapshot.cornerInset)
         let innerRows = (buttonRows.lowerBound + Snapshot.paddingSampleRowOffset)...(buttonRows.upperBound - Snapshot.paddingSampleRowOffset)
         let fillLuminance = luminance(rgb((minX + maxX) / 2, innerRows.lowerBound))
 
-        var maxContrast = Snapshot.identicalContrast
-        for y in innerRows {
-            for x in innerColumns {
+        // Each glyph column's core stroke pixel avoids anti-aliased edge
+        // blending; requiring minimumLabelColumns contrasting columns ensures
+        // the full label renders rather than a stray pixel.
+        let columnContrasts = innerColumns.map { x in
+            innerRows.reduce(Snapshot.identicalContrast) { best, y in
                 let pixelLuminance = luminance(rgb(x, y))
                 let lighter = max(fillLuminance, pixelLuminance)
                 let darker = min(fillLuminance, pixelLuminance)
                 let ratio = (lighter + Snapshot.luminanceOffset) / (darker + Snapshot.luminanceOffset)
-                maxContrast = max(maxContrast, ratio)
+                return max(best, ratio)
             }
-        }
-        return maxContrast
+        }.sorted(by: >)
+        try #require(columnContrasts.count >= Snapshot.minimumLabelColumns)
+        return columnContrasts[Snapshot.minimumLabelColumns - 1]
     }
 
     private func luminance(_ pixel: (UInt8, UInt8, UInt8)) -> Double {
