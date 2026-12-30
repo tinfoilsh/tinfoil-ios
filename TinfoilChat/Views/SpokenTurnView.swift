@@ -11,12 +11,15 @@ private enum SpokenTurnLayout {
     static let verticalPadding: CGFloat = 8
     static let spacing: CGFloat = 6
     static let lineSpacing: CGFloat = 2
+    static let overheardOpacity = 0.5
+    static let overheardFadeSeconds = 0.5
 }
 
 /// A spoken question in which a voice other than the conversation's first
 /// is heard: each speaker's words in a bubble of their own. The first
 /// speaker's look as typed words do, and a shade sets every other speaker's
 /// apart. Nobody is named on screen: who spoke is said to VoiceOver alone.
+/// Words the voice session took as not said to the assistant are dimmed.
 struct SpokenTurnView: View {
     let parts: [SpokenPart]
     let isDarkMode: Bool
@@ -48,6 +51,8 @@ struct SpokenTurnView: View {
                     firstSpeakerFill
                 }
             }
+            .opacity(part.overheard ? SpokenTurnLayout.overheardOpacity : 1)
+            .animation(.easeInOut(duration: SpokenTurnLayout.overheardFadeSeconds), value: part.overheard)
             .accessibilityLabel(Self.spokenLabel(part))
     }
 
@@ -62,8 +67,9 @@ struct SpokenTurnView: View {
         }
     }
 
-    /// What VoiceOver reads of a part: who said it, then the words.
+    /// What VoiceOver reads of a part: who said it, that it was not said to
+    /// the assistant when it was overheard, then the words.
     static func spokenLabel(_ part: SpokenPart) -> String {
-        "Speaker \(part.speaker): \(part.text)"
+        "Speaker \(part.speaker)\(part.overheard ? ", not to the assistant" : ""): \(part.text)"
     }
 }

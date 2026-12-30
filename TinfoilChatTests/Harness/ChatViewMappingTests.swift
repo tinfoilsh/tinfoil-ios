@@ -56,6 +56,22 @@ struct ChatViewMappingTests {
         ])
     }
 
+    @Test func wordsTheVoiceSessionOverheardShowInAPartOfTheirOwn() throws {
+        let spoken: [[String: Any]] = [
+            ["speaker": 1, "text": "Shall we go to Canberra?", "overheard": true], ["text": "It is far.", "overheard": true],
+            ["speaker": 1, "text": "Tin, how far is it?"], ["speaker": 1, "text": "By car.", "overheard": false],
+        ]
+        let question = try Self.message([
+            "id": "u", "role": "user", "createdAt": "2026-01-01T00:00:00Z",
+            "content": "Shall we go to Canberra? It is far.\n\nTin, how far is it? By car.", "spoken": spoken,
+        ])
+        // One voice alone shows its parts apart once some of it was overheard.
+        #expect(ChatViewMapping.message(question).spoken == [
+            SpokenPart(speaker: 1, text: "Shall we go to Canberra? It is far.", overheard: true),
+            SpokenPart(speaker: 1, text: "Tin, how far is it? By car."),
+        ])
+    }
+
     @Test func onlyAQuestionThatHoldsAnotherVoiceShowsItsPartsApart() throws {
         let spoken: [[String: Any]] = [["speaker": 1, "text": "Hello."], ["text": "How are you?"]]
         let alone = try Self.message(["id": "u", "role": "user", "createdAt": "2026-01-01T00:00:00Z", "content": "Hello.\n\nHow are you?", "spoken": spoken])

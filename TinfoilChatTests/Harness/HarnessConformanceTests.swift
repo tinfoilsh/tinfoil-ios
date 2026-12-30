@@ -46,6 +46,7 @@ struct HarnessConformanceTests {
         #expect(question.content == spoken.map(\.text).joined(separator: "\n\n"))
         let shown = ChatViewMapping.message(question)
         #expect(shown.spoken.map(\.speaker) == [1, 2, 1])
+        #expect(shown.spoken.map(\.overheard) == [true, true, false])
         #expect(shown.spoken.map(\.text) == spoken.map(\.text))
     }
 

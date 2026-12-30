@@ -43,8 +43,16 @@ const pendingTurns = new Set<string>()
 const acceptedTurns = new Set<string>()
 // A turn's speakers arrive part by part just before its words.
 const parts = new Map<string, { speaker: string | null, text: string }[]>()
+// The turns whose words the app was told since the last reply, in that order.
+// The app keeps no ids: it knows one of them by how many were told after it.
+const heardTurns: string[] = []
 const notify = (kind: string, value?: unknown) =>
   webkit.messageHandlers.voice.postMessage({ kind, value: value ?? null, reply: reply?.key ?? null })
+
+function tellHeard(id: string, transcript: string) {
+  notify('heard', transcript)
+  heardTurns.push(id)
+}
 
 function settleTurn(id: string) {
   acceptedTurns.delete(id)
@@ -85,6 +93,7 @@ function lose() {
   returned++
   acceptedTurns.clear()
   parts.clear()
+  heardTurns.length = 0
   if (pendingTurns.size) {
     pendingTurns.clear()
     notify('turnPending', false)
@@ -122,15 +131,21 @@ function receive(event: ServerEvent) {
       const told = parts.get(event.item_id)
       parts.delete(event.item_id)
       if (told && event.transcript?.trim()) notify('parts', told)
-      notify('heard', event.transcript ?? '')
+      tellHeard(event.item_id, event.transcript ?? '')
       if (!event.transcript?.trim()) settleTurn(event.item_id)
       break
     }
     case 'conversation.item.input_audio_transcription.failed':
       parts.delete(event.item_id)
-      notify('heard', '')
+      tellHeard(event.item_id, '')
       settleTurn(event.item_id)
       break
+    case 'conversation.item.overheard': {
+      // The session takes the turn as not said to the assistant.
+      const told = heardTurns.lastIndexOf(event.item_id)
+      if (told >= 0) notify('overheard', heardTurns.length - 1 - told)
+      break
+    }
     case 'conversation.item.done': {
       const item = event.item
       if (item.type === 'message' && item.role === 'user' && item.id && pendingTurns.has(item.id))
@@ -151,6 +166,7 @@ function receive(event: ServerEvent) {
         playback: 'silent',
       }
       notify('reply')
+      heardTurns.length = 0
       // One reply can answer several accepted turns. Keep later audio
       // pending until its own transcript joins the conversation.
       for (const id of acceptedTurns) settleTurn(id)
@@ -247,5 +263,6 @@ export function close() {
   acceptedTurns.clear()
   pendingTurns.clear()
   parts.clear()
+  heardTurns.length = 0
   active?.close()
 }

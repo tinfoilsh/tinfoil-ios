@@ -41,6 +41,17 @@ struct SpokenTurnBubbleTests {
         question.spoken = [SpokenPart(speaker: 1, text: "Shall we go?"), SpokenPart(speaker: 2, text: "Not this year.")]
         row.update(message: question, isDarkMode: false, isLastMessage: true, isLoading: false, messageIndex: 0)
         #expect(row.cachedHeight == nil)
+        row.cachedHeight = 1
+        question.spoken[0].overheard = true
+        row.update(message: question, isDarkMode: false, isLastMessage: true, isLoading: false, messageIndex: 0)
+        #expect(row.cachedHeight == nil)
+    }
+
+    @Test func voiceOverIsToldWhichWordsWereNotSaidToTheAssistant() {
+        let part = SpokenPart(speaker: 2, text: "Not this year.")
+        #expect(SpokenTurnView.spokenLabel(part) == "Speaker 2: Not this year.")
+        let overheard = SpokenPart(speaker: 2, text: "Not this year.", overheard: true)
+        #expect(SpokenTurnView.spokenLabel(overheard) == "Speaker 2, not to the assistant: Not this year.")
     }
 
     @Test func theShadesStayBetweenGreenAndBlueAndNoTwoAreAlike() {

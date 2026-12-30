@@ -4,7 +4,7 @@ import Testing
 @Suite("Voice speakers")
 struct VoiceSpeakersTests {
     private func kept(_ heard: (Int?, String)...) -> [SpokenPart] {
-        VoiceSpeakers.kept(heard.map { (speaker: $0.0, text: $0.1) })
+        VoiceSpeakers.kept(heard.map { VoiceSpeakers.Heard(speaker: $0.0, text: $0.1) })
     }
 
     @Test func eachSpeakerGetsOnePartForWhatTheySaidInARow() {
@@ -45,7 +45,7 @@ struct VoiceSpeakersTests {
     }
 
     @Test func whatAChatAlreadyShowsIsTakenFromTheStartOfWhatWasHeard() throws {
-        let heard: [VoiceSpeakers.Heard] = [(speaker: 1, text: "Did you see  the game?"), (speaker: 2, text: "Yes, all of it."), (speaker: nil, text: " and then")]
+        let heard: [VoiceSpeakers.Heard] = [.init(speaker: 1, text: "Did you see  the game?"), .init(speaker: 2, text: "Yes, all of it."), .init(speaker: nil, text: " and then")]
         let rest = try #require(VoiceSpeakers.after("Did you see the game?\n\nYes, all", in: heard))
         #expect(rest.map(\.speaker) == [2, nil])
         #expect(rest.map(\.text) == ["of it.", "and then"])
@@ -56,11 +56,39 @@ struct VoiceSpeakersTests {
     }
 
     @Test func onlyTurnsWithAnotherVoiceShowTheirPartsApart() {
-        #expect(VoiceSpeakers.apart([(speaker: 1, text: "Hello there."), (speaker: nil, text: "How are you?")]).isEmpty)
-        #expect(VoiceSpeakers.apart([(speaker: nil, text: "Hello there.")]).isEmpty)
-        #expect(VoiceSpeakers.apart([(speaker: 2, text: "Hello there.")]) == [SpokenPart(speaker: 2, text: "Hello there.")])
-        #expect(VoiceSpeakers.apart([(speaker: 1, text: "Hello."), (speaker: 3, text: "Hi.")]) == [
+        #expect(VoiceSpeakers.apart([.init(speaker: 1, text: "Hello there."), .init(speaker: nil, text: "How are you?")]).isEmpty)
+        #expect(VoiceSpeakers.apart([.init(speaker: nil, text: "Hello there.")]).isEmpty)
+        #expect(VoiceSpeakers.apart([.init(speaker: 2, text: "Hello there.")]) == [SpokenPart(speaker: 2, text: "Hello there.")])
+        #expect(VoiceSpeakers.apart([.init(speaker: 1, text: "Hello."), .init(speaker: 3, text: "Hi.")]) == [
             SpokenPart(speaker: 1, text: "Hello."), SpokenPart(speaker: 3, text: "Hi."),
+        ])
+    }
+
+    @Test func overheardWordsStayInAPartOfTheirOwn() {
+        let heard: [VoiceSpeakers.Heard] = [
+            .init(speaker: 1, text: "Shall we go?", overheard: true),
+            .init(speaker: 1, text: "It is far.", overheard: true),
+            .init(speaker: 1, text: "Tin, how far is it?"),
+            .init(speaker: nil, text: "By car."),
+            .init(speaker: nil, text: "Not this year.", overheard: true),
+        ]
+        // One voice alone shows its parts apart once some of it was overheard.
+        #expect(VoiceSpeakers.apart(heard) == [
+            SpokenPart(speaker: 1, text: "Shall we go? It is far.", overheard: true),
+            SpokenPart(speaker: 1, text: "Tin, how far is it? By car."),
+            SpokenPart(speaker: 1, text: "Not this year.", overheard: true),
+        ])
+        #expect(VoiceSpeakers.apart([.init(speaker: 1, text: " ", overheard: true), .init(speaker: 1, text: "Hello.")]).isEmpty)
+    }
+
+    @Test func whatIsLeftAfterAChatsCopyKeepsWhetherItWasOverheard() throws {
+        let heard: [VoiceSpeakers.Heard] = [
+            .init(speaker: 1, text: "Did you see the game?", overheard: true),
+            .init(speaker: 2, text: "Yes, all of it.", overheard: true),
+            .init(speaker: 1, text: "Tin, who won?"),
+        ]
+        #expect(try #require(VoiceSpeakers.after("Did you see the game? Yes, all", in: heard)) == [
+            .init(speaker: 2, text: "of it.", overheard: true), .init(speaker: 1, text: "Tin, who won?"),
         ])
     }
 

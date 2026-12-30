@@ -208,6 +208,38 @@ test('a session that tells speakers apart reports who said each part of a turn',
   assert.equal(sent.some(message => set(message).some(name => ['turn_detection', 'interruptions', 'respond'].includes(name))), false)
 })
 
+test('a turn the session takes as not said to the assistant is told by how many turns were heard after it', async t => {
+  const { native, incoming } = await connect(t, true)
+  const told = () => native.filter(message => message.kind === 'heard' || message.kind === 'overheard')
+    .map(message => [message.kind, message.value])
+  const transcribed = (item_id, transcript) =>
+    incoming({ type: 'conversation.item.input_audio_transcription.completed', item_id, transcript })
+  const overheard = item_id => incoming({ type: 'conversation.item.overheard', item_id })
+
+  // The app counts every turn it is told the words of, one without words too.
+  transcribed('first', 'Shall we go?')
+  transcribed('noise', ' ')
+  incoming({ type: 'conversation.item.input_audio_transcription.failed', item_id: 'lost' })
+  overheard('second')
+  transcribed('second', 'Not this year.')
+  // One verdict can be on several turns, and each is told once.
+  overheard('second')
+  overheard('first')
+  assert.deepEqual(told(), [
+    ['heard', 'Shall we go?'], ['heard', ' '], ['heard', ''], ['heard', 'Not this year.'],
+    ['overheard', 0], ['overheard', 3],
+  ])
+
+  // A reply begins the app's next question: the turns before it are no
+  // longer the ones it counts.
+  incoming({ type: 'response.created', response: { id: 'reply' } })
+  overheard('first')
+  transcribed('third', 'Is it far?')
+  transcribed('fourth', 'Not at all.')
+  overheard('third')
+  assert.deepEqual(told().slice(6), [['heard', 'Is it far?'], ['heard', 'Not at all.'], ['overheard', 1]])
+})
+
 test('the bundled client comes back after the network takes its connection and keeps the call through a failed reply', async t => {
   const server = generateKeypair()
   const native = []
@@ -269,6 +301,8 @@ test('the bundled client comes back after the network takes its connection and k
   first.incoming({ type: 'response.created', response: { id: 'reply' } })
   first.incoming({ type: 'response.output_audio.delta', response_id: 'reply', item_id: 'a', delta: 'AAABAA==' })
   client.playback('reply', 'started', 0)
+  first.incoming({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'item_1', transcript: 'One moment.' })
+  first.incoming({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'item_2', transcript: 'Where were we?' })
   first.incoming({ type: 'input_audio_buffer.committed', item_id: 'q2' })
 
   // The network takes the connection: the reply is cut, nothing is being
@@ -291,6 +325,14 @@ test('the bundled client comes back after the network takes its connection and k
     { type: 'session.update', session: { audio: { output: slower } } },
     { type: 'conversation.item.create', item: question },
   ])
+
+  // The session that came back numbers its turns as the lost one did, and
+  // the app still shows the lost one's: none of those is taken for its own.
+  const returned = native.length
+  second.incoming({ type: 'conversation.item.overheard', item_id: 'item_2' })
+  second.incoming({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'item_1', transcript: 'Shall we go?' })
+  second.incoming({ type: 'conversation.item.overheard', item_id: 'item_1' })
+  assert.deepEqual(told(returned), [['heard', 'Shall we go?'], ['overheard', 0]])
 
   // The session that came back numbers its replies as the lost one did. The
   // app knows its reply by another name, and what it reports late of the
