@@ -1,5 +1,7 @@
 import Foundation
+import SwiftUI
 import Testing
+import UIKit
 @testable import TinfoilChat
 
 @Suite("Exported file")
@@ -7,6 +9,39 @@ struct ExportedFileTests {
     private static func exportsDirectory() -> URL {
         FileManager.default.temporaryDirectory
             .appendingPathComponent("ExportedFileTests-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    @MainActor
+    @Test(.timeLimit(.minutes(1)))
+    func macDownloadPresentsDocumentPickerAndCleansUpOnDismissal() async throws {
+        let exports = Self.exportsDirectory()
+        defer { try? FileManager.default.removeItem(at: exports) }
+        let data = Data("# Summary".utf8)
+        let file = try ExportedFile.write(data, named: "Report.md", in: exports)
+        var pending: ExportedFile? = file
+        let binding = Binding(get: { pending }, set: { pending = $0 })
+        let host = UIHostingController(rootView: Color.clear.downloadSheet(for: binding, isOnMac: true))
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        while host.presentedViewController?.viewIfLoaded?.window == nil {
+            try Task.checkCancellation()
+            await Task.yield()
+        }
+        let sheet = try #require(host.presentedViewController)
+        #expect(sheet is UIDocumentPickerViewController || sheet.children.contains { $0 is UIDocumentPickerViewController })
+        #expect(try Data(contentsOf: file.url) == data)
+
+        host.dismiss(animated: false)
+        while FileManager.default.fileExists(atPath: file.url.path) {
+            try Task.checkCancellation()
+            await Task.yield()
+        }
+        #expect(pending == nil)
+        #expect(!FileManager.default.fileExists(atPath: file.url.deletingLastPathComponent().path))
     }
 
     @Test func writesEachFileUnderItsNameInADirectoryOfItsOwn() throws {

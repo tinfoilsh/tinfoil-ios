@@ -307,7 +307,7 @@ private struct ArtifactPreviewView: View {
                 .disabled(isPromoting || isPromoted)
             }
         }
-        .shareSheet(for: $exportedFile)
+        .downloadSheet(for: $exportedFile)
         .alert("Couldn't Download Artifact", isPresented: Binding(
             get: { downloadError != nil },
             set: { if !$0 { downloadError = nil } }
@@ -613,7 +613,7 @@ struct ArtifactDetailSheet: View {
                 }
             }
         }
-        .shareSheet(for: $exportedFile)
+        .downloadSheet(for: $exportedFile)
         .alert("Couldn't Download Artifact", isPresented: Binding(
             get: { exportError != nil },
             set: { if !$0 { exportError = nil } }
