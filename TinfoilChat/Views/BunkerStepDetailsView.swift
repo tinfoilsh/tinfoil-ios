@@ -108,20 +108,20 @@ struct BunkerStepDetailsView: View {
         let attachment = savedFileAttachments[saved.attachmentId]
         let canDownload = attachment?.hasOriginalFile == true && onDownloadAttachment != nil
         let isDownloading = downloadingAttachmentId == saved.attachmentId
+        let label = outcomeLabel(icon: .document, title: "Saved \(saved.fileName)", subtitle: saved.size.map(BunkerStepState.formattedSize))
         HStack(spacing: Constants.Bunker.outcomeSpacing) {
             if let attachment, attachment.opensInApp, let onPreviewAttachment {
                 Button {
                     onPreviewAttachment(attachment)
                 } label: {
-                    savedFileLabel(saved)
-                        .contentShape(Rectangle())
+                    label.contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(downloadingAttachmentId != nil)
                 .accessibilityElement(children: .combine)
                 .accessibilityHint("Opens preview")
             } else {
-                savedFileLabel(saved)
+                label
             }
             if let attachment, let save = onPromoteAttachment?(attachment) {
                 Button {
@@ -172,28 +172,6 @@ struct BunkerStepDetailsView: View {
         }
     }
 
-    private func savedFileLabel(_ saved: BunkerStepState.SavedFile) -> some View {
-        HStack(spacing: Constants.Bunker.outcomeSpacing) {
-            Image(tinfoil: .document)
-                .font(.subheadline)
-                .foregroundColor(mutedColor)
-                .frame(width: Constants.Bunker.outcomeIconSize, height: Constants.Bunker.outcomeIconSize)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: Constants.Bunker.outcomeTextSpacing) {
-                Text("Saved \(saved.fileName)")
-                    .font(.caption.weight(.medium))
-                    .foregroundColor(primaryColor)
-                    .lineLimit(2)
-                if let subtitle = saved.size.map(BunkerStepState.formattedSize), !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.caption2)
-                        .foregroundColor(mutedColor)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
     private func promote(_ save: ProjectFileSave) {
         Task {
             do {
@@ -206,6 +184,14 @@ struct BunkerStepDetailsView: View {
     }
 
     private func outcomeRow(icon: TinfoilIcon, title: String, subtitle: String?) -> some View {
+        outcomeLabel(icon: icon, title: title, subtitle: subtitle)
+            .padding(.horizontal, Constants.Bunker.outcomeHorizontalPadding)
+            .padding(.vertical, Constants.Bunker.outcomeVerticalPadding)
+            .background(surfaceColor)
+            .clipShape(RoundedRectangle(cornerRadius: Constants.Bunker.outputCornerRadius))
+    }
+
+    private func outcomeLabel(icon: TinfoilIcon, title: String, subtitle: String?) -> some View {
         HStack(spacing: Constants.Bunker.outcomeSpacing) {
             Image(tinfoil: icon)
                 .font(.subheadline)
@@ -225,10 +211,6 @@ struct BunkerStepDetailsView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, Constants.Bunker.outcomeHorizontalPadding)
-        .padding(.vertical, Constants.Bunker.outcomeVerticalPadding)
-        .background(surfaceColor)
-        .clipShape(RoundedRectangle(cornerRadius: Constants.Bunker.outputCornerRadius))
     }
 
     private func outputNotes(_ output: BunkerStepState.CommandOutput) -> [String] {
