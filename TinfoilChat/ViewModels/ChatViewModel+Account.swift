@@ -254,6 +254,7 @@ extension ChatViewModel {
         heldKeyRegistrationTask = nil
         await accountOperationTracker.closeAndWait()
         session?.account.dispose()
+        cancelFileDownload()
         session = nil
         EncryptionService.shared.bind(userId: nil)
         SettingsManager.shared.bindWorkspace(nil)
