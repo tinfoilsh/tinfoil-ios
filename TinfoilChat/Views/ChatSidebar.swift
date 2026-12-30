@@ -669,7 +669,9 @@ struct ChatSidebar: View, Equatable {
         _ chat: ChatListSummary,
         content: Content
     ) -> some View {
-        content
+        // Give List one row per chat without evaluating every chat's
+        // conditional editing and accessibility controls to count rows.
+        VStack { content }
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 if viewModel.canPinChat(chat) || viewModel.isChatPinned(chat.id) {
                     Button {

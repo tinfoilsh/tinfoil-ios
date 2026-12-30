@@ -1014,6 +1014,20 @@ struct ChatSessionTests {
         #expect(session.state.snapshot.thread?.title == "Dogs")
     }
 
+    @Test func theSidebarAddsOnlyFavoritesOutsideTheLoadedPage() async throws {
+        let onPage = summary(id: "a", title: "On page").merging(["pinned": true]) { $1 }
+        let olderTitle = onPage.merging(["title": "Older title"]) { $1 }
+        let beyondPage = summary(id: "b", title: "Beyond page").merging(["pinned": true]) { $1 }
+        let fixture = Fixture(userId: "user-1", answers: [
+            Answers.json(signedInSession), Answers.json([:]),
+            Answers.json(["threads": [onPage], "pinned": [olderTitle, beyondPage]]),
+        ])
+        try await fixture.account.refresh()
+        try await fixture.session.list.refresh()
+        let model = ChatViewModel(session: fixture.session)
+        #expect(model.cloudSidebarSummaries.map(\.title) == ["Beyond page", "On page"])
+    }
+
     @Test(arguments: [true, false])
     func refreshingDuringDeletionKeepsTheChatHiddenUntilTheServiceAnswers(succeeds: Bool) async throws {
         let id = Chat.generateReverseId()

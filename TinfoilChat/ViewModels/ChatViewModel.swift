@@ -1830,7 +1830,9 @@ class ChatViewModel: ObservableObject {
         var listed: [Chat] = []
         if listsCloud {
             let cloud = session.list.cloudListed
-            let pins = session.list.pinnedListed.filter { pin in !cloud.contains { $0.id == pin.id } }
+            let favorites = session.list.pinnedListed
+            let listedIds = favorites.isEmpty ? [] : Set(cloud.lazy.map(\.id))
+            let pins = favorites.filter { !listedIds.contains($0.id) }
             listed += (cloud + pins).map { ChatViewMapping.chat($0, local: false) }
         }
         listed += session.list.deviceListed.map { ChatViewMapping.chat($0, local: true) }
