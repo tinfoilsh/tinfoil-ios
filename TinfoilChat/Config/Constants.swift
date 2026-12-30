@@ -536,6 +536,7 @@ enum Constants {
         /// The most dates kept once parsed from the chat service's text, so
         /// the same one is not parsed again each time a list is built.
         static let parsedDateLimit = 8_192
+        static let fractionalSecondSeparator: Character = "."
 
         enum Search {
             static let debounceSeconds: TimeInterval = 0.3
@@ -769,6 +770,10 @@ enum Constants {
     /// The sidebar a sideways drag opens or closes, over the chat or beside
     /// it.
     enum Sidebar {
+        static let width: CGFloat = 300
+        static let borderWidth: CGFloat = 1
+        static let borderOpacity = 0.15
+        static let dimmingOpacity = 0.4
         /// Once the finger lifts, the sidebar settles open when it would
         /// coast further open than this share of the way.
         static let settleOpenFraction: CGFloat = 0.5
@@ -786,7 +791,7 @@ enum Constants {
         static let restSeconds: CFTimeInterval = 0.1
         /// The spring the sidebar settles with once the finger lifts. It
         /// never bounces, which suits Reduce Motion too.
-        static let settleDuration: TimeInterval = 0.35
+        static let settleDuration: TimeInterval = 0.28
         /// Content no more than this much wider than its scroll view, as
         /// rounding can leave it, does not scroll sideways.
         static let scrollableOverflowTolerance: CGFloat = 1

@@ -48,7 +48,7 @@ struct ChatSidebar: View, Equatable {
     /// A vertical bar beside the sidebar holds its settings and search
     /// buttons, which the sidebar then leaves out.
     @Environment(\.verticalBarEdge) private var verticalBarEdge
-    @Binding var isOpen: Bool
+    let onClose: () -> Void
     @Binding var navigationRequest: ChatNavigationRequest?
     /// Whether the vertical bar's search button shows the search field,
     /// which a sidebar without the bar always shows.
@@ -266,9 +266,7 @@ struct ChatSidebar: View, Equatable {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("AuthenticationCompleted"))) { _ in
             // Close sidebar to take user to main chat view after successful authentication
-            withAnimation {
-                isOpen = false
-            }
+            onClose()
         }
         .task {
             await viewModel.loadProjects()
@@ -330,7 +328,7 @@ struct ChatSidebar: View, Equatable {
     private var recoveryBanner: some View {
         if authManager.isAuthenticated && settings.isCloudSyncEnabled && viewModel.isPasskeyRecoverySkipped {
             Button {
-                withAnimation { isOpen = false }
+                onClose()
                 Task { await viewModel.reattemptPasskeyRecovery() }
             } label: {
                 HStack(spacing: 10) {
@@ -525,7 +523,7 @@ struct ChatSidebar: View, Equatable {
             NavigationStack {
                 WorkspaceSwitcherView(viewModel: viewModel) {
                     showWorkspaceSwitcher = false
-                    withAnimation { isOpen = false }
+                    onClose()
                 }
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -669,7 +667,9 @@ struct ChatSidebar: View, Equatable {
         _ chat: ChatListSummary,
         content: Content
     ) -> some View {
-        content
+        // Give List one row per chat without evaluating every chat's
+        // conditional editing and accessibility controls to count rows.
+        VStack { content }
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 if viewModel.canPinChat(chat) || viewModel.isChatPinned(chat.id) {
                     Button {
@@ -1178,9 +1178,7 @@ struct ChatSidebar: View, Equatable {
                     // A project created but not opened stays listed here.
                     guard let created = await viewModel.createProject(),
                           viewModel.activeProject?.id == created.id else { return }
-                    withAnimation {
-                        isOpen = false
-                    }
+                    onClose()
                 }
             } label: {
                 Label("New project", tinfoil: .folderPlus)
@@ -1198,9 +1196,7 @@ struct ChatSidebar: View, Equatable {
                 Button {
                     Task {
                         await viewModel.enterProject(projectId: project.id)
-                        withAnimation {
-                            isOpen = false
-                        }
+                        onClose()
                     }
                 } label: {
                     HStack(spacing: 12) {
@@ -1377,7 +1373,7 @@ struct ChatSidebar: View, Equatable {
     /// beside the conversation stays open.
     private func closeAfterOpeningChat() {
         guard overlaysChat else { return }
-        withAnimation { isOpen = false }
+        onClose()
     }
 
     private func startEditing(_ chat: ChatListSummary) {
