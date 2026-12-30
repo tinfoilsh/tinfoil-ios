@@ -812,6 +812,7 @@ struct MessageView: View, Equatable {
                         savedFileAttachments: Dictionary(uniqueKeysWithValues: message.attachments.map { ($0.id, $0) }),
                         downloadingAttachmentId: context.downloadingAttachmentId,
                         onDownloadAttachment: { viewModel.downloadOriginalFile(of: $0) },
+                        onPreviewAttachment: { viewModel.previewOriginalFile(of: $0) },
                         onPromoteAttachment: promoteAttachmentHandler
                     )
                 }
@@ -875,6 +876,7 @@ struct MessageView: View, Equatable {
             savedFileAttachments: Dictionary(uniqueKeysWithValues: message.attachments.map { ($0.id, $0) }),
             downloadingAttachmentId: context.downloadingAttachmentId,
             onDownloadAttachment: { viewModel.downloadOriginalFile(of: $0) },
+            onPreviewAttachment: { viewModel.previewOriginalFile(of: $0) },
             onPromoteAttachment: promoteAttachmentHandler
         )
     }

@@ -23,6 +23,29 @@ struct FilePreviewClassifierTests {
         #expect(FilePreviewClassifier.kind(filename: "photo.png", hasThumbnail: false, textContent: "A description") == .icon)
     }
 
+    @Test func filesDrawnFromTheirOwnBytesOpenInTheApp() {
+        for name in ["report.pdf", "REPORT.PDF", "data.csv", "notes.txt", "result.json", "run.log", "chart.png", "scan.tiff"] {
+            #expect(FilePreviewClassifier.opensInApp(name), "\(name)")
+        }
+    }
+
+    @Test func filesThatCanNameOtherHostsOnlyDownload() {
+        for name in ["page.html", "notes.md", "logo.svg", "letter.docx", "sheet.xlsx", "slides.pptx", "feed.xml", "archive.zip", "report", "pdf"] {
+            #expect(!FilePreviewClassifier.opensInApp(name), "\(name)")
+        }
+    }
+
+    @Test func anAttachmentOpensInTheAppOnlyWithTheFileTheChatServiceKeeps() {
+        var attachment = Attachment(type: .document, fileName: "report.pdf")
+        #expect(!attachment.opensInApp)
+
+        attachment.hasOriginalFile = true
+        #expect(attachment.opensInApp)
+
+        attachment.originalFileName = "report.docx"
+        #expect(!attachment.opensInApp)
+    }
+
     @Test func excerptNormalizesLineEndingsAndTruncates() {
         #expect(FilePreviewClassifier.excerpt("a\r\nb\rc") == "a\nb\nc")
 

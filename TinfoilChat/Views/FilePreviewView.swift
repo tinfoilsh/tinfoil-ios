@@ -46,6 +46,11 @@ enum FilePreviewClassifier {
         return String(joined.prefix(Constants.FilePreview.textMaxCharacters))
     }
 
+    /// Whether a file of this name opens inside the app.
+    static func opensInApp(_ filename: String) -> Bool {
+        Constants.FilePreview.quickLookExtensions.contains((filename as NSString).pathExtension.lowercased())
+    }
+
     static func icon(for filename: String) -> TinfoilIcon {
         let ext = (filename as NSString).pathExtension.lowercased()
         switch ext {

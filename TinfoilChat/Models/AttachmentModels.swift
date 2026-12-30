@@ -48,6 +48,11 @@ struct Attachment: Identifiable, Equatable {
     var hasOriginalFile = false
     var originalFileName: String?
 
+    /// Whether the file the chat service keeps opens inside the app.
+    var opensInApp: Bool {
+        hasOriginalFile && FilePreviewClassifier.opensInApp(originalFileName ?? fileName)
+    }
+
     // Device chats retain the picked name even when a large GIF uploads as JPEG.
     var shouldLoadGIF: Bool {
         mimeType == Constants.Metadata.gifContentType ||

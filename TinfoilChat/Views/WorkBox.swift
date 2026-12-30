@@ -692,6 +692,7 @@ struct WorkStepBox: View {
     var savedFileAttachments: [String: Attachment] = [:]
     var downloadingAttachmentId: String? = nil
     var onDownloadAttachment: ((Attachment) -> Void)? = nil
+    var onPreviewAttachment: ((Attachment) -> Void)? = nil
     var onPromoteAttachment: (@MainActor (Attachment) -> ProjectFileSave?)? = nil
 
     var bunkerBadgeText: String? {
@@ -722,6 +723,7 @@ struct WorkStepBox: View {
                         savedFileAttachments: savedFileAttachments,
                         downloadingAttachmentId: downloadingAttachmentId,
                         onDownloadAttachment: onDownloadAttachment,
+                        onPreviewAttachment: onPreviewAttachment,
                         onPromoteAttachment: onPromoteAttachment
                     )
                     .padding(.horizontal, Constants.UI.WorkSteps.boxPadding)
@@ -760,6 +762,7 @@ struct WorkBox: View {
     var savedFileAttachments: [String: Attachment] = [:]
     var downloadingAttachmentId: String? = nil
     var onDownloadAttachment: ((Attachment) -> Void)? = nil
+    var onPreviewAttachment: ((Attachment) -> Void)? = nil
     var onPromoteAttachment: (@MainActor (Attachment) -> ProjectFileSave?)? = nil
 
     private var bunkerBadgeText: String? {
@@ -849,6 +852,7 @@ struct WorkBox: View {
                         savedFileAttachments: savedFileAttachments,
                         downloadingAttachmentId: downloadingAttachmentId,
                         onDownloadAttachment: onDownloadAttachment,
+                        onPreviewAttachment: onPreviewAttachment,
                         onPromoteAttachment: onPromoteAttachment
                     )
                     .padding(.bottom, step.detailsInsets.bottom)
@@ -915,6 +919,7 @@ private struct WorkStepDetails: View {
     var savedFileAttachments: [String: Attachment] = [:]
     var downloadingAttachmentId: String? = nil
     var onDownloadAttachment: ((Attachment) -> Void)? = nil
+    var onPreviewAttachment: ((Attachment) -> Void)? = nil
     var onPromoteAttachment: (@MainActor (Attachment) -> ProjectFileSave?)? = nil
 
     var body: some View {
@@ -936,6 +941,7 @@ private struct WorkStepDetails: View {
                 savedFileAttachments: savedFileAttachments,
                 downloadingAttachmentId: downloadingAttachmentId,
                 onDownloadAttachment: onDownloadAttachment,
+                onPreviewAttachment: onPreviewAttachment,
                 onPromoteAttachment: onPromoteAttachment
             )
         case .researchSubtopics(let step):

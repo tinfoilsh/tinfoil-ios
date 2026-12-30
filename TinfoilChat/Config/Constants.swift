@@ -1671,6 +1671,12 @@ enum Constants {
         /// the page shows through, as in a Finder document icon.
         static let textFontSize: CGFloat = 2.5
         static let textPadding: CGFloat = 3
+        /// Files with these extensions open inside the app, in Quick Look:
+        /// formats that cannot name content on another host.
+        static let quickLookExtensions: Set<String> = [
+            "pdf", "txt", "csv", "json", "log",
+            "png", "jpg", "jpeg", "gif", "heic", "webp", "bmp", "tiff", "tif",
+        ]
     }
 
     /// Model-authored HTML artifacts rendered in a sandboxed web view.
