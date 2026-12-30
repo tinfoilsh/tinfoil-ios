@@ -101,6 +101,7 @@ struct ChatListView: View {
               !viewModel.showPhotoPicker, !viewModel.showCamera, !viewModel.showDocumentScanner,
               !viewModel.showMessageSheet, !viewModel.showMicrophonePermissionAlert,
               viewModel.voiceSetup == nil, viewModel.sharedAttachmentFile == nil,
+              viewModel.previewedAttachmentFile == nil,
               !showPlugins, !showSafeguardsSettings,
               viewModel.account?.keyReady == true,
               let userId = viewModel.currentUserId,

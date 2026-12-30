@@ -47,7 +47,7 @@ struct ChatContainer: View {
     @State private var verticalFold: CGRect?
 
     private var isAnySheetPresented: Bool {
-        viewModel.voiceSetup != nil || viewModel.sharedAttachmentFile != nil || viewModel.showVerifierSheet || viewModel.showAddSheet || viewModel.showModelSelectorSheet || viewModel.showRateLimitPaywall || viewModel.showDocumentPicker || viewModel.showPhotoPicker || viewModel.showCamera || viewModel.showDocumentScanner || viewModel.showMessageSheet || viewModel.showImageViewer || viewModel.showSidebarSettings || showAuthView || showPremiumModal
+        viewModel.voiceSetup != nil || viewModel.sharedAttachmentFile != nil || viewModel.previewedAttachmentFile != nil || viewModel.showVerifierSheet || viewModel.showAddSheet || viewModel.showModelSelectorSheet || viewModel.showRateLimitPaywall || viewModel.showDocumentPicker || viewModel.showPhotoPicker || viewModel.showCamera || viewModel.showDocumentScanner || viewModel.showMessageSheet || viewModel.showImageViewer || viewModel.showSidebarSettings || showAuthView || showPremiumModal
     }
     
     // Sidebar constants
@@ -282,6 +282,7 @@ struct ChatContainer: View {
                 .id(viewModel.workspaceOwnerId)
         }
         .shareSheet(for: $viewModel.sharedAttachmentFile)
+        .quickLook(for: $viewModel.previewedAttachmentFile)
         .sheet(isPresented: $showPremiumModal) {
             GatedPaywallView {
                 showPremiumModal = false

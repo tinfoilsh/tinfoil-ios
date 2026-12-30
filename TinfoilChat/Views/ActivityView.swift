@@ -1,3 +1,4 @@
+import QuickLook
 import SwiftUI
 import UIKit
 
@@ -50,7 +51,28 @@ private struct ExportedFileShareSheet: ViewModifier {
     }
 }
 
+/// Shows a saved file in Quick Look, and removes it once the preview closes
+/// or shows another file.
+private struct ExportedFileQuickLook: ViewModifier {
+    @Binding var file: ExportedFile?
+
+    func body(content: Content) -> some View {
+        content
+            .quickLookPreview(Binding(
+                get: { file?.url },
+                set: { if $0 == nil { file = nil } }
+            ))
+            .onChange(of: file) { shown, _ in
+                shown?.remove()
+            }
+    }
+}
+
 extension View {
+    func quickLook(for file: Binding<ExportedFile?>) -> some View {
+        modifier(ExportedFileQuickLook(file: file))
+    }
+
     func shareSheet(for file: Binding<ExportedFile?>) -> some View {
         modifier(ExportedFileShareSheet(file: file, useSavePicker: false))
     }

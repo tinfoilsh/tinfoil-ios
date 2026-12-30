@@ -374,10 +374,12 @@ class ChatViewModel: ObservableObject {
     private var queuedSteerNonces: [String: String] = [:]
     private var steeredQueueKeys: Set<String> = []
     /// The attachment of the open chat whose file, as it was uploaded, is
-    /// downloading, and the file once saved for the share sheet.
+    /// downloading, and the file once saved for the share sheet or for the
+    /// preview inside the app.
     @Published var downloadingAttachmentId: String?
     var attachmentDownloadTask: Task<Void, Never>?
     @Published var sharedAttachmentFile: ExportedFile?
+    @Published var previewedAttachmentFile: ExportedFile?
 
     // MARK: - Safeguards
 

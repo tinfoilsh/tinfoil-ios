@@ -157,17 +157,24 @@ struct MessageAttachmentIndicator: View {
 
             ForEach(documentAttachments) { attachment in
                 let save = promotion(for: attachment)
-                if attachment.hasOriginalFile || save != nil {
+                if attachment.opensInApp {
+                    // A tap opens the file, as it opens an image, and the
+                    // other options wait under a long press.
                     Menu {
-                        if attachment.hasOriginalFile {
-                            Button {
-                                viewModel.downloadOriginalFile(of: attachment)
-                            } label: {
-                                Label("Download original", tinfoil: .download)
-                            }
-                            .disabled(viewModel.downloadingAttachmentId != nil)
-                        }
-                        if let save { promotionButton(save) }
+                        fileOptions(attachment, save)
+                    } label: {
+                        AttachmentChip(
+                            attachment: attachment,
+                            isDarkMode: isDarkMode,
+                            download: (viewModel.downloadingAttachmentId == attachment.id || save?.isSaving == true) ? .running : nil
+                        )
+                    } primaryAction: {
+                        viewModel.previewOriginalFile(of: attachment)
+                    }
+                    .accessibilityHint("Opens preview")
+                } else if attachment.hasOriginalFile || save != nil {
+                    Menu {
+                        fileOptions(attachment, save)
                     } label: {
                         AttachmentChip(
                             attachment: attachment,
@@ -192,6 +199,19 @@ struct MessageAttachmentIndicator: View {
         } message: {
             Text(promoteError ?? "An error occurred")
         }
+    }
+
+    @ViewBuilder
+    private func fileOptions(_ attachment: Attachment, _ save: ProjectFileSave?) -> some View {
+        if attachment.hasOriginalFile {
+            Button {
+                viewModel.downloadOriginalFile(of: attachment)
+            } label: {
+                Label("Download original", tinfoil: .download)
+            }
+            .disabled(viewModel.downloadingAttachmentId != nil)
+        }
+        if let save { promotionButton(save) }
     }
 
     private func promotionButton(_ save: ProjectFileSave) -> some View {

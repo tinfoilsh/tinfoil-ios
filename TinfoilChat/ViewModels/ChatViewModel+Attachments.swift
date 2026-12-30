@@ -452,6 +452,17 @@ extension ChatViewModel {
     /// Downloads the file an attachment of the open stored chat was
     /// uploaded as, and offers it to the share sheet under its name.
     func downloadOriginalFile(of attachment: Attachment) {
+        saveOriginalFile(of: attachment, failureTitle: "Couldn't Download File") { [weak self] in self?.sharedAttachmentFile = $0 }
+    }
+
+    /// Downloads the file an attachment of the open stored chat was
+    /// uploaded as, and shows it inside the app.
+    func previewOriginalFile(of attachment: Attachment) {
+        guard attachment.opensInApp else { return }
+        saveOriginalFile(of: attachment, failureTitle: "Couldn't Open File") { [weak self] in self?.previewedAttachmentFile = $0 }
+    }
+
+    private func saveOriginalFile(of attachment: Attachment, failureTitle: String, present: @escaping @MainActor (ExportedFile) -> Void) {
         guard let session, let chatId = session.open.id, attachment.hasOriginalFile, downloadingAttachmentId == nil else { return }
         downloadingAttachmentId = attachment.id
         attachmentDownloadTask = Task {
@@ -472,10 +483,10 @@ extension ChatViewModel {
                     file.remove()
                     return
                 }
-                sharedAttachmentFile = file
+                present(file)
             } catch {
                 if !Task.isCancelled, self.session === session, session.open.id == chatId {
-                    reportActionFailure("Couldn't Download File", error)
+                    reportActionFailure(failureTitle, error)
                 }
             }
         }
@@ -487,6 +498,8 @@ extension ChatViewModel {
         downloadingAttachmentId = nil
         sharedAttachmentFile?.remove()
         sharedAttachmentFile = nil
+        previewedAttachmentFile?.remove()
+        previewedAttachmentFile = nil
     }
 
     func pendingFilePreview(id: String) -> PendingFilePreview? {

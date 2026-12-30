@@ -8,6 +8,7 @@ struct BunkerStepDetailsView: View {
     var savedFileAttachments: [String: Attachment] = [:]
     var downloadingAttachmentId: String? = nil
     var onDownloadAttachment: ((Attachment) -> Void)? = nil
+    var onPreviewAttachment: ((Attachment) -> Void)? = nil
     var onPromoteAttachment: (@MainActor (Attachment) -> ProjectFileSave?)? = nil
 
     @State private var promoteError: String?
@@ -108,23 +109,20 @@ struct BunkerStepDetailsView: View {
         let canDownload = attachment?.hasOriginalFile == true && onDownloadAttachment != nil
         let isDownloading = downloadingAttachmentId == saved.attachmentId
         HStack(spacing: Constants.Bunker.outcomeSpacing) {
-            Image(tinfoil: .document)
-                .font(.subheadline)
-                .foregroundColor(mutedColor)
-                .frame(width: Constants.Bunker.outcomeIconSize, height: Constants.Bunker.outcomeIconSize)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: Constants.Bunker.outcomeTextSpacing) {
-                Text("Saved \(saved.fileName)")
-                    .font(.caption.weight(.medium))
-                    .foregroundColor(primaryColor)
-                    .lineLimit(2)
-                if let subtitle = saved.size.map(BunkerStepState.formattedSize), !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.caption2)
-                        .foregroundColor(mutedColor)
+            if let attachment, attachment.opensInApp, let onPreviewAttachment {
+                Button {
+                    onPreviewAttachment(attachment)
+                } label: {
+                    savedFileLabel(saved)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .disabled(downloadingAttachmentId != nil)
+                .accessibilityElement(children: .combine)
+                .accessibilityHint("Opens preview")
+            } else {
+                savedFileLabel(saved)
             }
-            Spacer(minLength: 0)
             if let attachment, let save = onPromoteAttachment?(attachment) {
                 Button {
                     promote(save)
@@ -171,6 +169,28 @@ struct BunkerStepDetailsView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(promoteError ?? "An error occurred")
+        }
+    }
+
+    private func savedFileLabel(_ saved: BunkerStepState.SavedFile) -> some View {
+        HStack(spacing: Constants.Bunker.outcomeSpacing) {
+            Image(tinfoil: .document)
+                .font(.subheadline)
+                .foregroundColor(mutedColor)
+                .frame(width: Constants.Bunker.outcomeIconSize, height: Constants.Bunker.outcomeIconSize)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Constants.Bunker.outcomeTextSpacing) {
+                Text("Saved \(saved.fileName)")
+                    .font(.caption.weight(.medium))
+                    .foregroundColor(primaryColor)
+                    .lineLimit(2)
+                if let subtitle = saved.size.map(BunkerStepState.formattedSize), !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.caption2)
+                        .foregroundColor(mutedColor)
+                }
+            }
+            Spacer(minLength: 0)
         }
     }
 
