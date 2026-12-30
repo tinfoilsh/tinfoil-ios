@@ -15,6 +15,12 @@ extension ListedArtifact {
     var kind: ArtifactPreviewWidget.SourceKind? {
         sourceType.value1.flatMap { ArtifactPreviewWidget.SourceKind(rawValue: $0.rawValue) }
     }
+
+    /// The attachment of its reply the artifact is, when it is a file the
+    /// reply gave from its chat's Bunker rather than one a card draws.
+    var fileAttachmentId: String? {
+        sourceType.value1 == .file ? attachmentId : nil
+    }
 }
 
 @MainActor

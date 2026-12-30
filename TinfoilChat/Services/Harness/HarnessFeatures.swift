@@ -57,7 +57,8 @@ typealias ProjectDocumentPromoteSource = Components.Schemas.ProjectDocument.Prom
 
 extension ListedArtifact {
     var drawing: ProjectDocumentPromoteSource {
-        .init(threadId: threadId, messageId: messageId, toolCallId: toolCallId)
+        if let fileAttachmentId { return .init(threadId: threadId, attachmentId: fileAttachmentId) }
+        return .init(threadId: threadId, messageId: messageId, toolCallId: toolCallId)
     }
 }
 
@@ -289,6 +290,11 @@ enum HarnessArtifacts {
     /// An artifact's latest version.
     static func get(_ account: HarnessAccount, artifactId: String) async throws -> OpenedArtifact {
         try await account.post(.artifactGet, ArtifactRequest(artifactId: artifactId))
+    }
+
+    /// The file an artifact is, as its reply gave it.
+    static func file(_ account: HarnessAccount, threadId: String, attachmentId: String) async throws -> Data {
+        try await account.download(.attachmentGet, AttachmentRequest(id: attachmentId, threadId: threadId, original: true))
     }
 
     /// The versions a stored chat's replies drew. A card the list does not
