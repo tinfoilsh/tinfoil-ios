@@ -1,3 +1,4 @@
+import ClerkKit
 import Foundation
 import Testing
 @testable import TinfoilChat
@@ -51,6 +52,15 @@ struct ChatAccessTests {
     private let now = ChatAccessCache.date(of: "2027-01-15T00:00:00Z")!
     private let inAnHour = "2027-01-15T01:00:00Z"
 
+    @Test func timestampsKeepTheirZoneAndSubsecondPrecision() throws {
+        let whole = try #require(ChatAccessCache.date(of: "2027-01-14T19:00:00-05:00"))
+        let fraction = try #require(ChatAccessCache.date(of: "2027-01-15T05:30:00.000125+05:30"))
+        #expect(whole == now)
+        #expect(fraction == now.addingTimeInterval(0.000125))
+        #expect(ChatAccessCache.date(of: "2027-01-15T01:00:00") == nil)
+        #expect(ChatAccessCache.date(of: "invalid") == nil)
+    }
+
     private func cache(
         _ controlPlane: ScriptedControlPlane,
         workspace: String? = nil,
@@ -61,6 +71,7 @@ struct ChatAccessTests {
         let clock = clock ?? Clock(now)
         return ChatAccessCache(
             controlPlane: controlPlane, workspace: workspace, gateStore: gateStore,
+            creditsPreference: { true },
             onRateLimit: { reported.quotas.append($0) }, onCredits: { reported.credits.append($0) }, now: { clock.now }
         )
     }
@@ -82,9 +93,9 @@ struct ChatAccessTests {
         #expect(info.resetsAt?.timeIntervalSince(now) == 9_000)
     }
 
-    @Test func maxWindowsFollowTheCredentialIncludingRefusalsAndCredits() async throws {
+    @Test func proWindowsFollowTheCredentialIncludingRefusalsAndCredits() async throws {
         let quota = """
-        {"plan":"max","resets_at":"\(inAnHour)","windows":[
+        {"plan":"pro","plan_name":"Tinfoil Plus","resets_at":"\(inAnHour)","windows":[
           {"id":"month","used_percent":0.01,"used_percent_label":"<0.1%","resets_at":"2027-02-01T00:00:00Z"},
           {"id":"session","used_percent":100,"resets_at":"\(inAnHour)"},
           {"id":"day","used_percent":70.52,"used_percent_label":"70.5%","resets_at":"2027-01-15T02:00:00.000001Z","resets_in_full":true}
@@ -100,18 +111,21 @@ struct ChatAccessTests {
         let refused = await failure { _ = try await access.get(identity: "jwt") }
         #expect(refused?.code == HarnessErrorCode.quotaExhausted)
         let info = try #require(reported.quotas.first.flatMap(RateLimitInfo.init))
-        #expect(info.exhausted && info.usagePlan == .max && info.usageTitle == "Tinfoil Max")
+        let plan = try #require(info.usagePlan)
+        #expect(info.exhausted && plan.id == .pro && info.usageTitle == "Tinfoil Plus")
+        #expect(UsagePlan(wireValue: "pro", name: "Tinfoil Plus") == plan)
         #expect(info.hasUsage)
         #expect(info.usageWindows.map(\.id) == [.session, .day, .month])
         #expect(info.usageWindows.map(\.usedPercent) == [100, 70.52, 0.01])
         #expect(info.usageWindows.map(\.usedPercentLabel) == ["100%", "70.5%", "<0.1%"])
-        #expect(info.usageWindows.map { $0.label(for: .max) } == ["5 hours", "24 hours", "Billing month"])
+        #expect(info.usageWindows.map(\.label) == ["Session", "Day", "Billing month"])
         #expect(info.usageWindows.first?.resetsAt == now.addingTimeInterval(3600))
         #expect(info.usageWindows[0].refreshAt == now.addingTimeInterval(3600))
         #expect(info.usageWindows[0].scheduledReset == nil)
         #expect(info.usageWindows[1].scheduledReset == ChatAccessCache.date(of: "2027-01-15T02:00:01Z"))
-        try await access.allowCredits(identity: "jwt")
+        try await access.allowCredits(identity: "jwt", until: at(inAnHour))
         #expect(reported.credits.last??.mode == .using)
+        #expect(reported.quotas.last.flatMap(RateLimitInfo.init)?.usageTitle == "Tinfoil Plus")
         #expect(reported.quotas.last?.usageWindows == info.usageWindows)
         try await access.renew(identity: "jwt")
         #expect(reported.quotas.last.flatMap(RateLimitInfo.init)?.usageTitle == "3-hour usage")
@@ -119,26 +133,33 @@ struct ChatAccessTests {
     }
 
     @Test func ultraUsesTheBillingMonthWithoutASessionWindow() throws {
-        let budget: [String: Any] = ["plan": "ultra", "windows": [
+        var budget: [String: Any] = ["plan": "ultra", "plan_name": " Tinfoil Premier ", "windows": [
             ["id": "month", "used_percent": 15, "resets_at": "2027-01-15T02:00:00Z"],
-            ["id": "day", "used_percent": 75, "resets_at": "2027-01-02T02:00:00Z"]
+            ["id": "day", "window_hours": 36, "used_percent": 75, "resets_at": "2027-01-02T02:00:00Z"]
         ]]
-        let usage = try #require(UsageWindow.parse(from: budget, allowMax: true))
-        #expect(usage.plan == .ultra)
-        #expect(usage.windows.map { $0.label(for: usage.plan) } == ["24 hours", "Billing month"])
-        #expect(UsageWindow.parse(from: budget, allowMax: false) == nil)
+        let usage = try #require(UsageWindow.parse(from: budget, allowAgentPlans: true))
+        #expect(usage.plan.id == .ultra)
+        #expect(usage.plan.title == "Tinfoil Premier")
+        #expect(usage.windows.map(\.label) == ["36 hours", "Billing month"])
+        #expect(UsageWindow.parse(from: budget, allowAgentPlans: false) == nil)
+        for name in [nil, " \n", 123] as [Any?] {
+            budget["plan_name"] = name
+            let unnamed = try #require(UsageWindow.parse(from: budget, allowAgentPlans: true))
+            #expect(unnamed.plan.title == "Usage")
+            #expect(unnamed.windows == usage.windows)
+        }
     }
 
-    @Test func standardChatWindowsShowWithoutTheMaxLabelAndWorkspacesRefuseMax() async throws {
+    @Test func workspacesShowChatWindowsAndRefusePersonalProUsage() async throws {
         let chatQuota = """
-        {"plan":"chat","resets_at":"\(inAnHour)","windows":[
+        {"plan":"chat","plan_name":"Tinfoil Chat","resets_at":"\(inAnHour)","windows":[
           {"id":"month","used_percent":4,"resets_at":"2027-02-01T00:00:00Z","resets_in_full":true},
           {"id":"session","window_hours":3,"used_percent":40,"resets_at":"\(inAnHour)","resets_in_full":true},
           {"id":"day","window_hours":24,"used_percent":20,"resets_at":"2027-01-15T02:00:00Z","resets_in_full":true}
         ]}
         """
-        let maxQuota = """
-        {"plan":"max","resets_at":"\(inAnHour)","windows":[
+        let proQuota = """
+        {"plan":"pro","resets_at":"\(inAnHour)","windows":[
           {"id":"session","used_percent":10,"resets_at":"\(inAnHour)","resets_in_full":true},
           {"id":"day","used_percent":5,"resets_at":"2027-01-15T02:00:00Z","resets_in_full":true},
           {"id":"month","used_percent":1,"resets_at":"2027-02-01T00:00:00Z","resets_in_full":true}
@@ -146,17 +167,18 @@ struct ChatAccessTests {
         """
         let plane = ScriptedControlPlane([
             answer(200, #"{"key":"ws_chat","expires_at":"\#(inAnHour)","rate_limit":\#(chatQuota)}"#),
-            answer(200, #"{"key":"ws_max","expires_at":"\#(inAnHour)","rate_limit":\#(maxQuota)}"#),
+            answer(200, #"{"key":"ws_pro","expires_at":"\#(inAnHour)","rate_limit":\#(proQuota)}"#),
         ])
         let reported = Reported()
         let workspaceAccess = cache(plane, workspace: "org_acme", reported: reported)
         _ = try await workspaceAccess.get(identity: "jwt")
         let info = try #require(reported.quotas.first.flatMap(RateLimitInfo.init))
-        #expect(info.usagePlan == .chat)
+        let plan = try #require(info.usagePlan)
+        #expect(plan.id == .chat)
         #expect(info.hasUsage)
         #expect(info.usageTitle == "Usage")
         #expect(info.usageWindows.map(\.id) == [.session, .day, .month])
-        #expect(info.usageWindows.map { $0.label(for: .chat) } == ["3 hours", "24 hours", "Billing month"])
+        #expect(info.usageWindows.map(\.label) == ["3 hours", "24 hours", "Billing month"])
         #expect(info.usageWindows.map(\.usedPercent) == [40, 20, 4])
 
         // Organization workspaces never accept a Max plan payload.
@@ -348,6 +370,102 @@ struct ChatAccessTests {
         ChatAccessCache.date(of: time)!
     }
 
+    @Test func automaticCreditsRespectWorkspaceChoicesAndLegacyExclusions() {
+        let fields: JSON = .object([
+            "api_credits_enabled_personal": .bool(false),
+            "api_credits_enabled_org_b": .bool(true),
+            "api_credits_workspaces": .array([.string("personal"), .string("org_a")]),
+        ])
+        #expect(!ChatCreditsPreference.enabled(metadata: fields, workspace: nil))
+        #expect(ChatCreditsPreference.enabled(metadata: fields, workspace: "org_a"))
+        #expect(ChatCreditsPreference.enabled(metadata: fields, workspace: "org_b"))
+        #expect(!ChatCreditsPreference.enabled(metadata: fields, workspace: "org_c"))
+        #expect(ChatCreditsPreference.enabled(metadata: nil, workspace: nil))
+        #expect(!ChatCreditsPreference.enabled(metadata: .null, workspace: nil))
+        #expect(!ChatCreditsPreference.enabled(metadata: .object(["api_credits_enabled_personal": .string("true")]), workspace: nil))
+        #expect(ChatCreditsPreference.enabled(metadata: .object(["api_credits_enabled_org_b": .bool(false)]), workspace: nil))
+        #expect(ChatCreditsPreference.patch(metadata: fields, workspace: "org_a", enabled: false) == .object([
+            "api_credits_enabled_org_a": .bool(false),
+            "api_credits_workspaces": .array([.string("org_b")]),
+        ]))
+        #expect(ChatCreditsPreference.patch(metadata: nil, workspace: nil, enabled: false) == .object([
+            "api_credits_enabled_personal": .bool(false),
+        ]))
+    }
+
+    @Test @MainActor func aConcurrentOptOutRepairsOnlyTheLegacyArray() async throws {
+        let before: JSON = .object(["api_credits_workspaces": .array([.string("personal"), .string("org_a")])])
+        var current: [String: JSON] = ["api_credits_enabled_personal": .bool(false)]
+        var requests: [JSON] = []
+        try await ChatCreditsPreference.save(metadata: before, workspace: "org_a", enabled: false) { patch in
+            requests.append(patch)
+            current.merge(try #require(patch.objectValue)) { _, new in new }
+            return .object(current)
+        }
+        #expect(requests == [
+            .object(["api_credits_enabled_org_a": .bool(false), "api_credits_workspaces": .array([.string("personal")])]),
+            .object(["api_credits_workspaces": .array([])]),
+        ])
+        #expect(current["api_credits_enabled_personal"] == .bool(false))
+        #expect(current["api_credits_enabled_org_a"] == .bool(false))
+    }
+
+    @Test func syncedChoiceNeverAuthorizesANewLimitAndDisablingDropsPaidAccess() async throws {
+        actor Preference {
+            var metadata = JSON.object([:])
+            func set(_ value: Bool) { metadata = .object(["api_credits_enabled_org_b": .bool(value)]) }
+        }
+        let preference = Preference()
+        let plane = ScriptedControlPlane([
+            atTheLimit(),
+            paidWithCredits("first", expiresAt: inAnHour),
+            atTheLimit(resetsAt: inAnHour),
+            paidWithCredits("next", expiresAt: inAnHour, resetsAt: inAnHour),
+            atTheLimit(resetsAt: inAnHour),
+        ])
+        let clock = Clock(now)
+        let access = ChatAccessCache(
+            controlPlane: plane, workspace: "org_b",
+            creditsPreference: { ChatCreditsPreference.enabled(metadata: await preference.metadata, workspace: "org_b") },
+            onRateLimit: { _ in }, now: { clock.now }
+        )
+        let first = await failure { _ = try await access.get(identity: "jwt") }
+        #expect(first?.code == HarnessErrorCode.quotaExhausted)
+        try await access.allowCredits(identity: "jwt", until: at(resets))
+        #expect(try await access.get(identity: "jwt") == "first")
+        clock.now = at(resets).addingTimeInterval(1)
+        let next = await failure { _ = try await access.get(identity: "jwt") }
+        #expect(next?.code == HarnessErrorCode.quotaExhausted)
+        try await access.allowCredits(identity: "jwt", until: at(inAnHour))
+        #expect(try await access.get(identity: "jwt") == "next")
+        await preference.set(false)
+        let refused = await failure { _ = try await access.get(identity: "jwt") }
+        #expect(refused?.code == HarnessErrorCode.quotaExhausted)
+        await preference.set(true)
+        let stillWaiting = await failure { _ = try await access.get(identity: "jwt") }
+        #expect(stillWaiting?.code == HarnessErrorCode.quotaExhausted)
+        let org = URLQueryItem(name: Constants.API.SessionToken.workspaceQuery, value: "org_b")
+        #expect(await plane.calls.map(\.query) == [[org], [org, billedToCredits], [org], [org, billedToCredits], [org]])
+    }
+
+    @Test func aStaleOfferAndAFailedConfirmationCannotAuthorizeALaterRequest() async throws {
+        let plane = ScriptedControlPlane([
+            atTheLimit(),
+            atTheLimit(),
+            answer(503, #"{"error":"busy"}"#),
+            atTheLimit(),
+        ])
+        let access = cache(plane)
+        _ = await failure { _ = try await access.get(identity: "jwt") }
+        let mismatch = await failure { try await access.allowCredits(identity: "jwt", until: at(inAnHour)) }
+        #expect(mismatch?.code == HarnessErrorCode.quotaExhausted)
+        let refused = await failure { try await access.allowCredits(identity: "jwt", until: at(resets)) }
+        #expect(refused?.code == HarnessErrorCode.upstreamRefused)
+        let again = await failure { try await access.renew(identity: "jwt") }
+        #expect(again?.code == HarnessErrorCode.quotaExhausted)
+        #expect(await plane.calls.map(\.query) == [[], [], [billedToCredits], []])
+    }
+
     @Test func aConsentAsksForCreditsOnlyUntilTheLimitResets() async throws {
         let plane = ScriptedControlPlane([
             atTheLimit(),
@@ -361,7 +479,7 @@ struct ChatAccessTests {
         _ = await failure { _ = try await access.get(identity: "jwt") }
         #expect(reported.credits.last == ChatCredits(mode: .offered, until: at(resets), balanceDollars: 12.34))
 
-        try await access.allowCredits(identity: "jwt")
+        try await access.allowCredits(identity: "jwt", until: at(resets))
         #expect(try await access.get(identity: "jwt") == "tok_c1")
         #expect(reported.credits.last == ChatCredits(mode: .using, until: at(resets), balanceDollars: 12.34))
         // Renewed before the limit resets, the access is still paid with
@@ -386,7 +504,7 @@ struct ChatAccessTests {
         let clock = Clock(now)
         let access = cache(plane, clock: clock)
         _ = await failure { _ = try await access.get(identity: "jwt") }
-        try await access.allowCredits(identity: "jwt")
+        try await access.allowCredits(identity: "jwt", until: at(resets))
         clock.now = at("2027-01-15T00:29:00Z")
         #expect(try await access.get(identity: "jwt") == "tok_c")
         #expect(await plane.calls.count == 2)
@@ -409,7 +527,7 @@ struct ChatAccessTests {
         let clock = Clock(now)
         let access = cache(plane, reported: reported, clock: clock)
         _ = await failure { _ = try await access.get(identity: "jwt") }
-        try await access.allowCredits(identity: "jwt")
+        try await access.allowCredits(identity: "jwt", until: at(resets))
         #expect(reported.credits.last == ChatCredits(mode: .using, until: at(resets), balanceDollars: 12.34))
         clock.now = at("2027-01-15T00:29:00Z")
         #expect(try await access.get(identity: "jwt") == "tok_c")
@@ -433,7 +551,7 @@ struct ChatAccessTests {
         let access = cache(plane, workspace: "org_b", gateStore: store)
         #expect(try await access.get(identity: "jwt") == "tok_org")
         _ = await failure { _ = try await access.get(identity: "jwt", refresh: true) }
-        try await access.allowCredits(identity: "jwt")
+        try await access.allowCredits(identity: "jwt", until: at(resets))
         #expect(try await access.get(identity: "jwt") == "tok_c")
         #expect(await access.workspaceGate() == "tok_org")
         #expect(store.token == "tok_org")
@@ -451,7 +569,7 @@ struct ChatAccessTests {
         let clock = Clock(now)
         let access = cache(plane, reported: reported, clock: clock)
         _ = await failure { _ = try await access.get(identity: "jwt") }
-        try await access.allowCredits(identity: "jwt")
+        try await access.allowCredits(identity: "jwt", until: at(resets))
         #expect(reported.credits.last??.mode == .using)
         clock.now = at(resets).addingTimeInterval(1)
         let refused = await failure { _ = try await access.get(identity: "jwt") }
@@ -471,7 +589,7 @@ struct ChatAccessTests {
         let clock = Clock(now)
         let access = cache(plane, reported: reported, clock: clock)
         _ = await failure { _ = try await access.get(identity: "jwt") }
-        try await access.allowCredits(identity: "jwt")
+        try await access.allowCredits(identity: "jwt", until: at(resets))
         #expect(reported.credits.last??.mode == .using)
         #expect(try await access.get(identity: "jwt", refresh: true) == "tok_1")
         #expect(reported.credits.last == .some(nil))
@@ -490,7 +608,7 @@ struct ChatAccessTests {
         #expect(refused?.detail.kind == HarnessQuotaKind.hourly)
         #expect(reported.credits == [nil])
         // Nothing was offered, so allowing credits asks for none.
-        let again = await failure { try await access.allowCredits(identity: "jwt") }
+        let again = await failure { try await access.allowCredits(identity: "jwt", until: at(resets)) }
         #expect(again == refused)
         #expect(await plane.calls.map(\.query) == [[], []])
     }
@@ -509,7 +627,7 @@ struct ChatAccessTests {
         let access = cache(plane, reported: reported)
         _ = await failure { _ = try await access.get(identity: "jwt") }
         #expect(reported.credits == [ChatCredits(mode: .unavailable(read), until: at(resets), balanceDollars: nil)])
-        _ = await failure { try await access.allowCredits(identity: "jwt") }
+        _ = await failure { try await access.allowCredits(identity: "jwt", until: at(resets)) }
         #expect(await plane.calls.map(\.query) == [[], []])
     }
 
@@ -542,7 +660,7 @@ struct ChatAccessTests {
         let access = cache(plane, reported: reported)
         let provider = HarnessCredentialProvider(identity: { _ in "jwt" }, chatAccess: access, anonymousAccess: AnonymousAccessCache(controlPlane: plane))
         _ = await failure { _ = try await access.get(identity: "jwt") }
-        try await provider.allowCredits()
+        try await provider.allowCredits(until: at(resets))
         #expect(try await access.get(identity: "jwt") == "tok_c")
         await provider.renewChatAccess(creditsRanOut: true)
         let refused = await failure { _ = try await access.get(identity: "jwt") }

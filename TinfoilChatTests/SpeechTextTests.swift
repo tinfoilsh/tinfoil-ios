@@ -30,4 +30,31 @@ struct SpeechTextTests {
         message.segments = [.thinking(content: "Private", isThinking: false, duration: nil), .text("First."), .webSearch(searchId: "search"), .toolCall(toolCallId: "tool"), .text("Second.")]
         #expect(SpeechTextProcessor.source(for: message) == "First.\nSecond.")
     }
+
+    @Test
+    func foldedMidWorkNarrationIsExcludedFromSpeechSourceAndReadEligibility() {
+        var message = Message(role: .assistant, content: "Mid-work update.Final answer.")
+        message.bunkerSteps = [
+            BunkerStepState(id: "b1", tool: .remoteBash, summary: "Building chart", status: .completed),
+            BunkerStepState(id: "b2", tool: .viewImage, summary: "Checking chart", status: .completed),
+        ]
+        message.segments = [
+            .bunkerStep(stepId: "b1"),
+            .text("Mid-work update."),
+            .bunkerStep(stepId: "b2"),
+            .text("Final answer."),
+        ]
+        #expect(SpeechTextProcessor.source(for: message) == "Final answer.")
+        #expect(SpeechTextProcessor.canRead(message))
+
+        var onlyFolded = Message(role: .assistant, content: "Mid-work update.")
+        onlyFolded.bunkerSteps = message.bunkerSteps
+        onlyFolded.segments = [
+            .bunkerStep(stepId: "b1"),
+            .text("Mid-work update."),
+            .bunkerStep(stepId: "b2"),
+        ]
+        #expect(SpeechTextProcessor.source(for: onlyFolded) == "")
+        #expect(!SpeechTextProcessor.canRead(onlyFolded))
+    }
 }

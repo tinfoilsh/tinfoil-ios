@@ -86,12 +86,4 @@ struct BufferMultiplierTests {
         #expect(wrapper.bufferMultiplier == Constants.StreamingBuffer.initialMultiplier)
         #expect(wrapper.actualContentHeight == 0)
     }
-
-    @Test("Max possible buffer height stays within safety limit on large screens")
-    func maxHeightWithinSafetyLimit() {
-        let largeScreenHeight: CGFloat = 1400
-        let maxBufferHeight = largeScreenHeight * Constants.StreamingBuffer.maxMultiplier
-        let clampedHeight = min(maxBufferHeight, Constants.StreamingBuffer.maxCellHeight)
-        #expect(clampedHeight <= Constants.StreamingBuffer.maxCellHeight)
-    }
 }

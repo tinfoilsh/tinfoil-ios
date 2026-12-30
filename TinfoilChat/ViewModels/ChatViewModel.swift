@@ -57,6 +57,14 @@ enum ReasoningEffort: String, CaseIterable, Sendable {
     case low
     case medium
     case high
+
+    var displayLabel: String {
+        switch self {
+        case .low: return "Low"
+        case .medium: return "Medium"
+        case .high: return "High"
+        }
+    }
 }
 
 struct MessageEditSession: Identifiable, Equatable {
@@ -155,6 +163,12 @@ class ChatViewModel: ObservableObject {
 
     // MARK: - Session
 
+    private struct ComposerSteerRetryKey: Hashable {
+        let chatId: String
+        let runId: String
+        let content: String
+    }
+
     /// The account's use of the chat service, made anew as the account
     /// changes: a signed-out caller has one too.
     @Published var session: ChatSession? {
@@ -162,6 +176,7 @@ class ChatViewModel: ObservableObject {
             oldValue?.stopVoice()
             pendingVoice = nil
             voiceSetup = nil
+            clearPendingResearchSteers()
             sessionGeneration += 1
             // A message held for the session before is not sent through another.
             checkHeldMessage()
@@ -351,6 +366,13 @@ class ChatViewModel: ObservableObject {
     /// The text of a held message that came back to the composer unsent,
     /// until the composer takes it.
     @Published var returnedDraft: String?
+    /// Live steering updates submitted to active deep research runs, keyed by
+    /// chat id so switching chats preserves pending steers until reconciled.
+    @Published private(set) var pendingResearchSteersByChat: [String: [PendingResearchSteer]] = [:]
+    @Published private var steeringQueueIdsByChat: [String: Set<String>] = [:]
+    private var composerSteerRetryNonces: [ComposerSteerRetryKey: String] = [:]
+    private var queuedSteerNonces: [String: String] = [:]
+    private var steeredQueueKeys: Set<String> = []
     /// The attachment of the open chat whose file, as it was uploaded, is
     /// downloading, and the file once saved for the share sheet.
     @Published var downloadingAttachmentId: String?
@@ -372,7 +394,10 @@ class ChatViewModel: ObservableObject {
             session?.list.listProject(activeProject?.id)
         }
     }
-    @Published var projectDocuments: [ProjectDocument] = []
+    let projectFileSaves = ProjectFileSaves()
+    @Published var projectDocuments: [ProjectDocument] = [] {
+        didSet { projectFileSaves.update(projectDocuments) }
+    }
     @Published var isLoadingProjects: Bool = false
     @Published var isLoadingProject: Bool = false
     @Published var isUploadingProjectDocument: Bool = false
@@ -398,7 +423,14 @@ class ChatViewModel: ObservableObject {
         didSet { if readyForAccountActionsUserId != nil { passkeyManager.resumeAccountOperations() } }
     }
     @Published var rateLimit: RateLimitInfo?
-    @Published var credits: ChatCredits?
+    @Published var credits: ChatCredits? {
+        didSet {
+            if credits?.until != oldValue?.until { creditsFailure = nil }
+        }
+    }
+    @Published var dismissedCreditLimit: Date?
+    @Published var acceptingCredits = false
+    @Published var creditsFailure: String?
 
     // MARK: - Workspaces
 
@@ -578,12 +610,15 @@ class ChatViewModel: ObservableObject {
         temporarySave?.cancel()
         temporarySave = nil
         isSavingTemporaryChat = false
+        clearPendingResearchSteers()
         rows = ChatRows()
         session = nil
         connectors.bind(nil)
         connectorApprovals = [:]
         rateLimit = nil
         credits = nil
+        dismissedCreditLimit = nil
+        acceptingCredits = false
         dictation.reset()
         showsKeptModels = true
         verification = VerificationInfo(isVerifying: true)
@@ -688,7 +723,12 @@ class ChatViewModel: ObservableObject {
         let owner = userId.map { ChatWorkspaceStore.scoped($0, workspace: workspace?.orgId) }
         var gateStore: WorkspaceTokenStore?
         if workspace != nil, let owner { gateStore = KeychainWorkspaceTokenStore(owner: owner) }
-        let chatAccess = ChatAccessCache(controlPlane: controlPlane, workspace: workspace?.orgId, gateStore: gateStore) { limit in
+        let chatAccess = ChatAccessCache(
+            controlPlane: controlPlane, workspace: workspace?.orgId, gateStore: gateStore,
+            creditsPreference: { [weak authManager] in
+                await authManager?.creditsEnabled(userId: userId, workspace: workspace?.orgId) == true
+            }
+        ) { limit in
             Task { @MainActor in quota.account?.reportMintedRateLimit(limit) }
         } onCredits: { credits in
             Task { @MainActor in quota.account?.reportCredits(credits) }
@@ -774,6 +814,8 @@ class ChatViewModel: ObservableObject {
         await session.account.storageModeChanged(cloudSync: enabled)
         guard self.session === session, enabled == SettingsManager.shared.isCloudSyncEnabled else { return }
         if !session.account.cloud {
+            clearPendingResearchSteers()
+            clearProjectState()
             session.list.clearCloud()
             if session.open.id == nil {
                 session.newChat(local: true)
@@ -880,6 +922,111 @@ class ChatViewModel: ObservableObject {
         keepWithOpenChat(ThreadPatch(webSearchEnabled: enabled))
     }
 
+    /// Whether saved prompts can configure thinking and reasoning effort
+    /// overrides for the active account.
+    var canOverridePresetReasoning: Bool {
+        account?.supportsPromptPresetReasoning == true
+    }
+
+    /// Whether thinking is active for the open chat: the chat's or active
+    /// preset's override when one is set, or else the account's global
+    /// setting. When a preset or thread sets reasoning effort without setting
+    /// thinking on a model that supports both, thinking previews active to
+    /// match the harness.
+    var effectiveThinkingEnabled: Bool {
+        guard let session else { return thinkingEnabled }
+        let open = session.open
+        if open.id == nil {
+            if open.thinkingChosen, let chosen = open.thinkingEnabled { return chosen }
+            let choice = session.presetChoice()
+            if let presetThinking = choice.thinkingEnabled { return presetThinking }
+            let effortOverride = open.reasoningEffortChosen ? open.reasoningEffort : choice.reasoningEffort
+            if effortOverride != nil, currentModel.supportsThinkingToggle, currentModel.supportsReasoningEffort, !thinkingEnabled {
+                return true
+            }
+            return thinkingEnabled
+        }
+        if let threadThinking = open.threadThinkingEnabled { return threadThinking }
+        if open.threadReasoningEffort != nil, currentModel.supportsThinkingToggle, currentModel.supportsReasoningEffort, !thinkingEnabled {
+            return true
+        }
+        return thinkingEnabled
+    }
+
+    /// The reasoning effort for the open chat: the chat's or active preset's
+    /// override when one is set, or else the account's global setting.
+    var effectiveReasoningEffort: ReasoningEffort {
+        guard let session else { return reasoningEffort }
+        let open = session.open
+        if open.id == nil {
+            if open.reasoningEffortChosen, let chosen = open.reasoningEffort { return chosen }
+            if let presetEffort = session.presetChoice().reasoningEffort { return presetEffort }
+            return reasoningEffort
+        }
+        if let threadEffort = open.threadReasoningEffort { return threadEffort }
+        return reasoningEffort
+    }
+
+    func setThinkingEnabled(_ enabled: Bool) {
+        guard let session else {
+            thinkingEnabled = enabled
+            return
+        }
+        if session.open.id == nil {
+            if session.hasPresetReasoningOverride {
+                session.setThinkingEnabled(enabled)
+            } else {
+                thinkingEnabled = enabled
+            }
+            return
+        }
+        if session.open.hasThreadReasoningOverride {
+            session.setThinkingEnabled(enabled)
+            keepWithOpenChat(ThreadPatch(thinkingEnabled: .value(enabled)))
+        } else {
+            thinkingEnabled = enabled
+        }
+    }
+
+    func setReasoningEffort(_ effort: ReasoningEffort) {
+        guard let session else {
+            reasoningEffort = effort
+            return
+        }
+        if session.open.id == nil {
+            if session.hasPresetReasoningOverride {
+                let needsThinkingOn = currentModel.supportsThinkingToggle
+                    && currentModel.supportsReasoningEffort
+                    && !session.open.thinkingChosen
+                    && session.presetChoice().thinkingEnabled == nil
+                    && !thinkingEnabled
+                if needsThinkingOn {
+                    session.setThinkingEnabled(true)
+                }
+                session.setReasoningEffort(effort)
+            } else {
+                reasoningEffort = effort
+            }
+            return
+        }
+        if session.open.hasThreadReasoningOverride {
+            let needsThinkingOn = currentModel.supportsThinkingToggle
+                && currentModel.supportsReasoningEffort
+                && session.open.threadThinkingEnabled == nil
+                && !thinkingEnabled
+            if needsThinkingOn {
+                session.setThinkingEnabled(true)
+            }
+            session.setReasoningEffort(effort)
+            keepWithOpenChat(ThreadPatch(
+                reasoningEffort: .value(effort.rawValue),
+                thinkingEnabled: needsThinkingOn ? .value(true) : nil
+            ))
+        } else {
+            reasoningEffort = effort
+        }
+    }
+
     /// A setting changed in the open chat is kept with the chat, wherever it
     /// is stored, so it opens with it here and on other devices. A chat not
     /// written yet takes its settings with its first turn.
@@ -921,6 +1068,8 @@ class ChatViewModel: ObservableObject {
         return account.session?.features.additionalProperties["artifacts"] == true
     }
 
+    var researchOffered: Bool { session?.researchOffered == true }
+
     /// Deep research can be turned on: the chat service offers it to the
     /// account, and web search is not turned off in Settings.
     var canResearch: Bool { session?.researchAvailable == true }
@@ -931,6 +1080,73 @@ class ChatViewModel: ObservableObject {
 
     func setResearchEnabled(_ enabled: Bool) {
         session?.setResearch(enabled)
+    }
+
+    /// Which kind of active run in the open chat accepts live steering.
+    var activeSteerKind: ChatState.SteerKind? {
+        canGenerateInCurrentChat ? session?.activeSteerKind : nil
+    }
+
+    /// Whether the open chat currently streams an active deep research or
+    /// Bunker run that accepts live steering instructions.
+    var canSteerResearch: Bool {
+        activeSteerKind != nil
+    }
+
+    /// Whether the composer has a plain-text-eligible draft context (no edit,
+    /// attachments, quote, or held upload).
+    private var hasPlainTextSteerDraftContext: Bool {
+        messageEditSession == nil
+            && pendingAttachments.isEmpty
+            && pendingQuote == nil
+            && heldMessage == nil
+    }
+
+    /// Whether the composer offers the separate live Steer pill for an active
+    /// deep research run.
+    var canSteerResearchWithDraft: Bool {
+        activeSteerKind == .research && hasPlainTextSteerDraftContext
+    }
+
+    /// Whether submitting plain text via Send steers the active Bunker run
+    /// directly instead of queueing a post-run turn.
+    var canSteerBunkerWithDraft: Bool {
+        activeSteerKind == .bunker && hasPlainTextSteerDraftContext
+    }
+
+    /// Whether a live Bunker steering request is currently in flight for the
+    /// open chat.
+    var isSendingBunkerSteer: Bool {
+        guard let session, let chatId = session.open.id else { return false }
+        return pendingResearchSteersByChat[chatId]?.contains {
+            $0.steerKind == .bunker && $0.isSending
+        } == true
+    }
+
+    /// Validated HTTPS URL pointing subscribers to a dedicated Bunker for
+    /// longer jobs, when the active harness session provides one.
+    var bunkerDedicatedUrl: URL? {
+        guard let raw = session?.account.session?.bunker?.dedicatedUrl,
+              let url = URL(string: raw),
+              url.scheme?.lowercased() == "https",
+              url.host != nil else {
+            return nil
+        }
+        return url
+    }
+
+    var activePendingResearchSteers: [PendingResearchSteer] {
+        guard let session, let chatId = session.open.id else { return [] }
+        return (pendingResearchSteersByChat[chatId] ?? []).filter { $0.steerKind == .research }
+    }
+
+    var steeringQueueIds: Set<String> {
+        guard let session, let chatId = session.open.id else { return [] }
+        return steeringQueueIdsByChat[chatId] ?? []
+    }
+
+    func pendingResearchSteers(for chatId: String) -> [PendingResearchSteer] {
+        pendingResearchSteersByChat[chatId] ?? []
     }
 
     /// The text quoted from a reply of the open chat, which its next message
@@ -1049,15 +1265,22 @@ class ChatViewModel: ObservableObject {
     private struct SessionChrome: Equatable {
         let state: ChatState
         let rowIds: [String]
+        let activeSteerKind: ChatState.SteerKind?
+        let appliedSteerCount: Int
 
         @MainActor init(_ session: ChatSession, rows: [Message]) {
             var state = session.state
+            let appliedSteerCount = state.messages.last?.timeline?.count(where: {
+                $0._type.value1 == .toolCall && $0.name == Constants.Research.researchSteerTool
+            }) ?? 0
             state.messages = []
             state.markers = [:]
             state.summaries = [:]
             state.cursors = [:]
             self.state = state
             rowIds = rows.map(\.id)
+            activeSteerKind = session.activeSteerKind
+            self.appliedSteerCount = appliedSteerCount
         }
     }
 
@@ -1092,6 +1315,7 @@ class ChatViewModel: ObservableObject {
         }
         trailingPublish?.cancel()
         trailingPublish = nil
+        reconcilePendingResearchSteers()
         // Only the chat table redraws when nothing changed but the open
         // chat's transcript.
         let chrome = session.map { SessionChrome($0, rows: messages) }
@@ -1421,6 +1645,26 @@ class ChatViewModel: ObservableObject {
             if id == lastId {
                 view.thinkingSummary = ChatViewMapping.thinkingSummary(of: state)
                 view.webSearchSummary = ChatViewMapping.webSearchSummary(of: state)
+                if view.role == .assistant, !view.isResearch, running, !stopping, !compacting,
+                   let chatId = open.id,
+                   let activeRunId = state.runId ?? state.snapshot.thread?.activeRun?.runId,
+                   let pending = pendingResearchSteersByChat[chatId] {
+                    let appliedIds = Set(view.researchSteers.map(\.id))
+                    let waiting = pending.filter { item in
+                        item.steerKind == .bunker && item.runId == activeRunId
+                            && !(item.toolCallId.map { appliedIds.contains($0) } ?? false)
+                    }
+                    if !waiting.isEmpty {
+                        var segments = view.segments ?? []
+                        for item in waiting {
+                            let stepId = item.toolCallId ?? item.id
+                            guard !view.researchSteers.contains(where: { $0.id == stepId }) else { continue }
+                            view.researchSteers.append(ResearchSteerState(id: stepId, content: item.text, isApplied: false))
+                            segments.append(.researchSteer(stepId: stepId))
+                        }
+                        view.segments = segments
+                    }
+                }
             }
             if open.onDevice, !view.attachments.isEmpty {
                 // An image the previous client stored without a thumbnail
@@ -1586,7 +1830,9 @@ class ChatViewModel: ObservableObject {
         var listed: [Chat] = []
         if listsCloud {
             let cloud = session.list.cloudListed
-            let pins = session.list.pinnedListed.filter { pin in !cloud.contains { $0.id == pin.id } }
+            let favorites = session.list.pinnedListed
+            let listedIds = favorites.isEmpty ? [] : Set(cloud.lazy.map(\.id))
+            let pins = favorites.filter { !listedIds.contains($0.id) }
             listed += (cloud + pins).map { ChatViewMapping.chat($0, local: false) }
         }
         listed += session.list.deviceListed.map { ChatViewMapping.chat($0, local: true) }
@@ -1705,9 +1951,9 @@ class ChatViewModel: ObservableObject {
         }
     }
 
-    func createNewRootChat() {
+    func createNewRootChat(focusInput: Bool = true) {
         leaveProjectContext()
-        createNewChat()
+        createNewChat(focusInput: focusInput)
     }
 
     /// Starts a new chat where new chats go: on this device without cloud
@@ -1798,12 +2044,17 @@ class ChatViewModel: ObservableObject {
     /// An action on a chat failed outside the open chat's turn: an alert
     /// explains it, rather than the open chat's last reply.
     func reportActionFailure(_ title: String, _ cause: Error) {
-        guard !(cause is CancellationError), let account, !account.disposed else { return }
+        guard let message = actionFailureMessage(cause) else { return }
+        actionFailure = ChatActionFailure(title: title, message: message)
+    }
+
+    func actionFailureMessage(_ cause: Error) -> String? {
+        guard !(cause is CancellationError), let account, !account.disposed else { return nil }
         if let error = cause as? HarnessError {
             account.reportRateLimit(error.detail.rateLimit)
             HarnessAccount.noteAuthenticationRequired(error)
         }
-        actionFailure = ChatActionFailure(title: title, message: cause.localizedDescription)
+        return cause.localizedDescription
     }
 
     func openSummaryChat(id: String, projectId: String?, isLocalOnly: Bool) {
@@ -2070,9 +2321,13 @@ class ChatViewModel: ObservableObject {
     }
 
     func requestVoice() {
+        requestVoice(requireConfirmation: false)
+    }
+
+    func requestVoice(requireConfirmation: Bool) {
         guard canRequestVoice, let session, let authManager, voiceSetup == nil else { return }
         dismissKeyboard()
-        guard preparingAudio else { return startVoiceOrShowSetup() }
+        guard preparingAudio else { return startVoiceOrShowSetup(requireConfirmation: requireConfirmation) }
 
         // A tap belongs to this blank chat, even if another blank chat
         // with the same nil thread ID replaces it before startup finishes.
@@ -2090,18 +2345,18 @@ class ChatViewModel: ObservableObject {
                     actionFailure = ChatActionFailure(title: "Couldn't Start Voice", message: "Voice is unavailable in this chat. Please try again.")
                     return
                 }
-                startVoiceOrShowSetup()
+                startVoiceOrShowSetup(requireConfirmation: requireConfirmation)
             }
     }
 
-    private func startVoiceOrShowSetup() {
+    private func startVoiceOrShowSetup(requireConfirmation: Bool = false) {
         guard canStartVoice, let session, let catalog = voiceCatalog, let choice = VoiceChoice.selected(in: catalog),
               let authManager, let currentUserId, voiceSetup == nil else { return }
         let shown = session.controller.track()
         let setup = VoiceSetup(shown: { [weak self, weak session] in
             self?.session === session && shown()
         }, threadID: session.open.id, userID: currentUserId, catalog: catalog, choice: choice)
-        if authManager.hasCompletedVoiceOnboarding { beginVoice(setup, choice: choice) }
+        if !requireConfirmation && authManager.hasCompletedVoiceOnboarding { beginVoice(setup, choice: choice) }
         else { voiceSetup = setup }
     }
 
@@ -2135,9 +2390,9 @@ class ChatViewModel: ObservableObject {
         TurnOptions(
             model: currentModel.id,
             autoIntelligence: currentModel.isAuto ? autoIntelligence.rawValue : nil,
-            reasoningEffort: reasoningEffort.rawValue,
+            reasoningEffort: effectiveReasoningEffort.rawValue,
             timezone: TimeZone.current.identifier,
-            thinking: thinkingEnabled,
+            thinking: effectiveThinkingEnabled,
             webSearch: webSearchAvailable && isWebSearchEnabled,
             piiCheck: account?.effectiveProfile.piiCheckEnabled ?? true,
             promptInjectionCheck: offersPromptInjectionCheck ? (account?.effectiveProfile.promptInjectionCheckEnabled ?? ProfileDefaults.promptInjectionCheckEnabled) : nil,
@@ -2156,11 +2411,15 @@ class ChatViewModel: ObservableObject {
     @discardableResult
     func sendMessage(text: String) -> Bool {
         guard let session, canGenerateInCurrentChat else { return false }
+        guard !isSendingBunkerSteer else { return false }
         let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !content.isEmpty || pendingQuote != nil || !pendingAttachments.isEmpty else { return false }
         guard attachmentsCanBeSent(pendingAttachments) else { return false }
         // A message waiting for its files goes before any sent after it.
         guard heldMessage == nil else { return false }
+        if canSteerBunkerWithDraft, !content.isEmpty {
+            return steerResearch(text: content)
+        }
         // A message the chat cannot take now stays in the composer.
         guard session.acceptsTurn else { return false }
         if session.running, isMessageQueueFull { return false }
@@ -2252,14 +2511,282 @@ class ChatViewModel: ObservableObject {
 
     func removeQueuedMessage(id: String) {
         if heldMessage?.id == id { return discardHeldMessage() }
-        guard let session else { return }
-        Task { do { try await session.removeQueued(id) } catch { reportActionFailure("Couldn't Remove Message", error) } }
+        guard let session, let chatId = session.open.id else { return }
+        guard steeringQueueIdsByChat[chatId]?.contains(id) != true else { return }
+        let queueKey = Self.queueSteerKey(chatId: chatId, queueId: id)
+        Task {
+            await removeQueuedItem(queueId: id, queueKey: queueKey, chatId: chatId, session: session)
+        }
     }
 
     /// A message held for its files goes only once they have uploaded.
     func sendQueuedMessageNow(id: String) {
         guard let session, heldMessage?.id != id else { return }
         Task { do { try await session.sendQueued(id) } catch { reportActionFailure("Couldn't Send Message", error) } }
+    }
+
+    private enum ResearchSteerOrigin {
+        case composer
+        case queue(queueId: String, queueKey: String)
+    }
+
+    private static func queueSteerKey(chatId: String, queueId: String) -> String {
+        "\(chatId):\(queueId)"
+    }
+
+    private static func isUncertainSteerFailure(_ error: Error) -> Bool {
+        guard let harnessError = error as? HarnessError else { return true }
+        if harnessError.code == HarnessErrorCode.revisionConflict { return false }
+        if harnessError.action == .retry { return true }
+        if harnessError.code == HarnessErrorCode.connection || harnessError.code == HarnessErrorCode.streamInterrupted {
+            return true
+        }
+        guard let status = harnessError.status else { return true }
+        return status >= 500
+    }
+
+    @discardableResult
+    func steerResearch(text: String) -> Bool {
+        submitResearchSteer(rawText: text, origin: .composer)
+    }
+
+    /// Sends a plain-text queued message as a live steering instruction to the
+    /// active deep research run and removes it from the post-run queue without
+    /// canceling the run.
+    func steerQueuedMessage(id: String) {
+        guard let session, let chatId = session.open.id, heldMessage?.id != id,
+              steeringQueueIdsByChat[chatId]?.contains(id) != true,
+              let queued = queuedMessages.first(where: { $0.id == id }),
+              queued.canBeSentAsResearchSteer else {
+            return
+        }
+        let queueKey = Self.queueSteerKey(chatId: chatId, queueId: id)
+        _ = submitResearchSteer(rawText: queued.text, origin: .queue(queueId: id, queueKey: queueKey))
+    }
+
+    private func submitResearchSteer(rawText: String, origin: ResearchSteerOrigin) -> Bool {
+        guard let session, let steerKind = activeSteerKind else { return false }
+        if steerKind == .bunker, case .composer = origin, isSendingBunkerSteer {
+            return false
+        }
+        let failureTitle = steerKind == .bunker
+            ? Constants.Bunker.steerFailureTitle
+            : Constants.Research.steerFailureTitle
+        let content = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !content.isEmpty,
+              let chatId = session.open.id,
+              let runId = session.state.runId ?? session.state.snapshot.thread?.activeRun?.runId else {
+            return false
+        }
+
+        if case .queue(let queueId, let queueKey) = origin, steeredQueueKeys.contains(queueKey) {
+            markQueueSteering(queueId: queueId, in: chatId, active: true)
+            Task {
+                defer { if self.session === session { markQueueSteering(queueId: queueId, in: chatId, active: false) } }
+                await removeQueuedItem(queueId: queueId, queueKey: queueKey, chatId: chatId, session: session)
+            }
+            return true
+        }
+
+        let retryKey = ComposerSteerRetryKey(chatId: chatId, runId: runId, content: content)
+        let requestId: String
+        switch origin {
+        case .composer:
+            requestId = composerSteerRetryNonces.removeValue(forKey: retryKey) ?? UUID().uuidString.lowercased()
+        case .queue(let queueId, let queueKey):
+            if let existing = queuedSteerNonces[queueKey] {
+                requestId = existing
+            } else {
+                let generated = UUID().uuidString.lowercased()
+                queuedSteerNonces[queueKey] = generated
+                requestId = generated
+            }
+            markQueueSteering(queueId: queueId, in: chatId, active: true)
+        }
+
+        let existingForChat = pendingResearchSteersByChat[chatId] ?? []
+        let expectedCount = appliedResearchSteerCounts()[content, default: 0]
+            + existingForChat.count(where: { $0.runId == runId && $0.text == content })
+            + 1
+        pendingResearchSteersByChat[chatId] = existingForChat + [PendingResearchSteer(
+            id: requestId,
+            chatId: chatId,
+            runId: runId,
+            text: content,
+            steerKind: steerKind,
+            expectedTimelineCount: expectedCount,
+            isSending: true
+        )]
+        if steerKind == .bunker, session.open.id == chatId {
+            sessionGeneration += 1
+            transcript.objectWillChange.send()
+        }
+
+        Task {
+            defer {
+                if case .queue(let queueId, _) = origin, self.session === session {
+                    markQueueSteering(queueId: queueId, in: chatId, active: false)
+                }
+            }
+            let toolCallId: String
+            do {
+                toolCallId = try await session.steerResearch(content, in: chatId, runId: runId, clientRequestId: requestId)
+            } catch {
+                guard self.session === session else { return }
+                removePendingResearchSteer(id: requestId, in: chatId)
+                switch origin {
+                case .composer:
+                    if Self.isUncertainSteerFailure(error) {
+                        composerSteerRetryNonces[retryKey] = requestId
+                    }
+                    if session.open.id == chatId {
+                        returnedDraft = returnedDraft.map { composerDraft(returning: $0, before: content) } ?? content
+                        reportActionFailure(failureTitle, error)
+                    }
+                case .queue(_, let queueKey):
+                    if (error as? HarnessError)?.code == HarnessErrorCode.revisionConflict {
+                        queuedSteerNonces[queueKey] = nil
+                    }
+                    if session.open.id == chatId {
+                        reportActionFailure(failureTitle, error)
+                    }
+                }
+                return
+            }
+
+            guard self.session === session else { return }
+            markPendingResearchSteerAccepted(id: requestId, toolCallId: toolCallId, in: chatId)
+            if case .queue(_, let queueKey) = origin {
+                steeredQueueKeys.insert(queueKey)
+            }
+            if session.open.id == chatId {
+                reconcilePendingResearchSteers()
+            }
+
+            if case .queue(let queueId, let queueKey) = origin {
+                await removeQueuedItem(queueId: queueId, queueKey: queueKey, chatId: chatId, session: session)
+            }
+        }
+        return true
+    }
+
+    private func removeQueuedItem(
+        queueId: String,
+        queueKey: String,
+        chatId: String,
+        session: ChatSession
+    ) async {
+        do {
+            try await session.removeQueued(queueId, in: chatId)
+            guard self.session === session else { return }
+            steeredQueueKeys.remove(queueKey)
+            queuedSteerNonces[queueKey] = nil
+        } catch {
+            guard self.session === session, session.open.id == chatId else { return }
+            reportActionFailure("Couldn't Remove Message", error)
+        }
+    }
+
+    private func markQueueSteering(queueId: String, in chatId: String, active: Bool) {
+        var ids = steeringQueueIdsByChat[chatId] ?? []
+        if active {
+            ids.insert(queueId)
+        } else {
+            ids.remove(queueId)
+        }
+        steeringQueueIdsByChat[chatId] = ids.isEmpty ? nil : ids
+    }
+
+    private func markPendingResearchSteerAccepted(id: String, toolCallId: String, in chatId: String) {
+        guard var list = pendingResearchSteersByChat[chatId],
+              let index = list.firstIndex(where: { $0.id == id }) else { return }
+        if list.enumerated().contains(where: { $0.offset != index && $0.element.toolCallId == toolCallId }) {
+            list.remove(at: index)
+        } else {
+            list[index].isSending = false
+            list[index].toolCallId = toolCallId
+        }
+        pendingResearchSteersByChat[chatId] = list.isEmpty ? nil : list
+        if session?.open.id == chatId {
+            sessionGeneration += 1
+            transcript.objectWillChange.send()
+        }
+    }
+
+    private func removePendingResearchSteer(id: String, in chatId: String) {
+        guard var list = pendingResearchSteersByChat[chatId],
+              let removedIndex = list.firstIndex(where: { $0.id == id }) else { return }
+        let removed = list.remove(at: removedIndex)
+        for index in removedIndex..<list.count
+        where list[index].runId == removed.runId && list[index].text == removed.text {
+            list[index].expectedTimelineCount = max(1, list[index].expectedTimelineCount - 1)
+        }
+        pendingResearchSteersByChat[chatId] = list.isEmpty ? nil : list
+        if removed.steerKind == .bunker, session?.open.id == chatId {
+            sessionGeneration += 1
+            transcript.objectWillChange.send()
+        }
+    }
+
+    private func appliedResearchSteerCounts() -> [String: Int] {
+        guard let blocks = session?.state.messages.last?.timeline else { return [:] }
+        var counts: [String: Int] = [:]
+        for block in blocks where block._type.value1 == .toolCall && block.name == Constants.Research.researchSteerTool {
+            guard let data = block.arguments?.data(using: .utf8),
+                  let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  let content = (object["content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !content.isEmpty else { continue }
+            counts[content, default: 0] += 1
+        }
+        return counts
+    }
+
+    private func appliedResearchSteerIds() -> Set<String> {
+        guard let blocks = session?.state.messages.last?.timeline else { return [] }
+        var ids: Set<String> = []
+        for block in blocks where block._type.value1 == .toolCall && block.name == Constants.Research.researchSteerTool {
+            ids.insert(block.toolCallId ?? block.id)
+        }
+        return ids
+    }
+
+    func clearPendingResearchSteers() {
+        if !pendingResearchSteersByChat.isEmpty {
+            pendingResearchSteersByChat = [:]
+            sessionGeneration += 1
+        }
+        if !steeringQueueIdsByChat.isEmpty {
+            steeringQueueIdsByChat = [:]
+        }
+        composerSteerRetryNonces = [:]
+        queuedSteerNonces = [:]
+        steeredQueueKeys = []
+    }
+
+    func reconcilePendingResearchSteers() {
+        guard let session, let chatId = session.open.id else { return }
+        let activeRunId = session.state.runId ?? session.state.snapshot.thread?.activeRun?.runId
+        let isRunning = session.running
+        if !composerSteerRetryNonces.isEmpty {
+            composerSteerRetryNonces = composerSteerRetryNonces.filter { key, _ in
+                key.chatId != chatId || (isRunning && key.runId == activeRunId)
+            }
+        }
+        guard let current = pendingResearchSteersByChat[chatId], !current.isEmpty else { return }
+        let appliedIds = appliedResearchSteerIds()
+        let counts = appliedResearchSteerCounts()
+        let filtered = current.filter { item in
+            if item.isSending { return true }
+            guard isRunning, activeRunId == item.runId else { return false }
+            if let toolCallId = item.toolCallId {
+                return !appliedIds.contains(toolCallId)
+            }
+            return counts[item.text, default: 0] < item.expectedTimelineCount
+        }
+        if filtered != current {
+            pendingResearchSteersByChat[chatId] = filtered.isEmpty ? nil : filtered
+            sessionGeneration += 1
+        }
     }
 
     // MARK: - Message actions
@@ -2440,6 +2967,9 @@ class ChatViewModel: ObservableObject {
     /// Whether the open chat's replies may call the account's connectors.
     var chatUsesConnectors: Bool { session?.offersConnectors == true }
 
+    /// Whether the open chat's turns may use the account's Tinfoil Bunker.
+    var chatUsesBunker: Bool { session?.offersBunker == true }
+
     /// The user's answers to the calls that wait for their approval, as they
     /// are sent, by call.
     @Published private var connectorApprovals: [String: ConnectorApprovalState] = [:]
@@ -2485,15 +3015,24 @@ class ChatViewModel: ObservableObject {
 
     /// The latest version of the artifact a card of the open chat drew, when
     /// another version followed it.
-    func laterArtifactVersion(messageId: String, toolCallId: String) -> ListedArtifact? {
-        session?.artifactVersions[ArtifactCall(messageId: messageId, toolCallId: toolCallId)]?.latest
+    func artifactVersion(messageId: String, toolCallId: String) -> ArtifactCardVersion {
+        switch session?.artifactLookup {
+        case .checking: return .checking
+        case .failed: return .failed
+        case .ready(let versions):
+            let call = ArtifactCall(messageId: messageId, toolCallId: toolCallId)
+            if let latest = versions[call]?.latest { return .later(latest) }
+            return .drawn
+        case .notRequired, nil: return .drawn
+        }
     }
 
     /// An artifact's latest version, as its card draws it.
-    func latestArtifact(_ artifactId: String) async throws -> ArtifactPreviewWidget.Args {
+    func latestArtifact(_ artifactId: String) async throws -> ArtifactPreviewWidget.Loaded {
         guard let account else { throw CancellationError() }
         let opened = try await HarnessArtifacts.get(account, artifactId: artifactId)
-        return try JSONDecoder().decode(ArtifactPreviewWidget.Args.self, from: Data(opened.arguments.utf8))
+        guard self.account === account, !account.disposed else { throw CancellationError() }
+        return try ArtifactPreviewWidget.Loaded(opened)
     }
 
     // MARK: - Questions widgets

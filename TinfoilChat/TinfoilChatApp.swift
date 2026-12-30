@@ -22,6 +22,7 @@ struct TinfoilChatApp: App {
     @State private var clerk: Clerk
     @StateObject private var appConfig = AppConfig.shared
     @StateObject private var authManager = AuthManager()
+    @ObservedObject private var appLock = AppLock.shared
     @ObservedObject private var profileManager = ProfileManager.shared
     @State private var isReplayingOnboarding = false
 
@@ -43,7 +44,9 @@ struct TinfoilChatApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if appConfig.isInitialized {
+                if !appLock.hasOpened {
+                    LoadingScreen()
+                } else if appConfig.isInitialized {
                     if !appConfig.isAppVersionSupported {
                         UpdateRequiredView()
                     } else if isReplayingOnboarding {
@@ -51,29 +54,9 @@ struct TinfoilChatApp: App {
                             isReplayingOnboarding = false
                         }
                     } else {
-                        AdaptiveTintContainer {
-                            ContentView()
-                                .environment(clerk)
-                                .environmentObject(authManager)
-                        }
-                            .onOpenURL { url in
-                                // Handle URL redirects from authentication
-                                // Immediately check auth state when app reopens from OAuth
-                                Task {
-                                    do {
-                                        try await clerk.refreshClient()
-                                        if clerk.user != nil {
-                                            await authManager.initializeAuthState()
-                                            // Post immediate completion notification
-                                            NotificationCenter.default.post(name: NSNotification.Name("AuthenticationCompleted"), object: nil)
-                                            NotificationCenter.default.post(name: NSNotification.Name("CheckAuthState"), object: nil)
-                                        }
-                                    } catch {
-                                        // Fallback to the slower checking method
-                                        NotificationCenter.default.post(name: NSNotification.Name("CheckAuthState"), object: nil)
-                                    }
-                                }
-                            }
+                        ContentView()
+                            .environment(clerk)
+                            .environmentObject(authManager)
                             .task {
                                 // Pass the clerk instance to auth manager
                                 authManager.setClerk(clerk)
@@ -116,6 +99,28 @@ struct TinfoilChatApp: App {
                     }
                 } else {
                     LoadingScreen()
+                }
+            }
+            .onOpenURL { url in
+                if let action = AppIntentCoordinator.action(for: url) {
+                    AppIntentCoordinator.shared.enqueue(action)
+                    return
+                }
+                // Handle URL redirects from authentication
+                // Immediately check auth state when app reopens from OAuth
+                Task {
+                    do {
+                        try await clerk.refreshClient()
+                        if clerk.user != nil {
+                            await authManager.initializeAuthState()
+                            // Post immediate completion notification
+                            NotificationCenter.default.post(name: NSNotification.Name("AuthenticationCompleted"), object: nil)
+                            NotificationCenter.default.post(name: NSNotification.Name("CheckAuthState"), object: nil)
+                        }
+                    } catch {
+                        // Fallback to the slower checking method
+                        NotificationCenter.default.post(name: NSNotification.Name("CheckAuthState"), object: nil)
+                    }
                 }
             }
             .environment(\.accent, profileManager.accent)
@@ -253,21 +258,6 @@ extension AppDelegate: @preconcurrency UNUserNotificationCenterDelegate {
               push[Constants.ReplyNotifications.typeKey] as? String == Constants.ReplyNotifications.replyReadyType,
               let tag = push[Constants.ReplyNotifications.tagKey] as? String else { return }
         AppIntentCoordinator.shared.openReplyChat(tag: tag)
-    }
-}
-
-// MARK: - Adaptive Tint Container
-struct AdaptiveTintContainer<Content: View>: View {
-    @Environment(\.colorScheme) var colorScheme
-    let content: Content
-
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
-
-    var body: some View {
-        content
-            .tint(colorScheme == .dark ? .white : .black)
     }
 }
 

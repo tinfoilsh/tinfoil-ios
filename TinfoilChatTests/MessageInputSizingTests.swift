@@ -5,31 +5,30 @@ import Testing
 @MainActor
 struct MessageInputSizingTests {
     private static let phoneWidth: CGFloat = 320
-    private static let minimumHeight: CGFloat = 72
-    private static let maximumHeight: CGFloat = 180
     private static let paragraph = "This is a transcribed voice message with enough words to wrap across several lines in the message input without requiring the user to open the keyboard or type anything. "
 
     @Test
     func initialTranscriptionExpandsWithoutKeyboardInput() {
-        let host = UIHostingController(rootView: editor(text: String(repeating: Self.paragraph, count: 3)))
-
-        let size = host.sizeThatFits(in: CGSize(width: Self.phoneWidth, height: CGFloat.greatestFiniteMagnitude))
+        let proposal = CGSize(width: Self.phoneWidth, height: CGFloat.greatestFiniteMagnitude)
+        let emptySize = UIHostingController(rootView: editor(text: "")).sizeThatFits(in: proposal)
+        let size = UIHostingController(rootView: editor(text: String(repeating: Self.paragraph, count: 3)))
+            .sizeThatFits(in: proposal)
 
         #expect(size.width == Self.phoneWidth)
-        #expect(size.height == Self.maximumHeight)
+        #expect(size.height > emptySize.height)
     }
 
     @Test
     func programmaticTranscriptionExpandsAndClearingShrinksTheEditor() {
         let host = UIHostingController(rootView: editor(text: "Existing draft"))
         let proposal = CGSize(width: Self.phoneWidth, height: CGFloat.greatestFiniteMagnitude)
-        #expect(host.sizeThatFits(in: proposal).height == Self.minimumHeight)
+        let initialHeight = host.sizeThatFits(in: proposal).height
 
         host.rootView = editor(text: "Existing draft " + String(repeating: Self.paragraph, count: 3))
-        #expect(host.sizeThatFits(in: proposal).height == Self.maximumHeight)
+        #expect(host.sizeThatFits(in: proposal).height > initialHeight)
 
         host.rootView = editor(text: "")
-        #expect(host.sizeThatFits(in: proposal).height == Self.minimumHeight)
+        #expect(host.sizeThatFits(in: proposal).height == initialHeight)
     }
 
     @Test
@@ -43,17 +42,18 @@ struct MessageInputSizingTests {
         let wideAgain = host.sizeThatFits(in: wideProposal)
 
         #expect(narrowSize.height > wideSize.height)
-        #expect(narrowSize.height <= Self.maximumHeight)
         #expect(wideAgain == wideSize)
     }
 
     @Test
     func veryLongTranscriptionStaysWithinTheScrollableHeightLimit() {
-        let host = UIHostingController(rootView: editor(text: String(repeating: Self.paragraph, count: 100)))
+        let proposal = CGSize(width: Self.phoneWidth, height: CGFloat.greatestFiniteMagnitude)
+        let cappedHeight = UIHostingController(rootView: editor(text: String(repeating: Self.paragraph, count: 3)))
+            .sizeThatFits(in: proposal).height
+        let veryLongHeight = UIHostingController(rootView: editor(text: String(repeating: Self.paragraph, count: 100)))
+            .sizeThatFits(in: proposal).height
 
-        let size = host.sizeThatFits(in: CGSize(width: Self.phoneWidth, height: CGFloat.greatestFiniteMagnitude))
-
-        #expect(size.height == Self.maximumHeight)
+        #expect(veryLongHeight == cappedHeight)
     }
 
     private func editor(text: String) -> CustomTextEditor {

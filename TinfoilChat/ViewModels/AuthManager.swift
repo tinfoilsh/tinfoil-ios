@@ -125,15 +125,25 @@ struct CachedUserDataStore {
     }
 }
 
-struct ConnectorsAnnouncement {
+struct FeatureAnnouncement {
     enum Action { case showAndSave, retrySave, skip }
+
+    let metadataKey: String
 
     // A second chat can open before Clerk refreshes the account's metadata.
     private var shown = Set<String>()
     private var unsaved = Set<String>()
 
+    init(metadataKey: String) {
+        self.metadataKey = metadataKey
+    }
+
+    func willShow(for userId: String, metadata: JSON?) -> Bool {
+        metadata?[metadataKey]?.boolValue != true && !shown.contains(userId)
+    }
+
     mutating func begin(for userId: String, metadata: JSON?) -> Action {
-        guard metadata?[Constants.Connectors.Announcement.metadataKey]?.boolValue != true else { return .skip }
+        guard metadata?[metadataKey]?.boolValue != true else { return .skip }
         if shown.insert(userId).inserted { return .showAndSave }
         return unsaved.remove(userId) == nil ? .skip : .retrySave
     }
@@ -157,7 +167,8 @@ class AuthManager: ObservableObject {
     private static let userIdKey = "id"
 
     let safeguards = SafeguardsStore()
-    private var connectorsAnnouncement = ConnectorsAnnouncement()
+    private var connectorsAnnouncement = FeatureAnnouncement(metadataKey: Constants.Connectors.Announcement.metadataKey)
+    private var bunkerAnnouncement = FeatureAnnouncement(metadataKey: Constants.Bunker.Announcement.metadataKey)
 
     @Published var isAuthenticated = false {
         didSet {
@@ -166,9 +177,12 @@ class AuthManager: ObservableObject {
         }
     }
     @Published var isLoading = true
+    enum CreditRefresh { case ready, pending, failed }
+    @Published private(set) var creditRefresh: CreditRefresh = .ready
     @Published var localUserData: [String: Any]? = nil {
         didSet {
             if oldValue?[Self.userIdKey] as? String != localUserId {
+                creditRefresh = .ready
                 chatViewModel?.invalidateAccountPlayback()
             }
             synchronizeSafeguardsAccount()
@@ -215,29 +229,96 @@ class AuthManager: ObservableObject {
     }
 
     func presentConnectorsAnnouncement(for userId: String) -> Bool {
+        presentAnnouncement(\.connectorsAnnouncement, for: userId)
+    }
+
+    func presentBunkerAnnouncement(for userId: String) -> Bool {
+        presentAnnouncement(\.bunkerAnnouncement, for: userId)
+    }
+
+    func retryBunkerAnnouncementSaveIfNeeded(for userId: String) {
+        _ = presentAnnouncement(\.bunkerAnnouncement, for: userId)
+    }
+
+    func willShowBunkerAnnouncement(for userId: String) -> Bool {
+        guard isAuthenticated, localUserId == userId, let clerk,
+              let user = clerk.user, user.id == userId, clerk.session != nil else { return false }
+        return bunkerAnnouncement.willShow(for: userId, metadata: user.unsafeMetadata)
+    }
+
+    private func presentAnnouncement(
+        _ announcement: ReferenceWritableKeyPath<AuthManager, FeatureAnnouncement>,
+        for userId: String
+    ) -> Bool {
         guard isAuthenticated, localUserId == userId, let clerk,
               let user = clerk.user, user.id == userId, let session = clerk.session else { return false }
-        let action = connectorsAnnouncement.begin(for: userId, metadata: user.unsafeMetadata)
+        let action = self[keyPath: announcement].begin(for: userId, metadata: user.unsafeMetadata)
         guard action != .skip else { return false }
+        let metadataKey = self[keyPath: announcement].metadataKey
 
         let generation = accountLifecycleGeneration
         Task { @MainActor [weak self] in
             guard let self else { return }
             guard accountLifecycleGeneration == generation, localUserId == userId,
                   clerk.user?.id == userId, clerk.session?.id == session.id else {
-                connectorsAnnouncement.saveFailed(for: userId)
+                self[keyPath: announcement].saveFailed(for: userId)
                 return
             }
             do {
                 try await user.updateMetadata(unsafeMetadata: .object([
-                    Constants.Connectors.Announcement.metadataKey: .bool(true)
+                    metadataKey: .bool(true)
                 ]))
             } catch {
-                connectorsAnnouncement.saveFailed(for: userId)
+                self[keyPath: announcement].saveFailed(for: userId)
                 SentrySDK.capture(error: error)
             }
         }
         return action == .showAndSave
+    }
+
+    func creditsEnabled(userId: String?, workspace: String?) -> Bool {
+        guard creditRefresh == .ready, isAuthenticated, let userId, localUserId == userId,
+              let user = clerk?.user, user.id == userId else { return false }
+        return ChatCreditsPreference.enabled(metadata: user.unsafeMetadata, workspace: workspace)
+    }
+
+    func enableCredits(userId: String, workspace: String?) async throws {
+        guard isAuthenticated, localUserId == userId, let user = clerk?.user, user.id == userId else {
+            throw HarnessError.unauthenticated
+        }
+        let generation = accountLifecycleGeneration
+        try await ChatCreditsPreference.save(metadata: user.unsafeMetadata, workspace: workspace, enabled: true) { patch in
+            guard self.localUserId == userId, self.clerk?.user?.id == userId,
+                  self.accountLifecycleGeneration == generation else { throw CancellationError() }
+            return try await user.updateMetadata(unsafeMetadata: patch).unsafeMetadata
+        }
+        guard !Task.isCancelled, isAuthenticated, localUserId == userId, clerk?.user?.id == userId,
+              accountLifecycleGeneration == generation else { throw CancellationError() }
+        creditRefresh = .ready
+    }
+
+    func requireCreditRefresh() {
+        if isAuthenticated { creditRefresh = .pending }
+    }
+
+    func refreshCreditPreference() async {
+        guard isAuthenticated, let id = localUserId else { return }
+        let generation = accountLifecycleGeneration
+        creditRefresh = .pending
+        guard let user = clerk?.user, user.id == id else {
+            creditRefresh = .failed
+            return
+        }
+        do {
+            try await user.reload()
+            guard !Task.isCancelled, localUserId == id, clerk?.user?.id == id,
+                  generation == accountLifecycleGeneration else { return }
+            creditRefresh = .ready
+        } catch {
+            guard !Task.isCancelled, creditRefresh == .pending, localUserId == id,
+                  generation == accountLifecycleGeneration else { return }
+            creditRefresh = .failed
+        }
     }
 
     var hasCompletedVoiceOnboarding: Bool {
@@ -254,10 +335,8 @@ class AuthManager: ObservableObject {
         Task { @MainActor [weak self] in
             guard let self, accountLifecycleGeneration == generation, localUserId == id,
                   let user = clerk?.user, user.id == id, user.unsafeMetadata?[key]?.boolValue != true else { return }
-            var metadata = user.unsafeMetadata?.objectValue ?? [:]
-            metadata[key] = .bool(true)
             do {
-                try await user.updateMetadata(unsafeMetadata: .object(metadata))
+                try await user.updateMetadata(unsafeMetadata: .object([key: .bool(true)]))
             } catch {
                 SentrySDK.capture(error: error)
             }

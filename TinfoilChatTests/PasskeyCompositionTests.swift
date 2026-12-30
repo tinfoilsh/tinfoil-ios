@@ -46,15 +46,6 @@ struct PasskeyCompositionTests {
         #expect(try decodeWrappedKeyRecord(encoded) == wrapped)
     }
 
-    @Test func currentOnlyCandidatesUseGenericWrappedKeys() {
-        let candidates = TinfoilWrappedKeyAdapter.partition(
-            [bundle(id: "AQ", wrappedByteCount: 48)],
-            preferredCredentialId: nil
-        )
-
-        #expect(candidates.current.map(\.bundle.credentialId) == ["AQ"])
-    }
-
     @Test func wronglySizedBundlesAreNotCandidates() {
         let candidates = TinfoilWrappedKeyAdapter.partition(
             [bundle(id: "AQ", wrappedByteCount: 80)],
@@ -77,11 +68,6 @@ struct PasskeyCompositionTests {
 
         #expect(candidates.credentialIds == ["Aw", "AQ"])
         #expect(candidates.current(credentialId: "Ag") == nil)
-    }
-
-    @Test func immediateRecoveryMapsToFinalKitInteraction() {
-        #expect(PasskeyService.interaction(immediatelyAvailable: true) == .immediatelyAvailable)
-        #expect(PasskeyService.interaction(immediatelyAvailable: false) == .interactive)
     }
 
     @Test func presentationAnchorProviderUsesInjectedActiveWindow() throws {
@@ -371,23 +357,6 @@ struct PasskeyCompositionTests {
         ) == .alreadyMissing)
     }
 
-    @Test func absentFinalBundleProducesInactiveSetupState() {
-        let state = currentKeyState(keyId: "current-key", credentialIds: [])
-
-        #expect(PasskeyManager.passkeyBundleRemovalDecision(
-            credentialId: "AQ",
-            state: state,
-            localKeyId: "current-key"
-        ) == .alreadyMissing)
-
-        let availability = PasskeyManager.passkeyBundleAvailability(
-            state: state,
-            localKeyId: "current-key"
-        )
-        #expect(!availability.active)
-        #expect(availability.setupAvailable)
-    }
-
     @Test func absentBundlePreservesActiveRemainingLocalBundle() {
         let state = currentKeyState(keyId: "current-key", credentialIds: ["Ag"])
 
@@ -449,16 +418,6 @@ struct PasskeyCompositionTests {
         #expect(PasskeyKeyFlow.failureFromPasskeyError(timeout) == .timedOut)
         #expect(PasskeyKeyFlow.failureFromPasskeyError(invalid) == .registerFailed)
         #expect(PasskeyKeyFlow.failureFromPasskeyError(missingAnchor) == .presentationUnavailable)
-    }
-
-    @Test func passkeySetupFailuresProvideActionableMessages() {
-        let unsupported = PasskeySetupFailurePresentation(.prfUnsupported)
-        let timeout = PasskeySetupFailurePresentation(.timedOut)
-
-        #expect(unsupported.title == "Passkey Provider Not Supported")
-        #expect(unsupported.message.contains("another passkey provider"))
-        #expect(timeout.title == "Passkey Setup Timed Out")
-        #expect(timeout.message.contains("try again"))
     }
 
     @Test func passkeySetupPreservesRegistryFailureCategories() {

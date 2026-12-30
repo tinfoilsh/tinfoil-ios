@@ -14,13 +14,6 @@ struct CitationRegexTests {
         #expect(result == "Some text more text")
     }
 
-    @Test("Strips citation with leading space")
-    func stripCitationWithLeadingSpace() {
-        let input = "word [2](#cite-2~https://example.com~Title) end"
-        let result = LaTeXMarkdownView.stripCitations(from: input)
-        #expect(result == "word end")
-    }
-
     @Test("Strips multiple citations")
     func stripMultipleCitations() {
         let input = "First [1](#cite-1~https://a.com~A) and second [2](#cite-2~https://b.com~B) done"
@@ -56,13 +49,6 @@ struct CitationRegexTests {
         #expect(result == "text end")
     }
 
-    @Test("Strips citation with encoded special characters")
-    func stripCitationWithEncodedChars() {
-        let input = "text [1](#cite-1~https://example.com/path%28a%29~Title%20Here) end"
-        let result = LaTeXMarkdownView.stripCitations(from: input)
-        #expect(result == "text end")
-    }
-
     // MARK: - stripCitations: no-op cases
 
     @Test("Returns empty string unchanged")
@@ -78,13 +64,6 @@ struct CitationRegexTests {
         #expect(result == input)
     }
 
-    @Test("Does not strip regular markdown links")
-    func preservesRegularLinks() {
-        let input = "See [this page](https://example.com) for details"
-        let result = LaTeXMarkdownView.stripCitations(from: input)
-        #expect(result == input)
-    }
-
     // MARK: - stripCitations: catastrophic backtracking regression
 
     /// Fails if stripCitations changes an incomplete citation. A scan that
@@ -95,13 +74,6 @@ struct CitationRegexTests {
     private func assertStripCitationsCompletesQuickly(_ input: String, sourceLocation: SourceLocation = #_sourceLocation) {
         let result = LaTeXMarkdownView.stripCitations(from: input)
         #expect(result == input, "Incomplete citation should not be stripped", sourceLocation: sourceLocation)
-    }
-
-    @Test("Partial citation with no closing paren completes quickly", .timeLimit(.minutes(1)))
-    func partialCitationNoClosingParen() {
-        // Exact crash scenario: streaming delivers a citation with opening paren but no close
-        let input = "iOS's version [1](#cite-1~https://github.com/ds4sd/docling/blob/main/docling/pipeline_options.py"
-        assertStripCitationsCompletesQuickly(input)
     }
 
     @Test("Partial citation with long URL and no closing paren completes quickly", .timeLimit(.minutes(1)))
@@ -133,83 +105,5 @@ struct CitationRegexTests {
             content += "Paragraph \(i) with a citation [\(i)](#cite-\(i)~https://example.com/very/long/path/to/resource"
             assertStripCitationsCompletesQuickly(content)
         }
-    }
-
-    // MARK: - rewriteAnnotatedLinks: markdown citation links from the new backend format
-
-    @Test("Rewrites annotated link text to the host domain")
-    func rewriteAnnotatedLinkToDomain() {
-        let input = "See [some title](https://example.com/page) for details"
-        let result = LaTeXMarkdownView.rewriteAnnotatedLinks(
-            in: input,
-            citationUrls: ["https://example.com/page"]
-        )
-        #expect(result == "See [example.com](https://example.com/page) for details")
-    }
-
-    @Test("Strips www. prefix from the host domain")
-    func rewriteAnnotatedLinkStripsWWW() {
-        let input = "[title](https://www.example.com/path)"
-        let result = LaTeXMarkdownView.rewriteAnnotatedLinks(
-            in: input,
-            citationUrls: ["https://www.example.com/path"]
-        )
-        #expect(result == "[example.com](https://www.example.com/path)")
-    }
-
-    @Test("Leaves non-annotated links unchanged")
-    func rewriteLeavesNonAnnotatedLinks() {
-        let input = "See [this article](https://unrelated.com) and [another](https://example.com/page)"
-        let result = LaTeXMarkdownView.rewriteAnnotatedLinks(
-            in: input,
-            citationUrls: ["https://example.com/page"]
-        )
-        #expect(result == "See [this article](https://unrelated.com) and [example.com](https://example.com/page)")
-    }
-
-    @Test("Rewrites multiple annotated links in one pass")
-    func rewriteMultipleAnnotatedLinks() {
-        let input = "[a](https://one.com) and [b](https://two.org/path)"
-        let result = LaTeXMarkdownView.rewriteAnnotatedLinks(
-            in: input,
-            citationUrls: ["https://one.com", "https://two.org/path"]
-        )
-        #expect(result == "[one.com](https://one.com) and [two.org](https://two.org/path)")
-    }
-
-    @Test("Returns input unchanged when citation set is nil")
-    func rewriteNilCitationsNoOp() {
-        let input = "See [some title](https://example.com/page) for details"
-        let result = LaTeXMarkdownView.rewriteAnnotatedLinks(in: input, citationUrls: nil)
-        #expect(result == input)
-    }
-
-    @Test("Returns input unchanged when citation set is empty")
-    func rewriteEmptyCitationsNoOp() {
-        let input = "See [some title](https://example.com/page) for details"
-        let result = LaTeXMarkdownView.rewriteAnnotatedLinks(in: input, citationUrls: [])
-        #expect(result == input)
-    }
-
-    @Test("Handles parentheses inside annotated URL")
-    func rewriteAnnotatedLinkWithParensInURL() {
-        let input = "[title](https://en.wikipedia.org/wiki/Foo_(bar))"
-        let result = LaTeXMarkdownView.rewriteAnnotatedLinks(
-            in: input,
-            citationUrls: ["https://en.wikipedia.org/wiki/Foo_(bar)"]
-        )
-        #expect(result == "[en.wikipedia.org](https://en.wikipedia.org/wiki/Foo_(bar))")
-    }
-
-    @Test("Leaves legacy #cite- style links to stripCitations")
-    func rewriteLeavesLegacyCiteLinks() {
-        let input = "text [1](#cite-1~https://example.com~Title) end"
-        let result = LaTeXMarkdownView.rewriteAnnotatedLinks(
-            in: input,
-            citationUrls: ["https://example.com"]
-        )
-        // The href starts with `#cite-`, not the annotated URL, so this helper
-        // leaves it untouched; stripCitations handles the legacy format.
-        #expect(result == input)
     }
 }

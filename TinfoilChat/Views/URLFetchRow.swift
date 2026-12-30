@@ -66,8 +66,8 @@ struct URLFetchRow: View {
 
     private var statusLabel: String {
         switch fetch.status {
-        case .fetching: return "Reading..."
-        case .completed: return "Read"
+        case .fetching: return fetch.isDownload ? "Downloading..." : "Reading..."
+        case .completed: return fetch.isDownload ? "Downloaded" : "Read"
         case .failed: return "Failed"
         case .blocked: return "Blocked"
         }

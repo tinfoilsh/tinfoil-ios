@@ -26,15 +26,9 @@ struct ChatContainer: View {
     @StateObject private var settings = SettingsManager.shared
     @ObservedObject private var profileManager = ProfileManager.shared
     
-    @State private var isSidebarOpen = false
+    @State private var sidebar = SidebarState()
     @State private var messageText = ""
     @State private var scrollProxy: ScrollViewProxy?
-    @State private var dragOffset: CGFloat = 0
-    /// The drag moving the sidebar, while the finger is down.
-    @State private var sidebarDrag: SidebarDrag?
-    /// Whether the toolbar shows the sidebar a drag moves as open, while
-    /// the drag lasts.
-    @State private var draggedSidebarShownOpen: Bool?
     @State private var showAuthView = false
     @State private var lastBackgroundTime: Date?
     @State private var showPremiumModal = false
@@ -57,12 +51,11 @@ struct ChatContainer: View {
     }
     
     // Sidebar constants
-    private let sidebarWidth: CGFloat = 300
-    private let toolbarPrimaryLabelHeight: CGFloat = 22
+    private let toolbarPrimaryLabelHeight: CGFloat = 24
     private let sidebarLogoHeight: CGFloat = 28
     /// The largest text size at which a chat's title fits the first line of
     /// the top bar's label.
-    private let toolbarTitleMaxTypeSize: DynamicTypeSize = .xxxLarge
+    private let toolbarTitleMaxTypeSize: DynamicTypeSize = .xLarge
     private let toolbarContextIconSize: CGFloat = 9
     private let toolbarContextLabelSpacing: CGFloat = 4
 
@@ -156,12 +149,7 @@ struct ChatContainer: View {
     /// system draws them and only animates one set into the next, never
     /// part way.
     private var toolbarSidebarOpen: Bool {
-        draggedSidebarShownOpen ?? isSidebarOpen
-    }
-
-    /// The sidebar is on screen while open and while dragged open.
-    private var isSidebarShown: Bool {
-        isSidebarOpen || dragOffset != 0
+        sidebar.toolbarShowsOpen
     }
 
     private var showsSidebarLogo: Bool {
@@ -186,24 +174,20 @@ struct ChatContainer: View {
                 .background(Color.chatBackground(isDarkMode: colorScheme == .dark))
         }
         .onChange(of: isAnySheetPresented) { _, presented in
-            if presented && isSidebarOpen {
-                withAnimation(.easeInOut(duration: 0.3)) {
-                    isSidebarOpen = false
-                    dragOffset = 0
-                }
+            if presented && sidebar.isShown {
+                sidebar.close()
             }
         }
         .environmentObject(viewModel)
         .onAppear {
-            dragOffset = 0
+            sidebar.resetDrag()
             handleNavigationRequest(viewModel.navigationRequest)
         }
         // A sidebar open beside the chat would cover it once the chat narrows,
         // as when iPhone Duo closes, so it closes to keep the chat in view.
         .onChange(of: sidebarOverlaysChat) { _, overlaysChat in
             guard overlaysChat else { return }
-            isSidebarOpen = false
-            dragOffset = 0
+            sidebar.close()
         }
         .onChange(of: viewModel.navigationRequest) { _, request in
             handleNavigationRequest(request)
@@ -223,7 +207,7 @@ struct ChatContainer: View {
             lastBackgroundTime = viewModel.voiceStatus == nil || viewModel.voiceStatus == .connecting ? Date() : nil
             // Ensure any partial drag is reset to avoid a stuck overlay/sliver
             withAnimation(.easeOut(duration: 0.2)) {
-                dragOffset = 0
+                sidebar.resetDrag()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
@@ -232,7 +216,7 @@ struct ChatContainer: View {
             
             // Reset sidebar state when returning from background
             withAnimation(.easeOut(duration: 0.2)) {
-                dragOffset = 0
+                sidebar.resetDrag()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .chatAuthenticationRequired)) { _ in
@@ -316,58 +300,10 @@ struct ChatContainer: View {
     /// chat or slides over it, so folding or resizing the app moves them
     /// without rebuilding them.
     private var mainContent: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .topLeading) {
-                mainSurface
-                    .frame(width: geometry.size.width - chatLeadingEdge)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .offset(x: chatDragShift(leadingInset: geometry.safeAreaInsets.leading))
-                    // The open sidebar covers the chat when it slides over it,
-                    // so VoiceOver should only reach the sidebar and the
-                    // navigation bar.
-                    .accessibilityHidden(isSidebarOpen && sidebarOverlaysChat)
-
-                if sidebarOverlaysChat {
-                    sidebarDimming(travel: sidebarTravel(leadingInset: geometry.safeAreaInsets.leading))
-                }
-
-                activeSidebar
-                    .frame(width: shownSidebarWidth)
-                    .overlay(alignment: .trailing) {
-                        Rectangle()
-                            .fill(Color.primary.opacity(0.15))
-                            .frame(width: 1)
-                    }
-                    .offset(x: sidebarOffset(leadingInset: geometry.safeAreaInsets.leading))
-                    // Moving the closed sidebar off screen does not remove it
-                    // from VoiceOver, which would otherwise read its sections
-                    // in the middle of the chat.
-                    .accessibilityHidden(!isSidebarOpen)
-            }
-            .readsVerticalBar()
-            .gesture(SidebarDragGesture(
-                isOpen: isSidebarOpen,
-                onBegan: {
-                    sidebarDrag = SidebarDrag(
-                        travel: sidebarTravel(leadingInset: geometry.safeAreaInsets.leading),
-                        startsOpen: isSidebarOpen
-                    )
-                    draggedSidebarShownOpen = isSidebarOpen
-                    HapticFeedback.prepare(.sidebarSettled)
-                },
-                onChanged: { translation in
-                    guard let sidebarDrag else { return }
-                    dragOffset = sidebarDrag.offset(translation: translation)
-                    let showsOpen = sidebarDrag.toolbarShowsOpen(translation: translation, showingOpen: toolbarSidebarOpen)
-                    if showsOpen != toolbarSidebarOpen {
-                        withAnimation(.snappy) {
-                            draggedSidebarShownOpen = showsOpen
-                        }
-                    }
-                },
-                onEnded: settleSidebarDrag
-            ))
-        }
+        sidebarLayout.panes(
+            chat: mainSurface, panel: activeSidebar,
+            changes: viewModel.sidebarChanges, dismissKeyboard: dismissKeyboard
+        )
         .onGeometryChange(for: CGRect?.self) { proxy in
             Self.verticalFold(in: proxy)
         } action: { fold in
@@ -375,7 +311,6 @@ struct ChatContainer: View {
                 verticalFold = fold
             }
         }
-        .animation(sidebarOverlaysChat ? .easeInOut : .easeInOut(duration: 0.3), value: isSidebarOpen)
         .navigationBarTitleDisplayMode(.inline)
         .adaptiveNavigationBarAppearance(
             for: colorScheme,
@@ -384,26 +319,6 @@ struct ChatContainer: View {
         .toolbar {
             VerticalBarToolbar { usesVerticalBar in
                 chatToolbar(usesVerticalBar: usesVerticalBar)
-            }
-        }
-        .onChange(of: isSidebarShown, initial: true) { _, shown in
-            viewModel.sidebarChanges.isShown = shown
-        }
-        .onChange(of: isSidebarOpen) { _, isOpen in
-            if !isOpen {
-                // Snap any stray offset back to zero when we finish closing
-                dragOffset = 0
-            }
-            if sidebarOverlaysChat {
-                // The overlay swaps which content VoiceOver can reach. After
-                // closing, focus starts over at the menu button instead of
-                // staying on a sidebar row that is now hidden.
-                DispatchQueue.main.async {
-                    UIAccessibility.post(
-                        notification: isOpen ? .layoutChanged : .screenChanged,
-                        argument: nil
-                    )
-                }
             }
         }
     }
@@ -606,7 +521,6 @@ struct ChatContainer: View {
             // A reply the user stopped shows as stopped at once, and a
             // compaction streams no reply.
             isLoading: viewModel.session?.voice == nil && viewModel.isLoading && !viewModel.isStopping && !viewModel.isCompacting,
-            onRequestSignIn: showAuthenticationView,
             viewModel: viewModel,
             messageText: $messageText
         )
@@ -619,15 +533,8 @@ struct ChatContainer: View {
         .ignoresSafeArea(edges: .top)
     }
     
-    /// The fold the sidebar and the chat sit either side of, while the
-    /// sidebar sits beside the chat.
-    private var chatFold: CGRect? {
-        sidebarOverlaysChat ? nil : verticalFold
-    }
-
-    /// Beside a fold, the sidebar fills the page before it.
-    private var shownSidebarWidth: CGFloat {
-        chatFold?.minX ?? sidebarWidth
+    private var sidebarLayout: SidebarLayout {
+        SidebarLayout(sidebar: sidebar, overlaysChat: sidebarOverlaysChat, verticalFold: verticalFold)
     }
 
     /// The chat's label in the middle of the top bar: the logo beside the
@@ -657,10 +564,10 @@ struct ChatContainer: View {
                     HStack(spacing: 6) {
                         ProjectFolderIcon(color: activeProject.color, size: 20)
                         Text(activeProject.name)
-                            .font(.caption)
-                            .fontWeight(.semibold)
+                            .font(.headline)
                             .lineLimit(1)
                             .foregroundColor(toolbarContentColor)
+                            .dynamicTypeSize(...toolbarTitleMaxTypeSize)
                     }
                     .opacity(isBadgeExpanded || showsToolbarChatTitle(usesVerticalBar: usesVerticalBar) ? 0 : 1)
                     .accessibilityElement(children: .combine)
@@ -672,9 +579,10 @@ struct ChatContainer: View {
                     HStack(spacing: 6) {
                         GhostIcon(size: 14, color: toolbarContentColor, style: .filled)
                         Text("Temporary")
-                            .font(.caption)
-                            .fontWeight(.semibold)
+                            .font(.headline)
+                            .lineLimit(1)
                             .foregroundColor(toolbarContentColor)
+                            .dynamicTypeSize(...toolbarTitleMaxTypeSize)
                     }
                     .opacity(toolbarSidebarOpen || isBadgeExpanded ? 0 : 1)
                     .accessibilityElement(children: .combine)
@@ -687,8 +595,7 @@ struct ChatContainer: View {
                         startChatRename(rename)
                     } label: {
                         Text(rename.originalTitle)
-                            .font(.caption)
-                            .fontWeight(.semibold)
+                            .font(.headline)
                             .lineLimit(1)
                             .foregroundColor(toolbarContentColor)
                             .dynamicTypeSize(...toolbarTitleMaxTypeSize)
@@ -734,19 +641,9 @@ struct ChatContainer: View {
             }
         }
         // Centered over the chat rather than the whole screen.
-        .offset(x: chatLeadingEdge / 2)
+        .offset(x: sidebarLayout.chatLeadingEdge / 2)
         .animation(.easeInOut(duration: 0.2), value: toolbarSidebarOpen)
         .animation(.easeInOut(duration: 0.35), value: isBadgeExpanded)
-    }
-
-    /// Where the chat starts: past the sidebar while it sits open beside it,
-    /// and past the fold whether or not the sidebar is open, so the chat is
-    /// never split by it and stays put as the sidebar opens and closes.
-    private var chatLeadingEdge: CGFloat {
-        if let chatFold {
-            return chatFold.maxX
-        }
-        return isSidebarOpen && !sidebarOverlaysChat ? sidebarWidth : 0
     }
 
     /// A fold running down the middle of the area `proxy` measures, which
@@ -758,57 +655,10 @@ struct ChatContainer: View {
             .first { $0.height > $0.width && $0.minX > 0 && $0.maxX < proxy.size.width }
     }
 
-    /// The sidebar's horizontal offset. A closed one moves past the leading
-    /// safe area too, such as a bar or the camera along that edge, so no
-    /// sliver of it shows there.
-    private func sidebarOffset(leadingInset: CGFloat) -> CGFloat {
-        if isSidebarOpen {
-            // When open, allow dragging left
-            return dragOffset
-        }
-        // When closed, hide completely (extra 1pt for border)
-        return -sidebarTravel(leadingInset: leadingInset) + dragOffset
-    }
-
-    /// How far the sidebar moves between closed and open.
-    private func sidebarTravel(leadingInset: CGFloat) -> CGFloat {
-        shownSidebarWidth + 1 + leadingInset
-    }
-
-    /// How far a drag moves the chat beside the sidebar: its leading edge
-    /// follows the sidebar's trailing edge, and it takes its new width only
-    /// once the finger lifts, so its messages are laid out again once. Past
-    /// a fold, or under a sidebar that slides over it, the chat stays put.
-    private func chatDragShift(leadingInset: CGFloat) -> CGFloat {
-        guard dragOffset != 0, !sidebarOverlaysChat, chatFold == nil else { return 0 }
-        let sidebarTrailingEdge = sidebarOffset(leadingInset: leadingInset) + shownSidebarWidth
-        return max(0, sidebarTrailingEdge) - chatLeadingEdge
-    }
-
-    /// Dims the chat under the sidebar while it slides over it.
-    private func sidebarDimming(travel: CGFloat) -> some View {
-        Color.black
-            .opacity({
-                // Compute overlay opacity only when the sidebar is active or being dragged
-                let base = 0.4
-                let fraction = (dragOffset / travel * 0.4)
-                return isSidebarOpen ? (base + fraction) : max(0, fraction)
-            }())
-            .ignoresSafeArea()
-            // Prevent a transparent overlay from blocking taps when closed
-            .allowsHitTesting(isSidebarOpen || abs(dragOffset) > 0.1)
-            .onTapGesture {
-                withAnimation {
-                    isSidebarOpen = false
-                }
-            }
-            .accessibilityHidden(true)
-    }
-
     @ViewBuilder
     private var activeSidebar: some View {
         ChatSidebar(
-            isOpen: $isSidebarOpen,
+            onClose: sidebar.close,
             navigationRequest: $sidebarNavigationRequest,
             isSearchShown: $isSidebarSearchShown,
             overlaysChat: sidebarOverlaysChat,
@@ -820,11 +670,7 @@ struct ChatContainer: View {
         )
         .equatable()
         // VoiceOver's escape gesture (two-finger scrub) closes the menu.
-        .accessibilityAction(.escape) {
-            withAnimation {
-                isSidebarOpen = false
-            }
-        }
+        .accessibilityAction(.escape, sidebar.close)
     }
 
     private var isShowingProjectLanding: Bool {
@@ -864,17 +710,11 @@ struct ChatContainer: View {
         case .chat:
             sidebarNavigationRequest = nil
             if !request.keepsDraft { messageText = "" }
-            withAnimation(.easeInOut(duration: 0.3)) {
-                isSidebarOpen = false
-                dragOffset = 0
-            }
+            sidebar.close()
         case .projects, .favorites:
             sidebarNavigationRequest = request
-            dismissKeyboard()
-            withAnimation(.easeInOut(duration: 0.3)) {
-                isSidebarOpen = true
-                dragOffset = 0
-            }
+            if sidebar.isOpen { dismissKeyboard() }
+            sidebar.setOpen(true)
         }
 
         viewModel.consumeNavigationRequest(id: request.id)
@@ -912,46 +752,13 @@ struct ChatContainer: View {
             viewModel.returnToProjectLanding()
         } else {
             viewModel.exitProject()
-            withAnimation {
-                isSidebarOpen = true
-            }
-        }
-    }
-
-    /// Settles the sidebar open or closed as the finger lifts from a drag,
-    /// setting off at the finger's speed.
-    private func settleSidebarDrag(translation: CGFloat, velocity: CGFloat) {
-        guard let drag = sidebarDrag else { return }
-        sidebarDrag = nil
-        let opens = drag.endsOpen(translation: translation, velocity: velocity)
-        var transaction = Transaction(animation: .interpolatingSpring(
-            SidebarDrag.settleSpring,
-            initialVelocity: drag.settleVelocity(translation: translation, velocity: velocity)
-        ))
-        // The spring carries on from the finger, which the sidebar's own
-        // animation would otherwise replace.
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            isSidebarOpen = opens
-            dragOffset = 0
-            draggedSidebarShownOpen = nil
-        }
-        guard opens != drag.startsOpen else { return }
-        HapticFeedback.trigger(.sidebarSettled)
-        if opens {
-            dismissKeyboard()
+            sidebar.setOpen(true)
         }
     }
 
     /// Toggles the sidebar open or closed
     private func toggleSidebar() {
-        withAnimation {
-            isSidebarOpen.toggle()
-            // Dismiss keyboard when opening sidebar
-            if isSidebarOpen {
-                dismissKeyboard()
-            }
-        }
+        sidebar.setOpen(!sidebar.isOpen)
     }
     
     /// Dismisses the keyboard
@@ -1044,20 +851,15 @@ struct ChatContainer: View {
 /// A view that displays a welcome message when no chat messages are present.
 struct WelcomeView: View {
     @ObservedObject var authManager: AuthManager
-    let onRequestSignIn: () -> Void
     
     var body: some View {
-        TabbedWelcomeView(
-            authManager: authManager,
-            onRequestSignIn: onRequestSignIn
-        )
+        TabbedWelcomeView(authManager: authManager)
     }
 }
 
 /// Welcome view shown when a chat has no messages
 struct TabbedWelcomeView: View {
     @ObservedObject var authManager: AuthManager
-    let onRequestSignIn: () -> Void
     @ObservedObject private var profileManager = ProfileManager.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var showPrivacySheet = false

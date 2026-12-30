@@ -6,6 +6,23 @@
 //
 
 import AppIntents
+import Foundation
+
+enum ShortcutPrivacyError: LocalizedError {
+    case blocked
+
+    var errorDescription: String? {
+        "Siri and Shortcuts are blocked in Tinfoil’s Privacy settings on this device."
+    }
+}
+
+@MainActor
+func runShortcut(_ action: AppIntentCoordinator.Action, defaults: UserDefaults = .standard) throws {
+    guard !defaults.bool(forKey: Constants.StorageKeys.Settings.blockAppIntents) else {
+        throw ShortcutPrivacyError.blocked
+    }
+    AppIntentCoordinator.shared.enqueue(action)
+}
 
 /// Asks a question by voice or text. Siri collects the prompt, the app opens,
 /// starts a new chat, and sends the message.
@@ -22,7 +39,7 @@ struct AskTinfoilIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        AppIntentCoordinator.shared.enqueue(.askQuestion(prompt))
+        try runShortcut(.askQuestion(prompt))
         return .result()
     }
 }
@@ -38,7 +55,7 @@ struct NewChatIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        AppIntentCoordinator.shared.enqueue(.newChat)
+        try runShortcut(.newChat)
         return .result()
     }
 }
@@ -54,7 +71,23 @@ struct StartDictationIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        AppIntentCoordinator.shared.enqueue(.startDictation)
+        try runShortcut(.startDictation)
+        return .result()
+    }
+}
+
+/// Opens the app and starts a voice conversation.
+struct StartVoiceConversationIntent: AppIntent {
+    static let title: LocalizedStringResource = "Start Voice Conversation"
+    static let description = IntentDescription(
+        "Opens Tinfoil and starts a private voice conversation.",
+        categoryName: "Chat"
+    )
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        try runShortcut(.startVoiceConversation(requireConfirmation: false))
         return .result()
     }
 }
@@ -92,6 +125,16 @@ struct TinfoilAppShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Voice Dictation",
             systemImageName: "mic"
+        )
+        AppShortcut(
+            intent: StartVoiceConversationIntent(),
+            phrases: [
+                "Talk with \(.applicationName)",
+                "Start a voice conversation in \(.applicationName)",
+                "Start voice mode in \(.applicationName)"
+            ],
+            shortTitle: "Voice Mode",
+            systemImageName: "waveform"
         )
     }
 }

@@ -38,6 +38,33 @@ struct ReplyIndicatorTests {
         #expect(showsIndicator(reply([.text("Intro"), .thinking(content: "Plan", isThinking: false, duration: 2)])))
     }
 
+    @Test func waitingSteerLeavesProgressInTheRunningBunkerHeader() throws {
+        var message = Message(role: .assistant, content: "")
+        message.bunkerSteps = [
+            BunkerStepState(id: "first", tool: .remoteBash, status: .completed),
+            BunkerStepState(id: "second", tool: .export, status: .running),
+        ]
+        message.researchSteers = [ResearchSteerState(id: "note", content: "Include the chart", isApplied: false)]
+        message.segments = [.bunkerStep(stepId: "first"), .bunkerStep(stepId: "second"), .researchSteer(stepId: "note")]
+        let runs = MessageView.inlineSegmentRuns(from: try #require(message.segments), message: message)
+        let first = try #require(runs.first)
+        guard case .work(let work) = first.run, case .steerNote = runs.last?.run else {
+            Issue.record("Expected a work group followed by a steering note")
+            return
+        }
+        #expect(MessageView.isWorkRunActive(work, id: first.id, in: runs, isRenderingStream: true))
+        #expect(!MessageView.isWorkRunActive(work, id: first.id, in: runs, isRenderingStream: false))
+        #expect(!showsIndicator(message))
+        message.bunkerSteps[1].status = .completed
+        #expect(showsIndicator(message))
+
+        message.segments = [.bunkerStep(stepId: "second"), .researchSteer(stepId: "note")]
+        message.bunkerSteps[1].status = .running
+        #expect(!showsIndicator(message))
+        message.bunkerSteps[1].status = .completed
+        #expect(showsIndicator(message))
+    }
+
     @Test func showsUnderAWidget() {
         #expect(showsIndicator(reply([.thinking(content: "Plan", isThinking: false, duration: 2), .toolCall(toolCallId: "widget")])))
     }

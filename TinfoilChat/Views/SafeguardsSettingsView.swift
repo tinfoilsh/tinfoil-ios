@@ -23,8 +23,8 @@ struct SafeguardsSettingsView: View {
         Group {
             if canShowFlags {
                 List {
-                    flagsSection
                     privacySection
+                    flagsSection
                     #if DEBUG
                     Section {
                         Toggle("Show example flags", isOn: Binding(
@@ -97,6 +97,13 @@ struct SafeguardsSettingsView: View {
 
     private var privacySection: some View {
         Section {
+            howItWorks
+        }
+        .listRowBackground(Color.cardSurface(for: colorScheme))
+    }
+
+    private var howItWorks: some View {
+        DisclosureGroup {
             explanation(
                 title: "Your conversations stay private",
                 text: "Safeguards run entirely inside secure enclaves. Tinfoil cannot read your conversations, and there is no human review of your private chats."
@@ -112,10 +119,10 @@ struct SafeguardsSettingsView: View {
             Link(destination: Constants.Safeguards.infoURL) {
                 Label("Learn how safeguards work", tinfoil: .externalLink)
             }
-        } header: {
+        } label: {
             Text("How it works")
+                .accessibilityAddTraits(.isHeader)
         }
-        .listRowBackground(Color.cardSurface(for: colorScheme))
     }
 
     private func explanation(title: String, text: String) -> some View {

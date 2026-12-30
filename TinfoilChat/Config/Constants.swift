@@ -178,7 +178,7 @@ enum Constants {
         enum CodeBlock {
             static let cornerRadius: CGFloat = 6
             static let padding: CGFloat = 16
-            static let bottomSpacing: CGFloat = 16
+            static let bottomSpacing = Rendering.blockSpacing
             /// The size of the code and of its header, as a share of the
             /// size of the text around the block.
             static let fontScale: CGFloat = 0.85
@@ -298,6 +298,9 @@ enum Constants {
         /// Individual markdown segments larger than this are split at
         /// paragraph boundaries to bound CoreText measurement time.
         static let maxMarkdownSegmentCharacters = 8_000
+        /// Once a live block reaches this size, start the next independent
+        /// paragraph in its own view so Textual only reparses the growing end.
+        static let streamingBlockUTF16Length = 512
         /// Assistant messages larger than this render without inline text
         /// selection. The selection overlay installs a custom UITextInput per
         /// fragment, which is the most expensive and crash-prone path on long
@@ -315,6 +318,23 @@ enum Constants {
         /// How much smaller than the text around it Textual's GitHub style
         /// sets inline code, which a reply set in a bundled font repeats.
         static let inlineCodeFontScale: CGFloat = 0.85
+        /// Textual's GitHub paragraphs leave this much space below each block.
+        static let blockSpacing: CGFloat = 16
+        static let headingTopSpacing: CGFloat = 8
+        static let headingDividerSpacing: CGFloat = 12
+        static let headingFontScales: [CGFloat] = [2, 1.5, 1.25, 1, 0.875, 0.85]
+        static let headingLineSpacingScale: CGFloat = 0.125
+        static let lastUnderlinedHeadingLevel = 2
+        static let displayMathFontSize: CGFloat = 18
+        static let displayMathInset: CGFloat = 2
+
+        enum InlineMath {
+            static let drawingFontSize: CGFloat = 24
+            static let drawingInset: CGFloat = 1
+            static let cacheCostLimitBytes = 8 * 1_024 * 1_024
+            static let invalidCacheLimit = 256
+            static let maximumPixels = 512 * 1_024
+        }
     }
 
     enum Observability {
@@ -516,6 +536,7 @@ enum Constants {
         /// The most dates kept once parsed from the chat service's text, so
         /// the same one is not parsed again each time a list is built.
         static let parsedDateLimit = 8_192
+        static let fractionalSecondSeparator: Character = "."
 
         enum Search {
             static let debounceSeconds: TimeInterval = 0.3
@@ -652,7 +673,7 @@ enum Constants {
         static let playStore = "play_store"
         static let appStoreSubscriptionsURL = URL(string: "https://apps.apple.com/account/subscriptions")!
         static let playStoreSubscriptionsURL = URL(string: "https://play.google.com/store/account/subscriptions?sku=sh.tinfoil.chat.premium&package=sh.tinfoil.chat")!
-        static let dashboardURL = URL(string: "https://dash.tinfoil.sh")!
+        static let dashboardURL = URL(string: "https://dash.tinfoil.sh/?tab=billing&account=personal#subscriptions")!
     }
 
     enum Safeguards {
@@ -700,6 +721,19 @@ enum Constants {
         /// Label for an unset per-preset model or web search override, shown
         /// in the editor pickers and the detail view.
         static let noOverrideLabel = "No override set"
+        /// The session feature under which saved prompts keep thinking and
+        /// reasoning effort overrides, applied to a chat when selected.
+        static let reasoningFeature = "promptPresetReasoning"
+    }
+
+    enum Projects {
+        static let exportFeature = "projectExport"
+        static let documentMetadataFeature = "projectDocumentMetadata"
+        static let documentPromoteFeature = "projectDocumentPromote"
+        static let exportFormat = "project"
+        static let exportOptionsField = "options"
+        static let exportDefaultSlug = "project"
+        static let exportFileSuffix = "-export.zip"
     }
 
     /// The questions the welcome screen suggests asking, and the button
@@ -716,7 +750,7 @@ enum Constants {
 
     enum ChatFavorites {
         /// The most chats a user can pin to favorites.
-        static let maxChats = 50
+        static let maxChats = 100
     }
 
     /// The open chat's title in the top bar, and the prompt it opens to
@@ -736,6 +770,10 @@ enum Constants {
     /// The sidebar a sideways drag opens or closes, over the chat or beside
     /// it.
     enum Sidebar {
+        static let width: CGFloat = 300
+        static let borderWidth: CGFloat = 1
+        static let borderOpacity = 0.15
+        static let dimmingOpacity = 0.4
         /// Once the finger lifts, the sidebar settles open when it would
         /// coast further open than this share of the way.
         static let settleOpenFraction: CGFloat = 0.5
@@ -753,7 +791,7 @@ enum Constants {
         static let restSeconds: CFTimeInterval = 0.1
         /// The spring the sidebar settles with once the finger lifts. It
         /// never bounces, which suits Reduce Motion too.
-        static let settleDuration: TimeInterval = 0.35
+        static let settleDuration: TimeInterval = 0.28
         /// Content no more than this much wider than its scroll view, as
         /// rounding can leave it, does not scroll sideways.
         static let scrollableOverflowTolerance: CGFloat = 1
@@ -779,8 +817,8 @@ enum Constants {
         static let githubServer = URL(string: "https://api.githubcopilot.com/mcp/")!
         static let httpsPort = 443
         static let githubRepositories = URL(string: "https://github.com/apps/tinfoil-chat-connector/installations/new")!
-        /// The bundled list of servers to connect, without its extension.
-        static let catalogResource = "connector-catalog"
+        /// The session feature the chat service offers the connector catalog under.
+        static let catalogFeature = "connectorCatalog"
         /// How many listed servers show before a search narrows them.
         static let catalogPreview = 24
         /// The longest name a connector takes.
@@ -801,6 +839,29 @@ enum Constants {
     /// Chat Bunker tool calls shown when viewing replies that ran commands,
     /// exported files, inspected images, or published artifacts in a Bunker.
     enum Bunker {
+        static let feature = "bunker"
+        static let managedKeysFeature = "bunkerManagedKeys"
+        static let steerFeature = "bunkerSteer"
+        static let icon: TinfoilIcon = .bunker
+
+        static let steerAccessibilityLabel = "Steer Bunker"
+        static let steerQueuedAccessibilityLabel = "Steer Bunker with queued message"
+        static let steerPendingStatus = "Applies on next Bunker step"
+        static let steerFailureTitle = "Couldn't Steer Bunker"
+        static let steerBubbleCaption = "Steering"
+        static let steerBubbleWaitingCaption = "Steering · Waiting for next step"
+        static let steerBubbleAccessibilityLabel = "Your steering message"
+        static let steerSendingStatus = "Sending steering message…"
+        static let steerBubbleCornerRadius: CGFloat = 16
+        static let steerBubbleHorizontalPadding: CGFloat = 14
+        static let steerBubbleVerticalPadding: CGFloat = 10
+        static let steerBubbleCaptionSpacing: CGFloat = 4
+        static let steerBubbleVerticalMargin: CGFloat = 6
+        static let runTimeoutFallbackTitle = "This job reached the time limit"
+        static let maxTurnsFallbackTitle = "This job reached the step limit"
+        static let limitFallbackSuggestion = "Files made so far are still in this chat, so you can ask Chat to continue."
+        static let dedicatedLinkLabel = "Use a Bunker of your own"
+
         static let remoteBashTool = "remote_bash"
         static let exportTool = "bunker_export"
         static let viewImageTool = "bunker_view_image"
@@ -842,16 +903,115 @@ enum Constants {
         static let bytesPerKilobyte = 1_024
         static let bytesPerMegabyte = 1_024 * 1_024
         static let assistantAttachmentsTopPadding: CGFloat = 8
+
+        enum Announcement {
+            static let metadataKey = "has_seen_bunker_announcement"
+            static let bannerResource = "bunker-agent"
+            static let bannerExtension = "gif"
+            static let bannerAspectRatio: CGFloat = 640.0 / 280.0
+            static let bannerAccessibilityLabel = "Pixel art Tinfoil agent walking to a private computer desk"
+            static let eyebrow = "New in Tinfoil Chat"
+            static let title = "Introducing Tinfoil Bunkers"
+            static let body = "Your chats now come with a private computer inside an attested enclave. Upload files, run code, analyze data, build charts, and export finished deliverables without leaving your conversation."
+            static let workspaceHighlight = "Private workspace per chat"
+            static let isolatedHighlight = "Isolated with no internet access"
+            static let verifiedHighlight = "Verified before every use"
+            static let primaryButton = "Get started"
+            static let learnMore = "Read the announcement"
+            static let blogURL = URL(string: "https://tinfoil.sh/blog/2026-12-28-bunkers-in-tinfoil-chat")!
+            static let closeLabel = "Close"
+
+            static let contentPadding: CGFloat = 24
+            static let sectionSpacing: CGFloat = 16
+            static let headerSpacing: CGFloat = 8
+            static let highlightSpacing: CGFloat = 10
+            static let highlightIconSpacing: CGFloat = 10
+            static let highlightIconSize: CGFloat = 16
+            static let eyebrowIconSize: CGFloat = 14
+            static let eyebrowSpacing: CGFloat = 6
+            static let footerSpacing: CGFloat = 12
+            static let linkIconSpacing: CGFloat = 4
+            static let linkIconSize: CGFloat = 12
+            static let closeButtonSize: CGFloat = 34
+            static let closeButtonHitTarget: CGFloat = 44
+            static let closeButtonInset: CGFloat = 10
+            static let closeButtonCornerRadius: CGFloat = 10
+            static let closeButtonOpacity: Double = 0.9
+            static let closeButtonBorderOpacity: Double = 0.12
+            static let closeButtonBorderWidth: CGFloat = 1
+            static let primaryButtonVerticalPadding: CGFloat = 14
+            static let maxContentWidth: CGFloat = 512
+        }
     }
 
     /// Deep research: a turn that researches its question on the web at
     /// length before it answers with a report.
     enum Research {
+        static let feature = "research"
+        static let steerFeature = "researchSteer"
+        static let defaultVersion = 3
         static let label = "Deep Research"
         static let icon: TinfoilIcon = .webSearch
         /// What VoiceOver says of the label under a question that asked for
         /// deep research.
         static let questionAccessibilityLabel = "Asked for deep research"
+        static let unavailableOnDeviceAccessibilityHint = "Works only in chats saved to the cloud"
+
+        static let webDownloadTool = "web_download"
+        static let researchSubtopicsTool = "research_subtopics"
+        static let researchSteerTool = "research_steer"
+
+        static let subtopicsDetailsName = "subtopic details"
+        static let steerDetailsName = "steering instruction"
+
+        static let researchingSubtopicsTitle = "Researching subtopics"
+        static let researchedSubtopicsTitle = "Researched subtopics"
+        static let failedSubtopicsTitle = "Subtopic research failed"
+        static let stoppedSubtopicsSuffix = " — stopped"
+        static let progressHeading = "Progress"
+        static let steerPrefix = "Steered: "
+        static let steeringTitle = "Steering research"
+        static let steeredTitle = "Steered research"
+        static let steerPreviewMaxLength = 96
+
+        static let steerPlaceholder = "Steer research or reply…"
+        static let steerActionLabel = "Steer"
+        static let steerAccessibilityLabel = "Steer research"
+        static let steerQueuedAccessibilityLabel = "Steer research with queued message"
+        static let steerSendingStatus = "Sending steering update…"
+        static let steerPendingStatus = "Applies on next research step"
+        static let steerFailureTitle = "Couldn't Steer Research"
+
+        static let taskRunningAccessibilityValue = "Running"
+        static let taskCompletedAccessibilityValue = "Completed"
+        static let taskFailedAccessibilityValue = "Failed"
+        static let taskStoppedAccessibilityValue = "Stopped"
+
+        static let sectionSpacing: CGFloat = 8
+        static let taskRowSpacing: CGFloat = 8
+        static let taskTextSpacing: CGFloat = 2
+        static let taskHorizontalPadding: CGFloat = 10
+        static let taskVerticalPadding: CGFloat = 8
+        static let taskCornerRadius: CGFloat = 6
+        static let taskIconSize: CGFloat = 14
+        static let progressMaxHeight: CGFloat = 160
+        static let progressPadding: CGFloat = 10
+        static let progressLineSpacing: CGFloat = 4
+        static let queueActionSpacing: CGFloat = 6
+        static let queueSteerLabelSpacing: CGFloat = 3
+        static let queueSteerIconSize: CGFloat = 10
+        static let queueSteerHorizontalPadding: CGFloat = 8
+        static let queueSteerVerticalPadding: CGFloat = 4
+        static let queueSteerCornerRadius: CGFloat = 8
+        static let queueSteerFontSize: CGFloat = 12
+        static let queueSteerHitTargetSize: CGFloat = 44
+        static let queueSteerBackgroundOpacity: Double = 0.15
+        static let queueSteerDisabledOpacity: Double = 0.5
+        static let composerSteerBorderOpacity: Double = 0.4
+        static let composerSteerBorderWidth: CGFloat = 1
+        static let composerSteerIconSize: CGFloat = 12
+        static let composerSteerHorizontalPadding: CGFloat = 10
+        static let composerSteerVerticalPadding: CGFloat = 6
     }
 
     enum Context {
@@ -892,6 +1052,10 @@ enum Constants {
     /// The cover shown while the app is not active, and the placeholder
     /// over keys while the screen is recorded or shared.
     enum Privacy {
+        static let unlockReason = "Unlock Tinfoil"
+        static let changeLockReason = "Change App Lock for Tinfoil"
+        static let needsPasscode = "Set a device passcode in Settings, then try again."
+        static let authenticationFailed = "Couldn’t verify your identity. Please try again."
         static let coverLogoHeight: CGFloat = 48
         static let concealedLabel = "Hidden"
         static let concealedAccessibilityLabel = "Hidden while the screen is recorded or shared"
@@ -1269,6 +1433,9 @@ enum Constants {
         enum Settings {
             static let selectedModel = "tinfoil-settings-selected-model"
             static let hapticFeedbackEnabled = "tinfoil-settings-haptic-feedback-enabled"
+            static let appLock = "tinfoil-settings-app-lock"
+            static let hideDuringCapture = "tinfoil-settings-hide-during-capture"
+            static let blockAppIntents = "tinfoil-settings-block-app-intents"
             static let selectedLanguage = "tinfoil-settings-selected-language"
             static let webSearchEnabled = "tinfoil-settings-web-search-enabled"
             static let webSearchAvailable = "tinfoil-settings-web-search-available"
@@ -1359,23 +1526,26 @@ enum Constants {
         static let minimumLaunchCount = 5
     }
 
+    enum DeepLinks {
+        static let scheme = "tinfoil"
+        static let voiceHost = "voice"
+    }
+
     enum HomeScreenQuickActions {
         static let newChat = "sh.tinfoil.TinfoilChat.new-chat"
+        static let voiceMode = "sh.tinfoil.TinfoilChat.voice-mode"
         static let projects = "sh.tinfoil.TinfoilChat.projects"
         static let favorites = "sh.tinfoil.TinfoilChat.favorites"
     }
 
     enum RateLimit {
-        static let maxPlan = "max"
+        static let proPlan = "pro"
         static let ultraPlan = "ultra"
         static let chatPlan = "chat"
-        static let maxPlanName = "Tinfoil Max"
-        static let ultraPlanName = "Tinfoil Ultra"
         static let billingMonth = "Billing month"
         static let chatUsageTitle = "Usage"
-        static let defaultMaxSessionHours = 5
-        static let defaultChatSessionHours = 3
-        static let defaultDayHours = 24
+        static let sessionWindowLabel = "Session"
+        static let dayWindowLabel = "Day"
         static let fullPercent = 100.0
 
         /// The window of a subscriber's rolling usage limit, as its copy
@@ -1394,11 +1564,17 @@ enum Constants {
         /// Chat paid with the workspace owner's API credits past the hourly
         /// limit. The app offers no way to buy them.
         enum Credits {
+            static let choicePrefix = "api_credits_enabled_"
+            static let personalWorkspace = "personal"
+            static let legacyWorkspaces = "api_credits_workspaces"
+            static let maximumLegacyRepairs = 3
+            static let settingLabel = "Use API credits past the usage limit"
             static let useLabel = "Use API credits"
-            static let consentTitle = "Keep chatting with API credits?"
+            static let consentTitle = "Limit reached. Would you like to continue with API credits?"
+            static let continueLabel = "Continue"
             static let declineLabel = "Not now"
             static let spendLimitNotice = "Your API spend limit has been reached."
-            static let failureTitle = "Couldn't Use API Credits"
+            static let failureTitle = "Couldn’t use API credits. Try again."
             /// Who the API credits are charged to, in the confirmation.
             static let personalPayer = "your"
             static let unnamedOrganizationPayer = "the organization's"

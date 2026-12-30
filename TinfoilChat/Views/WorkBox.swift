@@ -16,6 +16,8 @@ enum WorkStep: Equatable {
     case urlFetches([URLFetchState])
     case connectorCall(ConnectorCallState)
     case bunkerStep(BunkerStepState)
+    case researchSubtopics(ResearchSubtopicsState)
+    case researchSteer(ResearchSteerState)
     case note(String)
 
     /// Stable within a run; combine with the run's start index for a
@@ -32,6 +34,10 @@ enum WorkStep: Equatable {
             return "connector:\(call.id)"
         case .bunkerStep(let step):
             return "bunker:\(step.id)"
+        case .researchSubtopics(let step):
+            return "subtopics:\(step.id)"
+        case .researchSteer(let step):
+            return "steer:\(step.id)"
         case .note:
             return "note"
         }
@@ -49,6 +55,10 @@ enum WorkStep: Equatable {
             return call.status == .running
         case .bunkerStep(let step):
             return step.status == .running
+        case .researchSubtopics(let step):
+            return step.status == .running
+        case .researchSteer(let step):
+            return !step.isApplied
         case .note:
             return false
         }
@@ -68,6 +78,7 @@ enum WorkActivity: Equatable {
     case reading(count: Int)
     case calling(String)
     case workingInBunker(String)
+    case researchingSubtopics(String)
     /// Every step has settled but the stream hasn't produced answer text yet.
     case idle
 }
@@ -109,6 +120,10 @@ extension WorkStep {
             return call.startedAt
         case .bunkerStep(let step):
             return step.startedAt
+        case .researchSubtopics(let step):
+            return step.startedAt
+        case .researchSteer(let step):
+            return step.startedAt
         case .note:
             return nil
         }
@@ -129,6 +144,10 @@ extension WorkStep {
             return call.endedAt
         case .bunkerStep(let step):
             return step.endedAt
+        case .researchSubtopics(let step):
+            return step.endedAt
+        case .researchSteer(let step):
+            return step.endedAt
         case .note:
             return nil
         }
@@ -142,6 +161,8 @@ extension WorkStep {
         case .urlFetches: return "links"
         case .connectorCall: return "arguments"
         case .bunkerStep: return "Bunker step details"
+        case .researchSubtopics: return Constants.Research.subtopicsDetailsName
+        case .researchSteer: return Constants.Research.steerDetailsName
         case .note: return "note"
         }
     }
@@ -195,6 +216,17 @@ extension WorkStep {
             case .completed, .stopped: tone = .settled
             }
             return WorkLabel(text: step.headerTitle(alone: alone), tone: tone, shimmers: isActive && step.status == .running)
+        case .researchSubtopics(let step):
+            let tone: WorkLabel.Tone
+            switch step.status {
+            case .running: tone = isActive ? .live : .settled
+            case .failed: tone = .failed
+            case .completed, .stopped: tone = .settled
+            }
+            return WorkLabel(text: step.headerTitle, tone: tone, shimmers: isActive && step.status == .running)
+        case .researchSteer(let step):
+            let tone: WorkLabel.Tone = isActive && !step.isApplied ? .live : .settled
+            return WorkLabel(text: step.headerTitle, tone: tone)
         case .note:
             return WorkLabel(text: "", tone: .settled)
         }
@@ -233,9 +265,7 @@ final class WorkStepExpansion: ObservableObject {
     }
 
     func toggle(_ rowId: String) {
-        if expandedRows.remove(rowId) == nil {
-            expandedRows.insert(rowId)
-        }
+        expandedRows.formSymmetricDifference([rowId])
     }
 
     /// Opens or closes a step standing alone, and with it the same step as
@@ -243,11 +273,11 @@ final class WorkStepExpansion: ObservableObject {
     /// open when more steps join it.
     func toggleLoneStep(_ step: WorkStep, rowId: String) {
         let firstStepRowId = WorkRun.stepRowId(step, at: 0, in: rowId)
-        if expandedRows.remove(rowId) == nil {
-            expandedRows.insert(rowId)
-            expandedRows.insert(firstStepRowId)
+        let rows = [rowId, firstStepRowId]
+        if isExpanded(rowId) {
+            expandedRows.subtract(rows)
         } else {
-            expandedRows.remove(firstStepRowId)
+            expandedRows.formUnion(rows)
         }
     }
 }
@@ -336,6 +366,8 @@ struct WorkRun: Equatable {
             return WorkLabel(text: name, tone: .live)
         case .workingInBunker(let title):
             return WorkLabel(text: title, tone: .live, shimmers: true)
+        case .researchingSubtopics(let title):
+            return WorkLabel(text: title, tone: .live, shimmers: true)
         case .idle:
             return WorkLabel(text: "Working", tone: .live, shimmers: true)
         }
@@ -354,7 +386,9 @@ struct WorkRun: Equatable {
             return .calling(last.label(isActive: true).text)
         case .bunkerStep(let step):
             return .workingInBunker(step.headerTitle(alone: false))
-        case .note:
+        case .researchSubtopics(let step):
+            return .researchingSubtopics(step.headerTitle)
+        case .researchSteer, .note:
             return .idle
         }
     }
@@ -370,6 +404,7 @@ struct WorkRun: Equatable {
         var hasRead = false
         var hasCalled = false
         var hasWorkedInBunker = false
+        var hasResearchedSubtopics = false
         for step in steps {
             switch step {
             case .thinking(_, _, let duration, _) where !hasThought:
@@ -393,6 +428,9 @@ struct WorkRun: Equatable {
             case .bunkerStep where !hasWorkedInBunker:
                 hasWorkedInBunker = true
                 actions.append(bunkerAction)
+            case .researchSubtopics where !hasResearchedSubtopics:
+                hasResearchedSubtopics = true
+                actions.append("researched subtopics")
             default:
                 break
             }
@@ -419,11 +457,27 @@ struct WorkRun: Equatable {
         return fetches.count == 1 ? "tried to read a link" : "tried to read \(fetches.count) links"
     }
 
+    var hasBunkerSteps: Bool {
+        !bunkerSteps.isEmpty
+    }
+
     private var bunkerSteps: [BunkerStepState] {
         steps.compactMap { step in
             if case .bunkerStep(let bunker) = step { return bunker }
             return nil
         }
+    }
+
+    /// Running step count shown beside elapsed time on active non-research
+    /// Bunker work once a run spans multiple steps.
+    var runningBunkerStepCountText: String? {
+        guard !isResearch else { return nil }
+        return Self.runningBunkerStepCountText(for: bunkerSteps.count)
+    }
+
+    static func runningBunkerStepCountText(for count: Int) -> String? {
+        guard count > 1 else { return nil }
+        return "\(count) steps"
     }
 
     private var bunkerAction: String {
@@ -451,10 +505,22 @@ struct WorkRun: Equatable {
     /// links read".
     private var researchLabel: String {
         let searches = steps.reduce(0) { count, step in
-            if case .webSearches(let group) = step { return count + group.count }
+            switch step {
+            case .webSearches(let group):
+                return count + group.count
+            case .researchSubtopics(let subtopics):
+                return count + subtopics.totalSearches
+            default:
+                return count
+            }
+        }
+        let subtopicPages = steps.reduce(0) { count, step in
+            if case .researchSubtopics(let subtopics) = step {
+                return count + subtopics.totalPagesRead
+            }
             return count
         }
-        let read = fetches.filter { $0.status == .completed }.count
+        let read = fetches.filter { $0.status == .completed }.count + subtopicPages
         var counts: [String] = []
         if searches > 0 { counts.append(searches == 1 ? "1 search" : "\(searches) searches") }
         if read > 0 { counts.append(read == 1 ? "1 link read" : "\(read) links read") }
@@ -495,6 +561,8 @@ struct WorkHeader: View {
     let isDarkMode: Bool
     /// What VoiceOver says of the header in place of its text, if anything.
     var spokenText: String? = nil
+    /// Short live metadata shown beside elapsed time, such as Bunker step count.
+    var badgeText: String? = nil
     /// The symbol running work leads with in place of the progress indicator,
     /// if any.
     var runningIcon: TinfoilIcon? = nil
@@ -537,7 +605,26 @@ struct WorkHeader: View {
                         .accessibilityHidden(true)
                 }
                 labelText
+                if let badgeText {
+                    Text("·")
+                        .font(.subheadline)
+                        .foregroundColor(isDarkMode ? .white.opacity(0.5) : .black.opacity(0.45))
+                        .fixedSize()
+                        .accessibilityHidden(true)
+                    Text(badgeText)
+                        .font(.subheadline)
+                        .monospacedDigit()
+                        .foregroundColor(isDarkMode ? .white.opacity(0.5) : .black.opacity(0.45))
+                        .fixedSize()
+                }
                 if let elapsed {
+                    if badgeText != nil {
+                        Text("·")
+                            .font(.subheadline)
+                            .foregroundColor(isDarkMode ? .white.opacity(0.5) : .black.opacity(0.45))
+                            .fixedSize()
+                            .accessibilityHidden(true)
+                    }
                     Text(ElapsedTime.label(elapsed))
                         .font(.subheadline)
                         .monospacedDigit()
@@ -559,7 +646,7 @@ struct WorkHeader: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(NoHighlightButtonStyle())
-        .accessibilityLabel(spokenText ?? elapsed.map { "\(label.text), \(ElapsedTime.spokenLabel($0))" } ?? label.text)
+        .accessibilityLabel(spokenText ?? [label.text, badgeText, elapsed.map(ElapsedTime.spokenLabel)].compactMap { $0 }.joined(separator: ", "))
         .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
         .accessibilityHint(isExpanded ? "Hides the \(detailsName)" : "Shows the \(detailsName)")
     }
@@ -598,7 +685,19 @@ struct WorkStepBox: View {
     let isDarkMode: Bool
     let thinkingSummary: String?
     let webSearchSummary: String?
+    /// Total Bunker steps across the whole streaming reply so a standalone step
+    /// after a steering bubble still displays the reply-wide step count.
+    var runningBunkerSteps: Int = 0
     @ObservedObject var expansion: WorkStepExpansion
+    var savedFileAttachments: [String: Attachment] = [:]
+    var downloadingAttachmentId: String? = nil
+    var onDownloadAttachment: ((Attachment) -> Void)? = nil
+    var onPromoteAttachment: (@MainActor (Attachment) -> ProjectFileSave?)? = nil
+
+    var bunkerBadgeText: String? {
+        guard case .bunkerStep = step else { return nil }
+        return WorkRun.runningBunkerStepCountText(for: runningBunkerSteps)
+    }
 
     var body: some View {
         let isExpanded = expansion.isExpanded(rowId)
@@ -610,6 +709,7 @@ struct WorkStepBox: View {
                 isExpanded: isExpanded,
                 detailsName: step.detailsName,
                 isDarkMode: isDarkMode,
+                badgeText: bunkerBadgeText,
                 onToggle: { expansion.toggleLoneStep(step, rowId: rowId) }
             )
             if isExpanded {
@@ -618,7 +718,11 @@ struct WorkStepBox: View {
                     WorkStepDetails(
                         step: step,
                         isDarkMode: isDarkMode,
-                        hidePassedFooter: showsPassedFooter || isActive
+                        hidePassedFooter: showsPassedFooter || isActive,
+                        savedFileAttachments: savedFileAttachments,
+                        downloadingAttachmentId: downloadingAttachmentId,
+                        onDownloadAttachment: onDownloadAttachment,
+                        onPromoteAttachment: onPromoteAttachment
                     )
                     .padding(.horizontal, Constants.UI.WorkSteps.boxPadding)
                     .padding(.top, step.detailsInsets.top)
@@ -649,7 +753,22 @@ struct WorkBox: View {
     let isDarkMode: Bool
     let thinkingSummary: String?
     let webSearchSummary: String?
+    /// Total Bunker steps across the whole streaming reply when steering notes
+    /// split work into multiple groups.
+    var runningBunkerSteps: Int? = nil
     @ObservedObject var expansion: WorkStepExpansion
+    var savedFileAttachments: [String: Attachment] = [:]
+    var downloadingAttachmentId: String? = nil
+    var onDownloadAttachment: ((Attachment) -> Void)? = nil
+    var onPromoteAttachment: (@MainActor (Attachment) -> ProjectFileSave?)? = nil
+
+    private var bunkerBadgeText: String? {
+        guard isActive, !run.isResearch, run.hasBunkerSteps else { return nil }
+        if let runningBunkerSteps, runningBunkerSteps > 0 {
+            return WorkRun.runningBunkerStepCountText(for: runningBunkerSteps)
+        }
+        return run.runningBunkerStepCountText
+    }
 
     var body: some View {
         let isExpanded = expansion.isExpanded(rowId)
@@ -661,6 +780,7 @@ struct WorkBox: View {
                 isExpanded: isExpanded,
                 detailsName: "steps",
                 isDarkMode: isDarkMode,
+                badgeText: bunkerBadgeText,
                 runningIcon: run.isResearch ? Constants.Research.icon : nil,
                 onToggle: { expansion.toggle(rowId) }
             )
@@ -725,7 +845,11 @@ struct WorkBox: View {
                     WorkStepDetails(
                         step: step,
                         isDarkMode: isDarkMode,
-                        hidePassedFooter: hidePassedFooter
+                        hidePassedFooter: hidePassedFooter,
+                        savedFileAttachments: savedFileAttachments,
+                        downloadingAttachmentId: downloadingAttachmentId,
+                        onDownloadAttachment: onDownloadAttachment,
+                        onPromoteAttachment: onPromoteAttachment
                     )
                     .padding(.bottom, step.detailsInsets.bottom)
                 }
@@ -788,6 +912,10 @@ private struct WorkStepDetails: View {
     let step: WorkStep
     let isDarkMode: Bool
     var hidePassedFooter: Bool = false
+    var savedFileAttachments: [String: Attachment] = [:]
+    var downloadingAttachmentId: String? = nil
+    var onDownloadAttachment: ((Attachment) -> Void)? = nil
+    var onPromoteAttachment: (@MainActor (Attachment) -> ProjectFileSave?)? = nil
 
     var body: some View {
         switch step {
@@ -802,7 +930,18 @@ private struct WorkStepDetails: View {
                 ConnectorCallArguments(arguments: call.arguments)
             }
         case .bunkerStep(let step):
-            BunkerStepDetailsView(step: step, isDarkMode: isDarkMode)
+            BunkerStepDetailsView(
+                step: step,
+                isDarkMode: isDarkMode,
+                savedFileAttachments: savedFileAttachments,
+                downloadingAttachmentId: downloadingAttachmentId,
+                onDownloadAttachment: onDownloadAttachment,
+                onPromoteAttachment: onPromoteAttachment
+            )
+        case .researchSubtopics(let step):
+            ResearchSubtopicsDetailsView(step: step, isDarkMode: isDarkMode)
+        case .researchSteer(let step):
+            ResearchSteerDetailsView(step: step, isDarkMode: isDarkMode)
         case .note(let content):
             LaTeXMarkdownView(content: content, isDarkMode: isDarkMode)
                 .equatable()
@@ -892,7 +1031,7 @@ private extension WorkStep {
             return (layout.boxPadding - layout.searchRowPadding, layout.boxPadding - layout.searchRowPadding)
         case .urlFetches:
             return (layout.boxPadding - layout.linkRowPadding, layout.boxPadding - layout.linkRowPadding)
-        case .connectorCall, .bunkerStep, .note:
+        case .connectorCall, .bunkerStep, .researchSubtopics, .researchSteer, .note:
             return (layout.boxPadding, layout.boxPadding)
         }
     }

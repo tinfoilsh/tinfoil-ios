@@ -147,7 +147,7 @@ struct ReasoningEffortSelector: View {
     /// effort menu. Uses the SF Symbols `slider.horizontal.3` glyph.
     @ViewBuilder
     private func iconLabel(active: Bool) -> some View {
-        let pill = Image(tinfoil: .adjustmentToggle)
+        let pill = Image(tinfoil: .brain)
             .font(.system(size: 12, weight: .semibold))
             .foregroundColor(active ? .primary : .secondary.opacity(0.45))
             .padding(.horizontal, 10)

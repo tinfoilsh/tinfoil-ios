@@ -1,5 +1,56 @@
 import Foundation
+import Observation
 import UniformTypeIdentifiers
+
+@MainActor @Observable
+final class ProjectFileSaves {
+    struct Key: Hashable {
+        let projectId: String
+        let source: ProjectDocumentPromoteSource
+    }
+
+    private(set) var saved: Set<Key> = []
+    fileprivate var saving: Set<Key> = []
+
+    func update(_ documents: [ProjectDocument]) {
+        saved = Set(documents.compactMap { document in
+            document.promotedFrom.map { Key(projectId: document.projectId, source: $0) }
+        })
+    }
+}
+
+@MainActor
+struct ProjectFileSave {
+    let viewModel: ChatViewModel
+    let account: HarnessAccount
+    let projectId: String
+    let chatId: String?
+    let source: ProjectDocumentPromoteSource
+
+    private var key: ProjectFileSaves.Key { .init(projectId: projectId, source: source) }
+    var isSaving: Bool { viewModel.projectFileSaves.saving.contains(key) }
+    var isSaved: Bool { viewModel.projectFileSaves.saved.contains(key) }
+
+    private var isCurrent: Bool {
+        viewModel.account === account && !account.disposed && viewModel.activeProject?.id == projectId
+            && (chatId == nil || (viewModel.currentChat?.id == chatId && viewModel.canPromoteCurrentChatToActiveProject))
+    }
+
+    func forDrawing(_ drawing: ProjectDocumentPromoteSource) -> Self {
+        Self(viewModel: viewModel, account: account, projectId: projectId, chatId: chatId, source: drawing)
+    }
+
+    func callAsFunction() async throws {
+        guard isCurrent else { throw CancellationError() }
+        guard !isSaved else { return }
+        do {
+            try await viewModel.promoteToProjectDocuments(projectId: projectId, source: source)
+        } catch {
+            guard isCurrent else { throw CancellationError() }
+            throw error
+        }
+    }
+}
 
 extension ChatViewModel {
     // MARK: - Projects
@@ -43,7 +94,7 @@ extension ChatViewModel {
             projects = []
             projectError = nil
             isLoadingProjects = false
-            if !hasPremiumAccess { revokeProjectAccess() }
+            if !hasPremiumAccess || !session.account.cloud { revokeProjectAccess() }
             return
         }
         if projects.isEmpty, let cached = await session.list.cache.readProjects(),
@@ -148,19 +199,19 @@ extension ChatViewModel {
     }
 
     func returnToProjectLanding() {
-        guard hasPremiumAccess, let projectId = activeProject?.id else { return }
+        guard canUseProjects, let projectId = activeProject?.id else { return }
         isViewingProjectChat = false
         createNewChat(isLocalOnly: false, projectId: projectId, focusInput: false)
     }
 
     func openProjectChat(_ chat: ChatListSummary) {
-        guard hasPremiumAccess, chat.projectId != nil else { return }
+        guard canUseProjects, chat.projectId != nil else { return }
         _ = selectChat(id: chat.id, isLocalOnly: false)
         isViewingProjectChat = true
     }
 
     func startNewProjectChat() {
-        guard hasPremiumAccess, let projectId = activeProject?.id else { return }
+        guard canUseProjects, let projectId = activeProject?.id else { return }
         createNewChat(isLocalOnly: false, projectId: projectId)
         isViewingProjectChat = true
     }
@@ -190,6 +241,14 @@ extension ChatViewModel {
     var activeProjectChats: [ChatListSummary] {
         guard let projectId = activeProject?.id else { return [] }
         return projectListChats
+            .filter { $0.projectId == projectId && !$0.isTemporary && !$0.isBlankChat }
+            .map(ChatListSummary.init)
+    }
+
+    /// The favorited chats belonging to the active project, most recently pinned first.
+    var activeProjectFavoriteChats: [ChatListSummary] {
+        guard let projectId = activeProject?.id else { return [] }
+        return favoriteChats
             .filter { $0.projectId == projectId && !$0.isTemporary && !$0.isBlankChat }
             .map(ChatListSummary.init)
     }
@@ -265,6 +324,86 @@ extension ChatViewModel {
         hasPremiumAccess && account?.session?.features.additionalProperties["documentVersions"] == true
     }
 
+    /// Whether chat attachments and artifacts can be promoted into project
+    /// documents server-side.
+    var canPromoteToProjectDocuments: Bool {
+        hasPremiumAccess
+            && account?.cloud == true
+            && account?.keyReady == true
+            && account?.session?.features.additionalProperties[Constants.Projects.documentPromoteFeature] == true
+    }
+
+    /// Whether the currently open chat can promote attachments or artifacts
+    /// into the active project's documents.
+    var canPromoteCurrentChatToActiveProject: Bool {
+        canPromoteToProjectDocuments
+            && activeProject != nil
+            && currentChat?.id.isEmpty == false
+            && currentChat?.isLocalOnly != true
+            && currentChat?.isTemporary != true
+            && safeguardsHaveLoaded
+            && !isCurrentChatSafeguardFlagged
+    }
+
+    func projectFileSave(_ source: ProjectDocumentPromoteSource, projectId: String, chatId: String? = nil) -> ProjectFileSave? {
+        guard canPromoteToProjectDocuments, let account, activeProject?.id == projectId else { return nil }
+        return ProjectFileSave(viewModel: self, account: account, projectId: projectId, chatId: chatId, source: source)
+    }
+
+    @discardableResult
+    func promoteToProjectDocuments(
+        projectId: String? = nil,
+        source: ProjectDocumentPromoteSource,
+        replacing documentId: String? = nil,
+        filename: String? = nil
+    ) async throws -> ProjectDocument {
+        guard !isAccountTeardownInProgress,
+              !isSwitchingWorkspace,
+              let session,
+              !session.account.disposed,
+              canPromoteToProjectDocuments,
+              let targetProjectId = projectId ?? activeProject?.id else {
+            throw HarnessError(code: HarnessErrorCode.badRequest, message: "Select a project first.", action: .stop)
+        }
+        let account = session.account
+        let key = ProjectFileSaves.Key(projectId: targetProjectId, source: source)
+        guard projectFileSaves.saving.insert(key).inserted else { throw CancellationError() }
+        defer { projectFileSaves.saving.remove(key) }
+        let operationTask = Task {
+            try await HarnessProjects.promoteDocument(
+                account,
+                projectId: targetProjectId,
+                source: source,
+                replacing: documentId,
+                filename: filename
+            )
+        }
+        guard let operationToken = accountOperationTracker.begin(task: operationTask) else {
+            operationTask.cancel()
+            throw CancellationError()
+        }
+        defer { accountOperationTracker.end(operationToken) }
+        let stored = try await operationTask.value
+        let document = ProjectDocument(stored)
+        guard !isAccountTeardownInProgress,
+              !isSwitchingWorkspace,
+              self.session === session,
+              self.account === account,
+              !account.disposed else {
+            throw CancellationError()
+        }
+        if activeProject?.id == targetProjectId {
+            projectDocumentChanges += 1
+            if let index = projectDocuments.firstIndex(where: { $0.id == document.id }) {
+                projectDocuments[index] = document
+            } else {
+                projectDocuments.append(document)
+            }
+            await refreshProjectDocuments()
+        }
+        return document
+    }
+
     /// Stores the picked file as a new version of a document of the active
     /// project, which keeps its id and its place in the list.
     func replaceProjectDocument(_ documentId: String, handles: [ManagedStagedFile], pickerFailures: [ManagedFileError] = []) async {
@@ -315,7 +454,7 @@ extension ChatViewModel {
                 data = try await HarnessProjects.downloadDocument(session.account, projectId: document.projectId, documentId: document.id)
                 name = document.filename
             } else {
-                guard let content = document.content else {
+                guard let content = try await HarnessProjects.documentText(session.account, document: document) else {
                     projectError = Self.documentWithoutFileMessage
                     return nil
                 }
@@ -335,6 +474,50 @@ extension ChatViewModel {
     }
 
     private static let documentWithoutFileMessage = "This document has no file or text to download."
+
+    /// Whether the active project can be exported as a ZIP archive.
+    var canExportProject: Bool {
+        hasPremiumAccess
+            && account?.cloud == true
+            && account?.keyReady == true
+            && account?.session?.features.additionalProperties[Constants.Projects.exportFeature] == true
+    }
+
+    /// Exports the active project's chats, documents, and artifacts into a
+    /// temporary ZIP archive for the share sheet.
+    func exportActiveProject() async -> ExportedFile? {
+        guard !isAccountTeardownInProgress,
+              !isSwitchingWorkspace,
+              let session,
+              canExportProject,
+              let project = activeProject else { return nil }
+        projectError = nil
+        do {
+            let file = try await HarnessProjects.exportProject(
+                session.account,
+                projectId: project.id,
+                projectName: project.name
+            )
+            guard !isAccountTeardownInProgress,
+                  !isSwitchingWorkspace,
+                  self.session === session,
+                  canExportProject,
+                  activeProject?.id == project.id else {
+                file.remove()
+                return nil
+            }
+            return file
+        } catch {
+            if !isAccountTeardownInProgress,
+               !isSwitchingWorkspace,
+               self.session === session,
+               activeProject?.id == project.id,
+               !(error is CancellationError) {
+                projectError = error.localizedDescription
+            }
+            return nil
+        }
+    }
 
     /// Reads the open project's documents again, as when another device
     /// added, replaced or deleted one. Only the latest read can publish.

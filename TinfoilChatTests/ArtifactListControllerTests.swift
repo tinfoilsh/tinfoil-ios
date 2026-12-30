@@ -45,6 +45,19 @@ struct ArtifactListControllerTests {
 
     private static let refusal = HarnessError(code: "UPSTREAM_UNAVAILABLE", message: "The chats could not be read.", action: .retry)
 
+    @Test func previewKeepsTheDrawingItLoadedAndRejectsUnreadableArguments() throws {
+        let listed = Self.artifact("art-1")
+        let latest = Self.artifact("art-1", thread: "other", message: "msg-2")
+        let opened = OpenedArtifact(artifact: latest, arguments: #"{"source":{"type":"html","html":"<p>Latest</p>"}}"#)
+        let loaded = try ArtifactPreviewWidget.Loaded(opened)
+        #expect(loaded.id != listed.drawing)
+        #expect(loaded.id == latest.drawing)
+        #expect(loaded.args.source.html == "<p>Latest</p>")
+        #expect(throws: DecodingError.self) {
+            try ArtifactPreviewWidget.Loaded(OpenedArtifact(artifact: latest, arguments: "{}"))
+        }
+    }
+
     @Test func anArtifactListedAgainOnALaterPageShowsOnce() async throws {
         let first = Self.artifact("art-1")
         // A model may name calls in different replies alike, and each call

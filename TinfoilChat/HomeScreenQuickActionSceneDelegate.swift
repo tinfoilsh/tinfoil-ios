@@ -9,7 +9,11 @@ import UIKit
 
 @MainActor
 final class HomeScreenQuickActionSceneDelegate: NSObject, UIWindowSceneDelegate {
-    static func refreshQuickActions(hasPremiumAccess: Bool) {
+    static func quickActions(
+        hasPremiumAccess: Bool,
+        offersVoice: Bool,
+        isCloudSyncEnabled: Bool
+    ) -> [UIApplicationShortcutItem] {
         var items = [
             UIApplicationShortcutItem(
                 type: Constants.HomeScreenQuickActions.newChat,
@@ -18,27 +22,51 @@ final class HomeScreenQuickActionSceneDelegate: NSObject, UIWindowSceneDelegate 
                 icon: UIApplicationShortcutIcon(systemImageName: "square.and.pencil"),
                 userInfo: nil
             ),
-            UIApplicationShortcutItem(
-                type: Constants.HomeScreenQuickActions.favorites,
-                localizedTitle: "Favorites",
-                localizedSubtitle: nil,
-                icon: UIApplicationShortcutIcon(systemImageName: "pin"),
-                userInfo: nil
-            ),
         ]
-        if hasPremiumAccess {
-            items.insert(
+        if offersVoice {
+            items.append(
+                UIApplicationShortcutItem(
+                    type: Constants.HomeScreenQuickActions.voiceMode,
+                    localizedTitle: "Voice Mode",
+                    localizedSubtitle: nil,
+                    icon: UIApplicationShortcutIcon(systemImageName: "waveform"),
+                    userInfo: nil
+                )
+            )
+        }
+        if hasPremiumAccess && isCloudSyncEnabled {
+            items.append(
                 UIApplicationShortcutItem(
                     type: Constants.HomeScreenQuickActions.projects,
                     localizedTitle: "Projects",
                     localizedSubtitle: nil,
                     icon: UIApplicationShortcutIcon(systemImageName: "folder"),
                     userInfo: nil
-                ),
-                at: 1
+                )
             )
         }
-        UIApplication.shared.shortcutItems = items
+        items.append(
+            UIApplicationShortcutItem(
+                type: Constants.HomeScreenQuickActions.favorites,
+                localizedTitle: "Favorites",
+                localizedSubtitle: nil,
+                icon: UIApplicationShortcutIcon(systemImageName: "pin"),
+                userInfo: nil
+            )
+        )
+        return items
+    }
+
+    static func refreshQuickActions(
+        hasPremiumAccess: Bool,
+        offersVoice: Bool,
+        isCloudSyncEnabled: Bool
+    ) {
+        UIApplication.shared.shortcutItems = quickActions(
+            hasPremiumAccess: hasPremiumAccess,
+            offersVoice: offersVoice,
+            isCloudSyncEnabled: isCloudSyncEnabled
+        )
     }
 
     func scene(
@@ -46,6 +74,7 @@ final class HomeScreenQuickActionSceneDelegate: NSObject, UIWindowSceneDelegate 
         willConnectTo session: UISceneSession,
         options connectionOptions: UIScene.ConnectionOptions
     ) {
+        if let scene = scene as? UIWindowScene { PrivacyCover.shared.observeCapture(in: scene) }
         guard let shortcutItem = connectionOptions.shortcutItem else { return }
         _ = handle(shortcutItem)
     }
@@ -64,6 +93,8 @@ final class HomeScreenQuickActionSceneDelegate: NSObject, UIWindowSceneDelegate 
         switch shortcutItem.type {
         case Constants.HomeScreenQuickActions.newChat:
             action = .newChat
+        case Constants.HomeScreenQuickActions.voiceMode:
+            action = .startVoiceConversation(requireConfirmation: false)
         case Constants.HomeScreenQuickActions.projects:
             // Offered only with Premium; the projects open only if the
             // account still has it once the action runs.

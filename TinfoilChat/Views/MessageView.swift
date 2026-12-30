@@ -117,6 +117,8 @@ struct MessageRowContext: Equatable {
     var canQuote = false
     var canUseReadAloud = false
     var chatId: String?
+    var downloadingAttachmentId: String?
+    var promotionProjectId: String?
     var genUIRetryStates: [String: GenUIRetryState] = [:]
     /// The answers of the row's questions widgets, by widget call.
     var answers: [String: GenUIAnswersState] = [:]
@@ -125,7 +127,7 @@ struct MessageRowContext: Equatable {
     var connectorApprovals: [String: ConnectorApprovalState] = [:]
     /// The latest versions of the artifacts the row's cards drew that
     /// another version followed, by widget call.
-    var laterArtifacts: [String: ListedArtifact] = [:]
+    var artifactVersions: [String: ArtifactCardVersion] = [:]
     /// The open chat's error, which only the row that failed shows.
     var failure: HarnessErrorBody?
     var failureAt: Date?
@@ -133,6 +135,8 @@ struct MessageRowContext: Equatable {
     var compactionFailed = false
     /// The error ended the turn that sent the chat's first message.
     var firstMessageFailed = false
+    /// Dedicated Bunker URL for longer jobs, attached to Bunker limit errors.
+    var bunkerDedicatedUrl: URL?
 
     @MainActor init(_ viewModel: ChatViewModel, message: Message, messageIndex: Int, isRenderingStream: Bool) {
         canGenerateInCurrentChat = viewModel.canGenerateInCurrentChat
@@ -146,14 +150,17 @@ struct MessageRowContext: Equatable {
         canQuote = viewModel.canQuote
         canUseReadAloud = viewModel.canUseReadAloud
         chatId = viewModel.currentChat?.id
+        downloadingAttachmentId = viewModel.downloadingAttachmentId
+        promotionProjectId = viewModel.canPromoteCurrentChatToActiveProject ? viewModel.activeProject?.id : nil
         for toolCall in message.toolCalls {
             if let state = viewModel.genUIRetryState(toolCallId: toolCall.id) { genUIRetryStates[toolCall.id] = state }
             if toolCall.name == QuestionSet.widgetName {
                 answers[toolCall.id] = viewModel.answersState(of: toolCall, isRenderingStream: isRenderingStream)
             }
-            if toolCall.name == HarnessArtifacts.widgetName,
-               let latest = viewModel.laterArtifactVersion(messageId: viewModel.messageId(ofRow: message.id), toolCallId: toolCall.id) {
-                laterArtifacts[toolCall.id] = latest
+            if toolCall.name == HarnessArtifacts.widgetName {
+                artifactVersions[toolCall.id] = viewModel.artifactVersion(
+                    messageId: viewModel.messageId(ofRow: message.id), toolCallId: toolCall.id
+                )
             }
         }
         for call in message.connectorCalls {
@@ -164,6 +171,7 @@ struct MessageRowContext: Equatable {
             failureAt = shown.at
             compactionFailed = viewModel.compactionFailed
             firstMessageFailed = viewModel.lastTurnSentFirstMessage
+            bunkerDedicatedUrl = viewModel.bunkerDedicatedUrl
         }
     }
 }
@@ -283,7 +291,13 @@ struct MessageView: View, Equatable {
     /// How the row's error card explains the open chat's error.
     private var streamErrorPresentation: StreamErrorPresentation? {
         guard hasVisibleStreamError, let failure = context.failure else { return nil }
-        return StreamErrorPresentation(failure, occurredAt: context.failureAt, compactTurn: context.compactionFailed, firstMessage: context.firstMessageFailed)
+        return StreamErrorPresentation(
+            failure,
+            occurredAt: context.failureAt,
+            compactTurn: context.compactionFailed,
+            firstMessage: context.firstMessageFailed,
+            bunkerDedicatedUrl: context.bunkerDedicatedUrl
+        )
     }
 
     private var streamErrorRetry: AssistantMessageActionPolicy.StreamErrorRetry? {
@@ -412,6 +426,7 @@ struct MessageView: View, Equatable {
         case step(WorkStep)
         case toolCall(GenUIToolCall)
         case connectorCall(ConnectorCallState)
+        case steerNote(ResearchSteerState)
         case work(WorkRun)
     }
 
@@ -563,10 +578,74 @@ struct MessageView: View, Equatable {
                 flushFetches()
                 noteWorkStart(index)
                 work.append(.bunkerStep(step))
+            case .researchSubtopics(let stepId):
+                guard let step = message.researchSubtopics.first(where: { $0.id == stepId }) else { continue }
+                absorbPendingText()
+                flushSearches()
+                flushFetches()
+                noteWorkStart(index)
+                work.append(.researchSubtopics(step))
+            case .researchSteer(let stepId):
+                guard let step = message.researchSteers.first(where: { $0.id == stepId }) else { continue }
+                if message.isResearch {
+                    absorbPendingText()
+                    flushSearches()
+                    flushFetches()
+                    noteWorkStart(index)
+                    work.append(.researchSteer(step))
+                } else {
+                    absorbPendingText()
+                    flushWork()
+                    runs.append(IdentifiedInlineSegmentRun(
+                        id: "steer:\(index):\(step.id)",
+                        run: .steerNote(step)
+                    ))
+                }
             }
         }
         flushWork()
+        if message.isResearch {
+            return coalesceResearchWorkRuns(runs)
+        }
         return runs
+    }
+
+    private static func coalesceResearchWorkRuns(_ runs: [IdentifiedInlineSegmentRun]) -> [IdentifiedInlineSegmentRun] {
+        let workIndices = runs.indices.filter {
+            if case .work = runs[$0].run { return true }
+            return false
+        }
+        guard workIndices.count > 1, let firstWorkIndex = workIndices.first else { return runs }
+        var combined: [WorkStep] = []
+        var kept: [IdentifiedInlineSegmentRun] = []
+        for (index, entry) in runs.enumerated() {
+            if case .work(let workRun) = entry.run {
+                for step in workRun.steps {
+                    if case .webSearches(let nextGroup) = step,
+                       case .webSearches(let prevGroup) = combined.last {
+                        combined[combined.count - 1] = .webSearches(prevGroup + nextGroup)
+                    } else if case .urlFetches(let nextGroup) = step,
+                              case .urlFetches(let prevGroup) = combined.last {
+                        combined[combined.count - 1] = .urlFetches(prevGroup + nextGroup)
+                    } else {
+                        combined.append(step)
+                    }
+                }
+                if index == firstWorkIndex {
+                    kept.append(entry)
+                }
+            } else {
+                kept.append(entry)
+            }
+        }
+        let targetId = runs[firstWorkIndex].id
+        if let position = kept.firstIndex(where: { $0.id == targetId }) {
+            kept[position] = IdentifiedInlineSegmentRun(
+                id: targetId,
+                run: .work(WorkRun(steps: combined, isResearch: true))
+            )
+        }
+        return kept
     }
 
     static func rawResponseContent(for message: Message) -> String {
@@ -583,34 +662,35 @@ struct MessageView: View, Equatable {
     }
 
     static func visibleResponseContent(for message: Message) -> String {
-        if let segments = message.segments, !segments.isEmpty {
-            let runs = inlineSegmentRuns(from: segments, message: message)
-            let foldedNarration = runs.contains { identified in
-                guard case .work(let work) = identified.run else { return false }
-                return work.steps.contains {
-                    if case .note = $0 { return true }
-                    return false
-                }
-            }
-            if foldedNarration {
-                var parts: [String] = []
-                var lastWasText = false
-                for identified in runs {
-                    if case .text(let text, _) = identified.run {
-                        if lastWasText, !parts.isEmpty {
-                            parts[parts.count - 1] += text
-                        } else {
-                            parts.append(text)
-                        }
-                        lastWasText = true
-                    } else {
-                        lastWasText = false
-                    }
-                }
-                return parts.joined(separator: "\n\n")
+        message.foldedOutputContent() ?? rawResponseContent(for: message)
+    }
+
+    static func isWorkRunActive(
+        _ run: WorkRun,
+        id: String,
+        in runs: [IdentifiedInlineSegmentRun],
+        isRenderingStream: Bool
+    ) -> Bool {
+        guard isRenderingStream else { return false }
+        if id == runs.last?.id || run.steps.contains(where: \.isInFlight) { return true }
+        guard run.isResearch else { return false }
+        guard let workIndex = runs.firstIndex(where: { $0.id == id }) else { return false }
+        let hasPostWorkOutput = runs[(workIndex + 1)...].contains { entry in
+            switch entry.run {
+            case .text:
+                return true
+            case .toolCall(let call):
+                return GenUIToolCallPresentation.showsPlaceholder(
+                    arguments: call.arguments,
+                    isRenderingStream: true
+                )
+            case .connectorCall(let call):
+                return call.status == .running
+            case .step, .work, .steerNote:
+                return false
             }
         }
-        return rawResponseContent(for: message)
+        return !hasPostWorkOutput
     }
 
     /// Whether the indicator below a streaming reply shows: under its text, a
@@ -624,7 +704,21 @@ struct MessageView: View, Equatable {
             return false
         }
         if !segments.isEmpty {
-            switch inlineSegmentRuns(from: segments, message: message).last?.run {
+            let runs = inlineSegmentRuns(from: segments, message: message)
+            let hasActiveWork = runs.contains { entry in
+                if case .work(let run) = entry.run {
+                    return isWorkRunActive(run, id: entry.id, in: runs, isRenderingStream: true)
+                }
+                if case .steerNote = runs.last?.run, case .step(let step) = entry.run {
+                    return step.isInFlight
+                }
+                return false
+            }
+            if hasActiveWork {
+                if case .text = runs.last?.run { return true }
+                return false
+            }
+            switch runs.last?.run {
             case .work:
                 // A run that is the latest row stays live until text follows it.
                 return false
@@ -634,7 +728,7 @@ struct MessageView: View, Equatable {
                 // A call still running, or waiting for the user, says so in
                 // its own row.
                 return call.status != .running
-            case .text, .toolCall, nil:
+            case .text, .toolCall, .steerNote, nil:
                 return true
             }
         }
@@ -654,8 +748,10 @@ struct MessageView: View, Equatable {
     @ViewBuilder
     private func inlineSegmentsView(segments: [MessageSegment]) -> some View {
         let runs = Self.inlineSegmentRuns(from: segments, message: message)
+        let runningBunkerSteps = (isRenderingStream && !message.isResearch) ? message.bunkerSteps.count : 0
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(runs) { identifiedRun in
+            ForEach(Array(runs.enumerated()), id: \.element.id) { index, identifiedRun in
+                let isLastRun = index == runs.count - 1
                 switch identifiedRun.run {
                 case .text(let text, let isTrailing):
                     let isStreamingText = isTrailing && isRenderingStream
@@ -672,30 +768,90 @@ struct MessageView: View, Equatable {
                             transaction.animation = nil
                         }
                 case .step(let step):
-                    workStepBox(step, rowId: identifiedRun.id, isActive: isRenderingStream && step.isInFlight)
+                    let stepActive = isRenderingStream && step.isInFlight
+                    let stepCount = (isLastRun || stepActive) ? runningBunkerSteps : 0
+                    workStepBox(
+                        step,
+                        rowId: identifiedRun.id,
+                        isActive: stepActive,
+                        runningBunkerSteps: stepCount
+                    )
                 case .toolCall(let toolCall):
                     genUIToolCallView(toolCall)
                 case .connectorCall(let call):
                     connectorCallView(call)
+                case .steerNote(let steer):
+                    steerNoteBubble(steer)
                 case .work(let run):
                     WorkBox(
                         run: run,
                         rowId: identifiedRun.id,
-                        isActive: isRenderingStream && identifiedRun.id == runs.last?.id,
+                        isActive: Self.isWorkRunActive(
+                            run,
+                            id: identifiedRun.id,
+                            in: runs,
+                            isRenderingStream: isRenderingStream
+                        ),
                         isStreaming: isRenderingStream,
                         isDarkMode: isDarkMode,
                         thinkingSummary: isRenderingStream ? message.thinkingSummary : nil,
                         webSearchSummary: isRenderingStream ? message.webSearchSummary : nil,
-                        expansion: stepExpansion
+                        runningBunkerSteps: runningBunkerSteps > 0 ? runningBunkerSteps : nil,
+                        expansion: stepExpansion,
+                        savedFileAttachments: Dictionary(uniqueKeysWithValues: message.attachments.map { ($0.id, $0) }),
+                        downloadingAttachmentId: context.downloadingAttachmentId,
+                        onDownloadAttachment: { viewModel.downloadOriginalFile(of: $0) },
+                        onPromoteAttachment: promoteAttachmentHandler
                     )
                 }
             }
         }
     }
 
+    private func steerNoteBubble(_ steer: ResearchSteerState) -> some View {
+        let caption = steer.isApplied
+            ? Constants.Bunker.steerBubbleCaption
+            : Constants.Bunker.steerBubbleWaitingCaption
+        return VStack(alignment: .trailing, spacing: Constants.Bunker.steerBubbleCaptionSpacing) {
+            Text(steer.content)
+                .font(.body)
+                .foregroundColor(isDarkMode ? .white : .black)
+                .multilineTextAlignment(.leading)
+                .padding(.horizontal, Constants.Bunker.steerBubbleHorizontalPadding)
+                .padding(.vertical, Constants.Bunker.steerBubbleVerticalPadding)
+                .background(
+                    RoundedRectangle(cornerRadius: Constants.Bunker.steerBubbleCornerRadius)
+                        .fill(Color.chatSurface(isDarkMode: isDarkMode))
+                )
+            Text(caption)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .padding(.horizontal, Constants.Bunker.steerBubbleCaptionSpacing)
+        }
+        .modifier(MessageBubbleModifier(isUserMessage: true))
+        .padding(.vertical, Constants.Bunker.steerBubbleVerticalMargin)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(Constants.Bunker.steerBubbleAccessibilityLabel): \(steer.content), \(caption)")
+    }
+
+    private var promoteAttachmentHandler: (@MainActor (Attachment) -> ProjectFileSave?)? {
+        guard let projectId = context.promotionProjectId, let chatId = context.chatId else { return nil }
+        return { attachment in
+            viewModel.projectFileSave(
+                .init(threadId: chatId, attachmentId: attachment.id),
+                projectId: projectId, chatId: chatId
+            )
+        }
+    }
+
     /// A thought, searches or link reads standing alone. Only a step still
     /// running shows the chat service's live summary of it.
-    private func workStepBox(_ step: WorkStep, rowId: String, isActive: Bool) -> some View {
+    private func workStepBox(
+        _ step: WorkStep,
+        rowId: String,
+        isActive: Bool,
+        runningBunkerSteps: Int = 0
+    ) -> some View {
         WorkStepBox(
             step: step,
             rowId: rowId,
@@ -703,7 +859,12 @@ struct MessageView: View, Equatable {
             isDarkMode: isDarkMode,
             thinkingSummary: isActive ? message.thinkingSummary : nil,
             webSearchSummary: isActive ? message.webSearchSummary : nil,
-            expansion: stepExpansion
+            runningBunkerSteps: runningBunkerSteps,
+            expansion: stepExpansion,
+            savedFileAttachments: Dictionary(uniqueKeysWithValues: message.attachments.map { ($0.id, $0) }),
+            downloadingAttachmentId: context.downloadingAttachmentId,
+            onDownloadAttachment: { viewModel.downloadOriginalFile(of: $0) },
+            onPromoteAttachment: promoteAttachmentHandler
         )
     }
 
@@ -736,7 +897,28 @@ struct MessageView: View, Equatable {
     private static let legacySearchRowId = "legacy:search"
     private static let legacyFetchesRowId = "legacy:fetches"
 
+    @ViewBuilder
     private func genUIToolCallView(_ toolCall: GenUIToolCall) -> some View {
+        switch context.artifactVersions[toolCall.id] {
+        case .checking:
+            ProgressView("Checking the latest version…")
+        case .failed:
+            HStack {
+                Text("Couldn't check the latest version.")
+                Button("Retry") {
+                    if let chatId = context.chatId {
+                        viewModel.session?.retryArtifactLookup(in: chatId)
+                    }
+                }
+            }
+        case .later(let latest):
+            widgetView(toolCall, latest: latest)
+        case .drawn, nil:
+            widgetView(toolCall, latest: nil)
+        }
+    }
+
+    private func widgetView(_ toolCall: GenUIToolCall, latest: ListedArtifact?) -> some View {
         GenUIToolCallView(
             toolCall: toolCall,
             isStreaming: GenUIToolCallPresentation.showsPlaceholder(
@@ -759,13 +941,40 @@ struct MessageView: View, Equatable {
                     submit: { viewModel.submitAnswers() }
                 )
             },
-            laterArtifact: context.laterArtifacts[toolCall.id].map { latest in
-                GenUILaterArtifact(latest: latest, inThisChat: latest.threadId == context.chatId) {
-                    try await viewModel.latestArtifact(latest.artifactId)
-                }
-            }
+            laterArtifact: latest.map(laterArtifactHandler(for:)),
+            promoteArtifact: promoteArtifactHandler(for: toolCall, latest: latest)
         )
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func laterArtifactHandler(for latest: ListedArtifact) -> GenUILaterArtifact {
+        let inThisChat = latest.threadId == context.chatId
+        let openChat: (@MainActor () -> Void)?
+        if inThisChat {
+            openChat = nil
+        } else {
+            openChat = { @MainActor in
+                viewModel.openSummaryChat(id: latest.threadId, projectId: latest.projectId, isLocalOnly: false)
+                viewModel.requestNavigation(to: .chat)
+            }
+        }
+        return GenUILaterArtifact(
+            latest: latest,
+            inThisChat: inThisChat,
+            load: { try await viewModel.latestArtifact(latest.artifactId) },
+            openChat: openChat
+        )
+    }
+
+    private func promoteArtifactHandler(for toolCall: GenUIToolCall, latest: ListedArtifact?) -> ProjectFileSave? {
+        guard toolCall.name == HarnessArtifacts.widgetName,
+              !isRenderingStream,
+              let projectId = context.promotionProjectId,
+              let chatId = context.chatId else { return nil }
+        let source = latest?.drawing ?? ProjectDocumentPromoteSource(
+            threadId: chatId, messageId: viewModel.messageId(ofRow: message.id), toolCallId: toolCall.id
+        )
+        return viewModel.projectFileSave(source, projectId: projectId, chatId: chatId)
     }
 
     private func connectorCallView(_ call: ConnectorCallState) -> some View {
@@ -809,19 +1018,7 @@ struct MessageView: View, Equatable {
     /// Used by the markdown renderer to rewrite plain markdown citation links
     /// to use the host domain as their display text.
     private var citationUrls: Set<String>? {
-        var urls: Set<String> = []
-        if let annotations = message.annotations {
-            for annotation in annotations where annotation.type == "url_citation" {
-                let url = annotation.url_citation.url
-                if !url.isEmpty { urls.insert(url) }
-            }
-        }
-        if let sources = message.webSearchState?.sources {
-            for source in sources where !source.url.isEmpty {
-                urls.insert(source.url)
-            }
-        }
-        return urls.isEmpty ? nil : urls
+        message.citationUrls.isEmpty ? nil : message.citationUrls
     }
 
     var body: some View {
@@ -1018,7 +1215,8 @@ struct MessageView: View, Equatable {
                     MessageAttachmentIndicator(
                         attachments: message.attachments,
                         isDarkMode: isDarkMode,
-                        alignment: .leading
+                        alignment: .leading,
+                        allowPromoteToProject: true
                     )
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, Constants.Bunker.assistantAttachmentsTopPadding)
@@ -1059,7 +1257,8 @@ struct MessageView: View, Equatable {
                 // this session says who stopped it: the service stops replies
                 // when it restarts too, and when the model runs out of room
                 // for them, which says so.
-                if message.role == .assistant, let stop = message.replyStop, !isRenderingStream {
+                if message.role == .assistant, let stop = message.replyStop, !isRenderingStream,
+                   streamErrorPresentation?.kind != .bunkerLimit {
                     HStack(spacing: 12) {
                         Text(stop.note)
                             .font(.caption)
@@ -2137,6 +2336,25 @@ struct ErrorMessageView: View {
                 .font(.subheadline)
                 .foregroundColor(secondaryTextColor)
                 .multilineTextAlignment(.leading)
+
+            if let dedicatedUrl = presentation.dedicatedUrl {
+                Link(destination: dedicatedUrl) {
+                    HStack(spacing: Constants.Bunker.Announcement.linkIconSpacing) {
+                        Text(Constants.Bunker.dedicatedLinkLabel)
+                        Image(tinfoil: .externalLink)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(
+                                width: Constants.Bunker.Announcement.linkIconSize,
+                                height: Constants.Bunker.Announcement.linkIconSize
+                            )
+                            .accessibilityHidden(true)
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(accent.highlight)
+                }
+                .accessibleHitTarget()
+            }
 
             if showsDetails, presentation.showsDetails {
                 Text(details)

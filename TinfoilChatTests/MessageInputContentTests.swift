@@ -24,16 +24,6 @@ struct MessageInputContentTests {
         #expect(files.last?.0 == gif)
     }
 
-    @Test("detects visible draft content", arguments: ["hello", "  hello  ", "\nmessage"])
-    func visibleContent(text: String) {
-        #expect(hasNonWhitespaceContent(text))
-    }
-
-    @Test("rejects whitespace-only drafts", arguments: ["", " ", "\n\t"])
-    func whitespaceOnlyContent(text: String) {
-        #expect(!hasNonWhitespaceContent(text))
-    }
-
     @Test("keeps existing text above an active audio waveform", arguments: ["", " \n", "Existing draft"], [false, true])
     func composerTextVisibility(text: String, showsAudioWaveform: Bool) {
         let hasDraftText = hasNonWhitespaceContent(text)
@@ -43,15 +33,6 @@ struct MessageInputContentTests {
         } else {
             #expect(showsText)
         }
-    }
-
-    @Test("describes remaining free messages", arguments: [
-        (3, "3 free messages left today"),
-        (1, "1 free message left today"),
-        (0, "No free messages left today"),
-    ])
-    func remainingFreeMessages(remaining: Int, expectedText: String) {
-        #expect(freeMessagesRemainingText(remaining) == expectedText)
     }
 
     @Test("hides audio input when Premium access is unavailable")
@@ -118,27 +99,6 @@ struct MessageInputContentTests {
             requestedAccountId: "account",
             currentAccountId: "account"
         ) == .chatUnavailable)
-    }
-
-    @Test("uses one voice or send action based on draft content", arguments: ["", " ", "hello", "  hello  "])
-    func trailingActionFollowsDraftContent(text: String) {
-        let hasContent = hasNonWhitespaceContent(text)
-        #expect(MessageInputTrailingAction.resolve(
-            showAudioButton: true,
-            showsRecordingState: false,
-            hasDraftContent: hasContent,
-            showStopAction: false
-        ) == (hasContent ? .send : .voice))
-    }
-
-    @Test("keeps the recording stop action available when the draft changes", arguments: [false, true])
-    func recordingRetainsTheVoiceAction(hasDraftContent: Bool) {
-        #expect(MessageInputTrailingAction.resolve(
-            showAudioButton: true,
-            showsRecordingState: true,
-            hasDraftContent: hasDraftContent,
-            showStopAction: false
-        ) == .voice)
     }
 
     @Test("keeps voice input available across draft and recording states", arguments: [

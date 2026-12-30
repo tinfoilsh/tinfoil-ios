@@ -19,13 +19,9 @@ struct ArtifactsListView: View {
 
     @StateObject private var list = ArtifactListController()
     @State private var openingArtifact: String?
-    @State private var shownArtifact: ShownArtifact?
+    @State private var shownArtifact: ArtifactPreviewWidget.Loaded?
+    @State private var exportedFile: ExportedFile?
     @State private var openFailure: String?
-
-    private struct ShownArtifact: Identifiable {
-        let id: String
-        let args: ArtifactPreviewWidget.Args
-    }
 
     private static let unknownKindTitle = ArtifactPreviewWidget.unknownKindLabel
     private static let unreadableMessage = "This artifact could not be read."
@@ -98,9 +94,15 @@ struct ArtifactsListView: View {
             await list.load(account: viewModel.account, projectId: projectId).value
         }
         .sheet(item: $shownArtifact) { shown in
-            ArtifactDetailSheet(args: shown.args, isDarkMode: colorScheme == .dark)
-                .environmentObject(viewModel)
+            ArtifactDetailSheet(
+                args: shown.args,
+                isDarkMode: colorScheme == .dark,
+                onPromoteToProject: projectId.flatMap { viewModel.projectFileSave(shown.id, projectId: $0) },
+                onOpenChat: { openChat(of: shown.artifact) }
+            )
+            .environmentObject(viewModel)
         }
+        .downloadSheet(for: $exportedFile)
         .alert("Artifact Error", isPresented: Binding(
             get: { openFailure != nil },
             set: { if !$0 { openFailure = nil } }
@@ -112,42 +114,67 @@ struct ArtifactsListView: View {
     }
 
     private func artifactRow(_ artifact: ListedArtifact) -> some View {
-        Button {
-            open(artifact)
-        } label: {
-            HStack(spacing: 10) {
-                Image(tinfoil: Self.icon(of: artifact.kind))
-                    .foregroundColor(.secondary)
-                    .frame(width: Constants.FilePreview.projectRowSize)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(Self.title(of: artifact))
-                        .font(.subheadline)
-                        .foregroundColor(.primary)
-                        .lineLimit(1)
-                    Text("\(Self.kindName(of: artifact.kind)) · \(artifact.threadTitle.isEmpty ? Chat.defaultTitle : artifact.threadTitle)")
-                        .font(.caption)
+        HStack(spacing: 10) {
+            Button {
+                open(artifact)
+            } label: {
+                HStack(spacing: 10) {
+                    Image(tinfoil: Self.icon(of: artifact.kind))
                         .foregroundColor(.secondary)
-                        .lineLimit(1)
-                    if let date = ChatAccessCache.date(of: artifact.createdAt) {
-                        Text(date, format: .dateTime.month(.abbreviated).day().year())
+                        .frame(width: Constants.FilePreview.projectRowSize)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(Self.title(of: artifact))
+                            .font(.subheadline)
+                            .foregroundColor(.primary)
+                            .lineLimit(1)
+                        Text("\(Self.kindName(of: artifact.kind)) · \(artifact.threadTitle.isEmpty ? Chat.defaultTitle : artifact.threadTitle)")
                             .font(.caption)
-                            .foregroundColor(Color(UIColor.tertiaryLabel))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                        if let date = ChatAccessCache.date(of: artifact.createdAt) {
+                            Text(date, format: .dateTime.month(.abbreviated).day().year())
+                                .font(.caption)
+                                .foregroundColor(Color(UIColor.tertiaryLabel))
+                        }
                     }
+                    Spacer()
                 }
-                Spacer()
-                if openingArtifact == artifact.artifactId {
-                    ProgressView()
-                        .scaleEffect(0.8)
-                } else {
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(openingArtifact != nil)
+            .accessibilityHint("Opens the artifact")
+
+            Button {
+                openChat(of: artifact)
+            } label: {
+                Image(tinfoil: .chat)
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+            }
+            .buttonStyle(.plain)
+            .disabled(openingArtifact != nil)
+            .accessibilityLabel("Open chat")
+            .accessibleHitTarget()
+
+            if openingArtifact == artifact.artifactId {
+                ProgressView()
+                    .scaleEffect(0.8)
+            } else {
+                Button {
+                    open(artifact)
+                } label: {
                     Image(tinfoil: .chevronRight)
                         .font(.caption.weight(.semibold))
                         .foregroundColor(.secondary)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .disabled(openingArtifact != nil)
+                .accessibilityHidden(true)
             }
         }
-        .disabled(openingArtifact != nil)
-        .accessibilityHint("Opens the artifact")
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
                 openChat(of: artifact)
@@ -157,6 +184,26 @@ struct ArtifactsListView: View {
             .tint(.blue)
         }
         .contextMenu {
+            if artifact.kind != nil {
+                Button {
+                    download(artifact)
+                } label: {
+                    Label("Download", tinfoil: .download)
+                }
+            }
+            if let projectId, let kind = artifact.kind, kind != .url,
+               let save = viewModel.projectFileSave(artifact.drawing, projectId: projectId) {
+                Button {
+                    Task {
+                        do { try await save() }
+                        catch is CancellationError {}
+                        catch { openFailure = error.localizedDescription }
+                    }
+                } label: {
+                    Label(save.isSaved ? "Added to Project Files" : "Add to Project Files", tinfoil: save.isSaved ? .checkmark : .documentPlus)
+                }
+                .disabled(save.isSaving || save.isSaved)
+            }
             Button {
                 openChat(of: artifact)
             } label: {
@@ -233,8 +280,37 @@ struct ArtifactsListView: View {
             do {
                 let opened = try await HarnessArtifacts.get(account, artifactId: artifact.artifactId)
                 guard viewModel.account === account, !account.disposed else { return }
-                let args = try JSONDecoder().decode(ArtifactPreviewWidget.Args.self, from: Data(opened.arguments.utf8))
-                shownArtifact = ShownArtifact(id: artifact.artifactId, args: args)
+                shownArtifact = try ArtifactPreviewWidget.Loaded(opened)
+            } catch is CancellationError {
+            } catch is DecodingError {
+                if viewModel.account === account { openFailure = Self.unreadableMessage }
+            } catch {
+                if viewModel.account === account { openFailure = error.localizedDescription }
+            }
+        }
+    }
+
+    private func download(_ artifact: ListedArtifact) {
+        guard openingArtifact == nil, let account = viewModel.account, artifact.kind != nil else { return }
+        openingArtifact = artifact.artifactId
+        Task {
+            defer { openingArtifact = nil }
+            do {
+                let opened = try await HarnessArtifacts.get(account, artifactId: artifact.artifactId)
+                guard viewModel.account === account, !account.disposed else { return }
+                let args = try ArtifactPreviewWidget.Loaded(opened).args
+                guard let payload = args.downloadablePayload() else {
+                    openFailure = Self.unreadableMessage
+                    return
+                }
+                let file = try await Task.detached(priority: .userInitiated) {
+                    try ExportedFile.write(payload.data, named: payload.filename)
+                }.value
+                guard viewModel.account === account, !account.disposed else {
+                    file.remove()
+                    return
+                }
+                exportedFile = file
             } catch is CancellationError {
             } catch is DecodingError {
                 if viewModel.account === account { openFailure = Self.unreadableMessage }
@@ -247,6 +323,7 @@ struct ArtifactsListView: View {
     private func openChat(of artifact: ListedArtifact) {
         viewModel.openSummaryChat(id: artifact.threadId, projectId: artifact.projectId, isLocalOnly: false)
         viewModel.requestNavigation(to: .chat)
+        shownArtifact = nil
         dismiss()
     }
 }

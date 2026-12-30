@@ -2,6 +2,19 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>sh.tinfoil.TinfoilChat</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>tinfoil</string>
+			</array>
+		</dict>
+	</array>
 	<key>FirebaseAppDelegateProxyEnabled</key>
 	<false/>
 	<key>FirebaseDataCollectionDefaultEnabled</key>
@@ -10,6 +23,8 @@
 	<false/>
 	<key>FirebaseMessagingInstallationIdEnabled</key>
 	<true/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Use Face ID to unlock Tinfoil and change App Lock on this device.</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>AeonikFono-Bold.otf</string>

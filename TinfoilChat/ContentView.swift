@@ -17,6 +17,8 @@ struct ContentView: View {
     @StateObject private var chatViewModel = TinfoilChat.ChatViewModel()
     @ObservedObject private var passkeyManager = PasskeyManager.shared
     @ObservedObject private var intentCoordinator = AppIntentCoordinator.shared
+    @ObservedObject private var appLock = AppLock.shared
+    @ObservedObject private var settings = SettingsManager.shared
     @Environment(\.scenePhase) var scenePhase
     @Environment(\.requestReview) private var requestReview
     @State private var showKeyInputModal = false
@@ -51,6 +53,10 @@ struct ContentView: View {
                 ChatContainer()
                     .environmentObject(chatViewModel)
             }
+        }
+        .task(id: safeguardsRefreshID) {
+            guard scenePhase == .active, authManager.creditRefresh == .pending else { return }
+            await authManager.refreshCreditPreference()
         }
         .task(id: safeguardsRefreshID) {
             authManager.safeguards.setSessionId(clerk.session?.id)
@@ -216,8 +222,12 @@ struct ContentView: View {
                 }
             }
         }
+        .onChange(of: appLock.locked) { updateAppPresentationReadiness() }
         .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .background { chatViewModel.enterBackground() }
+            if newPhase == .background {
+                authManager.requireCreditRefresh()
+                chatViewModel.enterBackground()
+            }
             updateAppPresentationReadiness()
 
             if newPhase == .active {
@@ -269,7 +279,17 @@ struct ContentView: View {
             guard canSend, !intentCoordinator.pendingActions.isEmpty else { return }
             performPendingIntentActionsIfReady()
         }
+        .onChange(of: chatViewModel.hasAudioAccess) { _, _ in
+            guard !intentCoordinator.pendingActions.isEmpty else { return }
+            performPendingIntentActionsIfReady()
+        }
         .onChange(of: chatViewModel.workspace) { _, _ in
+            refreshHomeScreenQuickActions()
+        }
+        .onChange(of: chatViewModel.offersVoice) { _, _ in
+            refreshHomeScreenQuickActions()
+        }
+        .onChange(of: settings.isCloudSyncEnabled) { _, _ in
             refreshHomeScreenQuickActions()
         }
         // A key entered for one workspace is never set for another.
@@ -310,11 +330,13 @@ struct ContentView: View {
     }
 
     private func updateAppPresentationReadiness() {
-        chatViewModel.setAppPresentationReady(scenePhase == .active && !authManager.needsOnboarding)
+        chatViewModel.setAppPresentationReady(scenePhase == .active && !appLock.locked && !authManager.needsOnboarding)
     }
 
     private var canProcessPendingActions: Bool {
         scenePhase == .active
+            && !appLock.locked
+            && authManager.creditRefresh != .pending
             && !authManager.isLoading
             && !authManager.needsOnboarding
             && AccountActionReadiness.canPerform(
@@ -352,6 +374,11 @@ struct ContentView: View {
             return chatViewModel.canSendInNewChat && (chatViewModel.hasChatAccess || !chatViewModel.isLoading)
         case .newChat, .startDictation, .showProjects, .showFavorites, .openReplyChat:
             return true
+        case .startVoiceConversation:
+            return chatViewModel.voiceStatus != nil
+                || chatViewModel.voiceSetup != nil
+                || chatViewModel.canSendInNewChat
+                || !chatViewModel.hasAudioAccess
         }
     }
 
@@ -378,8 +405,20 @@ struct ContentView: View {
                 chatViewModel.createNewChat()
                 chatViewModel.shouldFocusInput = true
             }
+        case .startVoiceConversation(let requireConfirmation):
+            if chatViewModel.voiceStatus != nil || chatViewModel.voiceSetup != nil {
+                chatViewModel.requestNavigation(to: .chat)
+                return
+            }
+            chatViewModel.createNewRootChat(focusInput: false)
+            chatViewModel.requestNavigation(to: .chat)
+            if chatViewModel.canRequestVoice {
+                chatViewModel.requestVoice(requireConfirmation: requireConfirmation)
+            } else {
+                chatViewModel.shouldFocusInput = true
+            }
         case .showProjects:
-            guard chatViewModel.hasPremiumAccess else { return }
+            guard chatViewModel.hasPremiumAccess, settings.isCloudSyncEnabled else { return }
             chatViewModel.requestNavigation(to: .projects)
         case .showFavorites:
             chatViewModel.requestNavigation(to: .favorites)
@@ -394,7 +433,9 @@ struct ContentView: View {
                 isAuthenticated: authManager.isAuthenticated,
                 hasActiveSubscription: authManager.hasActiveSubscription,
                 workspace: chatViewModel.workspace
-            )
+            ),
+            offersVoice: chatViewModel.offersVoice,
+            isCloudSyncEnabled: settings.isCloudSyncEnabled
         )
     }
 }

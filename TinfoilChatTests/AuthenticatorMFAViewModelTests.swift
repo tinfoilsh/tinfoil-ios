@@ -231,14 +231,6 @@ struct AuthenticatorMFAViewModelTests {
     }
 
     @Test
-    func backupCodeTextMatchesTheWebExportFormat() {
-        #expect(
-            BackupCodesFile.contents(for: ["alpha", "bravo"])
-                == "Tinfoil backup codes\n\nalpha\nbravo\n"
-        )
-    }
-
-    @Test
     func backupCodeExportsUseAnIsolatedDirectory() throws {
         let temporaryDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)

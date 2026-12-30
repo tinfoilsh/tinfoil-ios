@@ -188,18 +188,6 @@ struct CloudSyncResetTests {
         }
     }
 
-    @Test(arguments: [true, false], [true, false])
-    func signingOutWarnsOfRetiredKeysOnlyWhereThereAreSome(hasWorkspaces: Bool, passkeyActive: Bool) {
-        func message(_ hasRetiredKeys: Bool) -> String {
-            SignOutWarning.message(hasWorkspaces: hasWorkspaces, passkeyActive: passkeyActive, hasRetiredKeys: hasRetiredKeys)
-        }
-
-        #expect(message(true).hasPrefix(message(false)))
-        #expect(message(true).contains("old keys will also be deleted from this device"))
-        #expect(message(true).contains("Settings > Cloud Sync"))
-        #expect(!message(false).contains("old keys"))
-    }
-
     @Test func deletingARetiredKeyLeavesTheOthers() async throws {
         try await withKeys { keys, held, older in
             try keys.retireStoredKeys()

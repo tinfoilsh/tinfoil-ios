@@ -587,7 +587,7 @@
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				TINFOIL_BUILD_NUMBER = 1;
-				TINFOIL_MARKETING_VERSION = 2.15.3;
+				TINFOIL_MARKETING_VERSION = 2.17.0;
 			};
 			name = Debug;
 		};
@@ -645,7 +645,7 @@
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				TINFOIL_BUILD_NUMBER = 1;
-				TINFOIL_MARKETING_VERSION = 2.15.3;
+				TINFOIL_MARKETING_VERSION = 2.17.0;
 			};
 			name = Release;
 		};
@@ -653,6 +653,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = "tinfoil-glass";
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = TinfoilChat/TinfoilChatDebug.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
@@ -699,6 +700,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = "tinfoil-glass";
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = TinfoilChat/TinfoilChatRelease.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
@@ -788,7 +790,7 @@
 			repositoryURL = "https://github.com/tinfoilsh/textual";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 0.0.18;
+				minimumVersion = 0.0.20;
 			};
 		};
 		42B532D474E2198DFA1558D5 /* XCRemoteSwiftPackageReference "tinfoil-icons" */ = {
@@ -796,7 +798,7 @@
 			repositoryURL = "https://github.com/tinfoilsh/tinfoil-icons";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 2.12.1;
+				minimumVersion = 2.12.2;
 			};
 		};
 		99EAB0022FC0000200EAB002 /* XCRemoteSwiftPackageReference "encrypted-http-body-protocol" */ = {
@@ -846,7 +848,7 @@
 			repositoryURL = "https://github.com/mgriebling/SwiftMath";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 1.7.3;
+				minimumVersion = 1.8.1;
 			};
 		};
 		A1B2C3D40100000000000002 /* XCRemoteSwiftPackageReference "tinfoil-passkey-kit" */ = {

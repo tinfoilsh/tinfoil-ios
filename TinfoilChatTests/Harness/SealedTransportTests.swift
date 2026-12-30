@@ -27,7 +27,7 @@ struct SealedTransportTests {
         let error = Self.mapped(VerificationReport.rejection("quote: bad signature", layer: .quote))
         #expect(error?.code == HarnessErrorCode.attestation)
         #expect(error?.action == .retry)
-        #expect(error?.detail.message == "The chat service could not be verified, so nothing was sent.")
+        #expect(error?.detail == HarnessErrorBody.unverified)
     }
 
     @Test func anAttestationFailureWithoutAReportOnlyRulesOutDeliveryBeforeSending() {

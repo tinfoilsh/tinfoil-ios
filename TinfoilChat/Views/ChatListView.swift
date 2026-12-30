@@ -15,8 +15,8 @@ struct ChatListView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let isDarkMode: Bool
     let isLoading: Bool
-    let onRequestSignIn: () -> Void
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
+    @ObservedObject private var passkeyManager = PasskeyManager.shared
     @ObservedObject private var replyNotifications = ReplyNotifications.shared
     @ObservedObject private var profileManager = ProfileManager.shared
     @Binding var messageText: String
@@ -26,6 +26,7 @@ struct ChatListView: View {
     @State private var showSafeguardsSettings = false
     @State private var showPlugins = false
     @State private var announcementUserId: String?
+    @State private var bunkerAnnouncementUserId: String?
     @State private var isKeyboardVisible = false
     @State private var keyboardHeight: CGFloat = 0
     @State private var scrollTrigger = UUID()
@@ -89,14 +90,51 @@ struct ChatListView: View {
         viewModel.messages
     }
 
-    private var connectorsWelcomeUserId: String? {
+    private var idleBlankChatUserId: String? {
         guard scenePhase == .active, messages.isEmpty, viewModel.currentChat?.id.isEmpty == true,
               !isShowingChatLoading, viewModel.chatHydrationError == nil, !isCurrentChatReadOnly,
               !isInputExpanded, !composerHasDraft, viewModel.voiceStatus == nil,
               !viewModel.showWorkspaceChoice, !viewModel.showCloudSyncOnboarding,
-              viewModel.chatUsesConnectors, viewModel.connectors.usable,
-              let userId = viewModel.currentUserId, userId == viewModel.account?.userId,
+              !passkeyManager.showPasskeyRecoveryChoice, viewModel.passkeySetupFailure == nil,
+              !viewModel.showSidebarSettings, !viewModel.showVerifierSheet, !viewModel.showImageViewer,
+              !viewModel.showAddSheet, !viewModel.showModelSelectorSheet, !viewModel.showDocumentPicker,
+              !viewModel.showPhotoPicker, !viewModel.showCamera, !viewModel.showDocumentScanner,
+              !viewModel.showMessageSheet, !viewModel.showMicrophonePermissionAlert,
+              viewModel.voiceSetup == nil, viewModel.sharedAttachmentFile == nil,
+              !showPlugins, !showSafeguardsSettings,
+              viewModel.account?.keyReady == true,
+              let userId = viewModel.currentUserId,
+              viewModel.workspaceOwnerId == viewModel.account?.userId,
               userId == viewModel.readyForAccountActionsUserId else { return nil }
+        return userId
+    }
+
+    /// The account for which an already-open Bunker sheet may stay open:
+    /// clears when navigating into a chat, losing Bunker eligibility, or
+    /// switching accounts, while staying open if the scene dips inactive
+    /// when opening the security documentation link.
+    private var bunkerSheetEligibleUserId: String? {
+        guard messages.isEmpty, viewModel.currentChat?.id.isEmpty == true,
+              !isShowingChatLoading, viewModel.chatHydrationError == nil, !isCurrentChatReadOnly,
+              viewModel.voiceStatus == nil, !viewModel.showWorkspaceChoice,
+              !viewModel.showCloudSyncOnboarding, !passkeyManager.showPasskeyRecoveryChoice,
+              viewModel.account?.keyReady == true, viewModel.chatUsesBunker,
+              let userId = viewModel.currentUserId,
+              viewModel.workspaceOwnerId == viewModel.account?.userId,
+              userId == viewModel.readyForAccountActionsUserId else { return nil }
+        return userId
+    }
+
+    private var bunkerWelcomeUserId: String? {
+        guard let userId = idleBlankChatUserId, viewModel.chatUsesBunker else { return nil }
+        return userId
+    }
+
+    private var connectorsWelcomeUserId: String? {
+        guard bunkerAnnouncementUserId == nil,
+              let userId = idleBlankChatUserId,
+              viewModel.chatUsesConnectors, viewModel.connectors.usable,
+              !(bunkerWelcomeUserId == userId && authManager.willShowBunkerAnnouncement(for: userId)) else { return nil }
         return userId
     }
 
@@ -106,7 +144,6 @@ struct ChatListView: View {
                 messages: messages,
                 isDarkMode: isDarkMode,
                 isLoading: isLoading,
-                onRequestSignIn: onRequestSignIn,
                 viewModel: viewModel,
                 isAtBottom: $isAtBottom,
                 scrollTrigger: scrollTrigger,
@@ -234,7 +271,12 @@ struct ChatListView: View {
                     }
                     MessageQueueView(
                         queue: viewModel.queuedMessages,
+                        pendingSteers: viewModel.activePendingResearchSteers,
+                        steeringQueueIds: viewModel.steeringQueueIds,
+                        canSteerResearch: viewModel.canSteerResearch,
+                        activeSteerKind: viewModel.activeSteerKind,
                         isDarkMode: isDarkMode,
+                        onSteer: { viewModel.steerQueuedMessage(id: $0) },
                         onRemove: { viewModel.removeQueuedMessage(id: $0) }
                     )
                     ReplyNotificationBannerView(
@@ -256,8 +298,38 @@ struct ChatListView: View {
             .frame(maxWidth: Constants.UI.composerMaxWidth)
             .frame(maxWidth: .infinity)
         }
+        .onChange(of: bunkerWelcomeUserId, initial: true) { _, userId in
+            guard let userId, bunkerAnnouncementUserId == nil else { return }
+            if authManager.presentBunkerAnnouncement(for: userId) {
+                bunkerAnnouncementUserId = userId
+            }
+        }
+        .onChange(of: bunkerSheetEligibleUserId) { _, userId in
+            if bunkerAnnouncementUserId != userId {
+                bunkerAnnouncementUserId = nil
+            }
+        }
         .onChange(of: connectorsWelcomeUserId, initial: true) { _, userId in
             announcementUserId = userId.flatMap { authManager.presentConnectorsAnnouncement(for: $0) ? $0 : nil }
+        }
+        .sheet(
+            isPresented: Binding(
+                get: { bunkerAnnouncementUserId != nil },
+                set: { isPresented in
+                    if !isPresented, let userId = bunkerAnnouncementUserId {
+                        bunkerAnnouncementUserId = nil
+                        authManager.retryBunkerAnnouncementSaveIfNeeded(for: userId)
+                    }
+                }
+            )
+        ) {
+            BunkerAnnouncementView {
+                if let userId = bunkerAnnouncementUserId {
+                    bunkerAnnouncementUserId = nil
+                    authManager.retryBunkerAnnouncementSaveIfNeeded(for: userId)
+                }
+            }
+            .presentationDragIndicator(.hidden)
         }
         .sheet(isPresented: $showPlugins) {
             NavigationStack {

@@ -13,7 +13,6 @@ struct MessageTableView: UIViewRepresentable {
     let messages: [Message]
     let isDarkMode: Bool
     let isLoading: Bool
-    let onRequestSignIn: () -> Void
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
     @Binding var isAtBottom: Bool
     let scrollTrigger: UUID
@@ -666,10 +665,7 @@ struct MessageTableView: UIViewRepresentable {
             if parent.messages.isEmpty {
                 cell.contentConfiguration = UIHostingConfiguration {
                     if let authManager = parent.viewModel.authManager {
-                        WelcomeView(
-                            authManager: authManager,
-                            onRequestSignIn: parent.onRequestSignIn
-                        )
+                        WelcomeView(authManager: authManager)
                         .padding(.vertical, 16)
                         .frame(maxWidth: Constants.UI.messageColumnMaxWidth)
                         .frame(maxWidth: .infinity)
@@ -1242,11 +1238,9 @@ final class MessageListTableView: UITableView {
         }
         laidOutWidth = bounds.width
         let offset = contentOffset.y
-        if voiceMode {
+        UIView.performWithoutAnimation {
             // A self-sizing cell otherwise animates toward each new line's
             // height, moving the thought header while the text already fits.
-            UIView.performWithoutAnimation { super.layoutSubviews() }
-        } else {
             super.layoutSubviews()
         }
 
@@ -1330,10 +1324,13 @@ class ObservableMessageWrapper: ObservableObject {
                             self.message.toolCalls != message.toolCalls ||
                             self.message.connectorCalls != message.connectorCalls ||
                             self.message.bunkerSteps != message.bunkerSteps ||
+                            self.message.researchSubtopics != message.researchSubtopics ||
+                            self.message.researchSteers != message.researchSteers ||
                             self.message.attachments != message.attachments ||
                             self.message.thinkingSummary != message.thinkingSummary ||
                             self.message.webSearchSummary != message.webSearchSummary ||
                             self.message.annotations != message.annotations ||
+                            self.message.citationUrls != message.citationUrls ||
                             self.message.compaction != message.compaction ||
                             self.message.compactionAfter != message.compactionAfter ||
                             self.message.isResearch != message.isResearch ||
@@ -1515,9 +1512,37 @@ struct MarkdownStyleHost: ViewModifier {
             // Set inside the GitHub style, whose own code block style would
             // otherwise replace it.
             .textual.codeBlockStyle(CopyableCodeBlockStyle())
+            .textual.headingStyle(ReplyHeadingStyle())
+            .textual.thematicBreakStyle(ReplyThematicBreakStyle())
             .textual.structuredTextStyle(.gitHub)
             .environment(\.chatFont, chatFont)
             .environment(\.colorScheme, isDarkMode ? .dark : .light)
+    }
+}
+
+private struct ReplyHeadingStyle: StructuredText.HeadingStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let layout = Constants.Rendering.self
+        let level = configuration.headingLevel
+        VStack(alignment: .leading, spacing: layout.headingDividerSpacing) {
+            configuration.label
+                .textual.fontScale(layout.headingFontScales[level - 1])
+                .textual.lineSpacing(.fontScaled(layout.headingLineSpacingScale))
+                .fontWeight(.semibold)
+                .if(level == layout.headingFontScales.count) { $0.foregroundStyle(.secondary) }
+            if level <= layout.lastUnderlinedHeadingLevel {
+                Divider()
+            }
+        }
+        .padding(.top, layout.headingTopSpacing)
+        .padding(.bottom, layout.headingDividerSpacing)
+    }
+}
+
+private struct ReplyThematicBreakStyle: StructuredText.ThematicBreakStyle {
+    func makeBody(configuration _: Configuration) -> some View {
+        Divider()
+            .padding(.bottom, Constants.Rendering.blockSpacing)
     }
 }
 

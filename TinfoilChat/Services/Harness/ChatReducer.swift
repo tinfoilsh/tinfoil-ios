@@ -390,7 +390,7 @@ enum ChatReducer {
            let gathered = try? JSONDecoder().decode(ToolActivity.self, from: data) {
             return gathered
         }
-        return ToolActivity(toolCallId: block.toolCallId ?? block.id, tool: block.name ?? "", progress: 0, output: [])
+        return ToolActivity(toolCallId: block.toolCallId ?? block.id, tool: block.name ?? "", progress: 0, output: block.progress ?? [])
     }
 
     /// Keeps a tool's activity on its block, and the lines it printed as the

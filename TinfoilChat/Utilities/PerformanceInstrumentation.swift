@@ -10,22 +10,14 @@ struct PerformanceIntervalToken: Hashable, Sendable {
     let phase: PerformancePhase
 }
 
-protocol PerformanceInstrumentationSink: AnyObject, Sendable {
-    var isEnabled: Bool { get }
-    func begin(_ token: PerformanceIntervalToken)
-    func end(_ token: PerformanceIntervalToken)
-}
-
 final class PerformanceInstrumentation: @unchecked Sendable {
-    static let shared = PerformanceInstrumentation(sink: PointsOfInterestSignpostSink())
+    static let shared = PerformanceInstrumentation()
 
-    private let sink: any PerformanceInstrumentationSink
+    private let sink = PointsOfInterestSignpostSink()
     private let lock = NSLock()
     private var activeTokenIds: Set<UUID> = []
 
-    init(sink: any PerformanceInstrumentationSink) {
-        self.sink = sink
-    }
+    private init() {}
 
     @discardableResult
     func begin(_ phase: PerformancePhase) -> PerformanceIntervalToken {
@@ -49,18 +41,9 @@ final class PerformanceInstrumentation: @unchecked Sendable {
         guard wasActive else { return }
         sink.end(token)
     }
-
-    func measure<Result>(
-        _ phase: PerformancePhase,
-        operation: () throws -> Result
-    ) rethrows -> Result {
-        let token = begin(phase)
-        defer { end(token) }
-        return try operation()
-    }
 }
 
-private final class PointsOfInterestSignpostSink: PerformanceInstrumentationSink, @unchecked Sendable {
+private final class PointsOfInterestSignpostSink: @unchecked Sendable {
     private let signposter = OSSignposter(
         logHandle: OSLog(
             subsystem: Bundle.main.bundleIdentifier ?? "com.tinfoil.chat",

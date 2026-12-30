@@ -25,6 +25,11 @@ private struct ProjectListPage: Decodable {
     var nextCursor: String
 }
 
+private struct ProjectGetRequest: Encodable {
+    var id: String
+    var metadataOnly: Bool?
+}
+
 private struct ProjectCreateRequest: Encodable {
     var id: String?
     var name: String
@@ -47,6 +52,32 @@ private struct ProjectDocumentRequest: Encodable {
     var documentId: String
 }
 
+/// Identifies the stored attachment or artifact to promote into a project's documents.
+typealias ProjectDocumentPromoteSource = Components.Schemas.ProjectDocument.PromotedFromPayload
+
+extension ListedArtifact {
+    var drawing: ProjectDocumentPromoteSource {
+        .init(threadId: threadId, messageId: messageId, toolCallId: toolCallId)
+    }
+}
+
+private struct ProjectDocumentPromoteRequest: Encodable {
+    var projectId: String
+    var documentId: String?
+    var filename: String?
+    var threadId: String?
+    var attachmentId: String?
+    var messageId: String?
+    var toolCallId: String?
+}
+
+/// Multipart `options` payload sent to `/v1/export` for a single project.
+private struct ProjectExportOptions: Encodable {
+    var format: String
+    var projectId: String
+    var key: String?
+}
+
 private struct Deleted: Decodable {
     var deleted: Int
 }
@@ -66,7 +97,22 @@ enum HarnessProjects {
     }
 
     static func get(_ account: HarnessAccount, id: String) async throws -> ProjectView {
-        try await account.post(.projectsGet, ThreadRequest(id: id))
+        let session = try await account.loadedSession()
+        let metadata = session.features.additionalProperties[Constants.Projects.documentMetadataFeature] == true
+        return try await account.post(.projectsGet, ProjectGetRequest(id: id, metadataOnly: metadata ? true : nil))
+    }
+
+    static func documentText(_ account: HarnessAccount, document: ProjectDocument) async throws -> String? {
+        if let text = document.content { return text }
+        guard document.hasText, account.session?.features.additionalProperties[Constants.Projects.documentMetadataFeature] == true else { return nil }
+        let request = ProjectDocumentRequest(projectId: document.projectId, documentId: document.id)
+        let current: Components.Schemas.ProjectDocument = try await account.post(.projectDocumentGet, request)
+        guard current.projectId == document.projectId, current.id == document.id,
+              current.filename == document.filename, current.updatedAt == document.updatedAt,
+              current.hasFile != true, let text = current.content else {
+            throw HarnessError(code: HarnessErrorCode.revisionConflict, message: "This document changed. Reopen the project and try again.", action: .reload)
+        }
+        return text
     }
 
     static func create(_ account: HarnessAccount, name: String, description: String, systemInstructions: String, color: String?) async throws -> Components.Schemas.Project {
@@ -99,6 +145,27 @@ enum HarnessProjects {
         return try await account.upload(.projectDocumentUpload, file: prepared.data, fileName: prepared.fileName, mimeType: prepared.mimeType, fields: fields, original: original)
     }
 
+    /// Promotes a stored chat attachment or rendered artifact into a project's
+    /// documents server-side without routing file bytes through the client.
+    static func promoteDocument(
+        _ account: HarnessAccount,
+        projectId: String,
+        source: ProjectDocumentPromoteSource,
+        replacing documentId: String? = nil,
+        filename: String? = nil
+    ) async throws -> Components.Schemas.ProjectDocument {
+        let request = ProjectDocumentPromoteRequest(
+            projectId: projectId,
+            documentId: documentId,
+            filename: filename,
+            threadId: source.threadId,
+            attachmentId: source.attachmentId,
+            messageId: source.messageId,
+            toolCallId: source.toolCallId
+        )
+        return try await account.post(.projectDocumentPromote, request)
+    }
+
     /// The file a document was read from, as it was uploaded. The harness
     /// refuses a document it keeps no file of.
     static func downloadDocument(_ account: HarnessAccount, projectId: String, documentId: String) async throws -> Data {
@@ -107,6 +174,48 @@ enum HarnessProjects {
 
     static func deleteDocument(_ account: HarnessAccount, projectId: String, documentId: String) async throws {
         let _: RawJSON = try await account.post(.projectDocumentDelete, ProjectDocumentRequest(projectId: projectId, documentId: documentId))
+    }
+
+    /// Exports a project's chats, documents, and artifacts as a ZIP archive
+    /// through `/v1/export`, streaming the archive directly to a protected file.
+    static func exportProject(
+        _ account: HarnessAccount,
+        projectId: String,
+        projectName: String? = nil
+    ) async throws -> ExportedFile {
+        let options = ProjectExportOptions(
+            format: Constants.Projects.exportFormat,
+            projectId: projectId,
+            key: try account.key()
+        )
+        let encoded = try JSONEncoder().encode(options)
+        let form = MultipartForm(fields: [
+            Constants.Projects.exportOptionsField: String(decoding: encoded, as: UTF8.self),
+        ])
+        let fileName = Self.exportFileName(for: projectName ?? projectId)
+        return try await account.streamToFile(.export, form: form, named: fileName)
+    }
+
+    /// Builds a safe local `<slug>-export.zip` filename from the decrypted
+    /// project name so private project names never travel in HTTP headers.
+    nonisolated static func exportFileName(for projectName: String) -> String {
+        "\(sanitizedExportSlug(from: projectName))\(Constants.Projects.exportFileSuffix)"
+    }
+
+    private nonisolated static func sanitizedExportSlug(from name: String) -> String {
+        var slug = ""
+        var lastWasDash = false
+        for scalar in name.lowercased().unicodeScalars {
+            if (scalar >= "a" && scalar <= "z") || (scalar >= "0" && scalar <= "9") {
+                slug.unicodeScalars.append(scalar)
+                lastWasDash = false
+            } else if !slug.isEmpty && !lastWasDash {
+                slug.append("-")
+                lastWasDash = true
+            }
+        }
+        while slug.hasSuffix("-") { slug.removeLast() }
+        return slug.isEmpty ? Constants.Projects.exportDefaultSlug : slug
     }
 }
 

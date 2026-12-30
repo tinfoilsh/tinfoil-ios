@@ -83,13 +83,90 @@ struct ArtifactPreviewWidget: GenUIWidget {
         let description: String?
         let source: Source
         let footer: String?
+
+        struct DownloadablePayload: Equatable, Sendable {
+            let data: Data
+            let filename: String
+        }
+
+        private static let codeExtensions: [String: String] = [
+            "python": ".py", "py": ".py", "javascript": ".js", "js": ".js", "jsx": ".jsx",
+            "typescript": ".ts", "ts": ".ts", "tsx": ".tsx", "go": ".go", "golang": ".go",
+            "rust": ".rs", "rs": ".rs", "ruby": ".rb", "rb": ".rb", "java": ".java",
+            "kotlin": ".kt", "kt": ".kt", "swift": ".swift", "c": ".c", "cpp": ".cpp",
+            "c++": ".cpp", "csharp": ".cs", "cs": ".cs", "php": ".php", "sql": ".sql",
+            "bash": ".sh", "sh": ".sh", "shell": ".sh", "css": ".css", "scss": ".scss",
+            "json": ".json", "yaml": ".yaml", "yml": ".yaml", "toml": ".toml", "xml": ".xml",
+            "html": ".html", "markdown": ".md", "md": ".md", "svg": ".svg", "r": ".r",
+            "lua": ".lua", "text": ".txt", "plaintext": ".txt",
+        ]
+
+        private static func safeFilename(_ raw: String) -> String {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cleaned = trimmed.replacingOccurrences(of: #"[^\w.-]+"#, with: "-", options: .regularExpression)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "-."))
+            return cleaned.isEmpty ? "artifact" : cleaned
+        }
+
+        private static func withExtension(_ base: String, _ ext: String) -> String {
+            if base.lowercased().hasSuffix(ext.lowercased()) { return base }
+            return base + ext
+        }
+
+        func downloadablePayload() -> DownloadablePayload? {
+            guard let kind = source.type else { return nil }
+            let base = Self.safeFilename(title ?? "artifact")
+            switch kind {
+            case .url:
+                guard let url = source.url else { return nil }
+                return DownloadablePayload(data: Data(url.utf8), filename: Self.withExtension(base, ".url.txt"))
+            case .html:
+                guard let html = source.html else { return nil }
+                return DownloadablePayload(data: Data(html.utf8), filename: Self.withExtension(base, ".html"))
+            case .markdown:
+                guard let markdown = source.markdown else { return nil }
+                return DownloadablePayload(data: Data(markdown.utf8), filename: Self.withExtension(base, ".md"))
+            case .svg:
+                guard let svg = source.svg else { return nil }
+                return DownloadablePayload(data: Data(svg.utf8), filename: Self.withExtension(base, ".svg"))
+            case .mermaid:
+                guard let mermaid = source.mermaid else { return nil }
+                return DownloadablePayload(data: Data(mermaid.utf8), filename: Self.withExtension(base, ".mmd"))
+            case .code:
+                guard let code = source.code else { return nil }
+                if let name = source.filename?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+                    let last = URL(fileURLWithPath: name).lastPathComponent
+                    return DownloadablePayload(data: Data(code.utf8), filename: Self.safeFilename(last))
+                }
+                let lang = (source.language ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let ext = Self.codeExtensions[lang] ?? ".txt"
+                return DownloadablePayload(data: Data(code.utf8), filename: Self.withExtension(base, ext))
+            }
+        }
+    }
+
+    struct Loaded: Identifiable {
+        let id: ProjectDocumentPromoteSource
+        let artifact: ListedArtifact
+        let args: Args
+
+        init(_ opened: OpenedArtifact) throws {
+            id = opened.artifact.drawing
+            artifact = opened.artifact
+            args = try JSONDecoder().decode(Args.self, from: Data(opened.arguments.utf8))
+        }
     }
 
     let name = HarnessArtifacts.widgetName
 
     @MainActor
     func renderInline(args: Args, context: GenUIRenderContext) -> AnyView? {
-        AnyView(ArtifactPreviewView(args: args, isDarkMode: context.isDarkMode, later: context.laterArtifact))
+        AnyView(ArtifactPreviewView(
+            args: args,
+            isDarkMode: context.isDarkMode,
+            later: context.laterArtifact,
+            onPromoteToProject: context.promoteArtifact
+        ))
     }
 }
 
@@ -101,12 +178,26 @@ private struct ArtifactPreviewView: View {
     /// The latest version of the artifact, when another version followed
     /// the one this card drew.
     let later: GenUILaterArtifact?
+    let onPromoteToProject: ProjectFileSave?
 
     @State private var showSheet: Bool = false
     /// The latest version of a page is read before the browser opens it.
     @State private var isOpeningLatest = false
+    /// Failure case to prevent:
     /// The latest version could not be read, so the card opens its own.
+    /// This flag presents a retry alert without opening a page.
     @State private var latestUnreadable = false
+    @State private var isDownloading = false
+    private var isPromoting: Bool { onPromoteToProject?.isSaving == true }
+    private var isPromoted: Bool { onPromoteToProject?.isSaved == true }
+    private var isBusy: Bool { isOpeningLatest || isDownloading || isPromoting }
+    private var canDownload: Bool {
+        if let later { return later.latest.kind != nil }
+        return args.downloadablePayload() != nil
+    }
+    @State private var exportedFile: ExportedFile?
+    @State private var downloadError: String?
+    @State private var promoteError: String?
 
     private var sourceLabel: String { args.source.type?.label ?? ArtifactPreviewWidget.unknownKindLabel }
 
@@ -123,53 +214,141 @@ private struct ArtifactPreviewView: View {
     }
 
     var body: some View {
-        Button(action: openArtifact) {
-            VStack(spacing: 12) {
-                // A card that follows its artifact to a later version shows
-                // no picture, which would be of the version it drew.
-                if later == nil, let kind = args.source.type, kind.isPicture, let picture = args.source.picture {
+        VStack(spacing: 12) {
+            // A card that follows its artifact to a later version shows
+            // no picture, which would be of the version it drew.
+            if later == nil, let kind = args.source.type, kind.isPicture, let picture = args.source.picture {
+                Button(action: openArtifact) {
                     ArtifactPictureThumbnail(kind: kind, source: picture, isDarkMode: isDarkMode)
                 }
-                HStack(spacing: 12) {
-                    Image(tinfoil: .document)
-                        .font(.system(size: 22, weight: .regular))
-                        .foregroundColor(GenUIStyle.mutedText(isDarkMode))
-                        .frame(width: 28)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundColor(GenUIStyle.primaryText(isDarkMode))
-                            .lineLimit(1)
-                        Text(subtitle)
-                            .font(.caption)
+                .buttonStyle(.plain)
+                .disabled(isBusy)
+                .accessibilityLabel(title)
+                .accessibilityHint("Opens preview")
+            }
+            HStack(spacing: 12) {
+                Button(action: openArtifact) {
+                    HStack(spacing: 12) {
+                        Image(tinfoil: .document)
+                            .font(.system(size: 22, weight: .regular))
                             .foregroundColor(GenUIStyle.mutedText(isDarkMode))
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(width: 28)
 
-                    if isOpeningLatest {
-                        ProgressView()
-                            .scaleEffect(0.8)
-                    } else {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundColor(GenUIStyle.primaryText(isDarkMode))
+                                .lineLimit(1)
+                            Text(subtitle)
+                                .font(.caption)
+                                .foregroundColor(GenUIStyle.mutedText(isDarkMode))
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isBusy)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(title)
+                .accessibilityHint("Opens preview")
+
+                if canDownload {
+                    Button(action: downloadArtifact) {
+                        if isDownloading {
+                            ProgressView()
+                                .scaleEffect(0.8)
+                        } else {
+                            Image(tinfoil: .download)
+                                .font(.subheadline)
+                                .foregroundColor(GenUIStyle.mutedText(isDarkMode))
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isBusy)
+                    .accessibilityLabel("Download artifact")
+                    .accessibleHitTarget()
+                }
+
+                if isOpeningLatest || isPromoting {
+                    ProgressView()
+                        .scaleEffect(0.8)
+                } else {
+                    Button(action: openArtifact) {
                         Image(tinfoil: .chevronRight)
                             .font(.caption.weight(.semibold))
                             .foregroundColor(GenUIStyle.mutedText(isDarkMode))
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .disabled(isBusy)
+                    .accessibilityHidden(true)
                 }
             }
-            .genUICard(isDarkMode: isDarkMode, padding: 14)
         }
-        .buttonStyle(.plain)
-        .disabled(isOpeningLatest)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(title)
-        .accessibilityHint("Opens preview")
+        .genUICard(isDarkMode: isDarkMode, padding: 14)
+        .contextMenu {
+            if canDownload {
+                Button {
+                    downloadArtifact()
+                } label: {
+                    Label("Download", tinfoil: .download)
+                }
+                .disabled(isBusy)
+            }
+            let effectiveKind = later != nil ? later?.latest.kind : args.source.type
+            if onPromoteToProject != nil, let effectiveKind, effectiveKind != .url {
+                Button {
+                    promoteArtifact()
+                } label: {
+                    Label(isPromoted ? "Added to Project Files" : "Add to Project Files", tinfoil: isPromoted ? .checkmark : .documentPlus)
+                }
+                .disabled(isPromoting || isPromoted)
+            }
+        }
+        .downloadSheet(for: $exportedFile)
+        .alert("Couldn't Download Artifact", isPresented: Binding(
+            get: { downloadError != nil },
+            set: { if !$0 { downloadError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(downloadError ?? "An error occurred")
+        }
+        .alert("Couldn't Add to Project Files", isPresented: Binding(
+            get: { promoteError != nil },
+            set: { if !$0 { promoteError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(promoteError ?? "An error occurred")
+        }
+        .alert(Self.unreadableLatestNotice, isPresented: $latestUnreadable) {
+            Button("Retry") { openArtifact() }
+            Button("Cancel", role: .cancel) {}
+        }
         .sheet(isPresented: $showSheet) {
-            if let later, !latestUnreadable {
-                LatestArtifactSheet(drawn: args, title: title, isDarkMode: isDarkMode, load: later.load)
+            if let later {
+                LatestArtifactSheet(
+                    title: title,
+                    isDarkMode: isDarkMode,
+                    load: later.load,
+                    onPromoteToProject: onPromoteToProject,
+                    onOpenChat: later.openChat.map { open in
+                        {
+                            showSheet = false
+                            open()
+                        }
+                    }
+                )
+                .id(later.latest.drawing)
             } else {
-                ArtifactDetailSheet(args: args, isDarkMode: isDarkMode, notice: latestUnreadable ? Self.unreadableLatestNotice : nil)
+                ArtifactDetailSheet(
+                    args: args,
+                    isDarkMode: isDarkMode,
+                    onPromoteToProject: onPromoteToProject
+                )
             }
         }
     }
@@ -184,13 +363,20 @@ private struct ArtifactPreviewView: View {
         isOpeningLatest = true
         Task {
             defer { isOpeningLatest = false }
-            if let url = try? await later.load().source.url {
+            do {
+                let loaded = try await later.load()
+                guard let url = loaded.args.source.url else {
+                    latestUnreadable = true
+                    return
+                }
+                try Task.checkCancellation()
                 GenUIURLOpener.open(url)
-            } else {
+            } catch is CancellationError {
+            } catch {
+                // A failed URL lookup must never produce this result:
                 // The sheet shows the drawn page with the notice, rather
                 // than opening an older page without saying so.
                 latestUnreadable = true
-                showSheet = true
             }
         }
     }
@@ -204,43 +390,111 @@ private struct ArtifactPreviewView: View {
             showSheet = true
         }
     }
+
+    private func downloadArtifact() {
+        guard !isDownloading else { return }
+        isDownloading = true
+        Task {
+            defer { isDownloading = false }
+            do {
+                let target: ArtifactPreviewWidget.Args
+                if let later {
+                    target = try await later.load().args
+                } else {
+                    target = args
+                }
+                guard let payload = target.downloadablePayload() else {
+                    downloadError = "This artifact can't be downloaded."
+                    return
+                }
+                let file = try await Task.detached(priority: .userInitiated) {
+                    try ExportedFile.write(payload.data, named: payload.filename)
+                }.value
+                exportedFile = file
+            } catch is CancellationError {
+            } catch {
+                downloadError = error.localizedDescription
+            }
+        }
+    }
+
+    private func promoteArtifact() {
+        guard !isPromoting, !isPromoted, let onPromoteToProject else { return }
+        Task {
+            do {
+                try await onPromoteToProject()
+            } catch is CancellationError {
+            } catch {
+                promoteError = error.localizedDescription
+            }
+        }
+    }
 }
 
 /// The latest version of an artifact a card drew, read as the sheet opens.
+/// Failure case to prevent:
 /// The drawn version shows, with a notice, when the latest cannot be read.
+/// Only a successful read presents content; failures offer Retry.
 private struct LatestArtifactSheet: View {
-    let drawn: ArtifactPreviewWidget.Args
     let title: String
     let isDarkMode: Bool
-    let load: @MainActor () async throws -> ArtifactPreviewWidget.Args
+    let load: @MainActor () async throws -> ArtifactPreviewWidget.Loaded
+    let onPromoteToProject: ProjectFileSave?
+    var onOpenChat: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
-    @State private var latest: ArtifactPreviewWidget.Args?
+    @State private var latest: ArtifactPreviewWidget.Loaded?
     @State private var unreadable = false
 
     var body: some View {
         if let latest {
-            ArtifactDetailSheet(args: latest, isDarkMode: isDarkMode)
-        } else if unreadable {
-            ArtifactDetailSheet(args: drawn, isDarkMode: isDarkMode, notice: ArtifactPreviewView.unreadableLatestNotice)
+            ArtifactDetailSheet(
+                args: latest.args,
+                isDarkMode: isDarkMode,
+                onPromoteToProject: onPromoteToProject?.forDrawing(latest.id),
+                onOpenChat: onOpenChat
+            )
         } else {
             NavigationStack {
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .navigationTitle(title)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button("Done") { dismiss() }
+                Group {
+                    if unreadable {
+                        ContentUnavailableView {
+                            Label(ArtifactPreviewView.unreadableLatestNotice, systemImage: "exclamationmark.triangle")
+                        } actions: {
+                            Button("Retry") { unreadable = false }
+                        }
+                    } else {
+                        ProgressView()
+                            .task {
+                                do {
+                                    let loaded = try await load()
+                                    try Task.checkCancellation()
+                                    latest = loaded
+                                } catch is CancellationError {
+                                    if !Task.isCancelled { dismiss() }
+                                } catch {
+                                    if !Task.isCancelled { unreadable = true }
+                                }
+                            }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button { dismiss() } label: {
+                            Label("Close", tinfoil: .xmark)
                         }
                     }
-            }
-            .task {
-                do {
-                    latest = try await load()
-                } catch is CancellationError {
-                } catch {
-                    unreadable = true
+                    if let onOpenChat {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button(action: onOpenChat) {
+                                Label("Open Chat", tinfoil: .chat)
+                            }
+                        }
+                        .staysVisibleLonger()
+                    }
                 }
             }
         }
@@ -250,13 +504,23 @@ private struct LatestArtifactSheet: View {
 struct ArtifactDetailSheet: View {
     let args: ArtifactPreviewWidget.Args
     let isDarkMode: Bool
+    /// A notice alone would be insufficient:
     /// Says why the sheet shows this version, when it is not the one asked
     /// for.
-    var notice: String? = nil
+    /// Saving is tied to the drawing returned by the successful read.
+    var onPromoteToProject: ProjectFileSave? = nil
+    var onOpenChat: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var showsSource = false
     @State private var isPreviewUnavailable = false
+    @State private var isExporting = false
+    @State private var exportedFile: ExportedFile?
+    @State private var exportError: String?
+    @State private var promoteError: String?
+
+    private var isPromoting: Bool { onPromoteToProject?.isSaving == true }
+    private var isPromoted: Bool { onPromoteToProject?.isSaved == true }
 
     private static let unknownKindNotice = "This artifact can't be shown in this version of the app. Update the app to see it."
 
@@ -267,15 +531,25 @@ struct ArtifactDetailSheet: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if canPreview, !showsSource {
+            VStack(spacing: 0) {
+                if canPreview {
+                    Picker("Artifact view", selection: $showsSource) {
+                        Text("Preview").tag(false)
+                        Text("Source").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .padding(.horizontal)
+                    .padding(.vertical, 10)
+                    Divider()
                     preview
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 8) {
-                            noticeText
-                            descriptionText
-                            Divider()
+                            if hasDescription {
+                                descriptionText
+                                Divider()
+                            }
                             contentBody
                             if hasFooter {
                                 Divider()
@@ -286,17 +560,103 @@ struct ArtifactDetailSheet: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .navigationTitle(args.title ?? args.source.filename ?? "Artifact")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if canPreview {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button(showsSource ? "Preview" : "Source") { showsSource.toggle() }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: {
+                        Label("Close", tinfoil: .xmark)
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                if let onOpenChat {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(action: onOpenChat) {
+                            Label("Open Chat", tinfoil: .chat)
+                        }
+                    }
+                    .staysVisibleLonger()
                 }
+                if onPromoteToProject != nil, let kind = args.source.type, kind != .url {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            promoteArtifact()
+                        } label: {
+                            if isPromoting {
+                                ProgressView()
+                                    .scaleEffect(0.8)
+                            } else {
+                                Label(
+                                    isPromoted ? "Added to project files" : "Add to project files",
+                                    tinfoil: isPromoted ? .checkmark : .documentPlus
+                                )
+                            }
+                        }
+                        .disabled(isPromoting || isPromoted)
+                    }
+                }
+                if args.downloadablePayload() != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            exportArtifact()
+                        } label: {
+                            if isExporting {
+                                ProgressView()
+                                    .scaleEffect(0.8)
+                            } else {
+                                Label("Download artifact", tinfoil: .download)
+                            }
+                        }
+                        .disabled(isExporting)
+                    }
+                    .staysVisibleLonger()
+                }
+            }
+        }
+        .downloadSheet(for: $exportedFile)
+        .alert("Couldn't Download Artifact", isPresented: Binding(
+            get: { exportError != nil },
+            set: { if !$0 { exportError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(exportError ?? "An error occurred")
+        }
+        .alert("Couldn't Add to Project Files", isPresented: Binding(
+            get: { promoteError != nil },
+            set: { if !$0 { promoteError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(promoteError ?? "An error occurred")
+        }
+    }
+
+    private func promoteArtifact() {
+        guard !isPromoting, !isPromoted, let onPromoteToProject else { return }
+        Task {
+            do {
+                try await onPromoteToProject()
+            } catch is CancellationError {
+            } catch {
+                promoteError = error.localizedDescription
+            }
+        }
+    }
+
+    private func exportArtifact() {
+        guard !isExporting, let payload = args.downloadablePayload() else { return }
+        isExporting = true
+        Task {
+            defer { isExporting = false }
+            do {
+                let file = try await Task.detached(priority: .userInitiated) {
+                    try ExportedFile.write(payload.data, named: payload.filename)
+                }.value
+                exportedFile = file
+            } catch is CancellationError {
+            } catch {
+                exportError = error.localizedDescription
             }
         }
     }
@@ -307,15 +667,6 @@ struct ArtifactDetailSheet: View {
 
     private var hasFooter: Bool {
         !(args.footer ?? "").isEmpty
-    }
-
-    @ViewBuilder
-    private var noticeText: some View {
-        if let notice {
-            Text(notice)
-                .font(.caption)
-                .foregroundColor(GenUIStyle.mutedText(isDarkMode))
-        }
     }
 
     @ViewBuilder
@@ -340,19 +691,25 @@ struct ArtifactDetailSheet: View {
     /// footer sit outside it rather than in a surrounding scroll view.
     private var preview: some View {
         VStack(spacing: 0) {
-            if notice != nil {
-                noticeText
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding()
-                Divider()
-            }
             if hasDescription {
                 descriptionText
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding()
                 Divider()
             }
-            previewContent
+            ZStack {
+                previewContent
+                    .opacity(showsSource ? 0 : 1)
+                    .allowsHitTesting(!showsSource)
+                    .accessibilityHidden(showsSource)
+                if showsSource {
+                    ScrollView {
+                        contentBody
+                            .padding()
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             if hasFooter {
                 Divider()
                 footerText

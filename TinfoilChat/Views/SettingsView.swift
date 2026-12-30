@@ -469,6 +469,17 @@ struct SettingsView: View {
         }
     }
 
+    private var generalPage: some View {
+        Form {
+            preferencesSection
+            advancedSection
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.settingsBackground(for: colorScheme))
+        .navigationTitle("General")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
     private var preferencesSection: some View {
         Section {
             VStack(alignment: .leading, spacing: Constants.AccentPicker.rowSpacing) {
@@ -511,18 +522,12 @@ struct SettingsView: View {
                 }
                 .tint(accent.controlTrack)
             }
-            Toggle(isOn: Binding(
-                get: { profileManager.genUIEnabled },
-                set: { profileManager.setGenUIEnabled($0) }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Generative UI")
-                    Text("Let the AI render interactive widgets like charts and timelines. When off, no tool capabilities are sent to the model.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-            }
-            .tint(accent.controlTrack)
+        }
+        .listRowBackground(Color.cardSurface(for: colorScheme))
+    }
+
+    private var advancedSection: some View {
+        Section {
             Toggle(isOn: Binding(
                 get: { profileManager.webSearchAvailable },
                 set: { profileManager.setWebSearchAvailable($0) }
@@ -536,6 +541,23 @@ struct SettingsView: View {
             }
             .tint(accent.controlTrack)
             if profileManager.webSearchAvailable {
+                if chatViewModel.offersWebFetchMaxChars {
+                    NavigationLink(destination: PageTruncationLimitPickerView()) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Page truncation limit")
+                                Text("Maximum text read from each fetched web page.")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            .padding(.leading)
+                            Spacer()
+                            Text(Constants.WebSearch.fetchMaxCharsLabel(for: profileManager.webFetchMaxChars))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
                 Toggle(isOn: Binding(
                     get: { profileManager.piiCheckEnabled },
                     set: { profileManager.setPIICheckEnabled($0) }
@@ -564,28 +586,51 @@ struct SettingsView: View {
                     }
                     .tint(accent.controlTrack)
                 }
-                if chatViewModel.offersWebFetchMaxChars {
-                    NavigationLink(destination: PageTruncationLimitPickerView()) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Page truncation limit")
-                                Text("Maximum text read from each fetched web page.")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                            .padding(.leading)
-                            Spacer()
-                            Text(Constants.WebSearch.fetchMaxCharsLabel(for: profileManager.webFetchMaxChars))
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                        }
-                    }
+            }
+            Toggle(isOn: Binding(
+                get: { profileManager.genUIEnabled },
+                set: { profileManager.setGenUIEnabled($0) }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Generative UI")
+                    Text("Let the AI render interactive widgets like charts and timelines. When off, no tool capabilities are sent to the model.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
                 }
             }
+            .tint(accent.controlTrack)
         } header: {
-            Text("Preferences")
+            Text("Advanced Settings")
         }
         .listRowBackground(Color.cardSurface(for: colorScheme))
+    }
+
+    private var chatSettingsPage: some View {
+        Form {
+            chatSettingsSection
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.settingsBackground(for: colorScheme))
+        .navigationTitle("Chat Settings")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var voiceSettingsPage: some View {
+        Form {
+            if let catalog = chatViewModel.voiceCatalog {
+                Section {
+                    VoiceSettingsView(catalog: catalog, viewModel: chatViewModel)
+                        .id(catalog)
+                } footer: {
+                    Text(Constants.Voice.backgroundNotice)
+                }
+                .listRowBackground(Color.cardSurface(for: colorScheme))
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.settingsBackground(for: colorScheme))
+        .navigationTitle("Voice Settings")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private var chatSettingsSection: some View {
@@ -617,32 +662,6 @@ struct SettingsView: View {
                     Text(settings.chatTextSize.displayName)
                         .foregroundColor(.secondary)
                 }
-            }
-
-            if authManager.isAuthenticated {
-                NavigationLink {
-                    CloudSyncSettingsView(
-                        viewModel: chatViewModel,
-                        onRequestCloseSettings: { dismiss() }
-                    )
-                } label: {
-                    HStack {
-                        Text("Cloud Sync")
-                        if settings.isCloudSyncEnabled && chatViewModel.account?.keyLocked == true {
-                            Circle()
-                                .fill(accent.highlight)
-                                .frame(
-                                    width: Constants.CloudSync.attentionBadgeSize,
-                                    height: Constants.CloudSync.attentionBadgeSize
-                                )
-                                .accessibilityLabel(Constants.CloudSync.attentionAccessibilityLabel)
-                        }
-                        Spacer()
-                        Text(settings.isCloudSyncEnabled ? "On" : "Off")
-                            .foregroundColor(.secondary)
-                    }
-                }
-
             }
 
             NavigationLink(destination: DefaultPromptPresetView()) {
@@ -698,20 +717,66 @@ struct SettingsView: View {
                     }
                 }
             }
+        }
+        .listRowBackground(Color.cardSurface(for: colorScheme))
+    }
 
-            NavigationLink(destination: manageDataPage) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Manage Data")
-                        .font(.body)
-                    Text("Export or delete your chats and projects")
-                        .font(.caption)
+    @ViewBuilder
+    private var privacyRows: some View {
+        NavigationLink(destination: DevicePrivacySettings()) {
+            Label("Privacy", tinfoil: .lock)
+                .foregroundColor(.primary)
+        }
+        if authManager.isAuthenticated {
+            NavigationLink {
+                CloudSyncSettingsView(
+                    viewModel: chatViewModel,
+                    onRequestCloseSettings: { dismiss() }
+                )
+            } label: {
+                HStack {
+                    Label("Cloud Sync", tinfoil: .cloudSync)
+                        .foregroundColor(.primary)
+                    if settings.isCloudSyncEnabled && chatViewModel.account?.keyLocked == true {
+                        Circle()
+                            .fill(accent.highlight)
+                            .frame(
+                                width: Constants.CloudSync.attentionBadgeSize,
+                                height: Constants.CloudSync.attentionBadgeSize
+                            )
+                            .accessibilityLabel(Constants.CloudSync.attentionAccessibilityLabel)
+                    }
+                    Spacer()
+                    Text(settings.isCloudSyncEnabled ? "On" : "Off")
                         .foregroundColor(.secondary)
                 }
             }
-        } header: {
-            Text("Chat Settings")
+            NavigationLink {
+                SafeguardsSettingsView(
+                    store: authManager.safeguards,
+                    onOpenChat: { dismiss() }
+                )
+            } label: {
+                Label("Safeguards", tinfoil: .shield)
+                    .foregroundColor(.primary)
+            }
         }
-        .listRowBackground(Color.cardSurface(for: colorScheme))
+        NavigationLink(destination: manageDataPage) {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Manage Data")
+                        .font(.body)
+                    Text(authManager.isAuthenticated
+                         ? "Export or delete your chats and projects"
+                         : "Export chats on the web or delete chats on this device")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            } icon: {
+                Image(tinfoil: .folder)
+                    .foregroundColor(.primary)
+            }
+        }
     }
 
     private var manageDataPage: some View {
@@ -911,6 +976,20 @@ struct SettingsView: View {
                     await account.credentials.renewChatAccess(creditsRanOut: false)
                 }
             }
+            if chatViewModel.hasPremiumAccess, let account = chatViewModel.usageAccount,
+               let user = clerk.user, user.id == chatViewModel.currentUserId {
+                switch authManager.creditRefresh {
+                case .ready:
+                    ChatCreditsSetting(account: account, workspace: chatViewModel.workspace, userId: user.id)
+                        .id(ObjectIdentifier(account))
+                case .pending:
+                    ProgressView(Constants.RateLimit.Credits.settingLabel)
+                case .failed:
+                    Button("Couldn’t load API credit settings. Try again.") {
+                        Task { await authManager.refreshCreditPreference() }
+                    }
+                }
+            }
         } header: {
             Text("Subscription")
         }
@@ -981,34 +1060,22 @@ struct SettingsView: View {
                 if authManager.isAuthenticated {
                     subscriptionSection
                 }
-                chatSettingsSection
-                if let catalog = chatViewModel.voiceCatalog {
-                    Section {
-                        VoiceSettingsView(catalog: catalog, viewModel: chatViewModel)
-                        .id(catalog)
-                    } header: {
-                        Text("Voice conversations")
-                    } footer: {
-                        Text(Constants.Voice.backgroundNotice)
+                Section {
+                    NavigationLink(destination: generalPage) {
+                        Label("General", tinfoil: .setting)
+                            .foregroundColor(.primary)
                     }
-                    .listRowBackground(Color.cardSurface(for: colorScheme))
-                }
-                if authManager.isAuthenticated {
-                    Section {
-                        NavigationLink {
-                            SafeguardsSettingsView(
-                                store: authManager.safeguards,
-                                onOpenChat: { dismiss() }
-                            )
-                        } label: {
-                            Label("Safeguards", tinfoil: .shield)
+                    NavigationLink(destination: chatSettingsPage) {
+                        Label("Chat Settings", tinfoil: .chat)
+                            .foregroundColor(.primary)
+                    }
+                    if chatViewModel.voiceCatalog != nil {
+                        NavigationLink(destination: voiceSettingsPage) {
+                            Label("Voice Settings", tinfoil: .soundWave)
                                 .foregroundColor(.primary)
                         }
                     }
-                    .listRowBackground(Color.cardSurface(for: colorScheme))
-                }
-                if authManager.isAuthenticated && chatViewModel.connectorsOffered {
-                    Section {
+                    if authManager.isAuthenticated && chatViewModel.connectorsOffered {
                         NavigationLink {
                             ConnectorsSettingsView(
                                 store: chatViewModel.connectors,
@@ -1019,9 +1086,9 @@ struct SettingsView: View {
                                 .foregroundColor(.primary)
                         }
                     }
-                    .listRowBackground(Color.cardSurface(for: colorScheme))
+                    privacyRows
                 }
-                preferencesSection
+                .listRowBackground(Color.cardSurface(for: colorScheme))
                 contactSection
                 legalSection
             }
@@ -1090,6 +1157,66 @@ struct SettingsView: View {
         }
         
         isUpdatingProfile = false
+    }
+}
+
+private struct ChatCreditsSetting: View {
+    @Environment(Clerk.self) private var clerk
+    @EnvironmentObject private var chatViewModel: ChatViewModel
+    @Environment(\.accent) private var accent
+    @State private var saving = false
+    @State private var failed = false
+    let account: HarnessAccount
+    let workspace: ChatWorkspace?
+    let userId: String
+
+    private var enabled: Bool {
+        ChatCreditsPreference.enabled(metadata: clerk.user?.unsafeMetadata, workspace: account.workspace)
+    }
+
+    private var payer: String {
+        guard let workspace else { return Constants.RateLimit.Credits.personalPayer }
+        return workspace.name.isEmpty ? Constants.RateLimit.Credits.unnamedOrganizationPayer : "\(workspace.name)'s"
+    }
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { enabled }, set: save)) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Constants.RateLimit.Credits.settingLabel)
+                Text("We’ll ask before charging \(payer) API credits at each usage limit. Turn it off to stop using credits for the current limit.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if failed {
+                    Text("Couldn’t save this setting. Try again.")
+                        .font(.caption)
+                        .foregroundStyle(accent.highlight)
+                }
+            }
+        }
+        .tint(accent.controlTrack)
+        .disabled(saving)
+    }
+
+    private func save(_ allowed: Bool) {
+        guard !saving else { return }
+        saving = true
+        failed = false
+        Task { @MainActor in
+            defer { saving = false }
+            guard let user = clerk.user, user.id == userId, chatViewModel.usageAccount === account else { return }
+            do {
+                try await ChatCreditsPreference.save(
+                    metadata: user.unsafeMetadata, workspace: account.workspace, enabled: allowed
+                ) { patch in
+                    guard clerk.user?.id == userId, chatViewModel.usageAccount === account else { throw CancellationError() }
+                    return try await user.updateMetadata(unsafeMetadata: patch).unsafeMetadata
+                }
+                guard clerk.user?.id == userId, chatViewModel.usageAccount === account else { return }
+                await account.credentials.renewChatAccess(creditsRanOut: false)
+            } catch {
+                failed = true
+            }
+        }
     }
 }
 

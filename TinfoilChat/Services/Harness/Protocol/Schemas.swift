@@ -232,6 +232,31 @@ extension Components {
                 case error
             }
         }
+        /// Plain text written by the harness for the error card. When present, show this title and suggestion instead of generic copy and omit duplicate diagnostic details. Code, action and retryAfter still determine behavior.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ErrorDisplay`.
+        internal struct ErrorDisplay: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ErrorDisplay/title`.
+            internal var title: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ErrorDisplay/suggestion`.
+            internal var suggestion: Swift.String
+            /// Creates a new `ErrorDisplay`.
+            ///
+            /// - Parameters:
+            ///   - title:
+            ///   - suggestion:
+            internal init(
+                title: Swift.String,
+                suggestion: Swift.String
+            ) {
+                self.title = title
+                self.suggestion = suggestion
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case title
+                case suggestion
+            }
+        }
         /// Why a request or a run failed. A client may handle a code it knows in
         /// its own way, and handles every other code by its action, so a code
         /// added after the client was released is still handled.
@@ -245,9 +270,11 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ErrorBody/message`.
             internal var message: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ErrorBody/display`.
+            internal var display: Components.Schemas.ErrorDisplay?
             /// - Remark: Generated from `#/components/schemas/ErrorBody/action`.
             internal var action: Components.Schemas.ErrorAction
-            /// For QUOTA_EXHAUSTED, the kind of quota: free_daily, hourly, or credits for a chat paid with API credits that can no longer pay. For CONTEXT_TOO_LARGE, ATTACHMENT_TOO_LARGE, MODEL_UNAVAILABLE or SUBSCRIPTION_REQUIRED, free_chat identifies a free plan restriction. Shorten the full prompt (including history, attachments and tools), choose a model the session offers, or start a new chat instead of compacting.
+            /// For QUOTA_EXHAUSTED, the kind of quota: free_daily, hourly, or credits for a chat paid with API credits that can no longer pay. For CONTEXT_TOO_LARGE, ATTACHMENT_TOO_LARGE, MODEL_UNAVAILABLE or SUBSCRIPTION_REQUIRED, free_chat identifies a free plan restriction. For RUN_TIMEOUT or MAX_TURNS, bunker identifies a non-research run that used the chat's Bunker, whose partial files remain in the chat. Shorten the full prompt (including history, attachments and tools), choose a model the session offers, or start a new chat instead of compacting.
             ///
             /// - Remark: Generated from `#/components/schemas/ErrorBody/kind`.
             internal var kind: Swift.String?
@@ -276,8 +303,9 @@ extension Components {
             /// - Parameters:
             ///   - code:
             ///   - message: A description for logs and developers, in English. Clients choose what to show from the code and action.
+            ///   - display:
             ///   - action:
-            ///   - kind: For QUOTA_EXHAUSTED, the kind of quota: free_daily, hourly, or credits for a chat paid with API credits that can no longer pay. For CONTEXT_TOO_LARGE, ATTACHMENT_TOO_LARGE, MODEL_UNAVAILABLE or SUBSCRIPTION_REQUIRED, free_chat identifies a free plan restriction. Shorten the full prompt (including history, attachments and tools), choose a model the session offers, or start a new chat instead of compacting.
+            ///   - kind: For QUOTA_EXHAUSTED, the kind of quota: free_daily, hourly, or credits for a chat paid with API credits that can no longer pay. For CONTEXT_TOO_LARGE, ATTACHMENT_TOO_LARGE, MODEL_UNAVAILABLE or SUBSCRIPTION_REQUIRED, free_chat identifies a free plan restriction. For RUN_TIMEOUT or MAX_TURNS, bunker identifies a non-research run that used the chat's Bunker, whose partial files remain in the chat. Shorten the full prompt (including history, attachments and tools), choose a model the session offers, or start a new chat instead of compacting.
             ///   - retryAfter: Seconds to wait before retrying.
             ///   - resetsAt:
             ///   - status: The status a downstream service answered with.
@@ -287,6 +315,7 @@ extension Components {
             internal init(
                 code: Components.Schemas.ErrorCode,
                 message: Swift.String,
+                display: Components.Schemas.ErrorDisplay? = nil,
                 action: Components.Schemas.ErrorAction,
                 kind: Swift.String? = nil,
                 retryAfter: Swift.Int? = nil,
@@ -298,6 +327,7 @@ extension Components {
             ) {
                 self.code = code
                 self.message = message
+                self.display = display
                 self.action = action
                 self.kind = kind
                 self.retryAfter = retryAfter
@@ -310,6 +340,7 @@ extension Components {
             internal enum CodingKeys: String, CodingKey {
                 case code
                 case message
+                case display
                 case action
                 case kind
                 case retryAfter
@@ -431,6 +462,7 @@ extension Components {
                 case connectorUnsupported = "CONNECTOR_UNSUPPORTED"
                 case contextTooLarge = "CONTEXT_TOO_LARGE"
                 case credentialRequired = "CREDENTIAL_REQUIRED"
+                case emptyReply = "EMPTY_REPLY"
                 case importInvalid = "IMPORT_INVALID"
                 case importTooLarge = "IMPORT_TOO_LARGE"
                 case keyMismatch = "KEY_MISMATCH"
@@ -667,7 +699,9 @@ extension Components {
             internal var presets: [Components.Schemas.Preset]
             /// - Remark: Generated from `#/components/schemas/Session/voiceCatalog`.
             internal var voiceCatalog: Components.Schemas.VoiceCatalog?
-            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker and bunkerManagedKeys are true when this signed-in caller may send the bunker flag on stored turns. The harness manages both Bunker keys and handles deletion independently. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App.
+            /// - Remark: Generated from `#/components/schemas/Session/bunker`.
+            internal var bunker: Components.Schemas.BunkerConfig?
+            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker and bunkerManagedKeys are true when this signed-in caller may send the bunker flag on stored turns. The harness manages both Bunker keys and handles deletion independently. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. connectorCatalog is true while /v1/connectors/catalog lists the directory of connectors clients offer for discovery. githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App. promptPresetReasoning is true while saved prompts keep thinkingEnabled and reasoningEffort overrides, which apply to a chat when selected. projectExport is true while /v1/export accepts format project with a projectId for a signed-in caller. projectDocumentMetadata enables metadataOnly on /v1/projects/get and individual reads at /v1/projects/documents/get. projectDocumentPromote is true while /v1/projects/documents/promote copies a chat attachment or artifact into a project's documents server-side. timers is true while a turn with options.timers offers set_timer and cancel_timer so web and browser extension clients can schedule follow-up wake-up turns locally. researchSteer is true while /v1/threads/steer accepts live steering updates for an active deep research run. bunkerSteer is true while /v1/threads/steer accepts live steering updates for an active Bunker run.
             ///
             /// - Remark: Generated from `#/components/schemas/Session/features`.
             internal struct FeaturesPayload: Codable, Hashable, Sendable {
@@ -687,7 +721,7 @@ extension Components {
                     try encoder.encodeAdditionalProperties(additionalProperties)
                 }
             }
-            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker and bunkerManagedKeys are true when this signed-in caller may send the bunker flag on stored turns. The harness manages both Bunker keys and handles deletion independently. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App.
+            /// Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker and bunkerManagedKeys are true when this signed-in caller may send the bunker flag on stored turns. The harness manages both Bunker keys and handles deletion independently. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. connectorCatalog is true while /v1/connectors/catalog lists the directory of connectors clients offer for discovery. githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App. promptPresetReasoning is true while saved prompts keep thinkingEnabled and reasoningEffort overrides, which apply to a chat when selected. projectExport is true while /v1/export accepts format project with a projectId for a signed-in caller. projectDocumentMetadata enables metadataOnly on /v1/projects/get and individual reads at /v1/projects/documents/get. projectDocumentPromote is true while /v1/projects/documents/promote copies a chat attachment or artifact into a project's documents server-side. timers is true while a turn with options.timers offers set_timer and cancel_timer so web and browser extension clients can schedule follow-up wake-up turns locally. researchSteer is true while /v1/threads/steer accepts live steering updates for an active deep research run. bunkerSteer is true while /v1/threads/steer accepts live steering updates for an active Bunker run.
             ///
             /// - Remark: Generated from `#/components/schemas/Session/features`.
             internal var features: Components.Schemas.Session.FeaturesPayload
@@ -705,7 +739,8 @@ extension Components {
             ///   - composer:
             ///   - presets:
             ///   - voiceCatalog:
-            ///   - features: Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker and bunkerManagedKeys are true when this signed-in caller may send the bunker flag on stored turns. The harness manages both Bunker keys and handles deletion independently. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App.
+            ///   - bunker:
+            ///   - features: Optional behaviors this harness offers. A client acts on a feature only when it is true here. compaction is true while a chat whose prompt would outgrow its model's window is compacted rather than refused. manualCompaction is true while a turn of kind compact compacts a chat on request. compactLatest is true while such a turn summarizes the chat's latest exchange too when it sends compactLatest. research is true while this caller may send a turn with options.research, which only a subscriber may. partialThread is true while a client may send a device chat from its latest compaction marker on, as ThreadInput describes. imageOriginals is true while an image upload may send a separate original file alongside its model copy. documentVersions is true while a project document upload that names a documentId replaces that document. artifacts is true while /v1/artifacts/list and /v1/artifacts/get list and open the artifacts of the account's chats. artifactVersions is true while artifacts live apart from the chats that drew them, so /v1/artifacts/thread follows a chat's artifacts to their latest versions, and /v1/artifacts/get opens one by artifactId. threadSort is true while /v1/threads/list lists the chats in the order its sort names. keepPinned is true while /v1/threads/delete-all keeps the favorites its keepPinned or keep names. alwaysNotify is true while the profile keeps alwaysNotifyEnabled, for a signed-in caller. promptCacheSecret is true while the profile keeps promptCacheSecret, for a signed-in caller. writtenAnswers is true while /v1/threads/messages/answer takes written, what the user wrote in answer to a question that asks for it. connectors is true while this caller may connect servers, whose tools a stored chat's replies call. bunker and bunkerManagedKeys are true when this signed-in caller may send the bunker flag on stored turns. The harness manages both Bunker keys and handles deletion independently. voice is true while this harness has a voice harness beside it, which /v1/voice/session opens a spoken conversation with. voiceStored is true while this signed-in caller may open one in a chat the harness stores, by sending its content key. connectorCatalog is true while /v1/connectors/catalog lists the directory of connectors clients offer for discovery. githubConnector is true when the caller may connect GitHub at https://api.githubcopilot.com/mcp/ using the registered GitHub App. promptPresetReasoning is true while saved prompts keep thinkingEnabled and reasoningEffort overrides, which apply to a chat when selected. projectExport is true while /v1/export accepts format project with a projectId for a signed-in caller. projectDocumentMetadata enables metadataOnly on /v1/projects/get and individual reads at /v1/projects/documents/get. projectDocumentPromote is true while /v1/projects/documents/promote copies a chat attachment or artifact into a project's documents server-side. timers is true while a turn with options.timers offers set_timer and cancel_timer so web and browser extension clients can schedule follow-up wake-up turns locally. researchSteer is true while /v1/threads/steer accepts live steering updates for an active deep research run. bunkerSteer is true while /v1/threads/steer accepts live steering updates for an active Bunker run.
             internal init(
                 _protocol: Components.Schemas.Session._ProtocolPayload,
                 user: Components.Schemas.Session.UserPayload,
@@ -718,6 +753,7 @@ extension Components {
                 composer: Components.Schemas.Composer,
                 presets: [Components.Schemas.Preset],
                 voiceCatalog: Components.Schemas.VoiceCatalog? = nil,
+                bunker: Components.Schemas.BunkerConfig? = nil,
                 features: Components.Schemas.Session.FeaturesPayload
             ) {
                 self._protocol = _protocol
@@ -731,6 +767,7 @@ extension Components {
                 self.composer = composer
                 self.presets = presets
                 self.voiceCatalog = voiceCatalog
+                self.bunker = bunker
                 self.features = features
             }
             internal enum CodingKeys: String, CodingKey {
@@ -745,6 +782,7 @@ extension Components {
                 case composer
                 case presets
                 case voiceCatalog
+                case bunker
                 case features
             }
         }
@@ -756,6 +794,8 @@ extension Components {
             internal var label: Swift.String
             /// - Remark: Generated from `#/components/schemas/SessionModel/shortLabel`.
             internal var shortLabel: Swift.String
+            /// - Remark: Generated from `#/components/schemas/SessionModel/compactLabel`.
+            internal var compactLabel: Swift.String
             /// - Remark: Generated from `#/components/schemas/SessionModel/icon`.
             internal var icon: Swift.String
             /// - Remark: Generated from `#/components/schemas/SessionModel/description`.
@@ -840,6 +880,7 @@ extension Components {
             ///   - id:
             ///   - label:
             ///   - shortLabel:
+            ///   - compactLabel:
             ///   - icon:
             ///   - description:
             ///   - badges:
@@ -851,6 +892,7 @@ extension Components {
                 id: Swift.String,
                 label: Swift.String,
                 shortLabel: Swift.String,
+                compactLabel: Swift.String,
                 icon: Swift.String,
                 description: Swift.String,
                 badges: Components.Schemas.SessionModel.BadgesPayload,
@@ -862,6 +904,7 @@ extension Components {
                 self.id = id
                 self.label = label
                 self.shortLabel = shortLabel
+                self.compactLabel = compactLabel
                 self.icon = icon
                 self.description = description
                 self.badges = badges
@@ -874,6 +917,7 @@ extension Components {
                 case id
                 case label
                 case shortLabel
+                case compactLabel
                 case icon
                 case description
                 case badges
@@ -1047,6 +1091,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/FileGroup/imageMaxLongSide`.
             internal var imageMaxLongSide: Swift.Int?
+            /// Files of this group can be worked on in a Bunker, so an oversized upload may point a subscriber to a dedicated Bunker.
+            ///
+            /// - Remark: Generated from `#/components/schemas/FileGroup/bunker`.
+            internal var bunker: Swift.Bool?
             /// Creates a new `FileGroup`.
             ///
             /// - Parameters:
@@ -1054,22 +1102,79 @@ extension Components {
             ///   - maxBytes:
             ///   - imageMaxSide: The longest side a client scales an image of the group down to before it uploads it, unless the group has imageMaxLongSide: then imageMaxSide bounds the image's shorter side, and imageMaxLongSide its longer.
             ///   - imageMaxLongSide: With imageMaxSide, how far a client scales an image of the group down before it uploads it: by min(1, imageMaxSide / its shorter side, imageMaxLongSide / its longer side), keeping its proportions, each side rounded down and at least 1. An image that scale leaves as it is uploads as it is. The harness makes the copy models read of what is uploaded, which keeps a long screenshot's width so its text stays legible.
+            ///   - bunker: Files of this group can be worked on in a Bunker, so an oversized upload may point a subscriber to a dedicated Bunker.
             internal init(
                 accept: [Swift.String],
                 maxBytes: Swift.Int,
                 imageMaxSide: Swift.Int? = nil,
-                imageMaxLongSide: Swift.Int? = nil
+                imageMaxLongSide: Swift.Int? = nil,
+                bunker: Swift.Bool? = nil
             ) {
                 self.accept = accept
                 self.maxBytes = maxBytes
                 self.imageMaxSide = imageMaxSide
                 self.imageMaxLongSide = imageMaxLongSide
+                self.bunker = bunker
             }
             internal enum CodingKeys: String, CodingKey {
                 case accept
                 case maxBytes
                 case imageMaxSide
                 case imageMaxLongSide
+                case bunker
+            }
+        }
+        /// Limits and destination URL for the chat's Bunker, present when features.bunker is true.
+        ///
+        /// - Remark: Generated from `#/components/schemas/BunkerConfig`.
+        internal struct BunkerConfig: Codable, Hashable, Sendable {
+            /// How long a non-research run may work before ending with RUN_TIMEOUT.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerConfig/runTimeoutSeconds`.
+            internal var runTimeoutSeconds: Swift.Int
+            /// How long a single remote_bash command may run before being stopped.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerConfig/commandTimeoutSeconds`.
+            internal var commandTimeoutSeconds: Swift.Int
+            /// Maximum size in bytes of a file copied into the chat's Bunker.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerConfig/maxFileBytes`.
+            internal var maxFileBytes: Swift.Int
+            /// Maximum size in bytes of a file exported from the chat's Bunker.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerConfig/maxExportBytes`.
+            internal var maxExportBytes: Swift.Int
+            /// Where to point subscribers who need longer runs or larger files in a dedicated Bunker.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BunkerConfig/dedicatedUrl`.
+            internal var dedicatedUrl: Swift.String
+            /// Creates a new `BunkerConfig`.
+            ///
+            /// - Parameters:
+            ///   - runTimeoutSeconds: How long a non-research run may work before ending with RUN_TIMEOUT.
+            ///   - commandTimeoutSeconds: How long a single remote_bash command may run before being stopped.
+            ///   - maxFileBytes: Maximum size in bytes of a file copied into the chat's Bunker.
+            ///   - maxExportBytes: Maximum size in bytes of a file exported from the chat's Bunker.
+            ///   - dedicatedUrl: Where to point subscribers who need longer runs or larger files in a dedicated Bunker.
+            internal init(
+                runTimeoutSeconds: Swift.Int,
+                commandTimeoutSeconds: Swift.Int,
+                maxFileBytes: Swift.Int,
+                maxExportBytes: Swift.Int,
+                dedicatedUrl: Swift.String
+            ) {
+                self.runTimeoutSeconds = runTimeoutSeconds
+                self.commandTimeoutSeconds = commandTimeoutSeconds
+                self.maxFileBytes = maxFileBytes
+                self.maxExportBytes = maxExportBytes
+                self.dedicatedUrl = dedicatedUrl
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case runTimeoutSeconds
+                case commandTimeoutSeconds
+                case maxFileBytes
+                case maxExportBytes
+                case dedicatedUrl
             }
         }
         /// A free key's daily request quota, or a subscriber's hourly token budgets.
@@ -1704,6 +1809,8 @@ extension Components {
             internal var thread: Components.Schemas.ThreadInput?
             /// - Remark: Generated from `#/components/schemas/Turn/profile`.
             internal var profile: Components.Schemas.ProfileInput?
+            /// The project a new stored chat is filed under, whose instructions and documents its replies read. It is read only from the turn that creates the chat: a chat that exists keeps its own project, which /v1/threads/update changes, and an ask reads the project of the chat it asks about. A turn with local that names a project is refused, as device chats are in no project.
+            ///
             /// - Remark: Generated from `#/components/schemas/Turn/projectId`.
             internal var projectId: Swift.String?
             /// - Remark: Generated from `#/components/schemas/Turn/presetId`.
@@ -1750,7 +1857,7 @@ extension Components {
             ///   - local: The chat is kept on the device, which sends it as thread.
             ///   - thread:
             ///   - profile:
-            ///   - projectId:
+            ///   - projectId: The project a new stored chat is filed under, whose instructions and documents its replies read. It is read only from the turn that creates the chat: a chat that exists keeps its own project, which /v1/threads/update changes, and an ask reads the project of the chat it asks about. A turn with local that names a project is refused, as device chats are in no project.
             ///   - presetId:
             ///   - content: A send without content, a quote or an attachment sends only the answers the user changed since their last question, and is refused when there are none. At most 1 MiB of UTF-8.
             ///   - quote: At most 1 MiB of UTF-8.
@@ -1882,6 +1989,7 @@ extension Components {
                 case click = "click"
                 case hover = "hover"
                 case fill = "fill"
+                case _type = "type"
                 case select = "select"
                 case press = "press"
                 case scroll = "scroll"
@@ -1915,6 +2023,9 @@ extension Components {
                 case arrowLeft = "ArrowLeft"
                 case arrowRight = "ArrowRight"
                 case backspace = "Backspace"
+                case space = "Space"
+                case home = "Home"
+                case end = "End"
             }
             /// - Remark: Generated from `#/components/schemas/BrowserAction/key`.
             internal var key: Components.Schemas.BrowserAction.KeyPayload?
@@ -2185,34 +2296,47 @@ extension Components {
             internal var webFetchMaxChars: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/TurnOptions/genUI`.
             internal var genUI: Swift.Bool?
-            /// The turn researches its question on the web at length, for up to
-            /// about half an hour, before it answers with a report. A client
-            /// sends it only while the session's features.research is true, and
-            /// only on a send, edit, regenerate or retry.
+            /// The turn researches its question on the web at length before it
+            /// answers with a report, for up to the exploration duration of the
+            /// account's plan (15 minutes on Chat, 30 minutes on Pro, or 1 hour
+            /// on Ultra) plus a report phase. A client sends it only on a stored
+            /// chat while the session's features.research is true, and only on a
+            /// send, edit, regenerate or retry; a local turn is refused with
+            /// TOOL_UNAVAILABLE.
             ///
             /// The run searches the web whatever the chat's web search setting,
             /// and is refused with TOOL_UNAVAILABLE when the settings turn web
-            /// search off. A caller may start one research an hour: a turn sent
-            /// within an hour of the last research's start is refused with
-            /// RESEARCH_LIMIT_REACHED and the resetsAt when the next may start.
+            /// search off. A caller may start one research in a rolling hour,
+            /// counted from its first web search; within that hour a new research
+            /// is refused with RESEARCH_LIMIT_REACHED and the resetsAt when the
+            /// next request may start.
             /// A research's first model turn may instead ask the user what it
             /// needs to know with the questions widget, when the turn's widgets
-            /// name it, and the run then ends; such a run does not count as the
-            /// hour's research, and the research starts with the next send, which
-            /// answers them, without this option.
+            /// name it, and the run then ends. That run does not count toward
+            /// the limit. The research starts with the next send, which answers
+            /// the questions without this option.
             ///
             /// The turn's question is stored with research, so a client may show
             /// that it asked for deep research. An edit, regenerate or retry of
-            /// such a question researches it again without this option, and a
-            /// continue goes on with its report without researching.
+            /// such a question normally researches it again without this option.
+            /// If a research run used its allowance but failed before delivering
+            /// a report, retry writes the report from the saved results without
+            /// running tools or using another research allowance. A continue
+            /// goes on with the report without researching.
             ///
-            /// While it researches, what the model writes between its tool calls
-            /// streams as reasoning, beside its web_search and web_fetch calls.
-            /// When the turn's widgets name render_artifact_preview, the model
-            /// then writes its report in that widget as Markdown, and the reply's
-            /// text says what it found; otherwise only its report streams as the
-            /// reply's text. The reply is committed with research, and later turns
-            /// read it as its report alone.
+            /// On a stored chat when the harness offers Bunkers, the research
+            /// also archives retrieved search results, full pages, and
+            /// web_download primary files read-only in the account's Tinfoil
+            /// Bunker and may run web_download, research_subtopics, remote_bash,
+            /// bunker_view_image (on multimodal models), bunker_publish_artifact,
+            /// and bunker_export. While it researches, what the model writes
+            /// between its tool calls streams as reasoning, beside its search,
+            /// fetch, download, subtopic, steering, and Bunker steps. When the
+            /// turn's widgets name render_artifact_preview, the model publishes
+            /// its report in that widget as Markdown (via bunker_publish_artifact
+            /// or directly), and the reply's text says what it found; otherwise
+            /// only its report streams as the reply's text. The reply is committed
+            /// with research, and later turns read it as its report alone.
             ///
             ///
             /// - Remark: Generated from `#/components/schemas/TurnOptions/research`.
@@ -2228,6 +2352,15 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/TurnOptions/connectors`.
             internal var connectors: Swift.Bool?
+            /// The turn offers set_timer and cancel_timer so the model can schedule
+            /// or cancel a client-side wake-up turn on this chat. A client sends it
+            /// only while the session's features.timers is true and only on
+            /// surfaces that execute local timers (web and Chrome extension).
+            /// Applies to non-free, non-research turns other than ask and compact.
+            ///
+            ///
+            /// - Remark: Generated from `#/components/schemas/TurnOptions/timers`.
+            internal var timers: Swift.Bool?
             /// 256 random bits the client keeps, hex encoded, which scope the model enclaves' prompt cache to the client. Turns without one share a cache only within their chat. A signed-in client that reads the account's profile sends the profile's promptCacheSecret, which the account's other clients send too.
             ///
             /// - Remark: Generated from `#/components/schemas/TurnOptions/cacheSecret`.
@@ -2246,8 +2379,9 @@ extension Components {
             ///   - promptInjectionCheck: Whether the turn's web searches and page reads are screened for prompt injection, over the profile's promptInjectionCheckEnabled. Screening that cannot run fails the search or read. Sent only while the session's features.promptInjectionCheck is true.
             ///   - webFetchMaxChars:
             ///   - genUI:
-            ///   - research: The turn researches its question on the web at length, for up to
+            ///   - research: The turn researches its question on the web at length before it
             ///   - connectors: The turn offers the model the tools of the account's enabled,
+            ///   - timers: The turn offers set_timer and cancel_timer so the model can schedule
             ///   - cacheSecret: 256 random bits the client keeps, hex encoded, which scope the model enclaves' prompt cache to the client. Turns without one share a cache only within their chat. A signed-in client that reads the account's profile sends the profile's promptCacheSecret, which the account's other clients send too.
             internal init(
                 model: Swift.String? = nil,
@@ -2263,6 +2397,7 @@ extension Components {
                 genUI: Swift.Bool? = nil,
                 research: Swift.Bool? = nil,
                 connectors: Swift.Bool? = nil,
+                timers: Swift.Bool? = nil,
                 cacheSecret: Swift.String? = nil
             ) {
                 self.model = model
@@ -2278,6 +2413,7 @@ extension Components {
                 self.genUI = genUI
                 self.research = research
                 self.connectors = connectors
+                self.timers = timers
                 self.cacheSecret = cacheSecret
             }
             internal enum CodingKeys: String, CodingKey {
@@ -2294,6 +2430,7 @@ extension Components {
                 case genUI
                 case research
                 case connectors
+                case timers
                 case cacheSecret
             }
         }
@@ -3896,7 +4033,7 @@ extension Components {
                 case metadata
             }
         }
-        /// Ends a run that failed, with the members of ErrorBody. One a stream ends with after its run was lost names neither the chat nor the run.
+        /// Ends a run that failed, with the members of ErrorBody. One a stream ends with after its run was lost names neither the chat nor the run. EMPTY_REPLY can follow searches, internal lookups and rejected calls if the model gives no answer beyond progress updates. A widget, a delivered file or a completed user action can answer on its own.
         ///
         /// - Remark: Generated from `#/components/schemas/RunErrorEvent`.
         internal struct RunErrorEvent: Codable, Hashable, Sendable {
@@ -3912,9 +4049,11 @@ extension Components {
             internal var code: Components.Schemas.ErrorCode
             /// - Remark: Generated from `#/components/schemas/RunErrorEvent/message`.
             internal var message: Swift.String
+            /// - Remark: Generated from `#/components/schemas/RunErrorEvent/display`.
+            internal var display: Components.Schemas.ErrorDisplay?
             /// - Remark: Generated from `#/components/schemas/RunErrorEvent/action`.
             internal var action: Components.Schemas.ErrorAction
-            /// As on a refusal, free_chat identifies a free plan restriction.
+            /// As on a refusal, free_chat identifies a free plan restriction, and bunker identifies a RUN_TIMEOUT or MAX_TURNS on a non-research run that used the chat's Bunker.
             ///
             /// - Remark: Generated from `#/components/schemas/RunErrorEvent/kind`.
             internal var kind: Swift.String?
@@ -3941,8 +4080,9 @@ extension Components {
             ///   - runId:
             ///   - code:
             ///   - message:
+            ///   - display:
             ///   - action:
-            ///   - kind: As on a refusal, free_chat identifies a free plan restriction.
+            ///   - kind: As on a refusal, free_chat identifies a free plan restriction, and bunker identifies a RUN_TIMEOUT or MAX_TURNS on a non-research run that used the chat's Bunker.
             ///   - retryAfter:
             ///   - resetsAt:
             ///   - status:
@@ -3957,6 +4097,7 @@ extension Components {
                 runId: Swift.String? = nil,
                 code: Components.Schemas.ErrorCode,
                 message: Swift.String,
+                display: Components.Schemas.ErrorDisplay? = nil,
                 action: Components.Schemas.ErrorAction,
                 kind: Swift.String? = nil,
                 retryAfter: Swift.Int? = nil,
@@ -3973,6 +4114,7 @@ extension Components {
                 self.runId = runId
                 self.code = code
                 self.message = message
+                self.display = display
                 self.action = action
                 self.kind = kind
                 self.retryAfter = retryAfter
@@ -3990,6 +4132,7 @@ extension Components {
                 case runId
                 case code
                 case message
+                case display
                 case action
                 case kind
                 case retryAfter
@@ -4260,6 +4403,10 @@ extension Components {
             internal var model: Swift.String
             /// - Remark: Generated from `#/components/schemas/ThreadSummary/webSearchEnabled`.
             internal var webSearchEnabled: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/ThreadSummary/reasoningEffort`.
+            internal var reasoningEffort: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ThreadSummary/thinkingEnabled`.
+            internal var thinkingEnabled: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ThreadSummary/pinned`.
             internal var pinned: Swift.Bool
             /// How much of the model's window the chat's last prompt filled.
@@ -4352,6 +4499,8 @@ extension Components {
             ///   - projectId:
             ///   - model:
             ///   - webSearchEnabled:
+            ///   - reasoningEffort:
+            ///   - thinkingEnabled:
             ///   - pinned:
             ///   - contextUsage: How much of the model's window the chat's last prompt filled.
             ///   - activeRun: A hint that a reply may be streaming, until the run's deadline. It never locks the chat.
@@ -4367,6 +4516,8 @@ extension Components {
                 projectId: Swift.String? = nil,
                 model: Swift.String,
                 webSearchEnabled: Swift.Bool,
+                reasoningEffort: Swift.String? = nil,
+                thinkingEnabled: Swift.Bool? = nil,
                 pinned: Swift.Bool,
                 contextUsage: Components.Schemas.ThreadSummary.ContextUsagePayload? = nil,
                 activeRun: Components.Schemas.ThreadSummary.ActiveRunPayload? = nil,
@@ -4382,6 +4533,8 @@ extension Components {
                 self.projectId = projectId
                 self.model = model
                 self.webSearchEnabled = webSearchEnabled
+                self.reasoningEffort = reasoningEffort
+                self.thinkingEnabled = thinkingEnabled
                 self.pinned = pinned
                 self.contextUsage = contextUsage
                 self.activeRun = activeRun
@@ -4398,6 +4551,8 @@ extension Components {
                 case projectId
                 case model
                 case webSearchEnabled
+                case reasoningEffort
+                case thinkingEnabled
                 case pinned
                 case contextUsage
                 case activeRun
@@ -4429,6 +4584,10 @@ extension Components {
             internal var model: Swift.String
             /// - Remark: Generated from `#/components/schemas/ThreadWindow/webSearchEnabled`.
             internal var webSearchEnabled: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/ThreadWindow/reasoningEffort`.
+            internal var reasoningEffort: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ThreadWindow/thinkingEnabled`.
+            internal var thinkingEnabled: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ThreadWindow/pinned`.
             internal var pinned: Swift.Bool
             /// How much of the model's window the chat's last prompt filled.
@@ -4529,6 +4688,8 @@ extension Components {
             ///   - projectId:
             ///   - model:
             ///   - webSearchEnabled:
+            ///   - reasoningEffort:
+            ///   - thinkingEnabled:
             ///   - pinned:
             ///   - contextUsage: How much of the model's window the chat's last prompt filled.
             ///   - activeRun: A hint that a reply may be streaming, until the run's deadline. It never locks the chat.
@@ -4548,6 +4709,8 @@ extension Components {
                 projectId: Swift.String? = nil,
                 model: Swift.String,
                 webSearchEnabled: Swift.Bool,
+                reasoningEffort: Swift.String? = nil,
+                thinkingEnabled: Swift.Bool? = nil,
                 pinned: Swift.Bool,
                 contextUsage: Components.Schemas.ThreadWindow.ContextUsagePayload? = nil,
                 activeRun: Components.Schemas.ThreadWindow.ActiveRunPayload? = nil,
@@ -4567,6 +4730,8 @@ extension Components {
                 self.projectId = projectId
                 self.model = model
                 self.webSearchEnabled = webSearchEnabled
+                self.reasoningEffort = reasoningEffort
+                self.thinkingEnabled = thinkingEnabled
                 self.pinned = pinned
                 self.contextUsage = contextUsage
                 self.activeRun = activeRun
@@ -4587,6 +4752,8 @@ extension Components {
                 case projectId
                 case model
                 case webSearchEnabled
+                case reasoningEffort
+                case thinkingEnabled
                 case pinned
                 case contextUsage
                 case activeRun
@@ -4716,11 +4883,12 @@ extension Components {
         /// Set on a question that asks for deep research, and on a reply that
         /// researched its question, as TurnOptions.research describes. A
         /// client may show that such a question asked for deep research. Such a
-        /// reply's timeline holds the research's reasoning and its web_search
-        /// and web_fetch calls, then either the render_artifact_preview call that
-        /// holds the report and the text that says what it found, or the report
-        /// as its text. A client may show the research's steps apart from the
-        /// report. The model reads the reply back as its report alone.
+        /// reply's timeline holds the research's reasoning and its web_search,
+        /// web_fetch, web_download, research_subtopics, research_steer, and
+        /// Bunker calls, then either the render_artifact_preview call that holds
+        /// the report and the text that says what it found, or the report as its
+        /// text. A client may show the research's steps apart from the report. The
+        /// model reads the reply back as its report alone.
         ///
         ///
         /// - Remark: Generated from `#/components/schemas/Research`.
@@ -5322,7 +5490,7 @@ extension Components {
                 case injectionCheck
             }
         }
-        /// What a web search, page fetch or call to a connector's tool shows, kept current while it runs. An ACTIVITY_DELTA's display replaces the call's.
+        /// What a web search, page fetch, file download or call to a connector's tool shows, kept current while it runs. An ACTIVITY_DELTA's display replaces the call's.
         ///
         /// - Remark: Generated from `#/components/schemas/ToolDisplay`.
         internal struct ToolDisplay: Codable, Hashable, Sendable {
@@ -5659,6 +5827,61 @@ extension Components {
                 ])
             }
         }
+        /// A remote MCP server listed in the harness's connector directory.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ConnectorCatalogEntry`.
+        internal struct ConnectorCatalogEntry: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ConnectorCatalogEntry/id`.
+            internal var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ConnectorCatalogEntry/name`.
+            internal var name: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ConnectorCatalogEntry/url`.
+            internal var url: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ConnectorCatalogEntry/vendor`.
+            internal var vendor: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ConnectorCatalogEntry/website`.
+            internal var website: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ConnectorCatalogEntry/description`.
+            internal var description: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ConnectorCatalogEntry/categories`.
+            internal var categories: [Swift.String]
+            /// Creates a new `ConnectorCatalogEntry`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - name:
+            ///   - url:
+            ///   - vendor:
+            ///   - website:
+            ///   - description:
+            ///   - categories:
+            internal init(
+                id: Swift.String,
+                name: Swift.String,
+                url: Swift.String,
+                vendor: Swift.String,
+                website: Swift.String,
+                description: Swift.String,
+                categories: [Swift.String]
+            ) {
+                self.id = id
+                self.name = name
+                self.url = url
+                self.vendor = vendor
+                self.website = website
+                self.description = description
+                self.categories = categories
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case id
+                case name
+                case url
+                case vendor
+                case website
+                case description
+                case categories
+            }
+        }
         /// A server the account connected, without anything it signs in with, which never leaves the enclave.
         ///
         /// - Remark: Generated from `#/components/schemas/Connector`.
@@ -5816,6 +6039,49 @@ extension Components {
                 case runId
                 case approvalId
                 case approved
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/SteerInput`.
+        internal struct SteerInput: Codable, Hashable, Sendable {
+            /// The account's content key, base64.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SteerInput/key`.
+            internal var key: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/SteerInput/threadId`.
+            internal var threadId: Components.Schemas.Identifier
+            /// - Remark: Generated from `#/components/schemas/SteerInput/runId`.
+            internal var runId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/SteerInput/clientRequestId`.
+            internal var clientRequestId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/SteerInput/content`.
+            internal var content: Swift.String
+            /// Creates a new `SteerInput`.
+            ///
+            /// - Parameters:
+            ///   - key: The account's content key, base64.
+            ///   - threadId:
+            ///   - runId:
+            ///   - clientRequestId:
+            ///   - content:
+            internal init(
+                key: Swift.String? = nil,
+                threadId: Components.Schemas.Identifier,
+                runId: Swift.String,
+                clientRequestId: Swift.String,
+                content: Swift.String
+            ) {
+                self.key = key
+                self.threadId = threadId
+                self.runId = runId
+                self.clientRequestId = clientRequestId
+                self.content = content
+            }
+            internal enum CodingKeys: String, CodingKey {
+                case key
+                case threadId
+                case runId
+                case clientRequestId
+                case content
             }
         }
         /// Where a web search or page fetch stands. A client shows a status it does not know as completed.
@@ -6268,6 +6534,10 @@ extension Components {
             internal var pinned: Swift.Bool
             /// - Remark: Generated from `#/components/schemas/ThreadRecord/webSearchEnabled`.
             internal var webSearchEnabled: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/ThreadRecord/reasoningEffort`.
+            internal var reasoningEffort: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ThreadRecord/thinkingEnabled`.
+            internal var thinkingEnabled: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ThreadRecord/messages`.
             internal var messages: [Components.Schemas.MessageRecord]
             /// - Remark: Generated from `#/components/schemas/ThreadRecord/lastRequestId`.
@@ -6338,6 +6608,8 @@ extension Components {
             ///   - presetId:
             ///   - pinned:
             ///   - webSearchEnabled:
+            ///   - reasoningEffort:
+            ///   - thinkingEnabled:
             ///   - messages:
             ///   - lastRequestId:
             ///   - lastRequestKind: What the last request's turn did, which a retry repeats. A compaction is recorded only when it failed.
@@ -6357,6 +6629,8 @@ extension Components {
                 presetId: Swift.String? = nil,
                 pinned: Swift.Bool,
                 webSearchEnabled: Swift.Bool,
+                reasoningEffort: Swift.String? = nil,
+                thinkingEnabled: Swift.Bool? = nil,
                 messages: [Components.Schemas.MessageRecord],
                 lastRequestId: Swift.String? = nil,
                 lastRequestKind: Swift.String? = nil,
@@ -6376,6 +6650,8 @@ extension Components {
                 self.presetId = presetId
                 self.pinned = pinned
                 self.webSearchEnabled = webSearchEnabled
+                self.reasoningEffort = reasoningEffort
+                self.thinkingEnabled = thinkingEnabled
                 self.messages = messages
                 self.lastRequestId = lastRequestId
                 self.lastRequestKind = lastRequestKind
@@ -6396,6 +6672,8 @@ extension Components {
                 case presetId
                 case pinned
                 case webSearchEnabled
+                case reasoningEffort
+                case thinkingEnabled
                 case messages
                 case lastRequestId
                 case lastRequestKind
@@ -7259,6 +7537,14 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/RemoteBashArguments/script`.
             internal var script: Swift.String
+            /// Chat uploads requested read-only for this command under /workspace/uploads. The .files.jsonl catalog lists available filenames and extracted text copies.
+            ///
+            /// - Remark: Generated from `#/components/schemas/RemoteBashArguments/chatFiles`.
+            internal var chatFiles: [Swift.String]?
+            /// Project files requested read-only for this command under /workspace/project. The .files.jsonl catalog lists available filenames and extracted text copies.
+            ///
+            /// - Remark: Generated from `#/components/schemas/RemoteBashArguments/projectFiles`.
+            internal var projectFiles: [Swift.String]?
             /// What the command does, in a few plain words for the user.
             ///
             /// - Remark: Generated from `#/components/schemas/RemoteBashArguments/summary`.
@@ -7267,16 +7553,24 @@ extension Components {
             ///
             /// - Parameters:
             ///   - script: The bash script the command runs.
+            ///   - chatFiles: Chat uploads requested read-only for this command under /workspace/uploads. The .files.jsonl catalog lists available filenames and extracted text copies.
+            ///   - projectFiles: Project files requested read-only for this command under /workspace/project. The .files.jsonl catalog lists available filenames and extracted text copies.
             ///   - summary: What the command does, in a few plain words for the user.
             internal init(
                 script: Swift.String,
+                chatFiles: [Swift.String]? = nil,
+                projectFiles: [Swift.String]? = nil,
                 summary: Swift.String
             ) {
                 self.script = script
+                self.chatFiles = chatFiles
+                self.projectFiles = projectFiles
                 self.summary = summary
             }
             internal enum CodingKeys: String, CodingKey {
                 case script
+                case chatFiles
+                case projectFiles
                 case summary
             }
         }
@@ -7443,7 +7737,7 @@ extension Components {
         ///
         /// - Remark: Generated from `#/components/schemas/BunkerViewImageArguments`.
         internal struct BunkerViewImageArguments: Codable, Hashable, Sendable {
-            /// The image file's path within the chat's directory, or a mounted read-only project file under /workspace/project/.
+            /// The image file's path within the chat's directory or a read-only file under /workspace/uploads/, /workspace/project/ or /workspace/sources/.
             ///
             /// - Remark: Generated from `#/components/schemas/BunkerViewImageArguments/path`.
             internal var path: Swift.String
@@ -7454,7 +7748,7 @@ extension Components {
             /// Creates a new `BunkerViewImageArguments`.
             ///
             /// - Parameters:
-            ///   - path: The image file's path within the chat's directory, or a mounted read-only project file under /workspace/project/.
+            ///   - path: The image file's path within the chat's directory or a read-only file under /workspace/uploads/, /workspace/project/ or /workspace/sources/.
             ///   - summary: What image is being inspected, in a few plain words.
             internal init(
                 path: Swift.String,
@@ -8537,6 +8831,10 @@ extension Components {
             internal var model: Swift.String?
             /// - Remark: Generated from `#/components/schemas/CustomPreset/webSearchEnabled`.
             internal var webSearchEnabled: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/CustomPreset/thinkingEnabled`.
+            internal var thinkingEnabled: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/CustomPreset/reasoningEffort`.
+            internal var reasoningEffort: Swift.String?
             /// - Remark: Generated from `#/components/schemas/CustomPreset/createdAt`.
             internal var createdAt: Components.Schemas.Json?
             /// - Remark: Generated from `#/components/schemas/CustomPreset/updatedAt`.
@@ -8550,6 +8848,8 @@ extension Components {
             ///   - systemPrompt:
             ///   - model:
             ///   - webSearchEnabled:
+            ///   - thinkingEnabled:
+            ///   - reasoningEffort:
             ///   - createdAt:
             ///   - updatedAt:
             internal init(
@@ -8559,6 +8859,8 @@ extension Components {
                 systemPrompt: Swift.String? = nil,
                 model: Swift.String? = nil,
                 webSearchEnabled: Swift.Bool? = nil,
+                thinkingEnabled: Swift.Bool? = nil,
+                reasoningEffort: Swift.String? = nil,
                 createdAt: Components.Schemas.Json? = nil,
                 updatedAt: Components.Schemas.Json? = nil
             ) {
@@ -8568,6 +8870,8 @@ extension Components {
                 self.systemPrompt = systemPrompt
                 self.model = model
                 self.webSearchEnabled = webSearchEnabled
+                self.thinkingEnabled = thinkingEnabled
+                self.reasoningEffort = reasoningEffort
                 self.createdAt = createdAt
                 self.updatedAt = updatedAt
             }
@@ -8578,11 +8882,13 @@ extension Components {
                 case systemPrompt
                 case model
                 case webSearchEnabled
+                case thinkingEnabled
+                case reasoningEffort
                 case createdAt
                 case updatedAt
             }
         }
-        /// A change to a saved prompt, which sets only the members it names. A null model or webSearchEnabled clears that setting.
+        /// A change to a saved prompt, which sets only the members it names. A null model, webSearchEnabled, thinkingEnabled or reasoningEffort setting clears it.
         ///
         /// - Remark: Generated from `#/components/schemas/PresetUpdate`.
         internal struct PresetUpdate: Codable, Hashable, Sendable {
@@ -8598,6 +8904,10 @@ extension Components {
             internal var model: Swift.String?
             /// - Remark: Generated from `#/components/schemas/PresetUpdate/webSearchEnabled`.
             internal var webSearchEnabled: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/PresetUpdate/thinkingEnabled`.
+            internal var thinkingEnabled: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/PresetUpdate/reasoningEffort`.
+            internal var reasoningEffort: Swift.String?
             /// - Remark: Generated from `#/components/schemas/PresetUpdate/updatedAt`.
             internal var updatedAt: Components.Schemas.Json?
             /// Creates a new `PresetUpdate`.
@@ -8609,6 +8919,8 @@ extension Components {
             ///   - systemPrompt:
             ///   - model:
             ///   - webSearchEnabled:
+            ///   - thinkingEnabled:
+            ///   - reasoningEffort:
             ///   - updatedAt:
             internal init(
                 id: Swift.String,
@@ -8617,6 +8929,8 @@ extension Components {
                 systemPrompt: Swift.String? = nil,
                 model: Swift.String? = nil,
                 webSearchEnabled: Swift.Bool? = nil,
+                thinkingEnabled: Swift.Bool? = nil,
+                reasoningEffort: Swift.String? = nil,
                 updatedAt: Components.Schemas.Json? = nil
             ) {
                 self.id = id
@@ -8625,6 +8939,8 @@ extension Components {
                 self.systemPrompt = systemPrompt
                 self.model = model
                 self.webSearchEnabled = webSearchEnabled
+                self.thinkingEnabled = thinkingEnabled
+                self.reasoningEffort = reasoningEffort
                 self.updatedAt = updatedAt
             }
             internal enum CodingKeys: String, CodingKey {
@@ -8634,6 +8950,8 @@ extension Components {
                 case systemPrompt
                 case model
                 case webSearchEnabled
+                case thinkingEnabled
+                case reasoningEffort
                 case updatedAt
             }
         }
@@ -8775,6 +9093,57 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ProjectDocument/hasFile`.
             internal var hasFile: Swift.Bool?
+            /// True on metadata-only listings when extracted text is available through /v1/projects/documents/get.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProjectDocument/hasText`.
+            internal var hasText: Swift.Bool?
+            /// The attachment or exact drawing saved in this file. Absent for regular uploads and files saved before sources were recorded.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProjectDocument/promotedFrom`.
+            internal struct PromotedFromPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/ProjectDocument/promotedFrom/threadId`.
+                internal var threadId: Swift.String
+                /// The attachment in the chat.
+                ///
+                /// - Remark: Generated from `#/components/schemas/ProjectDocument/promotedFrom/attachmentId`.
+                internal var attachmentId: Swift.String?
+                /// The reply that drew this artifact version.
+                ///
+                /// - Remark: Generated from `#/components/schemas/ProjectDocument/promotedFrom/messageId`.
+                internal var messageId: Swift.String?
+                /// The drawing call within that reply.
+                ///
+                /// - Remark: Generated from `#/components/schemas/ProjectDocument/promotedFrom/toolCallId`.
+                internal var toolCallId: Swift.String?
+                /// Creates a new `PromotedFromPayload`.
+                ///
+                /// - Parameters:
+                ///   - threadId:
+                ///   - attachmentId: The attachment in the chat.
+                ///   - messageId: The reply that drew this artifact version.
+                ///   - toolCallId: The drawing call within that reply.
+                internal init(
+                    threadId: Swift.String,
+                    attachmentId: Swift.String? = nil,
+                    messageId: Swift.String? = nil,
+                    toolCallId: Swift.String? = nil
+                ) {
+                    self.threadId = threadId
+                    self.attachmentId = attachmentId
+                    self.messageId = messageId
+                    self.toolCallId = toolCallId
+                }
+                internal enum CodingKeys: String, CodingKey {
+                    case threadId
+                    case attachmentId
+                    case messageId
+                    case toolCallId
+                }
+            }
+            /// The attachment or exact drawing saved in this file. Absent for regular uploads and files saved before sources were recorded.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProjectDocument/promotedFrom`.
+            internal var promotedFrom: Components.Schemas.ProjectDocument.PromotedFromPayload?
             /// - Remark: Generated from `#/components/schemas/ProjectDocument/createdAt`.
             internal var createdAt: Components.Schemas.Timestamp?
             /// - Remark: Generated from `#/components/schemas/ProjectDocument/updatedAt`.
@@ -8790,6 +9159,8 @@ extension Components {
             ///   - content:
             ///   - thumbnailBase64:
             ///   - hasFile: Whether the uploaded file is kept, which /v1/projects/documents/download returns. A document stored or backed up without its file has only its text.
+            ///   - hasText: True on metadata-only listings when extracted text is available through /v1/projects/documents/get.
+            ///   - promotedFrom: The attachment or exact drawing saved in this file. Absent for regular uploads and files saved before sources were recorded.
             ///   - createdAt:
             ///   - updatedAt:
             internal init(
@@ -8801,6 +9172,8 @@ extension Components {
                 content: Swift.String? = nil,
                 thumbnailBase64: Swift.String? = nil,
                 hasFile: Swift.Bool? = nil,
+                hasText: Swift.Bool? = nil,
+                promotedFrom: Components.Schemas.ProjectDocument.PromotedFromPayload? = nil,
                 createdAt: Components.Schemas.Timestamp? = nil,
                 updatedAt: Components.Schemas.Timestamp? = nil
             ) {
@@ -8812,6 +9185,8 @@ extension Components {
                 self.content = content
                 self.thumbnailBase64 = thumbnailBase64
                 self.hasFile = hasFile
+                self.hasText = hasText
+                self.promotedFrom = promotedFrom
                 self.createdAt = createdAt
                 self.updatedAt = updatedAt
             }
@@ -8824,6 +9199,8 @@ extension Components {
                 case content
                 case thumbnailBase64
                 case hasFile
+                case hasText
+                case promotedFrom
                 case createdAt
                 case updatedAt
             }
@@ -9472,6 +9849,14 @@ extension Components {
                     self.value2
                 ])
             }
+        }
+        /// Use projects with a content key to store only Claude projects and their documents in the cloud. This target never imports chats, even from a combined export.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ImportTarget`.
+        internal enum ImportTarget: String, Codable, Hashable, Sendable, CaseIterable {
+            case device = "device"
+            case cloud = "cloud"
+            case projects = "projects"
         }
         /// One line of a device import.
         ///

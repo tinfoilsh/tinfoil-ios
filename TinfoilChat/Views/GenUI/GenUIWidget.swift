@@ -18,6 +18,15 @@ struct GenUIRenderContext {
     /// The latest version of the artifact a card drew, when another version
     /// followed it.
     var laterArtifact: GenUILaterArtifact? = nil
+    /// Promotes the rendered artifact into the active project's files.
+    var promoteArtifact: ProjectFileSave? = nil
+}
+
+enum ArtifactCardVersion: Equatable {
+    case checking
+    case failed
+    case drawn
+    case later(ListedArtifact)
 }
 
 /// The latest version of the artifact a card drew, when another version
@@ -28,7 +37,10 @@ struct GenUILaterArtifact {
     let inThisChat: Bool
     /// Reads the latest version's arguments, which the card draws as it
     /// draws its own.
-    let load: @MainActor () async throws -> ArtifactPreviewWidget.Args
+    let load: @MainActor () async throws -> ArtifactPreviewWidget.Loaded
+    /// Opens the chat that holds the latest version, when it differs from
+    /// the open chat.
+    var openChat: (@MainActor () -> Void)? = nil
 }
 
 /// What a widget the user answers in place shows of its answers, as the

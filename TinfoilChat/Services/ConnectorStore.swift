@@ -21,6 +21,10 @@ final class ConnectorStore: ObservableObject {
     /// means it has none.
     @Published private(set) var listed = false
     @Published private(set) var errorMessage: String?
+    @Published private(set) var catalog: [ConnectorCatalogEntry] = []
+    @Published private(set) var isLoadingCatalog = false
+    @Published private(set) var catalogLoaded = false
+    @Published private(set) var catalogError: String?
 
     private var account: HarnessAccount?
     private let presenter: ConnectorSignInPresenting
@@ -28,6 +32,7 @@ final class ConnectorStore: ObservableObject {
     /// Only the latest listing applies, so a list read before a change
     /// cannot replace the connector the change answered with.
     private var generation = 0
+    private var catalogGeneration = 0
     /// A change ended a listing before it answered, or was refused: the list
     /// is read again once the change is answered.
     private var listsAgain = false
@@ -75,11 +80,50 @@ final class ConnectorStore: ObservableObject {
 
     private func clear() {
         generation += 1
+        catalogGeneration += 1
         listsAgain = false
         connectors = []
         isLoading = false
         listed = false
         errorMessage = nil
+        catalog = []
+        isLoadingCatalog = false
+        catalogLoaded = false
+        catalogError = nil
+    }
+
+    private var catalogOffered: Bool {
+        account?.session?.features.additionalProperties[Constants.Connectors.catalogFeature] == true
+    }
+
+    /// Loads the connector directory from the harness once per session, or
+    /// again when forced.
+    func loadCatalog(force: Bool = false) async {
+        guard let account, catalogOffered else {
+            catalogGeneration += 1
+            catalog = []
+            isLoadingCatalog = false
+            catalogLoaded = false
+            catalogError = nil
+            return
+        }
+        if !force && (catalogLoaded || isLoadingCatalog) { return }
+        catalogGeneration += 1
+        let generation = catalogGeneration
+        isLoadingCatalog = true
+        catalogError = nil
+        defer { if generation == self.catalogGeneration { isLoadingCatalog = false } }
+        do {
+            let entries = try await HarnessConnectors.catalog(account)
+            guard generation == self.catalogGeneration else { return }
+            catalog = entries.map(ConnectorCatalogEntry.init)
+            catalogLoaded = true
+            catalogError = nil
+        } catch {
+            guard generation == self.catalogGeneration, !(error is CancellationError) else { return }
+            Self.logger.error("Failed to load connector catalog: \(error, privacy: .public)")
+            catalogError = Self.describe(error)
+        }
     }
 
     /// Reads the account's connectors again.
