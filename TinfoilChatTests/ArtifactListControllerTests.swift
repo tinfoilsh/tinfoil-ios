@@ -45,6 +45,20 @@ struct ArtifactListControllerTests {
 
     private static let refusal = HarnessError(code: "UPSTREAM_UNAVAILABLE", message: "The chats could not be read.", action: .retry)
 
+    @Test func aFileIsSavedAsTheAttachmentItIsAndADrawnArtifactAsItsCall() {
+        var file = Self.artifact("art-2")
+        file.sourceType = .named(.file)
+        file.attachmentId = "att-1"
+        #expect(file.kind == nil)
+        #expect(file.fileAttachmentId == "att-1")
+        #expect(file.drawing == ProjectDocumentPromoteSource(threadId: "thread-1", attachmentId: "att-1"))
+
+        var drawn = Self.artifact("art-1")
+        drawn.attachmentId = "att-1"
+        #expect(drawn.fileAttachmentId == nil)
+        #expect(drawn.drawing == ProjectDocumentPromoteSource(threadId: "thread-1", messageId: "msg-1", toolCallId: "call-1"))
+    }
+
     @Test func previewKeepsTheDrawingItLoadedAndRejectsUnreadableArguments() throws {
         let listed = Self.artifact("art-1")
         let latest = Self.artifact("art-1", thread: "other", message: "msg-2")

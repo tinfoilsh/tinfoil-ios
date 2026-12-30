@@ -317,6 +317,22 @@ struct HarnessAccountTests {
         account.dispose()
     }
 
+    @Test func aFileArtifactIsReadAsItsReplyGaveItFromItsChat() async throws {
+        let file = Data("%PDF-1.7 the report".utf8)
+        let (account, transport) = makeAccount(userId: "user-1", answers: [{ _ in
+            HarnessResponse.collected(status: 200, headers: ["content-type": "application/octet-stream"], sealed: true, body: file)
+        }])
+
+        #expect(try await HarnessArtifacts.file(account, threadId: "thread-1", attachmentId: "att-1") == file)
+
+        let request = try #require(await transport.requests.first)
+        #expect(request.route == .attachmentGet)
+        #expect(request.json["id"] as? String == "att-1")
+        #expect(request.json["threadId"] as? String == "thread-1")
+        #expect(request.json["original"] as? Bool == true)
+        account.dispose()
+    }
+
     @Test func anArtifactOpensByItsIdAtItsLatestVersionWithTheArgumentsItsWidgetReads() async throws {
         let latest: [String: Any] = [
             "artifactId": "art-1", "threadId": "thread-2", "threadTitle": "Plans", "projectId": "project-1", "messageId": "msg-7", "toolCallId": "call-3",

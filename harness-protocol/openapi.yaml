@@ -1319,7 +1319,11 @@ paths:
         Lists a page of the account's artifacts, or with projectId those with
         a version drawn in that project's chats, the last changed first. Each
         is listed as its latest version: the reply, chat and time of the
-        render_artifact_preview call that last drew it. Chats keep the
+        render_artifact_preview call that last drew it. A file a reply gave
+        from its chat's Bunker with bunker_export is listed among them as an
+        artifact of its own, of source type file; a chat written before
+        files were listed lists its files once it is written again. Chats
+        keep the
         versions their replies drew, at most the newest 200 of a chat, so a
         chat deleted takes its versions with it, and an artifact with them all
         is gone. A chat stored before its artifacts were kept apart is read
@@ -1362,7 +1366,8 @@ paths:
         version a reply of a stored chat drew, named by its chat, reply and
         call, with the arguments it was drawn with, which a client draws as
         it draws the call in the chat. Name either artifactId alone, or
-        threadId, messageId and toolCallId.
+        threadId, messageId and toolCallId. A file is named by artifactId
+        alone, and its arguments are its bunker_export call's.
       requestBody:
         required: true
         content:
@@ -1402,7 +1407,8 @@ paths:
         it with /v1/artifacts/get by artifactId. A call this list does not
         name is shown as drawn. The result of a render_artifact_preview call
         a stored chat's reply draws names its artifact as
-        {"artifactId": "..."}.
+        {"artifactId": "..."}. A file a reply gave is named by its
+        bunker_export call.
       requestBody:
         required: true
         content:
@@ -4535,7 +4541,7 @@ components:
         updatedAt: {$ref: "#/components/schemas/Timestamp"}
 
     Artifact:
-      description: A version of an artifact, which a reply in a stored chat drew, without its source.
+      description: A version of an artifact, which a reply in a stored chat drew, without its source, or a file a reply gave from its chat's Bunker.
       type: object
       required: [artifactId, threadId, threadTitle, projectId, messageId, toolCallId, title, sourceType, createdAt]
       properties:
@@ -4545,13 +4551,14 @@ components:
         projectId: {type: [string, "null"], description: "The project the chat is in."}
         messageId: {type: string, description: "The reply that drew it."}
         toolCallId: {type: string, description: "The call that drew it, as the reply's timeline names it."}
-        title: {type: string, description: "Empty when the call gave none."}
+        title: {type: string, description: "Empty when the call gave none. A file's name."}
         sourceType:
           description: The kind of source the artifact shows. A client shows one of a kind it does not know as a generic artifact.
           anyOf:
-            - {type: string, enum: [url, html, markdown, svg, mermaid, code]}
+            - {type: string, enum: [url, html, markdown, svg, mermaid, code, file]}
             - {type: string}
         createdAt: {type: string, description: "When the reply was written, as the message records it."}
+        attachmentId: {type: string, description: "Only on a file: the attachment of its reply, which /v1/attachments/get returns with threadId and original."}
 
     # --- Keys -----------------------------------------------------------------
 

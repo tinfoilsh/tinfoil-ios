@@ -21,10 +21,12 @@ struct ArtifactsListView: View {
     @State private var openingArtifact: String?
     @State private var shownArtifact: ArtifactPreviewWidget.Loaded?
     @State private var exportedFile: ExportedFile?
+    @State private var previewedFile: ExportedFile?
     @State private var openFailure: String?
 
     private static let unknownKindTitle = ArtifactPreviewWidget.unknownKindLabel
     private static let unreadableMessage = "This artifact could not be read."
+    private static let fileKindName = "File"
 
     /// The artifacts of the chats the account can open: a project's chats
     /// need a subscription, as they do in the chat list.
@@ -103,6 +105,7 @@ struct ArtifactsListView: View {
             .environmentObject(viewModel)
         }
         .downloadSheet(for: $exportedFile)
+        .quickLook(for: $previewedFile)
         .alert("Artifact Error", isPresented: Binding(
             get: { openFailure != nil },
             set: { if !$0 { openFailure = nil } }
@@ -119,7 +122,7 @@ struct ArtifactsListView: View {
                 open(artifact)
             } label: {
                 HStack(spacing: 10) {
-                    Image(tinfoil: Self.icon(of: artifact.kind))
+                    Image(tinfoil: artifact.fileAttachmentId == nil ? Self.icon(of: artifact.kind) : FilePreviewClassifier.icon(for: artifact.title))
                         .foregroundColor(.secondary)
                         .frame(width: Constants.FilePreview.projectRowSize)
                         .accessibilityHidden(true)
@@ -128,7 +131,7 @@ struct ArtifactsListView: View {
                             .font(.subheadline)
                             .foregroundColor(.primary)
                             .lineLimit(1)
-                        Text("\(Self.kindName(of: artifact.kind)) · \(artifact.threadTitle.isEmpty ? Chat.defaultTitle : artifact.threadTitle)")
+                        Text("\(artifact.fileAttachmentId == nil ? Self.kindName(of: artifact.kind) : Self.fileKindName) · \(artifact.threadTitle.isEmpty ? Chat.defaultTitle : artifact.threadTitle)")
                             .font(.caption)
                             .foregroundColor(.secondary)
                             .lineLimit(1)
@@ -184,14 +187,14 @@ struct ArtifactsListView: View {
             .tint(.blue)
         }
         .contextMenu {
-            if artifact.kind != nil {
+            if artifact.kind != nil || artifact.fileAttachmentId != nil {
                 Button {
                     download(artifact)
                 } label: {
                     Label("Download", tinfoil: .download)
                 }
             }
-            if let projectId, let kind = artifact.kind, kind != .url,
+            if let projectId, artifact.fileAttachmentId != nil || (artifact.kind != nil && artifact.kind != .url),
                let save = viewModel.projectFileSave(artifact.drawing, projectId: projectId) {
                 Button {
                     Task {
@@ -273,6 +276,10 @@ struct ArtifactsListView: View {
     /// does.
     private func open(_ artifact: ListedArtifact) {
         guard openingArtifact == nil, let account = viewModel.account else { return }
+        if let attachmentId = artifact.fileAttachmentId {
+            openFile(artifact, attachmentId: attachmentId, preview: FilePreviewClassifier.opensInApp(artifact.title))
+            return
+        }
         guard artifact.kind != nil else { openChat(of: artifact); return }
         openingArtifact = artifact.artifactId
         Task {
@@ -290,7 +297,35 @@ struct ArtifactsListView: View {
         }
     }
 
+    /// Downloads the file an artifact is, and shows it inside the app or
+    /// offers it to the save sheet.
+    private func openFile(_ artifact: ListedArtifact, attachmentId: String, preview: Bool) {
+        guard openingArtifact == nil, let account = viewModel.account else { return }
+        openingArtifact = artifact.artifactId
+        Task {
+            defer { openingArtifact = nil }
+            do {
+                let data = try await HarnessArtifacts.file(account, threadId: artifact.threadId, attachmentId: attachmentId)
+                let file = try await Task.detached(priority: .userInitiated) {
+                    try ExportedFile.write(data, named: artifact.title)
+                }.value
+                guard viewModel.account === account, !account.disposed else {
+                    file.remove()
+                    return
+                }
+                if preview { previewedFile = file } else { exportedFile = file }
+            } catch is CancellationError {
+            } catch {
+                if viewModel.account === account { openFailure = error.localizedDescription }
+            }
+        }
+    }
+
     private func download(_ artifact: ListedArtifact) {
+        if let attachmentId = artifact.fileAttachmentId {
+            openFile(artifact, attachmentId: attachmentId, preview: false)
+            return
+        }
         guard openingArtifact == nil, let account = viewModel.account, artifact.kind != nil else { return }
         openingArtifact = artifact.artifactId
         Task {
