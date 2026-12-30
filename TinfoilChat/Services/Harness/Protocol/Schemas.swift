@@ -9254,7 +9254,7 @@ extension Components {
                 case updatedAt
             }
         }
-        /// A version of an artifact, which a reply in a stored chat drew, without its source.
+        /// A version of an artifact, which a reply in a stored chat drew, without its source, or a file a reply gave from its chat's Bunker.
         ///
         /// - Remark: Generated from `#/components/schemas/Artifact`.
         internal struct Artifact: Codable, Hashable, Sendable {
@@ -9282,7 +9282,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Artifact/toolCallId`.
             internal var toolCallId: Swift.String
-            /// Empty when the call gave none.
+            /// Empty when the call gave none. A file's name.
             ///
             /// - Remark: Generated from `#/components/schemas/Artifact/title`.
             internal var title: Swift.String
@@ -9298,6 +9298,7 @@ extension Components {
                     case svg = "svg"
                     case mermaid = "mermaid"
                     case code = "code"
+                    case file = "file"
                 }
                 /// - Remark: Generated from `#/components/schemas/Artifact/sourceType/value1`.
                 internal var value1: Components.Schemas.Artifact.SourceTypePayload.Value1Payload?
@@ -9352,6 +9353,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Artifact/createdAt`.
             internal var createdAt: Swift.String
+            /// Only on a file: the attachment of its reply, which /v1/attachments/get returns with threadId and original.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Artifact/attachmentId`.
+            internal var attachmentId: Swift.String?
             /// Creates a new `Artifact`.
             ///
             /// - Parameters:
@@ -9361,9 +9366,10 @@ extension Components {
             ///   - projectId: The project the chat is in.
             ///   - messageId: The reply that drew it.
             ///   - toolCallId: The call that drew it, as the reply's timeline names it.
-            ///   - title: Empty when the call gave none.
+            ///   - title: Empty when the call gave none. A file's name.
             ///   - sourceType: The kind of source the artifact shows. A client shows one of a kind it does not know as a generic artifact.
             ///   - createdAt: When the reply was written, as the message records it.
+            ///   - attachmentId: Only on a file: the attachment of its reply, which /v1/attachments/get returns with threadId and original.
             internal init(
                 artifactId: Swift.String,
                 threadId: Swift.String,
@@ -9373,7 +9379,8 @@ extension Components {
                 toolCallId: Swift.String,
                 title: Swift.String,
                 sourceType: Components.Schemas.Artifact.SourceTypePayload,
-                createdAt: Swift.String
+                createdAt: Swift.String,
+                attachmentId: Swift.String? = nil
             ) {
                 self.artifactId = artifactId
                 self.threadId = threadId
@@ -9384,6 +9391,7 @@ extension Components {
                 self.title = title
                 self.sourceType = sourceType
                 self.createdAt = createdAt
+                self.attachmentId = attachmentId
             }
             internal enum CodingKeys: String, CodingKey {
                 case artifactId
@@ -9395,6 +9403,7 @@ extension Components {
                 case title
                 case sourceType
                 case createdAt
+                case attachmentId
             }
         }
         /// How the account's key was set up. A client treats an origin it does not know as unknown.
