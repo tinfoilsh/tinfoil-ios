@@ -52,6 +52,79 @@ struct SidebarDragTests {
         #expect(Self.closing.toolbarShowsOpen(translation: -100, showingOpen: false))
     }
 
+    @MainActor @Test func cancelingADragRestoresTheToolbarAndIgnoresALateRelease() {
+        let sidebar = SidebarState()
+        sidebar.beginDrag(travel: Self.travel)
+        sidebar.moveDrag(translation: Self.travel)
+        #expect(sidebar.isShown && sidebar.toolbarShowsOpen && !sidebar.isOpen)
+        sidebar.resetDrag()
+        sidebar.endDrag(translation: Self.travel, velocity: Self.flick)
+        #expect(!sidebar.isShown && !sidebar.toolbarShowsOpen && !sidebar.isOpen)
+
+        sidebar.setOpen(true)
+        sidebar.beginDrag(travel: Self.travel)
+        sidebar.moveDrag(translation: -Self.travel)
+        #expect(!sidebar.toolbarShowsOpen && sidebar.isOpen)
+        sidebar.close()
+        sidebar.endDrag(translation: 0, velocity: Self.flick)
+        #expect(!sidebar.isShown && !sidebar.toolbarShowsOpen && !sidebar.isOpen)
+    }
+
+    @MainActor @Test(arguments: [true, false])
+    func anOverlayOrFoldKeepsTheChatStillDuringADrag(overlaysChat: Bool) {
+        let fold = CGRect(x: 400, y: 0, width: 12, height: 700)
+        let sidebar = SidebarState()
+        let layout = SidebarLayout(sidebar: sidebar, overlaysChat: overlaysChat, verticalFold: fold)
+        let inset: CGFloat = 20
+        let travel = layout.sidebarTravel(leadingInset: inset)
+        let leadingEdge: CGFloat = overlaysChat ? 0 : fold.maxX
+        #expect(layout.shownSidebarWidth == (overlaysChat ? Constants.Sidebar.width : fold.minX))
+        #expect(layout.sidebarOffset(travel: travel) + layout.shownSidebarWidth < -inset)
+        sidebar.beginDrag(travel: travel)
+        sidebar.moveDrag(translation: travel / 2)
+        #expect(layout.sidebarOffset(travel: travel) == -travel / 2)
+        #expect(layout.chatLeadingEdge == leadingEdge)
+        #expect(layout.chatDragShift(travel: travel) == 0)
+        sidebar.endDrag(translation: travel, velocity: 0)
+        #expect(layout.sidebarOffset(travel: travel) == 0)
+        #expect(layout.chatLeadingEdge == leadingEdge)
+    }
+
+    private struct Transcript: UIViewRepresentable {
+        let table: MessageListTableView
+
+        func makeUIView(context: Context) -> MessageListTableView { table }
+        func updateUIView(_ table: MessageListTableView, context: Context) {}
+    }
+
+    @MainActor @Test(.timeLimit(.minutes(1)))
+    func aChatBesideTheSidebarLaysOutOnlyAtItsFinalWidths() async throws {
+        let sidebar = SidebarState()
+        let layout = SidebarLayout(sidebar: sidebar, overlaysChat: false, verticalFold: nil)
+        let fullWidth = layout.shownSidebarWidth * 2
+        let table = MessageListTableView(frame: .zero, style: .plain)
+        let panes = layout.panes(chat: Transcript(table: table), panel: Color.gray, changes: ChangesWhileShown(), dismissKeyboard: {})
+            .frame(width: fullWidth)
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: panes)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        try #require(table.bounds.width == fullWidth)
+        let (widths, sizes) = AsyncStream<CGFloat>.makeStream()
+        table.onWidthChange = { sizes.yield(table.bounds.width) }
+        defer {
+            table.onWidthChange = nil
+            sizes.finish()
+        }
+        var measured = widths.makeAsyncIterator()
+        sidebar.setOpen(true)
+        #expect(await measured.next() == fullWidth - layout.shownSidebarWidth)
+        sidebar.close()
+        #expect(await measured.next() == fullWidth)
+    }
+
     @Test func theSidebarFollowsTheFingerAsFarAsOpenOrClosed() {
         #expect(Self.opening.offset(translation: 80) == 80)
         #expect(Self.opening.offset(translation: -40) == 0)

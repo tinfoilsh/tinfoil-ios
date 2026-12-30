@@ -15,7 +15,6 @@ struct ChatListView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let isDarkMode: Bool
     let isLoading: Bool
-    let onRequestSignIn: () -> Void
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
     @ObservedObject private var passkeyManager = PasskeyManager.shared
     @ObservedObject private var replyNotifications = ReplyNotifications.shared
@@ -145,7 +144,6 @@ struct ChatListView: View {
                 messages: messages,
                 isDarkMode: isDarkMode,
                 isLoading: isLoading,
-                onRequestSignIn: onRequestSignIn,
                 viewModel: viewModel,
                 isAtBottom: $isAtBottom,
                 scrollTrigger: scrollTrigger,

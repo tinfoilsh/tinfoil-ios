@@ -1,4 +1,5 @@
 import Combine
+import ClerkKit
 import Foundation
 import SwiftUI
 import Testing
@@ -474,6 +475,85 @@ struct ChatSessionTests {
         return window
     }
 
+    @Test func slidingTheSidebarLeavesTheTranscriptAndUnchangedRowsAlone() throws {
+        final class ReadCountingModel: ChatViewModel {
+            var rowReads: [String] = []
+            var transcriptReads = 0
+
+            override func isChatStreaming(_ chatId: String) -> Bool {
+                rowReads.append(chatId)
+                return super.isChatStreaming(chatId)
+            }
+
+            override var messages: [Message] {
+                transcriptReads += 1
+                return super.messages
+            }
+        }
+
+        let session = Fixture(answers: []).session
+        for index in 0..<ChatList.pageSize {
+            session.list.deviceEdits.add(try ThreadSummary(jsonObject: summary(id: String(index))))
+        }
+        let model = ReadCountingModel(session: session)
+        let auth = AuthManager()
+        auth.isAuthenticated = false
+        model.authManager = auth
+        let sidebar = SidebarState()
+        let layout = SidebarLayout(sidebar: sidebar, overlaysChat: true, verticalFold: nil)
+        sidebar.setOpen(true)
+        let panel = ChatSidebar(
+            onClose: sidebar.close, navigationRequest: .constant(nil), isSearchShown: .constant(false),
+            overlaysChat: true, viewModel: model, changes: model.sidebarChanges, authManager: auth,
+            onSubscribe: {}, onRequestSignIn: {}
+        )
+        let panes = layout.panes(
+            chat: ChatListView(isDarkMode: false, isLoading: false, viewModel: model, messageText: .constant("")),
+            panel: panel.equatable(), changes: model.sidebarChanges, dismissKeyboard: {}
+        )
+        .environmentObject(auth)
+        .environmentObject(model)
+        .environment(Clerk.shared)
+        let host = UIHostingController(rootView: panes)
+        let window = try window(showing: host)
+        defer { window.isHidden = true }
+        func render() {
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+        }
+        window.layoutIfNeeded()
+        render()
+        let rows = model.rowReads
+        let transcriptReads = model.transcriptReads
+        try #require(transcriptReads > 0)
+        try #require(!rows.isEmpty)
+        #expect(Set(rows).count < session.list.deviceListed.count)
+        sidebar.close()
+        render()
+        #expect(!model.sidebarChanges.isShown)
+        let travel = layout.sidebarTravel(leadingInset: 0)
+        sidebar.beginDrag(travel: travel)
+        sidebar.moveDrag(translation: travel / 2)
+        render()
+        #expect(model.sidebarChanges.isShown)
+        sidebar.endDrag(translation: travel, velocity: 0)
+        render()
+        #expect(sidebar.isOpen)
+        #expect(model.rowReads == rows)
+        #expect(model.transcriptReads == transcriptReads)
+
+        sidebar.close()
+        render()
+        let newChat = try ThreadSummary(jsonObject: summary(id: "newest"))
+        session.list.deviceEdits.add(newChat)
+        model.sidebarChanges.changed()
+        render()
+        #expect(model.rowReads == rows)
+        sidebar.setOpen(true)
+        render()
+        #expect(model.rowReads.contains(newChat.id))
+    }
+
     @Test func voiceReplacesTheEditorAndReturnsItsDraftWhenCanceled() async throws {
         let (_, model, auth) = try await voiceFixture(organization: false, opening: true)
         let original = "Keep this draft"
@@ -511,7 +591,7 @@ struct ChatSessionTests {
         let user = UUID()
         func transcript() -> some View {
             MessageTableView(
-                messages: earlier + [question, reply], isDarkMode: false, isLoading: false, onRequestSignIn: {}, viewModel: model,
+                messages: earlier + [question, reply], isDarkMode: false, isLoading: false, viewModel: model,
                 isAtBottom: .constant(true), scrollTrigger: bottom, scrollToUserTrigger: user,
                 tableOpacity: .constant(1), keyboardHeight: 0
             )
@@ -584,7 +664,7 @@ struct ChatSessionTests {
         let (fixture, viewModel, auth) = try await voiceFixture(organization: organization)
         func list(_ messages: [Message]) -> MessageTableView {
             MessageTableView(
-                messages: messages, isDarkMode: false, isLoading: false, onRequestSignIn: {}, viewModel: viewModel,
+                messages: messages, isDarkMode: false, isLoading: false, viewModel: viewModel,
                 isAtBottom: .constant(true), scrollTrigger: UUID(), scrollToUserTrigger: UUID(),
                 tableOpacity: .constant(1), keyboardHeight: 0
             )

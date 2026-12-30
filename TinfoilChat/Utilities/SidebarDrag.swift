@@ -1,5 +1,65 @@
 import SwiftUI
 
+/// The panel follows every drag update. The toolbar only observes which
+/// buttons to show, so moving the panel need not rebuild the bar.
+@MainActor @Observable
+final class SidebarState {
+    private(set) var isOpen = false
+    private(set) var dragOffset: CGFloat = 0
+    /// The drag moving the sidebar, while the finger is down.
+    @ObservationIgnored private var sidebarDrag: SidebarDrag?
+    /// Whether the toolbar shows the sidebar a drag moves as open, while
+    /// the drag lasts.
+    private(set) var toolbarShowsOpen = false
+
+    /// The sidebar is on screen while open and while dragged open.
+    var isShown: Bool {
+        isOpen || dragOffset != 0
+    }
+
+    func setOpen(_ open: Bool) {
+        isOpen = open
+        // Snap any stray offset back to zero when we finish closing
+        resetDrag()
+    }
+
+    func close() {
+        setOpen(false)
+    }
+
+    func resetDrag() {
+        sidebarDrag = nil
+        dragOffset = 0
+        toolbarShowsOpen = isOpen
+    }
+
+    func beginDrag(travel: CGFloat) {
+        sidebarDrag = SidebarDrag(travel: travel, startsOpen: isOpen)
+    }
+
+    func moveDrag(translation: CGFloat) {
+        guard let sidebarDrag else { return }
+        dragOffset = sidebarDrag.offset(translation: translation)
+        let showsOpen = sidebarDrag.toolbarShowsOpen(translation: translation, showingOpen: toolbarShowsOpen)
+        if showsOpen != toolbarShowsOpen {
+            withAnimation(.snappy) { toolbarShowsOpen = showsOpen }
+        }
+    }
+
+    func endDrag(translation: CGFloat, velocity: CGFloat) {
+        guard let drag = sidebarDrag else { return }
+        let opens = drag.endsOpen(translation: translation, velocity: velocity)
+        var transaction = Transaction(animation: .interpolatingSpring(
+            SidebarDrag.settleSpring,
+            initialVelocity: drag.settleVelocity(translation: translation, velocity: velocity)
+        ))
+        // The spring carries on from the finger, which the sidebar's own
+        // animation would otherwise replace.
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { setOpen(opens) }
+    }
+}
+
 /// A drag of the sidebar, over the chat or beside it: how far it moves the
 /// sidebar as the finger moves, and whether the sidebar settles open or
 /// closed once the finger lifts.
