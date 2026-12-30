@@ -5,6 +5,8 @@ struct SpokenPart: Equatable {
     /// The speaker's number, from 1 in the order the voices were first heard.
     var speaker: Int
     var text: String
+    /// Whether the voice session took the words as not said to the assistant.
+    var overheard = false
 }
 
 /// The fills that set speakers after the first apart, in the order given.
@@ -15,7 +17,12 @@ enum SpeakerShade: CaseIterable {
 enum VoiceSpeakers {
     /// Words as they were heard or as a chat keeps them, of a speaker who
     /// may not be known.
-    typealias Heard = (speaker: Int?, text: String)
+    struct Heard: Equatable {
+        var speaker: Int?
+        var text: String
+        /// Whether the voice session took the words as not said to the assistant.
+        var overheard = false
+    }
 
     /// The number in the voice service's name for a voice, "Speaker 2". A
     /// name of any other form is no speaker's.
@@ -38,9 +45,9 @@ enum VoiceSpeakers {
     }
 
     /// What was heard as the parts that one speaker said each: what one
-    /// speaker said in a row is one part. Words of no known speaker go on
-    /// with those before them, and are the first speaker's when nothing is
-    /// before them.
+    /// speaker said in a row is one part, unless only some of it was
+    /// overheard. Words of no known speaker go on with those before them,
+    /// and are the first speaker's when nothing is before them.
     static func kept(_ heard: [Heard]) -> [SpokenPart] {
         var parts: [SpokenPart] = []
         for part in heard {
@@ -48,10 +55,10 @@ enum VoiceSpeakers {
             guard !text.isEmpty else { continue }
             let told = part.speaker.flatMap { $0 >= Constants.Voice.Speakers.first ? $0 : nil }
             let speaker = told ?? parts.last?.speaker ?? Constants.Voice.Speakers.first
-            if let last = parts.indices.last, parts[last].speaker == speaker {
+            if let last = parts.indices.last, parts[last].speaker == speaker, parts[last].overheard == part.overheard {
                 parts[last].text += " " + text
             } else {
-                parts.append(SpokenPart(speaker: speaker, text: text))
+                parts.append(SpokenPart(speaker: speaker, text: text, overheard: part.overheard))
             }
         }
         return parts
@@ -71,16 +78,17 @@ enum VoiceSpeakers {
             guard words.prefix(count).elementsEqual(said[taken..<(taken + count)]) else { return nil }
             taken += count
             if count < words.count {
-                rest.append((speaker: part.speaker, text: words.dropFirst(count).joined(separator: " ")))
+                rest.append(Heard(speaker: part.speaker, text: words.dropFirst(count).joined(separator: " "), overheard: part.overheard))
             }
         }
         return taken < said.count ? nil : rest
     }
 
     /// The parts of a turn that show in a bubble each: none when only the
-    /// conversation's first speaker was heard, whose words show as typed.
+    /// conversation's first speaker was heard and nothing was overheard,
+    /// whose words show as typed.
     static func apart(_ heard: [Heard]) -> [SpokenPart] {
         let parts = kept(heard)
-        return parts.contains { $0.speaker > Constants.Voice.Speakers.first } ? parts : []
+        return parts.contains { $0.speaker > Constants.Voice.Speakers.first || $0.overheard } ? parts : []
     }
 }

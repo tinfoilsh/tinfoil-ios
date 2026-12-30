@@ -17,7 +17,9 @@ struct VoiceTranscript {
     private var partial = ""
     private var committed = ""
     private var told: [VoiceSpeakers.Heard] = []
-    private var parts: [VoiceSpeakers.Heard] = []
+    // The parts of each turn heard since the last reply, none for a turn
+    // without words.
+    private var parts: [[VoiceSpeakers.Heard]] = []
     private var createdAt = StoredThread.timestamp(Date())
 
     init(history: [HarnessMessage]) {
@@ -38,14 +40,23 @@ struct VoiceTranscript {
             partial = words
             committed = heard
             partial = ""
-            if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                let untold: VoiceSpeakers.Heard = (speaker: nil, text: words)
-                parts += told.isEmpty ? [untold] : told
+            if words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                parts.append([])
+            } else {
+                parts.append(told.isEmpty ? [VoiceSpeakers.Heard(speaker: nil, text: words)] : told)
             }
             told = []
         } else {
             partial += words
         }
+    }
+
+    /// The voice session took a turn heard since the last reply as not said
+    /// to the assistant: the one that `later` turns were heard after.
+    mutating func overhear(later: Int) {
+        guard later >= 0, later < parts.count else { return }
+        let turn = parts.count - 1 - later
+        for part in parts[turn].indices { parts[turn][part].overheard = true }
     }
 
     mutating func beginReply() {
@@ -71,12 +82,13 @@ struct VoiceTranscript {
     }
 
     private var heardParts: [VoiceSpeakers.Heard] {
-        let hearing: VoiceSpeakers.Heard = (speaker: nil, text: partial)
-        return parts + [hearing]
+        parts.flatMap { $0 } + [VoiceSpeakers.Heard(speaker: nil, text: partial)]
     }
 
     private func heardMessage(_ id: String, content: String, parts: [VoiceSpeakers.Heard]) -> HarnessMessage {
-        let apart = VoiceSpeakers.apart(parts).map { Components.Schemas.SpokenPart(speaker: $0.speaker, text: $0.text) }
+        let apart = VoiceSpeakers.apart(parts).map {
+            Components.Schemas.SpokenPart(speaker: $0.speaker, text: $0.text, overheard: $0.overheard ? true : nil)
+        }
         return HarnessMessage(id: id, role: .named(.user), createdAt: createdAt, content: content, spoken: apart.isEmpty ? nil : apart)
     }
 

@@ -236,8 +236,9 @@ struct MessageView: View, Equatable {
             && !context.isEditingMessage
     }
 
-    /// A spoken question of several people shows each one's words apart. A
-    /// very long one stays collapsed as any long message does.
+    /// A spoken question of several people shows each one's words apart, as
+    /// does one that holds overheard words. A very long one stays collapsed
+    /// as any long message does.
     private var showsSpeakers: Bool {
         message.role == .user && !message.spoken.isEmpty && !message.shouldDisplayAsAttachment
     }

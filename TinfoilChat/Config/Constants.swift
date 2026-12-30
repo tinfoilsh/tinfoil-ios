@@ -1171,6 +1171,8 @@ enum Constants {
             static let first = 1
             static let labelPrefix = "Speaker "
             static let maximumLabelDigits = 3
+            static let overheardOpacity = 0.5
+            static let overheardFadeSeconds = 0.5
         }
 
         enum Spectrum {

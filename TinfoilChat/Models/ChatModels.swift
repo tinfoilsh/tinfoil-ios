@@ -575,8 +575,8 @@ struct Message: Identifiable, Equatable {
     /// still running.
     var isResearch: Bool = false
     /// The parts of a spoken question that different people said, when a
-    /// voice other than the conversation's first was heard in it. Each part
-    /// shows in a bubble of its own.
+    /// voice other than the conversation's first was heard in it or some of
+    /// it was overheard. Each part shows in a bubble of its own.
     var spoken: [SpokenPart] = []
 
     init(id: String = UUID().uuidString.lowercased(), role: MessageRole, content: String, timestamp: Date = Date()) {

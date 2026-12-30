@@ -4902,25 +4902,33 @@ extension Components {
             internal var name: Swift.String?
             /// - Remark: Generated from `#/components/schemas/SpokenPart/text`.
             internal var text: Swift.String
+            /// Set for words the voice session took as not said to the assistant, as talk between the people in the room is. A client may show them apart from the words it answered, dimmed for instance. Absent otherwise.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SpokenPart/overheard`.
+            internal var overheard: Swift.Bool?
             /// Creates a new `SpokenPart`.
             ///
             /// - Parameters:
             ///   - speaker: The speaker's number, from 1 in the order the voice session first heard the voices. The numbers start again with each voice session. Absent for a speaker the session could not tell or its client named.
             ///   - name: The name of a speaker the voice session's client named.
             ///   - text:
+            ///   - overheard: Set for words the voice session took as not said to the assistant, as talk between the people in the room is. A client may show them apart from the words it answered, dimmed for instance. Absent otherwise.
             internal init(
                 speaker: Swift.Int? = nil,
                 name: Swift.String? = nil,
-                text: Swift.String
+                text: Swift.String,
+                overheard: Swift.Bool? = nil
             ) {
                 self.speaker = speaker
                 self.name = name
                 self.text = text
+                self.overheard = overheard
             }
             internal enum CodingKeys: String, CodingKey {
                 case speaker
                 case name
                 case text
+                case overheard
             }
         }
         /// Set on a question that asks for deep research, and on a reply that

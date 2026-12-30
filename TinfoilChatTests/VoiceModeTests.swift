@@ -307,9 +307,9 @@ struct VoiceModeTests {
 
     @Test func aTurnOfSeveralPeopleShowsOnceBesideTheChatsCopyInParagraphs() {
         var transcript = VoiceTranscript(history: [])
-        transcript.tell([(speaker: 1, text: "Did you see the game?")])
+        transcript.tell([.init(speaker: 1, text: "Did you see the game?")])
         transcript.hear("Did you see the game?", final: true)
-        transcript.tell([(speaker: 2, text: "Yes, all of it."), (speaker: 1, text: "Tin, who won?")])
+        transcript.tell([.init(speaker: 2, text: "Yes, all of it."), .init(speaker: 1, text: "Tin, who won?")])
         transcript.hear("Yes, all of it. Tin, who won?", final: true)
         let heard = transcript.display([])
         #expect(heard.map(\.content) == ["Did you see the game? Yes, all of it. Tin, who won?"])
@@ -334,7 +334,7 @@ struct VoiceModeTests {
 
     @Test func wordsHeardAfterAChatRunShowsATurnShowAtOnceAsBeingHeard() {
         var transcript = VoiceTranscript(history: [])
-        transcript.tell([(speaker: 1, text: "Did you see the game?")])
+        transcript.tell([.init(speaker: 1, text: "Did you see the game?")])
         transcript.hear("Did you see the game?", final: true)
         let first = HarnessMessage(id: "u", role: .named(.user), createdAt: "t", content: "Did you see the game?")
         #expect(transcript.display([first]) == [first])
@@ -342,7 +342,7 @@ struct VoiceModeTests {
         var shown = transcript.display([first])
         #expect(shown.first == first)
         #expect(shown.map(\.content) == ["Did you see the game?", "Yes, all"])
-        transcript.tell([(speaker: 2, text: "Yes, all of it.")])
+        transcript.tell([.init(speaker: 2, text: "Yes, all of it.")])
         transcript.hear("Yes, all of it.", final: true)
         shown = transcript.display([first])
         #expect(shown.map(\.content) == ["Did you see the game?", "Yes, all of it."])
@@ -358,6 +358,54 @@ struct VoiceModeTests {
         // A question of other words leaves everything heard to show.
         let other = HarnessMessage(id: "o", role: .named(.user), createdAt: "t", content: "Did you see the match?")
         #expect(transcript.display([other]).map(\.content) == ["Did you see the match?", "Did you see the game? Yes, all of it."])
+    }
+
+    @Test func aTurnTheVoiceSessionOverheardIsMarkedByHowManyTurnsWereHeardAfterIt() {
+        var transcript = VoiceTranscript(history: [])
+        transcript.tell([.init(speaker: 1, text: "Shall we go to Canberra?")])
+        transcript.hear("Shall we go to Canberra?", final: true)
+        #expect(transcript.display([]).first?.spoken == nil)
+        // One voice alone shows its parts apart once some of it was overheard.
+        transcript.overhear(later: 0)
+        #expect(transcript.display([]).first?.spoken == [
+            Components.Schemas.SpokenPart(speaker: 1, text: "Shall we go to Canberra?", overheard: true),
+        ])
+        transcript.tell([.init(speaker: 2, text: "Not this year."), .init(speaker: 1, text: "It is far.")])
+        transcript.hear("Not this year. It is far.", final: true)
+        // A turn without words is one of the turns counted.
+        transcript.hear(" ", final: true)
+        transcript.tell([.init(speaker: 1, text: "Tin, how far is it?")])
+        transcript.hear("Tin, how far is it?", final: true)
+        transcript.overhear(later: 2)
+        transcript.overhear(later: 4)
+        transcript.overhear(later: -1)
+        transcript.hear("By car", final: false)
+        let asked = transcript.display([]).first
+        #expect(asked?.content == "Shall we go to Canberra? Not this year. It is far. Tin, how far is it? By car")
+        let parts = [
+            Components.Schemas.SpokenPart(speaker: 1, text: "Shall we go to Canberra?", overheard: true),
+            Components.Schemas.SpokenPart(speaker: 2, text: "Not this year.", overheard: true),
+            Components.Schemas.SpokenPart(speaker: 1, text: "It is far.", overheard: true),
+            Components.Schemas.SpokenPart(speaker: 1, text: "Tin, how far is it? By car"),
+        ]
+        #expect(asked?.spoken == parts)
+        // A chat's copy of the first words leaves the rest as it was marked.
+        let first = HarnessMessage(id: "u", role: .named(.user), createdAt: "t", content: "Shall we go to Canberra?\n\nNot this")
+        #expect(transcript.display([first]).last?.spoken == [
+            Components.Schemas.SpokenPart(speaker: 2, text: "year.", overheard: true),
+        ] + parts.dropFirst(2))
+        // The question a reply answers keeps its marks, and the turns after
+        // the reply are counted anew.
+        transcript.beginReply()
+        transcript.hear("Thanks.", final: true)
+        transcript.overhear(later: 1)
+        #expect(transcript.display([]).map(\.spoken) == [parts, nil])
+        transcript.overhear(later: 0)
+        transcript.hear("Bye", final: false)
+        #expect(transcript.display([]).last?.spoken == [
+            Components.Schemas.SpokenPart(speaker: 1, text: "Thanks.", overheard: true),
+            Components.Schemas.SpokenPart(speaker: 1, text: "Bye"),
+        ])
     }
 
     @Test func theSameWordsAgainAfterAnAnnouncedReplyAreANewTurn() {
@@ -378,7 +426,7 @@ struct VoiceModeTests {
 
     @Test func aPartOfNoKnownSpeakerBeingHeardGoesOnWithThePartBeforeIt() {
         var transcript = VoiceTranscript(history: [])
-        transcript.tell([(speaker: nil, text: "Shall we go?"), (speaker: 2, text: "Not this year."), (speaker: nil, text: "Maybe the next.")])
+        transcript.tell([.init(speaker: nil, text: "Shall we go?"), .init(speaker: 2, text: "Not this year."), .init(speaker: nil, text: "Maybe the next.")])
         transcript.hear("Shall we go? Not this year. Maybe the next.", final: true)
         // Only with nothing before it is such a part the first speaker's.
         #expect(transcript.display([]).first?.spoken == [
@@ -392,11 +440,11 @@ struct VoiceModeTests {
 
     @Test func wordsBeingHeardGoOnWithTheSpeakerBeforeThemAndOneSpeakerShowsAsToday() {
         var transcript = VoiceTranscript(history: [])
-        transcript.tell([(speaker: 1, text: "Shall we go?")])
+        transcript.tell([.init(speaker: 1, text: "Shall we go?")])
         transcript.hear("Shall we go?", final: true)
         transcript.hear("Not this", final: false)
         #expect(transcript.display([]).first?.spoken == nil)
-        transcript.tell([(speaker: 2, text: "Not this year.")])
+        transcript.tell([.init(speaker: 2, text: "Not this year.")])
         transcript.hear("Not this year.", final: true)
         transcript.hear(" Maybe next", final: false)
         #expect(transcript.display([]).first?.spoken == [
