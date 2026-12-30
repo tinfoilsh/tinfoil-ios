@@ -128,8 +128,8 @@ final class PrivacyCover {
 }
 
 /// The app's logo on its launch background.
-private struct PrivacyCoverView: View {
-    @ObservedObject private var lock = AppLock.shared
+struct PrivacyCoverView: View {
+    @ObservedObject var lock = AppLock.shared
     @Environment(\.isSceneCaptured) private var captured
     @AppStorage(Constants.StorageKeys.Settings.hideDuringCapture) private var hideDuringCapture = false
     @Environment(\.colorScheme) private var colorScheme
@@ -153,6 +153,8 @@ private struct PrivacyCoverView: View {
                     }
                     Button(Constants.Privacy.unlockReason, action: lock.unlock)
                         .buttonStyle(.borderedProminent)
+                        .tint(colorScheme == .dark ? .white : .black)
+                        .foregroundStyle(lock.authenticating ? Color.secondary : (colorScheme == .dark ? .black : .white))
                         .disabled(lock.authenticating)
                         .padding(.top)
                 }
