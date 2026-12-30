@@ -102,7 +102,7 @@ struct ArtifactsListView: View {
             )
             .environmentObject(viewModel)
         }
-        .shareSheet(for: $exportedFile)
+        .downloadSheet(for: $exportedFile)
         .alert("Artifact Error", isPresented: Binding(
             get: { openFailure != nil },
             set: { if !$0 { openFailure = nil } }
