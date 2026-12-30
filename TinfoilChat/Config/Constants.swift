@@ -536,6 +536,7 @@ enum Constants {
         /// The most dates kept once parsed from the chat service's text, so
         /// the same one is not parsed again each time a list is built.
         static let parsedDateLimit = 8_192
+        static let fractionalSecondSeparator: Character = "."
 
         enum Search {
             static let debounceSeconds: TimeInterval = 0.3

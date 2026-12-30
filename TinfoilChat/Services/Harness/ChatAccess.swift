@@ -188,7 +188,7 @@ struct UsageWindow: Equatable, Identifiable, Sendable {
                   let used = entry["used_percent"] as? NSNumber, CFGetTypeID(used) != CFBooleanGetTypeID(),
                   (0...Constants.RateLimit.fullPercent).contains(used.doubleValue),
                   let reset = entry["resets_at"] as? String,
-                  let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: reset.contains(".")).parse(reset) else { return nil }
+                  let date = ChatAccessCache.date(of: reset) else { return nil }
             var windowHours: Int?
             if let rawHours = entry["window_hours"], !(rawHours is NSNull) {
                 guard let number = rawHours as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
@@ -626,12 +626,6 @@ actor ChatAccessCache {
         return error
     }
 
-    private static let fractionalDates: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter
-    }()
-    private static let wholeDates = ISO8601DateFormatter()
     /// The dates parsed so far, by their text. The chat lists and the open chat
     /// read the same ones each time they are built, and parsing one costs
     /// enough for a long list to stall the main thread.
@@ -644,7 +638,8 @@ actor ChatAccessCache {
     static func date(of text: String) -> Date? {
         let key = text as NSString
         if let parsed = parsedDates.object(forKey: key) { return parsed as Date }
-        guard let date = fractionalDates.date(from: text) ?? wholeDates.date(from: text) else { return nil }
+        let format = Date.ISO8601FormatStyle(includingFractionalSeconds: text.contains(Constants.Harness.fractionalSecondSeparator))
+        guard let date = try? format.parse(text) else { return nil }
         parsedDates.setObject(date as NSDate, forKey: key)
         return date
     }
