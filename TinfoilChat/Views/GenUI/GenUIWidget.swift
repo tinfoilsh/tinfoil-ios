@@ -38,6 +38,9 @@ struct GenUILaterArtifact {
     /// Reads the latest version's arguments, which the card draws as it
     /// draws its own.
     let load: @MainActor () async throws -> ArtifactPreviewWidget.Loaded
+    /// Opens the chat that holds the latest version, when it differs from
+    /// the open chat.
+    var openChat: (@MainActor () -> Void)? = nil
 }
 
 /// What a widget the user answers in place shows of its answers, as the

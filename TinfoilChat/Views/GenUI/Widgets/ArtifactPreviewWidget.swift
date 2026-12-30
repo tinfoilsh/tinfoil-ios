@@ -147,10 +147,12 @@ struct ArtifactPreviewWidget: GenUIWidget {
 
     struct Loaded: Identifiable {
         let id: ProjectDocumentPromoteSource
+        let artifact: ListedArtifact
         let args: Args
 
         init(_ opened: OpenedArtifact) throws {
             id = opened.artifact.drawing
+            artifact = opened.artifact
             args = try JSONDecoder().decode(Args.self, from: Data(opened.arguments.utf8))
         }
     }
@@ -305,7 +307,7 @@ private struct ArtifactPreviewView: View {
                 .disabled(isPromoting || isPromoted)
             }
         }
-        .shareSheet(for: $exportedFile)
+        .downloadSheet(for: $exportedFile)
         .alert("Couldn't Download Artifact", isPresented: Binding(
             get: { downloadError != nil },
             set: { if !$0 { downloadError = nil } }
@@ -332,7 +334,13 @@ private struct ArtifactPreviewView: View {
                     title: title,
                     isDarkMode: isDarkMode,
                     load: later.load,
-                    onPromoteToProject: onPromoteToProject
+                    onPromoteToProject: onPromoteToProject,
+                    onOpenChat: later.openChat.map { open in
+                        {
+                            showSheet = false
+                            open()
+                        }
+                    }
                 )
                 .id(later.latest.drawing)
             } else {
@@ -432,6 +440,7 @@ private struct LatestArtifactSheet: View {
     let isDarkMode: Bool
     let load: @MainActor () async throws -> ArtifactPreviewWidget.Loaded
     let onPromoteToProject: ProjectFileSave?
+    var onOpenChat: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var latest: ArtifactPreviewWidget.Loaded?
@@ -439,7 +448,12 @@ private struct LatestArtifactSheet: View {
 
     var body: some View {
         if let latest {
-            ArtifactDetailSheet(args: latest.args, isDarkMode: isDarkMode, onPromoteToProject: onPromoteToProject?.forDrawing(latest.id))
+            ArtifactDetailSheet(
+                args: latest.args,
+                isDarkMode: isDarkMode,
+                onPromoteToProject: onPromoteToProject?.forDrawing(latest.id),
+                onOpenChat: onOpenChat
+            )
         } else {
             NavigationStack {
                 Group {
@@ -468,8 +482,18 @@ private struct LatestArtifactSheet: View {
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Done") { dismiss() }
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button { dismiss() } label: {
+                            Label("Close", tinfoil: .xmark)
+                        }
+                    }
+                    if let onOpenChat {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button(action: onOpenChat) {
+                                Label("Open Chat", tinfoil: .chat)
+                            }
+                        }
+                        .staysVisibleLonger()
                     }
                 }
             }
@@ -485,6 +509,7 @@ struct ArtifactDetailSheet: View {
     /// for.
     /// Saving is tied to the drawing returned by the successful read.
     var onPromoteToProject: ProjectFileSave? = nil
+    var onOpenChat: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var showsSource = false
@@ -506,14 +531,25 @@ struct ArtifactDetailSheet: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if canPreview, !showsSource {
+            VStack(spacing: 0) {
+                if canPreview {
+                    Picker("Artifact view", selection: $showsSource) {
+                        Text("Preview").tag(false)
+                        Text("Source").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .padding(.horizontal)
+                    .padding(.vertical, 10)
+                    Divider()
                     preview
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 8) {
-                            descriptionText
-                            Divider()
+                            if hasDescription {
+                                descriptionText
+                                Divider()
+                            }
                             contentBody
                             if hasFooter {
                                 Divider()
@@ -524,13 +560,22 @@ struct ArtifactDetailSheet: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .navigationTitle(args.title ?? args.source.filename ?? "Artifact")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if canPreview {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button(showsSource ? "Preview" : "Source") { showsSource.toggle() }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: {
+                        Label("Close", tinfoil: .xmark)
                     }
+                }
+                if let onOpenChat {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(action: onOpenChat) {
+                            Label("Open Chat", tinfoil: .chat)
+                        }
+                    }
+                    .staysVisibleLonger()
                 }
                 if onPromoteToProject != nil, let kind = args.source.type, kind != .url {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -541,11 +586,13 @@ struct ArtifactDetailSheet: View {
                                 ProgressView()
                                     .scaleEffect(0.8)
                             } else {
-                                Image(tinfoil: isPromoted ? .checkmark : .documentPlus)
+                                Label(
+                                    isPromoted ? "Added to project files" : "Add to project files",
+                                    tinfoil: isPromoted ? .checkmark : .documentPlus
+                                )
                             }
                         }
                         .disabled(isPromoting || isPromoted)
-                        .accessibilityLabel(isPromoted ? "Added to project files" : "Add to project files")
                     }
                 }
                 if args.downloadablePayload() != nil {
@@ -557,19 +604,16 @@ struct ArtifactDetailSheet: View {
                                 ProgressView()
                                     .scaleEffect(0.8)
                             } else {
-                                Image(tinfoil: .download)
+                                Label("Download artifact", tinfoil: .download)
                             }
                         }
                         .disabled(isExporting)
-                        .accessibilityLabel("Download artifact")
                     }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                    .staysVisibleLonger()
                 }
             }
         }
-        .shareSheet(for: $exportedFile)
+        .downloadSheet(for: $exportedFile)
         .alert("Couldn't Download Artifact", isPresented: Binding(
             get: { exportError != nil },
             set: { if !$0 { exportError = nil } }
@@ -653,7 +697,19 @@ struct ArtifactDetailSheet: View {
                     .padding()
                 Divider()
             }
-            previewContent
+            ZStack {
+                previewContent
+                    .opacity(showsSource ? 0 : 1)
+                    .allowsHitTesting(!showsSource)
+                    .accessibilityHidden(showsSource)
+                if showsSource {
+                    ScrollView {
+                        contentBody
+                            .padding()
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             if hasFooter {
                 Divider()
                 footerText

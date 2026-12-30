@@ -13,7 +13,6 @@ struct MessageTableView: UIViewRepresentable {
     let messages: [Message]
     let isDarkMode: Bool
     let isLoading: Bool
-    let onRequestSignIn: () -> Void
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
     @Binding var isAtBottom: Bool
     let scrollTrigger: UUID
@@ -666,10 +665,7 @@ struct MessageTableView: UIViewRepresentable {
             if parent.messages.isEmpty {
                 cell.contentConfiguration = UIHostingConfiguration {
                     if let authManager = parent.viewModel.authManager {
-                        WelcomeView(
-                            authManager: authManager,
-                            onRequestSignIn: parent.onRequestSignIn
-                        )
+                        WelcomeView(authManager: authManager)
                         .padding(.vertical, 16)
                         .frame(maxWidth: Constants.UI.messageColumnMaxWidth)
                         .frame(maxWidth: .infinity)

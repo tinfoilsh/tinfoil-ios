@@ -52,6 +52,15 @@ struct ChatAccessTests {
     private let now = ChatAccessCache.date(of: "2027-01-15T00:00:00Z")!
     private let inAnHour = "2027-01-15T01:00:00Z"
 
+    @Test func timestampsKeepTheirZoneAndSubsecondPrecision() throws {
+        let whole = try #require(ChatAccessCache.date(of: "2027-01-14T19:00:00-05:00"))
+        let fraction = try #require(ChatAccessCache.date(of: "2027-01-15T05:30:00.000125+05:30"))
+        #expect(whole == now)
+        #expect(fraction == now.addingTimeInterval(0.000125))
+        #expect(ChatAccessCache.date(of: "2027-01-15T01:00:00") == nil)
+        #expect(ChatAccessCache.date(of: "invalid") == nil)
+    }
+
     private func cache(
         _ controlPlane: ScriptedControlPlane,
         workspace: String? = nil,

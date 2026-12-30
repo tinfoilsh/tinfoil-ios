@@ -1065,7 +1065,7 @@ struct MessageInputView: View {
 
     private var voiceButton: some View {
         Button(action: viewModel.requestVoice) {
-            Image(systemName: "waveform")
+            Image(tinfoil: .soundWave)
                 .font(.body.weight(.medium))
                 .foregroundStyle(voiceIsPrimary ? accent.primaryForeground : Color.secondary)
                 .frame(width: Constants.Audio.recordingButtonDiameter, height: Constants.Audio.recordingButtonDiameter)

@@ -86,8 +86,8 @@ struct VoiceOnboardingView: View {
         NavigationStack {
             Form {
                 Section {
-                    Label("Speak naturally. You can interrupt a reply by speaking again.", systemImage: "waveform")
-                    Label(Constants.Voice.backgroundNotice, systemImage: "mic")
+                    Label("Speak naturally. You can interrupt a reply by speaking again.", tinfoil: .soundWave)
+                    Label(Constants.Voice.backgroundNotice, tinfoil: .microphone)
                     Label("Audio is processed in secure enclaves. Tinfoil doesn’t see or log recordings. The transcript stays in this chat.", tinfoil: .lockLocked)
                     Label("Voice mode stops after 10 seconds of silence while it’s waiting for you to speak.", tinfoil: .stop)
                 }
@@ -108,7 +108,7 @@ struct VoiceOnboardingView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 Button { start(choice) } label: {
-                    Label("Start voice", systemImage: "waveform").frame(maxWidth: .infinity)
+                    Label("Start voice", tinfoil: .soundWave).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
@@ -191,7 +191,7 @@ struct VoiceCallControls: View {
         let name = catalog.voices.first { $0.id == choice.voice }?.name ?? choice.voice
         return Button { showingSettings = true } label: {
             HStack(spacing: Layout.spacing) {
-                Image(systemName: "waveform")
+                Image(tinfoil: .soundWave)
                 Text(name).lineLimit(1)
                 Image(tinfoil: .chevronUpDown).font(.caption)
             }
