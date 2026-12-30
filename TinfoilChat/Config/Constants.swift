@@ -1675,7 +1675,7 @@ enum Constants {
         /// formats that cannot name content on another host.
         static let quickLookExtensions: Set<String> = [
             "pdf", "txt", "csv", "json", "log",
-            "png", "jpg", "jpeg", "gif", "heic", "webp",
+            "png", "jpg", "jpeg", "gif", "heic", "webp", "bmp", "tiff", "tif",
         ]
     }
 

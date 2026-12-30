@@ -24,7 +24,7 @@ struct FilePreviewClassifierTests {
     }
 
     @Test func filesDrawnFromTheirOwnBytesOpenInTheApp() {
-        for name in ["report.pdf", "REPORT.PDF", "data.csv", "notes.txt", "result.json", "run.log", "chart.png"] {
+        for name in ["report.pdf", "REPORT.PDF", "data.csv", "notes.txt", "result.json", "run.log", "chart.png", "scan.tiff"] {
             #expect(FilePreviewClassifier.opensInApp(name), "\(name)")
         }
     }
