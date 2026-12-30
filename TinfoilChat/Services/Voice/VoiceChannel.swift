@@ -525,7 +525,7 @@ private final class VoiceRuntime: @unchecked Sendable {
 @MainActor
 final class VoiceChannel {
     enum Signal: String, Sendable {
-        case ready, choice, hearing, turnPending, partial, heard, reply, audio, drain, clear, spoken, finished, failure, closed
+        case ready, choice, hearing, turnPending, partial, heard, reply, audio, drain, clear, spoken, finished, returning, failure, closed
     }
 
     private let socketOpener: VoiceSocketOpener
