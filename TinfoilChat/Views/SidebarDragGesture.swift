@@ -86,13 +86,14 @@ struct SidebarDragGesture: UIGestureRecognizerRepresentable {
             _ gestureRecognizer: UIGestureRecognizer,
             shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
         ) -> Bool {
-            guard otherGestureRecognizer is UIPanGestureRecognizer,
-                  let scrollView = otherGestureRecognizer.view as? UIScrollView else { return false }
-            if otherGestureRecognizer === scrollView.panGestureRecognizer {
+            guard otherGestureRecognizer is UIPanGestureRecognizer else { return false }
+            if let scrollView = otherGestureRecognizer.view as? UIScrollView,
+               otherGestureRecognizer === scrollView.panGestureRecognizer {
                 return scrollView.scrollsHorizontally
             }
-            // A list's other drags swipe its rows.
-            return scrollView is UICollectionView
+            // A list's swipe-action recognizer may live on the collection or
+            // table view itself or on an internal swipe host subview inside it.
+            return otherGestureRecognizer.view?.isInsideListScrollView == true
         }
 
         /// Content that would only bounce sideways, as a short code block,
@@ -114,5 +115,18 @@ private extension UIScrollView {
     var scrollsHorizontally: Bool {
         let shownWidth = bounds.width - adjustedContentInset.left - adjustedContentInset.right
         return contentSize.width > shownWidth + Constants.Sidebar.scrollableOverflowTolerance
+    }
+}
+
+private extension UIView {
+    var isInsideListScrollView: Bool {
+        var current: UIView? = self
+        while let view = current {
+            if view is UICollectionView || view is UITableView {
+                return true
+            }
+            current = view.superview
+        }
+        return false
     }
 }

@@ -60,8 +60,32 @@ struct ChatSidebar: View, Equatable {
     let viewModel: TinfoilChat.ChatViewModel
     @ObservedObject var changes: ChangesWhileShown
     @ObservedObject var authManager: AuthManager
+    @ObservedObject private var safeguards: SafeguardsStore
     let onSubscribe: () -> Void
     let onRequestSignIn: () -> Void
+
+    init(
+        onClose: @escaping () -> Void,
+        navigationRequest: Binding<ChatNavigationRequest?>,
+        isSearchShown: Binding<Bool>,
+        overlaysChat: Bool,
+        viewModel: TinfoilChat.ChatViewModel,
+        changes: ChangesWhileShown,
+        authManager: AuthManager,
+        onSubscribe: @escaping () -> Void,
+        onRequestSignIn: @escaping () -> Void
+    ) {
+        self.onClose = onClose
+        self._navigationRequest = navigationRequest
+        self._isSearchShown = isSearchShown
+        self.overlaysChat = overlaysChat
+        self.viewModel = viewModel
+        self.changes = changes
+        self.authManager = authManager
+        self._safeguards = ObservedObject(wrappedValue: authManager.safeguards)
+        self.onSubscribe = onSubscribe
+        self.onRequestSignIn = onRequestSignIn
+    }
     @State private var editingChatId: String? = nil
     @State private var editingTitle: String = ""
     @State private var editingSessionId = UUID()
@@ -667,24 +691,25 @@ struct ChatSidebar: View, Equatable {
         _ chat: ChatListSummary,
         content: Content
     ) -> some View {
-        // Give List one row per chat without evaluating every chat's
-        // conditional editing and accessibility controls to count rows.
-        VStack { content }
+        let pinned = viewModel.isChatPinned(chat.id)
+        let pinnable = pinned || viewModel.canPinChat(chat)
+        let manageable = canManageChat(chat)
+        return content
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                if viewModel.canPinChat(chat) || viewModel.isChatPinned(chat.id) {
+                if pinnable {
                     Button {
                         viewModel.toggleChatPin(chat)
                     } label: {
                         Label(
-                            viewModel.isChatPinned(chat.id) ? "Unpin" : "Pin",
-                            tinfoil: viewModel.isChatPinned(chat.id) ? .thumbtackSlash : .thumbtack
+                            pinned ? "Unpin" : "Pin",
+                            tinfoil: pinned ? .thumbtackSlash : .thumbtack
                         )
                     }
                     .tint(.blue)
                 }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                if canManageChat(chat) {
+                if manageable {
                     Button(role: .destructive) {
                         confirmDelete(chat)
                     } label: {
@@ -703,17 +728,20 @@ struct ChatSidebar: View, Equatable {
 
     @ViewBuilder
     private func chatList(projectColors: [String: String]) -> some View {
+        let canMoveToProjects = viewModel.hasPremiumAccess && settings.isCloudSyncEnabled
+        let allProjects = canMoveToProjects ? viewModel.projects : []
         ForEach(displayedChats) { chat in
+            let pinned = viewModel.isChatPinned(chat.id)
             chatRowSwipeActions(chat, content: ChatListItem(
                 chat: chat,
-                safeguards: authManager.safeguards,
+                isFlagged: safeguards.isFlagged(chat.id),
                 isSelected: viewModel.selectedChatId == chat.id,
                 isEditing: editingChatId == chat.id,
                 editingTitle: $editingTitle,
                 createdTimeString: chat.isBlankChat ? "" : relativeTimeString(from: chat.createdAt),
                 updatedTimeString: chat.isBlankChat ? "" : updatedTimeString(for: chat),
                 isGenerating: viewModel.isChatStreaming(chat.id),
-                isPinned: viewModel.isChatPinned(chat.id),
+                isPinned: pinned,
                 projectColor: chat.projectId.flatMap { projectColors[$0] },
                 onSelect: {
                     if isChatSearchActive {
@@ -755,22 +783,22 @@ struct ChatSidebar: View, Equatable {
                 onDelete: { confirmDelete(chat) },
                 onCancel: cancelEditing,
                 showEditDelete: authManager.isAuthenticated
-            )
+            ).equatable())
             .contextMenu {
-                if viewModel.canPinChat(chat) || viewModel.isChatPinned(chat.id) {
+                if pinned || viewModel.canPinChat(chat) {
                     Button {
                         viewModel.toggleChatPin(chat)
                     } label: {
                         Label(
-                            viewModel.isChatPinned(chat.id) ? "Unpin" : "Pin",
-                            tinfoil: viewModel.isChatPinned(chat.id) ? .thumbtackSlash : .thumbtack
+                            pinned ? "Unpin" : "Pin",
+                            tinfoil: pinned ? .thumbtackSlash : .thumbtack
                         )
                     }
                 }
-                if viewModel.hasPremiumAccess && settings.isCloudSyncEnabled && !chat.isBlankChat {
+                if canMoveToProjects && !chat.isBlankChat {
                     MoveToProjectMenu(
                         title: chat.projectId == nil ? "Add to Project" : "Move to Project",
-                        projects: viewModel.projects.filter {
+                        projects: allProjects.filter {
                             $0.id != chat.projectId
                         }
                     ) { project in
@@ -792,7 +820,7 @@ struct ChatSidebar: View, Equatable {
                         Label("Delete", tinfoil: .trash)
                     }
                 }
-            })
+            }
             .sidebarRow(top: 6, bottom: 6)
         }
 
@@ -878,7 +906,7 @@ struct ChatSidebar: View, Equatable {
         let summary = ChatListSummary(from: chat)
         return chatRowSwipeActions(summary, content: ChatListItem(
             chat: summary,
-            safeguards: authManager.safeguards,
+            isFlagged: safeguards.isFlagged(chat.id),
             isSelected: viewModel.currentChat?.id == chat.id,
             isEditing: editingChatId == chat.id,
             editingTitle: $editingTitle,
@@ -910,7 +938,7 @@ struct ChatSidebar: View, Equatable {
             onDelete: { confirmDelete(summary) },
             onCancel: cancelEditing,
             showEditDelete: true
-        )
+        ).equatable())
         .contextMenu {
             Button {
                 viewModel.toggleChatPin(chat)
@@ -952,7 +980,7 @@ struct ChatSidebar: View, Equatable {
             } label: {
                 Label("Delete", tinfoil: .trash)
             }
-        })
+        }
     }
 
     @ViewBuilder
@@ -1415,10 +1443,10 @@ private extension View {
     }
 }
 
-struct ChatListItem: View {
+struct ChatListItem: View, Equatable {
     let chat: ChatListSummary
     @Environment(\.accent) private var accent
-    @ObservedObject var safeguards: SafeguardsStore
+    let isFlagged: Bool
     let isSelected: Bool
     let isEditing: Bool
     @Binding var editingTitle: String
@@ -1433,118 +1461,124 @@ struct ChatListItem: View {
     let onDelete: () -> Void
     let onCancel: () -> Void
     let showEditDelete: Bool
+
+    static func == (lhs: ChatListItem, rhs: ChatListItem) -> Bool {
+        lhs.chat == rhs.chat
+            && lhs.isFlagged == rhs.isFlagged
+            && lhs.isSelected == rhs.isSelected
+            && lhs.isEditing == rhs.isEditing
+            && (!lhs.isEditing || lhs.editingTitle == rhs.editingTitle)
+            && lhs.createdTimeString == rhs.createdTimeString
+            && lhs.updatedTimeString == rhs.updatedTimeString
+            && lhs.isGenerating == rhs.isGenerating
+            && lhs.isPinned == rhs.isPinned
+            && lhs.showPinnedIndicator == rhs.showPinnedIndicator
+            && lhs.projectColor == rhs.projectColor
+            && lhs.showEditDelete == rhs.showEditDelete
+    }
     
     var body: some View {
-        Group {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    if isEditing {
-                        TextField("Chat Title", text: $editingTitle)
-                            .textFieldStyle(PlainTextFieldStyle())
-                            .foregroundColor(.primary)
-                            .onSubmit {
-                                onEdit()
-                            }
-                            .accessibilityLabel("Chat title")
-                        
-                        // Save and Cancel buttons for editing mode
-                        HStack(spacing: 12) {
-                            Button(action: onEdit) {
-                                Image(tinfoil: .checkmark)
-                                    .foregroundColor(.primary)
-                                    .frame(
-                                        width: Constants.UI.chatTitleActionHitTargetSize,
-                                        height: Constants.UI.chatTitleActionHitTargetSize
-                                    )
-                                    .contentShape(Rectangle())
-                            }
-                            .accessibilityLabel("Save title")
-                            Button(action: onCancel) {
-                                Image(tinfoil: .xmark)
-                                    .foregroundColor(.primary)
-                                    .frame(
-                                        width: Constants.UI.chatTitleActionHitTargetSize,
-                                        height: Constants.UI.chatTitleActionHitTargetSize
-                                    )
-                                    .contentShape(Rectangle())
-                            }
-                            .accessibilityLabel("Cancel editing")
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                if isEditing {
+                    TextField("Chat Title", text: $editingTitle)
+                        .textFieldStyle(PlainTextFieldStyle())
+                        .foregroundColor(.primary)
+                        .onSubmit {
+                            onEdit()
                         }
-                    } else {
-                        HStack(spacing: 4) {
-                            if chat.projectId != nil {
-                                ProjectFolderIcon(color: projectColor, size: 18)
-                                    .accessibilityHidden(true)
-                            }
-                            if isPinned && showPinnedIndicator {
-                                Image(tinfoil: .thumbtack)
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                                    .accessibilityHidden(true)
-                            }
-                            Text(chat.title)
+                        .accessibilityLabel("Chat title")
+                    
+                    // Save and Cancel buttons for editing mode
+                    HStack(spacing: 12) {
+                        Button(action: onEdit) {
+                            Image(tinfoil: .checkmark)
                                 .foregroundColor(.primary)
-                                .lineLimit(1)
-
-                            if safeguards.isFlagged(chat.id) {
-                                Image(tinfoil: .flagFilled)
-                                    .font(.caption)
-                                    .foregroundColor(.red)
-                                    .accessibilityHidden(true)
-                            }
-
-                            if chat.pendingSave {
-                                ProgressView()
-                                    .controlSize(.mini)
-                                    .accessibilityLabel(Constants.ChatFork.sidebarSpinnerLabel)
-                            }
-                            
-                            if chat.isBlankChat {
-                                // Accent dot indicator for new chats
-                                Circle()
-                                    .fill(accent.highlight)
-                                    .frame(width: 8, height: 8)
-                                    .accessibilityHidden(true)
-                            }
-                            
-                            Spacer()
+                                .frame(
+                                    width: Constants.UI.chatTitleActionHitTargetSize,
+                                    height: Constants.UI.chatTitleActionHitTargetSize
+                                )
+                                .contentShape(Rectangle())
                         }
+                        .accessibilityLabel("Save title")
+                        Button(action: onCancel) {
+                            Image(tinfoil: .xmark)
+                                .foregroundColor(.primary)
+                                .frame(
+                                    width: Constants.UI.chatTitleActionHitTargetSize,
+                                    height: Constants.UI.chatTitleActionHitTargetSize
+                                )
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Cancel editing")
                     }
-                }
-                
-                // Timestamp inside the cell
-                if !isEditing {
-                    if !createdTimeString.isEmpty {
-                        HStack(spacing: 4) {
-                            (Text(createdTimeString)
-                                .foregroundColor(Color(UIColor.secondaryLabel))
-                                + Text(updatedTimeString.isEmpty ? "" : " · \(updatedTimeString)")
-                                .foregroundColor(Color(UIColor.tertiaryLabel)))
+                } else {
+                    HStack(spacing: 4) {
+                        if chat.projectId != nil {
+                            ProjectFolderIcon(color: projectColor, size: 18)
+                                .accessibilityHidden(true)
+                        }
+                        if isPinned && showPinnedIndicator {
+                            Image(tinfoil: .thumbtack)
                                 .font(.caption)
-                            if isGenerating {
-                                ProgressView()
-                                    .scaleEffect(0.6)
-                                    .frame(width: 12, height: 12)
-                            }
+                                .foregroundColor(.secondary)
+                                .accessibilityHidden(true)
                         }
-                    } else {
-                        // Placeholder for new chats to maintain consistent height
-                        Text(" ")
-                            .font(.caption)
-                            .frame(height: 14) // Same height as timestamp text
+                        Text(chat.title)
+                            .foregroundColor(.primary)
+                            .lineLimit(1)
+
+                        if isFlagged {
+                            Image(tinfoil: .flagFilled)
+                                .font(.caption)
+                                .foregroundColor(.red)
+                                .accessibilityHidden(true)
+                        }
+
+                        if chat.pendingSave {
+                            ProgressView()
+                                .controlSize(.mini)
+                                .accessibilityLabel(Constants.ChatFork.sidebarSpinnerLabel)
+                        }
+                        
+                        if chat.isBlankChat {
+                            // Accent dot indicator for new chats
+                            Circle()
+                                .fill(accent.highlight)
+                                .frame(width: 8, height: 8)
+                                .accessibilityHidden(true)
+                        }
+                        
+                        Spacer()
                     }
                 }
             }
-            .padding()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .if(!isEditing) { content in
-            Button(action: onSelect) {
-                content
+            
+            // Timestamp inside the cell
+            if !isEditing {
+                if !createdTimeString.isEmpty {
+                    HStack(spacing: 4) {
+                        (Text(createdTimeString)
+                            .foregroundColor(Color(UIColor.secondaryLabel))
+                            + Text(updatedTimeString.isEmpty ? "" : " · \(updatedTimeString)")
+                            .foregroundColor(Color(UIColor.tertiaryLabel)))
+                            .font(.caption)
+                        if isGenerating {
+                            ProgressView()
+                                .scaleEffect(0.6)
+                                .frame(width: 12, height: 12)
+                        }
+                    }
+                } else {
+                    // Placeholder for new chats to maintain consistent height
+                    Text(" ")
+                        .font(.caption)
+                        .frame(height: 14) // Same height as timestamp text
+                }
             }
         }
-        .buttonStyle(PlainButtonStyle())
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 8)
                 .fill(isSelected ? Color(UIColor.secondarySystemBackground) : Color(UIColor.secondarySystemBackground).opacity(0.3))
@@ -1553,6 +1587,12 @@ struct ChatListItem: View {
             RoundedRectangle(cornerRadius: 8)
                 .strokeBorder(Color.gray.opacity(0.1), lineWidth: 1)
         )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if !isEditing {
+                onSelect()
+            }
+        }
         // Collapse the row into a single VoiceOver element when not editing so
         // the title, timestamp and state read as one item. Rename and Delete
         // remain available through the custom accessibility actions below.
@@ -1560,10 +1600,11 @@ struct ChatListItem: View {
         .accessibilityLabel(rowAccessibilityLabel)
         .accessibilityAddTraits(rowAccessibilityTraits)
         .accessibilityHint(rowAccessibilityHint)
-        .if(showEditDelete && !chat.isBlankChat && !isEditing) { view in
-            view
-                .accessibilityAction(named: Text("Rename")) { onEdit() }
-                .accessibilityAction(named: Text("Delete")) { onDelete() }
+        .accessibilityActions {
+            if showEditDelete && !chat.isBlankChat && !isEditing {
+                Button("Rename", action: onEdit)
+                Button("Delete", action: onDelete)
+            }
         }
     }
 
@@ -1575,7 +1616,7 @@ struct ChatListItem: View {
         if isPinned {
             components.append("Favorite")
         }
-        if safeguards.isFlagged(chat.id) {
+        if isFlagged {
             components.append(Constants.Safeguards.flagLabel)
         }
         if chat.isBlankChat {
