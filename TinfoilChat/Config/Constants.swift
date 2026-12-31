@@ -806,6 +806,13 @@ enum Constants {
         static let researchRowHeight: CGFloat = 51
         /// The sheet grows by the connectors row where it shows.
         static let connectorsRowHeight: CGFloat = 51
+        static let newChatButtonHeight: CGFloat = 48
+        static let newChatRowHeight: CGFloat = 68
+        static let newChatButtonCornerRadius: CGFloat = 12
+        static let newChatIconSize: CGFloat = 18
+        static let newChatLongPressDuration: TimeInterval = 0.35
+        static let newChatLabel = "New chat"
+        static let newChatLongPressHint = "Long press to start a new chat"
     }
 
     /// Connectors: the servers an account connects, whose tools its chats'
