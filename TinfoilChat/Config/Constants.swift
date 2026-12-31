@@ -1236,6 +1236,47 @@ enum Constants {
             static let inset: CGFloat = 20
             static let verticalPadding: CGFloat = 12
         }
+
+        enum EmptyWaveform {
+            static let barCount = 9
+            static let barWidth: CGFloat = 4
+            static let barSpacing: CGFloat = 6
+            static let minBarHeight: CGFloat = 8
+            static let maxBarHeight: CGFloat = 46
+            static let frameHeight: CGFloat = 54
+            static let statusSpacing: CGFloat = 16
+            static let idleAmplitude: Double = 0.22
+            static let idleFrequency: Double = 2.4
+        }
+    }
+
+    enum EmptyChatGestures {
+        static let rubberBandLimit: CGFloat = 26
+        static let rubberBandCoefficient: CGFloat = 0.32
+        static let voicePullDeadZone: CGFloat = 8
+        static let voicePullActivationDistance: CGFloat = 84
+        static let voiceRingDiameter: CGFloat = 44
+        static let voiceRingStrokeWidth: CGFloat = 2.75
+        static let voiceRingIconSize: CGFloat = 17
+        static let voiceRingTopPadding: CGFloat = 12
+        static let navigationBarHeight: CGFloat = 44
+        static let voiceRingMaxDrop: CGFloat = 34
+        static let temporarySwipeActivationDistance: CGFloat = 88
+        static let temporarySwipeWidthFraction: CGFloat = 0.42
+        static let temporaryFlickMinDistance: CGFloat = 32
+        static let temporaryFlickVelocity: CGFloat = 520
+        static let temporaryCancelVelocity: CGFloat = 220
+        static let clothDragCoverage: CGFloat = 0.62
+        static let clothMaxBowFraction: CGFloat = 0.16
+        static let clothCornerLag: CGFloat = 0.35
+        static let clothMinAnchorY: CGFloat = 0.15
+        static let clothMaxAnchorY: CGFloat = 0.85
+        static let clothCompleteDuration: TimeInterval = 0.26
+        static let clothCancelDuration: TimeInterval = 0.24
+        static let clothSeamLineWidth: CGFloat = 1.5
+        static let clothShadowOpacity: Double = 0.12
+        static let clothGhostIconSize: CGFloat = 20
+        static let clothGhostInset: CGFloat = 26
     }
 
     enum Audio {

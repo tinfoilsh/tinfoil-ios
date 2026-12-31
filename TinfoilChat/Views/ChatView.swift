@@ -173,7 +173,7 @@ struct ChatContainer: View {
     var body: some View {
         NavigationStack {
             mainContent
-                .background(Color.chatBackground(isDarkMode: colorScheme == .dark))
+                .background(Color.chatBackground(isDarkMode: colorScheme == .dark, isTemporary: viewModel.isTemporaryMode))
         }
         .onChange(of: isAnySheetPresented) { _, presented in
             if presented && sidebar.isShown {
@@ -322,7 +322,7 @@ struct ChatContainer: View {
         .navigationBarTitleDisplayMode(.inline)
         .adaptiveNavigationBarAppearance(
             for: colorScheme,
-            background: .chatBackground(isDarkMode: colorScheme == .dark)
+            background: .chatBackground(isDarkMode: colorScheme == .dark, isTemporary: viewModel.isTemporaryMode)
         )
         .toolbar {
             VerticalBarToolbar { usesVerticalBar in
@@ -527,13 +527,15 @@ struct ChatContainer: View {
             // A reply the user stopped shows as stopped at once, and a
             // compaction streams no reply.
             isLoading: viewModel.session?.voice == nil && viewModel.isLoading && !viewModel.isStopping && !viewModel.isCompacting,
+            isSidebarShown: sidebar.isShown,
+            onToggleTemporaryMode: toggleTemporaryMode,
             viewModel: viewModel,
             messageText: $messageText
         )
         .environment(\.chatFont, profileManager.chatFont)
         .environment(\.chatTextSize, settings.chatTextSize)
         .background(
-            Color.chatBackground(isDarkMode: colorScheme == .dark)
+            Color.chatBackground(isDarkMode: colorScheme == .dark, isTemporary: viewModel.isTemporaryMode)
                 .ignoresSafeArea(edges: .bottom)
         )
         .ignoresSafeArea(edges: .top)
@@ -898,15 +900,17 @@ struct ToolbarTitleCentering: Equatable {
 /// A view that displays a welcome message when no chat messages are present.
 struct WelcomeView: View {
     @ObservedObject var authManager: AuthManager
+    var isTemporaryMode: Bool = false
     
     var body: some View {
-        TabbedWelcomeView(authManager: authManager)
+        TabbedWelcomeView(authManager: authManager, isTemporaryMode: isTemporaryMode)
     }
 }
 
 /// Welcome view shown when a chat has no messages
 struct TabbedWelcomeView: View {
     @ObservedObject var authManager: AuthManager
+    var isTemporaryMode: Bool = false
     @ObservedObject private var profileManager = ProfileManager.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var showPrivacySheet = false
@@ -947,7 +951,7 @@ struct TabbedWelcomeView: View {
                 .padding(.vertical, Constants.WelcomePrivacy.verticalPadding)
                 .background(
                     RoundedRectangle(cornerRadius: Constants.WelcomePrivacy.cornerRadius)
-                        .fill(Color.chatBackground(isDarkMode: colorScheme == .dark))
+                        .fill(Color.chatBackground(isDarkMode: colorScheme == .dark, isTemporary: isTemporaryMode))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: Constants.WelcomePrivacy.cornerRadius)

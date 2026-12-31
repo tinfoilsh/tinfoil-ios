@@ -15,6 +15,8 @@ struct ChatListView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let isDarkMode: Bool
     let isLoading: Bool
+    var isSidebarShown: Bool = false
+    var onToggleTemporaryMode: () -> Void = {}
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
     @ObservedObject private var passkeyManager = PasskeyManager.shared
     @ObservedObject private var replyNotifications = ReplyNotifications.shared
@@ -153,9 +155,20 @@ struct ChatListView: View {
             )
         }
         .opacity(tableOpacity)
+        .overlay {
+            if messages.isEmpty && !isShowingChatLoading && viewModel.chatHydrationError == nil {
+                EmptyChatStageView(
+                    authManager: authManager,
+                    viewModel: viewModel,
+                    isDarkMode: isDarkMode,
+                    isSidebarShown: isSidebarShown,
+                    onToggleTemporaryMode: onToggleTemporaryMode
+                )
+            }
+        }
         .background {
             ZStack {
-                Color.chatBackground(isDarkMode: isDarkMode)
+                Color.chatBackground(isDarkMode: isDarkMode, isTemporary: viewModel.isTemporaryMode)
                 if let status = viewModel.voiceStatus {
                     let call = viewModel.session?.voice
                     VoiceDither(status: status, microphoneMuted: call?.microphoneMuted == true) { call?.levels ?? .zero }
@@ -211,7 +224,7 @@ struct ChatListView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.chatBackground(isDarkMode: isDarkMode))
+                .background(Color.chatBackground(isDarkMode: isDarkMode, isTemporary: viewModel.isTemporaryMode))
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel(viewModel.chatHydrationError ?? "Loading conversation")
                 .transition(.opacity)

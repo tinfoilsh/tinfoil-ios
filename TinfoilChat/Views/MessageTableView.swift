@@ -80,7 +80,10 @@ struct MessageTableView: UIViewRepresentable {
     func updateUIView(_ tableView: MessageListTableView, context: Context) {
         let shownRowIds = context.coordinator.parent.messages.map(\.id)
         context.coordinator.parent = self
-        context.coordinator.configurePullToTalk(in: tableView)
+        let isScrollable = !messages.isEmpty
+        if tableView.isScrollEnabled != isScrollable {
+            tableView.isScrollEnabled = isScrollable
+        }
 
         let voiceMode = viewModel.voiceStatus != nil
         if tableView.voiceMode != voiceMode {
@@ -496,34 +499,6 @@ struct MessageTableView: UIViewRepresentable {
     class Coordinator: NSObject, UITableViewDelegate, UITableViewDataSource, UIGestureRecognizerDelegate {
         var parent: MessageTableView
         weak var tableView: UITableView?
-        private var bounceBeforeVoice: Bool?
-
-        func configurePullToTalk(in table: UITableView) {
-            guard parent.messages.isEmpty, !parent.isLoading, parent.viewModel.canRequestVoice,
-                  parent.viewModel.voiceSetup == nil else {
-                if let bounceBeforeVoice {
-                    table.refreshControl = nil
-                    table.alwaysBounceVertical = bounceBeforeVoice
-                    self.bounceBeforeVoice = nil
-                }
-                return
-            }
-            guard table.refreshControl == nil else { return }
-            let pull = UIRefreshControl()
-            pull.attributedTitle = NSAttributedString(string: "Pull down to start voice")
-            pull.addTarget(self, action: #selector(pulledForVoice), for: .valueChanged)
-            bounceBeforeVoice = table.alwaysBounceVertical
-            table.alwaysBounceVertical = true
-            table.refreshControl = pull
-        }
-
-        @objc private func pulledForVoice(_ pull: UIRefreshControl) {
-            pull.endRefreshing()
-            guard pull === tableView?.refreshControl, parent.messages.isEmpty,
-                  parent.viewModel.messages.isEmpty, parent.viewModel.canRequestVoice else { return }
-            HapticFeedback.trigger(.selection)
-            parent.viewModel.requestVoice()
-        }
 
         var lastScrollTrigger: UUID?
         var lastScrollToUserTrigger: UUID?
@@ -643,14 +618,11 @@ struct MessageTableView: UIViewRepresentable {
         }
 
         func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-            if parent.messages.isEmpty {
-                return 1
-            }
             return parent.messages.count
         }
 
         func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-            let cellIdentifier = (parent.messages.isEmpty ? "WelcomeCell" : "MessageCell") + cellReuseIdentifierSuffix
+            let cellIdentifier = "MessageCell" + cellReuseIdentifierSuffix
 
             let cell = tableView.dequeueReusableCell(withIdentifier: cellIdentifier) ?? UITableViewCell(style: .default, reuseIdentifier: cellIdentifier)
             cell.selectionStyle = .none
@@ -662,47 +634,32 @@ struct MessageTableView: UIViewRepresentable {
             cell.clipsToBounds = false
             cell.contentView.clipsToBounds = false
 
-            if parent.messages.isEmpty {
+            let message = parent.messages[indexPath.row]
+            let isLastMessage = indexPath.row == parent.messages.count - 1
+
+            let wrapper = getOrCreateWrapper(
+                for: message,
+                isDarkMode: parent.isDarkMode,
+                isLastMessage: isLastMessage,
+                isLoading: parent.isLoading && isLastMessage,
+                messageIndex: indexPath.row
+            )
+
+            // Only rebuild the hosting configuration when the cell is now
+            // bound to a different message. Reassigning the configuration
+            // for the same wrapper tears down the SwiftUI subgraph and
+            // can deallocate AG attributes that an in-flight context
+            // menu animation is still tracking - the cause of the
+            // ContextMenuResponder.startTrackingUpdates EXC_BAD_ACCESS
+            // we see when the table reloads during streaming.
+            if cell.boundContentToken != message.id {
                 cell.contentConfiguration = UIHostingConfiguration {
-                    if let authManager = parent.viewModel.authManager {
-                        WelcomeView(authManager: authManager)
-                        .padding(.vertical, 16)
-                        .frame(maxWidth: Constants.UI.messageColumnMaxWidth)
-                        .frame(maxWidth: .infinity)
-                    }
+                    ObservableMessageCell(wrapper: wrapper, viewModel: parent.viewModel, coordinator: self)
                 }
                 .minSize(width: 0, height: 0)
                 .margins(.all, 0)
                 .background(.clear)
-                cell.boundContentToken = "welcome"
-            } else {
-                let message = parent.messages[indexPath.row]
-                let isLastMessage = indexPath.row == parent.messages.count - 1
-
-                let wrapper = getOrCreateWrapper(
-                    for: message,
-                    isDarkMode: parent.isDarkMode,
-                    isLastMessage: isLastMessage,
-                    isLoading: parent.isLoading && isLastMessage,
-                    messageIndex: indexPath.row
-                )
-
-                // Only rebuild the hosting configuration when the cell is now
-                // bound to a different message. Reassigning the configuration
-                // for the same wrapper tears down the SwiftUI subgraph and
-                // can deallocate AG attributes that an in-flight context
-                // menu animation is still tracking - the cause of the
-                // ContextMenuResponder.startTrackingUpdates EXC_BAD_ACCESS
-                // we see when the table reloads during streaming.
-                if cell.boundContentToken != message.id {
-                    cell.contentConfiguration = UIHostingConfiguration {
-                        ObservableMessageCell(wrapper: wrapper, viewModel: parent.viewModel, coordinator: self)
-                    }
-                    .minSize(width: 0, height: 0)
-                    .margins(.all, 0)
-                    .background(.clear)
-                    cell.boundContentToken = message.id
-                }
+                cell.boundContentToken = message.id
             }
 
             return cell

@@ -35,6 +35,8 @@ extension Color {
     static let cardSurfaceLight = Color.white
     static let chatBackgroundDark = backgroundPrimary
     static let chatBackgroundLight = Color.white
+    static let temporaryChatBackgroundDark = Color(hex: "17191E")
+    static let temporaryChatBackgroundLight = Color(hex: "F3F4F6")
     static let sidebarBackgroundDark = backgroundPrimary
     static let sidebarBackgroundLight = Color.white
     static let settingsBackgroundDark = backgroundPrimary
@@ -74,8 +76,11 @@ extension Color {
         colorScheme == .dark ? cardSurfaceDark : cardSurfaceLight
     }
     
-    static func chatBackground(isDarkMode: Bool) -> Color {
-        isDarkMode ? chatBackgroundDark : chatBackgroundLight
+    static func chatBackground(isDarkMode: Bool, isTemporary: Bool = false) -> Color {
+        if isTemporary {
+            return isDarkMode ? temporaryChatBackgroundDark : temporaryChatBackgroundLight
+        }
+        return isDarkMode ? chatBackgroundDark : chatBackgroundLight
     }
 
     static func sidebarBackground(for colorScheme: ColorScheme) -> Color {
