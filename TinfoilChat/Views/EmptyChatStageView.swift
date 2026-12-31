@@ -421,12 +421,12 @@ struct EmptyChatStageView: View {
 
             if shouldToggle {
                 let target = !viewModel.isTemporaryMode
-                let sourceChatId = viewModel.currentChat?.id
+                let sameOpenChat = viewModel.session?.controller.track() ?? { false }
                 if reduceMotion {
                     clothLeadingFraction = 1
                     clothBowFraction = 0
                     clothTargetTemporary = nil
-                    if viewModel.currentChat?.id == sourceChatId && viewModel.isTemporaryMode != target {
+                    if sameOpenChat() && viewModel.isTemporaryMode != target {
                         onToggleTemporaryMode()
                     }
                     return
@@ -439,7 +439,7 @@ struct EmptyChatStageView: View {
                 clothSweepTask = Task { @MainActor in
                     try? await Task.sleep(for: .seconds(Gestures.clothCompleteDuration))
                     guard !Task.isCancelled else { return }
-                    if viewModel.currentChat?.id == sourceChatId && viewModel.isTemporaryMode != target {
+                    if sameOpenChat() && viewModel.isTemporaryMode != target {
                         onToggleTemporaryMode()
                     }
                     clothTargetTemporary = nil
