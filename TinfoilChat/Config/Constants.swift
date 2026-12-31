@@ -766,6 +766,7 @@ enum Constants {
         /// The most Unicode scalars a title holds, as the harness keeps it;
         /// it refuses a rename past them.
         static let maxLength = 256
+        static let toolbarCoordinateSpace = "chatToolbarContainer"
     }
 
     /// The sidebar a sideways drag opens or closes, over the chat or beside
