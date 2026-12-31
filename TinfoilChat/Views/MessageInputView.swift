@@ -1113,7 +1113,11 @@ struct MessageInputView: View {
     }
 
     private var showsNewChatAction: Bool {
-        !viewModel.messages.isEmpty && viewModel.canUseCurrentChatActions
+        authManager.isAuthenticated
+            && viewModel.activeProject == nil
+            && !(viewModel.currentChat?.isBlankChat ?? true)
+            && !viewModel.messages.isEmpty
+            && viewModel.canUseCurrentChatActions
     }
 
     private func startNewChatFromComposer() {

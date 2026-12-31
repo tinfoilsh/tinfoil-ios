@@ -471,6 +471,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
                 if !local, let refreshed = try await store.get(threadId) {
                     guard shown() else { return .superseded }
                     controller.setView(ChatState(thread: refreshed.window))
+                    followArtifacts()
                 }
                 return .opened
             }
@@ -481,6 +482,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
                 if let refreshed = try await store.get(threadId) {
                     guard shown() else { return .superseded }
                     controller.setView(ChatState(thread: refreshed.window))
+                    followArtifacts()
                 }
                 return .opened
             }

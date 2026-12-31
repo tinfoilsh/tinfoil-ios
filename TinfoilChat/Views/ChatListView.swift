@@ -140,6 +140,10 @@ struct ChatListView: View {
         return userId
     }
 
+    private var showsEmptyChatStage: Bool {
+        messages.isEmpty && !isShowingChatLoading && viewModel.chatHydrationError == nil
+    }
+
     var body: some View {
         TranscriptObserver(transcript: viewModel.transcript) {
             MessageTableView(
@@ -156,7 +160,7 @@ struct ChatListView: View {
         }
         .opacity(tableOpacity)
         .overlay {
-            if messages.isEmpty && !isShowingChatLoading && viewModel.chatHydrationError == nil {
+            if showsEmptyChatStage {
                 EmptyChatStageView(
                     authManager: authManager,
                     viewModel: viewModel,
@@ -169,16 +173,17 @@ struct ChatListView: View {
         .background {
             ZStack {
                 Color.chatBackground(isDarkMode: isDarkMode, isTemporary: viewModel.isTemporaryMode)
-                if let status = viewModel.voiceStatus {
+                if let status = viewModel.voiceStatus, !showsEmptyChatStage {
                     let call = viewModel.session?.voice
                     VoiceDither(status: status, microphoneMuted: call?.microphoneMuted == true) { call?.levels ?? .zero }
                         .transition(VoiceTransition.rise(reduceMotion: reduceMotion))
-                } else if messages.isEmpty {
+                } else if messages.isEmpty && viewModel.voiceStatus == nil {
                     GridTexture(isDarkMode: isDarkMode)
                         .ignoresSafeArea(edges: .bottom)
                 }
             }
             .animation(VoiceTransition.animation(reduceMotion: reduceMotion), value: viewModel.voiceStatus != nil)
+            .animation(VoiceTransition.animation(reduceMotion: reduceMotion), value: showsEmptyChatStage)
         }
         .overlay(alignment: .bottom) {
             if !isAtBottom && !messages.isEmpty && !isKeyboardVisible {
