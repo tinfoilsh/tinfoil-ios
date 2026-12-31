@@ -447,11 +447,9 @@ struct ChatContainer: View {
                             ProgressView()
                                 .tint(toolbarContentColor)
                         } else {
-                            GhostIcon(
-                                size: 17,
-                                color: toolbarContentColor,
-                                style: viewModel.isTemporaryMode ? .filled : .outline
-                            )
+                            Image(tinfoil: viewModel.isTemporaryMode ? .ghostFilled : .ghost)
+                                .font(.system(size: 17, weight: .medium))
+                                .foregroundColor(toolbarContentColor)
                         }
                     }
                     .accessibilityLabel(temporaryToggleLabel)
@@ -577,7 +575,9 @@ struct ChatContainer: View {
 
                 if viewModel.isTemporaryMode && viewModel.activeProject == nil && !usesVerticalBar {
                     HStack(spacing: 6) {
-                        GhostIcon(size: 14, color: toolbarContentColor, style: .filled)
+                        Image(tinfoil: .ghostFilled)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(toolbarContentColor)
                         Text("Temporary")
                             .font(.headline)
                             .lineLimit(1)
@@ -807,7 +807,7 @@ struct ChatContainer: View {
                     Text("Local")
                         .font(.system(.caption2, weight: .medium))
                 } else {
-                    Image(tinfoil: .cloudSync)
+                    Image(tinfoil: .cloudPlain)
                         .font(.system(size: 9))
                     Text("Cloud")
                         .font(.system(.caption2, weight: .medium))
