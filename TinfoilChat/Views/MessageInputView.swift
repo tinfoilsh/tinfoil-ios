@@ -496,6 +496,10 @@ struct MessageInputView: View {
                     viewModel: viewModel,
                     isDarkMode: isDarkMode,
                     contextUsage: showContextIndicator ? contextUsage : nil,
+                    onNewChat: showsNewChatAction ? {
+                        viewModel.showAddSheet = false
+                        startNewChatFromComposer()
+                    } : nil,
                     onCamera: {
                         pendingPickerAction = .camera
                         viewModel.showAddSheet = false
@@ -519,6 +523,7 @@ struct MessageInputView: View {
                         (showContextIndicator
                             ? Constants.AddToChatSheet.heightWithContext
                             : Constants.AddToChatSheet.height)
+                            + (showsNewChatAction ? Constants.AddToChatSheet.newChatRowHeight : 0)
                             + (viewModel.researchOffered ? Constants.AddToChatSheet.researchRowHeight : 0)
                             + (viewModel.connectorsOffered ? Constants.AddToChatSheet.connectorsRowHeight : 0)
                     )
@@ -1107,19 +1112,51 @@ struct MessageInputView: View {
         .frame(width: Constants.Audio.recordingButtonHitTargetSize, height: Constants.Audio.recordingButtonHitTargetSize)
     }
 
+    private var showsNewChatAction: Bool {
+        authManager.isAuthenticated
+            && viewModel.activeProject == nil
+            && !(viewModel.currentChat?.isBlankChat ?? true)
+            && !viewModel.messages.isEmpty
+            && viewModel.canUseCurrentChatActions
+    }
+
+    private func startNewChatFromComposer() {
+        guard showsNewChatAction else { return }
+        HapticFeedback.trigger(.impact(.medium))
+        viewModel.createNewChat()
+        messageText = ""
+        editorHandle.clearDraft()
+        textHeight = Layout.defaultHeight
+    }
+
     @ViewBuilder
     private var attachButton: some View {
-        Button {
-            viewModel.showAddSheet = true
-        } label: {
-            Image(tinfoil: .plus)
-                .font(.system(size: 20))
-                .foregroundColor(.secondary)
-                .frame(width: 24, height: 24)
-        }
-        .accessibilityLabel("Add to chat")
-        .accessibleHitTarget()
-        .padding(.leading, 8)
+        Image(tinfoil: .plus)
+            .font(.system(size: 20))
+            .foregroundColor(.secondary)
+            .frame(width: 24, height: 24)
+            .accessibleHitTarget()
+            .contentShape(Rectangle())
+            .onTapGesture {
+                viewModel.showAddSheet = true
+            }
+            .onLongPressGesture(minimumDuration: Constants.AddToChatSheet.newChatLongPressDuration) {
+                if showsNewChatAction {
+                    startNewChatFromComposer()
+                } else {
+                    viewModel.showAddSheet = true
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel("Add to chat")
+            .accessibilityHint(showsNewChatAction ? Constants.AddToChatSheet.newChatLongPressHint : "")
+            .accessibilityActions {
+                if showsNewChatAction {
+                    Button(Constants.AddToChatSheet.newChatLabel, action: startNewChatFromComposer)
+                }
+            }
+            .padding(.leading, 8)
     }
 
     /// Per-model controls beside the picker: the intelligence slider for Auto,
@@ -1904,6 +1941,7 @@ struct AddToSheetView: View {
     @ObservedObject private var profileManager = ProfileManager.shared
     let isDarkMode: Bool
     let contextUsage: ContextUsage?
+    var onNewChat: (() -> Void)? = nil
     let onCamera: () -> Void
     let onScan: () -> Void
     let onPhotos: () -> Void
@@ -1928,6 +1966,29 @@ struct AddToSheetView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 20) {
+                if let onNewChat {
+                    Button(action: onNewChat) {
+                        HStack(spacing: 10) {
+                            Image(tinfoil: .chatPlus)
+                                .font(.system(size: Constants.AddToChatSheet.newChatIconSize, weight: .medium))
+                            Text(Constants.AddToChatSheet.newChatLabel)
+                                .font(.subheadline.weight(.medium))
+                            Spacer()
+                        }
+                        .foregroundColor(.primary)
+                        .padding(.horizontal, 16)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: Constants.AddToChatSheet.newChatButtonHeight)
+                        .background(
+                            RoundedRectangle(cornerRadius: Constants.AddToChatSheet.newChatButtonCornerRadius)
+                                .fill(Color(.secondarySystemGroupedBackground))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!viewModel.canUseCurrentChatActions)
+                    .padding(.horizontal, 20)
+                }
+
                 // Attachment buttons
                 HStack(spacing: 12) {
                     if viewModel.currentModel.isMultimodal {

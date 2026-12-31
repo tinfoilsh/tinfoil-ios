@@ -798,7 +798,7 @@
 			repositoryURL = "https://github.com/tinfoilsh/tinfoil-icons";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 2.12.2;
+				minimumVersion = 2.13.0;
 			};
 		};
 		99EAB0022FC0000200EAB002 /* XCRemoteSwiftPackageReference "encrypted-http-body-protocol" */ = {

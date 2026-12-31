@@ -467,9 +467,25 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             // A run of the chat may still be live: one this app started, one
             // a relaunched app left behind, or one the harness names.
             guard let live = store.liveRun(result.window) else { return .opened }
+            if controller.isFinishedRun(live.runId) {
+                if !local, let refreshed = try await store.get(threadId) {
+                    guard shown() else { return .superseded }
+                    controller.setView(ChatState(thread: refreshed.window))
+                    followArtifacts()
+                }
+                return .opened
+            }
             await account.client.locate(threadId: threadId, instance: live.instance)
             let (body, run) = try await store.follow(threadId, runId: live.runId)
             guard shown() else { return .superseded }
+            if controller.isFinishedRun(live.runId) {
+                if let refreshed = try await store.get(threadId) {
+                    guard shown() else { return .superseded }
+                    controller.setView(ChatState(thread: refreshed.window))
+                    followArtifacts()
+                }
+                return .opened
+            }
             Task { await controller.run(.follow, body, options: RunOptions(device: run, quiet: run != nil)) }
             return .opened
         } catch {
@@ -564,6 +580,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             // The compaction the chat points out outlives the chat read
             // again, as the compaction itself changes the chat's revision.
             var reread = ChatState(thread: result.window)
+            reread.cursors = state.cursors
             reread.compacted = state.compacted
             controller.setView(reread)
             refreshedRevision = (id, revision)

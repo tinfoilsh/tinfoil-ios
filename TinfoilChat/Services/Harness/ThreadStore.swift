@@ -452,6 +452,7 @@ final class DeviceThreads: ThreadStore {
     }
 
     func get(_ threadId: String) async throws -> ThreadResult? {
+        await controller.waitForSave(threadId)
         guard let thread = try await store.get(threadId) else { return nil }
         attachments.rememberThread(thread)
         return ThreadResult(window: thread.window)
@@ -603,8 +604,9 @@ final class DeviceThreads: ThreadStore {
 
     /// A run this app started, or one a relaunched app left behind.
     func liveRun(_ thread: ThreadWindow) -> RunReceipt? {
-        if let run = controller.deviceRuns[thread.id]?.run { return run }
-        return controller.receipt(of: thread.id)
+        let candidate = controller.deviceRuns[thread.id]?.run ?? controller.receipt(of: thread.id)
+        guard let candidate, !controller.isFinishedRun(candidate.runId) else { return nil }
+        return candidate
     }
 
     /// A run this app reads already is followed with its record; another is

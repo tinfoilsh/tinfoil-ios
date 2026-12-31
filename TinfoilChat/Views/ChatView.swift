@@ -45,6 +45,8 @@ struct ChatContainer: View {
     /// The fold while it runs down the middle of the chat area, as when
     /// iPhone Duo is partly folded like a book.
     @State private var verticalFold: CGRect?
+    @State private var containerWidth: CGFloat = 0
+    @State private var toolbarSlotFrame: CGRect = .zero
 
     private var isAnySheetPresented: Bool {
         viewModel.voiceSetup != nil || viewModel.sharedAttachmentFile != nil || viewModel.showVerifierSheet || viewModel.showAddSheet || viewModel.showModelSelectorSheet || viewModel.showRateLimitPaywall || viewModel.showDocumentPicker || viewModel.showPhotoPicker || viewModel.showCamera || viewModel.showDocumentScanner || viewModel.showMessageSheet || viewModel.showImageViewer || viewModel.showSidebarSettings || showAuthView || showPremiumModal
@@ -171,7 +173,7 @@ struct ChatContainer: View {
     var body: some View {
         NavigationStack {
             mainContent
-                .background(Color.chatBackground(isDarkMode: colorScheme == .dark))
+                .background(Color.chatBackground(isDarkMode: colorScheme == .dark, isTemporary: viewModel.isTemporaryMode))
         }
         .onChange(of: isAnySheetPresented) { _, presented in
             if presented && sidebar.isShown {
@@ -304,6 +306,12 @@ struct ChatContainer: View {
             chat: mainSurface, panel: activeSidebar,
             changes: viewModel.sidebarChanges, dismissKeyboard: dismissKeyboard
         )
+        .coordinateSpace(name: Constants.ChatTitle.toolbarCoordinateSpace)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { width in
+            containerWidth = width
+        }
         .onGeometryChange(for: CGRect?.self) { proxy in
             Self.verticalFold(in: proxy)
         } action: { fold in
@@ -314,7 +322,7 @@ struct ChatContainer: View {
         .navigationBarTitleDisplayMode(.inline)
         .adaptiveNavigationBarAppearance(
             for: colorScheme,
-            background: .chatBackground(isDarkMode: colorScheme == .dark)
+            background: .chatBackground(isDarkMode: colorScheme == .dark, isTemporary: viewModel.isTemporaryMode)
         )
         .toolbar {
             VerticalBarToolbar { usesVerticalBar in
@@ -447,11 +455,9 @@ struct ChatContainer: View {
                             ProgressView()
                                 .tint(toolbarContentColor)
                         } else {
-                            GhostIcon(
-                                size: 17,
-                                color: toolbarContentColor,
-                                style: viewModel.isTemporaryMode ? .filled : .outline
-                            )
+                            Image(tinfoil: viewModel.isTemporaryMode ? .ghostFilled : .ghost)
+                                .font(.system(size: 17, weight: .medium))
+                                .foregroundColor(toolbarContentColor)
                         }
                     }
                     .accessibilityLabel(temporaryToggleLabel)
@@ -521,13 +527,15 @@ struct ChatContainer: View {
             // A reply the user stopped shows as stopped at once, and a
             // compaction streams no reply.
             isLoading: viewModel.session?.voice == nil && viewModel.isLoading && !viewModel.isStopping && !viewModel.isCompacting,
+            isSidebarShown: sidebar.isShown,
+            onToggleTemporaryMode: toggleTemporaryMode,
             viewModel: viewModel,
             messageText: $messageText
         )
         .environment(\.chatFont, profileManager.chatFont)
         .environment(\.chatTextSize, settings.chatTextSize)
         .background(
-            Color.chatBackground(isDarkMode: colorScheme == .dark)
+            Color.chatBackground(isDarkMode: colorScheme == .dark, isTemporary: viewModel.isTemporaryMode)
                 .ignoresSafeArea(edges: .bottom)
         )
         .ignoresSafeArea(edges: .top)
@@ -544,15 +552,20 @@ struct ChatContainer: View {
     /// button that renames it, and on the second line the first of the
     /// project, the storage and the prompt it is in.
     private func toolbarLabel(usesVerticalBar: Bool, isBadgeExpanded: Bool) -> some View {
-        VStack(spacing: 1) {
+        let centering = ToolbarTitleCentering.resolve(
+            containerWidth: containerWidth,
+            chatLeadingEdge: sidebarLayout.chatLeadingEdge,
+            slotFrame: usesVerticalBar ? .zero : toolbarSlotFrame
+        )
+        return VStack(spacing: 1) {
             ZStack {
-                Image(colorScheme == .dark ? "logo-white" : "logo-dark")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(height: sidebarLogoHeight)
-                    .opacity(showsSidebarLogo ? 1 : 0)
-                    .accessibilityLabel("Tinfoil")
-                    .accessibilityHidden(!showsSidebarLogo)
+                if showsSidebarLogo {
+                    Image(colorScheme == .dark ? "logo-white" : "logo-dark")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(height: sidebarLogoHeight)
+                        .accessibilityLabel("Tinfoil")
+                }
 
                 if showsStorageLabel && toolbarChatRename(usesVerticalBar: usesVerticalBar) == nil {
                     chatStorageLabel
@@ -577,7 +590,9 @@ struct ChatContainer: View {
 
                 if viewModel.isTemporaryMode && viewModel.activeProject == nil && !usesVerticalBar {
                     HStack(spacing: 6) {
-                        GhostIcon(size: 14, color: toolbarContentColor, style: .filled)
+                        Image(tinfoil: .ghostFilled)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(toolbarContentColor)
                         Text("Temporary")
                             .font(.headline)
                             .lineLimit(1)
@@ -640,8 +655,17 @@ struct ChatContainer: View {
                 .accessibilityLabel("Prompt: \(preset.name)")
             }
         }
-        // Centered over the chat rather than the whole screen.
-        .offset(x: sidebarLayout.chatLeadingEdge / 2)
+        .frame(maxWidth: centering.maxWidth)
+        .offset(x: centering.offsetX)
+        .frame(
+            idealWidth: usesVerticalBar || containerWidth <= 0 ? nil : containerWidth,
+            maxWidth: usesVerticalBar ? nil : .infinity
+        )
+        .onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .named(Constants.ChatTitle.toolbarCoordinateSpace))
+        } action: { frame in
+            toolbarSlotFrame = frame
+        }
         .animation(.easeInOut(duration: 0.2), value: toolbarSidebarOpen)
         .animation(.easeInOut(duration: 0.35), value: isBadgeExpanded)
     }
@@ -807,7 +831,7 @@ struct ChatContainer: View {
                     Text("Local")
                         .font(.system(.caption2, weight: .medium))
                 } else {
-                    Image(tinfoil: .cloudSync)
+                    Image(tinfoil: .cloudPlain)
                         .font(.system(size: 9))
                     Text("Cloud")
                         .font(.system(.caption2, weight: .medium))
@@ -848,18 +872,45 @@ struct ChatContainer: View {
 
 // MARK: - WelcomeView
 
+/// Centers the navigation bar title over the chat pane even when trailing
+/// verification and action buttons reserve more width than the leading menu.
+struct ToolbarTitleCentering: Equatable {
+    let maxWidth: CGFloat?
+    let offsetX: CGFloat
+
+    static func resolve(
+        containerWidth: CGFloat,
+        chatLeadingEdge: CGFloat,
+        slotFrame: CGRect
+    ) -> ToolbarTitleCentering {
+        guard containerWidth > 0, slotFrame.width > 0 else {
+            return ToolbarTitleCentering(maxWidth: nil, offsetX: chatLeadingEdge / 2)
+        }
+        let targetMidX = (chatLeadingEdge + containerWidth) / 2
+        let leftBoundary = max(slotFrame.minX, chatLeadingEdge)
+        let rightBoundary = min(slotFrame.maxX, containerWidth)
+        let symmetricHalfWidth = max(0, min(targetMidX - leftBoundary, rightBoundary - targetMidX))
+        return ToolbarTitleCentering(
+            maxWidth: symmetricHalfWidth * 2,
+            offsetX: targetMidX - slotFrame.midX
+        )
+    }
+}
+
 /// A view that displays a welcome message when no chat messages are present.
 struct WelcomeView: View {
     @ObservedObject var authManager: AuthManager
+    var isTemporaryMode: Bool = false
     
     var body: some View {
-        TabbedWelcomeView(authManager: authManager)
+        TabbedWelcomeView(authManager: authManager, isTemporaryMode: isTemporaryMode)
     }
 }
 
 /// Welcome view shown when a chat has no messages
 struct TabbedWelcomeView: View {
     @ObservedObject var authManager: AuthManager
+    var isTemporaryMode: Bool = false
     @ObservedObject private var profileManager = ProfileManager.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var showPrivacySheet = false
@@ -900,7 +951,7 @@ struct TabbedWelcomeView: View {
                 .padding(.vertical, Constants.WelcomePrivacy.verticalPadding)
                 .background(
                     RoundedRectangle(cornerRadius: Constants.WelcomePrivacy.cornerRadius)
-                        .fill(Color.chatBackground(isDarkMode: colorScheme == .dark))
+                        .fill(Color.chatBackground(isDarkMode: colorScheme == .dark, isTemporary: isTemporaryMode))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: Constants.WelcomePrivacy.cornerRadius)

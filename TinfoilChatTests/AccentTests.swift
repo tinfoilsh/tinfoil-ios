@@ -116,6 +116,7 @@ struct AccentTests {
         let isDarkMode = colorScheme == .dark
         let surfaces: [Color] = [
             .chatBackground(isDarkMode: isDarkMode),
+            .chatBackground(isDarkMode: isDarkMode, isTemporary: true),
             .chatSurface(isDarkMode: isDarkMode),
             .cardSurface(for: colorScheme),
             .settingsBackground(for: colorScheme),

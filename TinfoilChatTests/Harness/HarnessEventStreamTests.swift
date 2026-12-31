@@ -137,4 +137,15 @@ struct HarnessEventStreamTests {
             #expect(error is Dropped)
         }
     }
+
+    @Test func aTransportFailureAfterTerminalFrameCompletesCleanly() async throws {
+        struct DroppedOnClose: Error {}
+        let stream = AsyncThrowingStream<Data, Error> { continuation in
+            continuation.yield(Data("id: 0\ndata: \(Self.started)\n\nid: 1\ndata: \(Self.finished)\n\n".utf8))
+            continuation.finish(throwing: DroppedOnClose())
+        }
+        let frames = try await Self.collect(stream)
+        #expect(frames.map(\.id) == [0, 1])
+        #expect(frames.last?.event.isTerminal == true)
+    }
 }

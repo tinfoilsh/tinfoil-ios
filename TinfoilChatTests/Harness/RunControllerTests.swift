@@ -297,4 +297,18 @@ struct RunControllerTests {
 
         #expect(account.rateLimit == HarnessRateLimit(kind: .named(.hourly), inputTokens: .init(max: 2_000_000, used: 600_000, remaining: 1_400_000)))
     }
+
+    @Test func aFinishedRunIsNotFollowedAgainAfterReset() async throws {
+        let transport = ScriptedTransport([Answers.events(Self.finished), Answers.events(Self.finished)])
+        let controller = Self.controller(transport)
+
+        #expect(await controller.run(.turn, .turn(Self.turn())))
+        #expect(controller.isFinishedRun("run_1"))
+
+        controller.reset()
+        let followed = await controller.run(.follow, RunBody(key: nil, threadId: "t", runId: "run_1"))
+
+        #expect(!followed)
+        #expect(await transport.requests.map(\.route) == [.turn])
+    }
 }

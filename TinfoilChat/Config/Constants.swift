@@ -512,6 +512,7 @@ enum Constants {
         /// dropped, the first at once. Together they outlast a restart of the
         /// chat service, whose new instance takes about a minute to answer.
         static let rejoinDelaysSeconds: [TimeInterval] = [0, 1, 2, 4, 8, 15, 30, 30]
+        static let maxFinishedRuns = 128
         /// The version of the protocol this client was built from, the
         /// info.version of harness-protocol/openapi.yaml. A harness that no
         /// longer serves it asks the user to update the app.
@@ -765,6 +766,7 @@ enum Constants {
         /// The most Unicode scalars a title holds, as the harness keeps it;
         /// it refuses a rename past them.
         static let maxLength = 256
+        static let toolbarCoordinateSpace = "chatToolbarContainer"
     }
 
     /// The sidebar a sideways drag opens or closes, over the chat or beside
@@ -804,6 +806,13 @@ enum Constants {
         static let researchRowHeight: CGFloat = 51
         /// The sheet grows by the connectors row where it shows.
         static let connectorsRowHeight: CGFloat = 51
+        static let newChatButtonHeight: CGFloat = 48
+        static let newChatRowHeight: CGFloat = 68
+        static let newChatButtonCornerRadius: CGFloat = 12
+        static let newChatIconSize: CGFloat = 18
+        static let newChatLongPressDuration: TimeInterval = 0.35
+        static let newChatLabel = "New chat"
+        static let newChatLongPressHint = "Long press to start a new chat"
     }
 
     /// Connectors: the servers an account connects, whose tools its chats'
@@ -1227,6 +1236,47 @@ enum Constants {
             static let inset: CGFloat = 20
             static let verticalPadding: CGFloat = 12
         }
+
+        enum EmptyWaveform {
+            static let barCount = 9
+            static let barWidth: CGFloat = 4
+            static let barSpacing: CGFloat = 6
+            static let minBarHeight: CGFloat = 8
+            static let maxBarHeight: CGFloat = 46
+            static let frameHeight: CGFloat = 54
+            static let statusSpacing: CGFloat = 16
+            static let idleAmplitude: Double = 0.22
+            static let idleFrequency: Double = 2.4
+        }
+    }
+
+    enum EmptyChatGestures {
+        static let rubberBandLimit: CGFloat = 26
+        static let rubberBandCoefficient: CGFloat = 0.32
+        static let voicePullDeadZone: CGFloat = 8
+        static let voicePullActivationDistance: CGFloat = 84
+        static let voiceRingDiameter: CGFloat = 44
+        static let voiceRingStrokeWidth: CGFloat = 2.75
+        static let voiceRingIconSize: CGFloat = 17
+        static let voiceRingTopPadding: CGFloat = 12
+        static let navigationBarHeight: CGFloat = 44
+        static let voiceRingMaxDrop: CGFloat = 34
+        static let temporarySwipeActivationDistance: CGFloat = 88
+        static let temporarySwipeWidthFraction: CGFloat = 0.42
+        static let temporaryFlickMinDistance: CGFloat = 32
+        static let temporaryFlickVelocity: CGFloat = 520
+        static let temporaryCancelVelocity: CGFloat = 220
+        static let clothDragCoverage: CGFloat = 0.62
+        static let clothMaxBowFraction: CGFloat = 0.16
+        static let clothCornerLag: CGFloat = 0.35
+        static let clothMinAnchorY: CGFloat = 0.15
+        static let clothMaxAnchorY: CGFloat = 0.85
+        static let clothCompleteDuration: TimeInterval = 0.26
+        static let clothCancelDuration: TimeInterval = 0.24
+        static let clothSeamLineWidth: CGFloat = 1.5
+        static let clothShadowOpacity: Double = 0.12
+        static let clothGhostIconSize: CGFloat = 20
+        static let clothGhostInset: CGFloat = 26
     }
 
     enum Audio {

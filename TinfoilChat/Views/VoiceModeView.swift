@@ -141,10 +141,9 @@ struct VoiceCallControls: View {
                         .accessibilityLabel(status.rawValue)
                 } else {
                     Button { call?.microphoneMuted.toggle() } label: {
-                        Image(systemName: microphoneMuted ? "mic.slash" : "mic")
+                        Image(tinfoil: microphoneMuted ? .microphoneSlash : .microphone)
                             .font(.system(size: Layout.microphoneIcon))
                             .foregroundStyle(microphoneMuted ? Color.red : .primary)
-                            .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                             .frame(width: Layout.microphoneDiameter, height: Layout.microphoneDiameter)
                             .contentShape(Circle())
                     }
@@ -163,8 +162,7 @@ struct VoiceCallControls: View {
                 }
                 Spacer(minLength: 0)
                 Button { call?.speakerMuted.toggle() } label: {
-                    Image(systemName: speakerMuted ? "speaker.slash" : "speaker.wave.2")
-                        .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
+                    Image(tinfoil: speakerMuted ? .audioSlash : .audio)
                         .frame(width: Layout.diameter, height: Layout.diameter)
                         .voiceControlSurface()
                         .contentShape(Circle())

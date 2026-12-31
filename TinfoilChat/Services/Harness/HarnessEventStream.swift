@@ -161,7 +161,14 @@ enum HarnessEventStream {
         var done = false
         var iterator = chunks.makeAsyncIterator()
         while !done {
-            if let chunk = try await iterator.next() {
+            let nextChunk: Data?
+            do {
+                nextChunk = try await iterator.next()
+            } catch {
+                if terminal { break }
+                throw error
+            }
+            if let chunk = nextChunk {
                 buffer.append(contentsOf: chunk)
             } else {
                 done = true

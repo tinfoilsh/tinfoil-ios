@@ -679,13 +679,16 @@ struct ChatSessionTests {
             )
         }
         let table = UITableView()
-        table.alwaysBounceVertical = false
         let coordinator = MessageTableView.Coordinator(list([]))
         coordinator.tableView = table
-        coordinator.configurePullToTalk(in: table)
-        let pull = try #require(table.refreshControl)
-        #expect(table.alwaysBounceVertical)
-        pull.sendActions(for: .valueChanged)
+        #expect(table.refreshControl == nil)
+        #expect(coordinator.tableView(table, numberOfRowsInSection: 0) == 0)
+
+        let fullPull = Constants.EmptyChatGestures.voicePullDeadZone + Constants.EmptyChatGestures.voicePullActivationDistance
+        #expect(!EmptyChatStageView.triggerVoicePullOnRelease(translationY: fullPull - 8, messages: [], isLoading: false, viewModel: viewModel))
+        #expect(viewModel.voiceSetup == nil)
+
+        #expect(EmptyChatStageView.triggerVoicePullOnRelease(translationY: fullPull, messages: [], isLoading: false, viewModel: viewModel))
         let setup = try #require(viewModel.voiceSetup)
         #expect(setup.choice.voice == "lake")
         #expect(fixture.session.voice == nil)
@@ -694,11 +697,10 @@ struct ChatSessionTests {
         #expect(viewModel.voiceSetup?.choice == setup.choice)
         viewModel.voiceSetup = nil
 
-        coordinator.parent = list([Message(role: .user, content: "Earlier question")])
-        coordinator.configurePullToTalk(in: table)
-        #expect(table.refreshControl == nil)
-        #expect(!table.alwaysBounceVertical)
-        pull.sendActions(for: .valueChanged)
+        let withMessages = [Message(role: .user, content: "Earlier question")]
+        coordinator.parent = list(withMessages)
+        #expect(coordinator.tableView(table, numberOfRowsInSection: 0) == 1)
+        #expect(!EmptyChatStageView.triggerVoicePullOnRelease(translationY: fullPull, messages: withMessages, isLoading: false, viewModel: viewModel))
         #expect(viewModel.voiceSetup == nil)
         fixture.session.newChat()
         viewModel.beginVoice(setup, choice: setup.choice)

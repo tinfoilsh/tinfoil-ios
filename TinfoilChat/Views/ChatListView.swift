@@ -15,6 +15,8 @@ struct ChatListView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let isDarkMode: Bool
     let isLoading: Bool
+    var isSidebarShown: Bool = false
+    var onToggleTemporaryMode: () -> Void = {}
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
     @ObservedObject private var passkeyManager = PasskeyManager.shared
     @ObservedObject private var replyNotifications = ReplyNotifications.shared
@@ -138,6 +140,10 @@ struct ChatListView: View {
         return userId
     }
 
+    private var showsEmptyChatStage: Bool {
+        messages.isEmpty && !isShowingChatLoading && viewModel.chatHydrationError == nil
+    }
+
     var body: some View {
         TranscriptObserver(transcript: viewModel.transcript) {
             MessageTableView(
@@ -153,19 +159,31 @@ struct ChatListView: View {
             )
         }
         .opacity(tableOpacity)
+        .overlay {
+            if showsEmptyChatStage {
+                EmptyChatStageView(
+                    authManager: authManager,
+                    viewModel: viewModel,
+                    isDarkMode: isDarkMode,
+                    isSidebarShown: isSidebarShown,
+                    onToggleTemporaryMode: onToggleTemporaryMode
+                )
+            }
+        }
         .background {
             ZStack {
-                Color.chatBackground(isDarkMode: isDarkMode)
-                if let status = viewModel.voiceStatus {
+                Color.chatBackground(isDarkMode: isDarkMode, isTemporary: viewModel.isTemporaryMode)
+                if let status = viewModel.voiceStatus, !showsEmptyChatStage {
                     let call = viewModel.session?.voice
                     VoiceDither(status: status, microphoneMuted: call?.microphoneMuted == true) { call?.levels ?? .zero }
                         .transition(VoiceTransition.rise(reduceMotion: reduceMotion))
-                } else if messages.isEmpty {
+                } else if messages.isEmpty && viewModel.voiceStatus == nil {
                     GridTexture(isDarkMode: isDarkMode)
                         .ignoresSafeArea(edges: .bottom)
                 }
             }
             .animation(VoiceTransition.animation(reduceMotion: reduceMotion), value: viewModel.voiceStatus != nil)
+            .animation(VoiceTransition.animation(reduceMotion: reduceMotion), value: showsEmptyChatStage)
         }
         .overlay(alignment: .bottom) {
             if !isAtBottom && !messages.isEmpty && !isKeyboardVisible {
@@ -211,7 +229,7 @@ struct ChatListView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.chatBackground(isDarkMode: isDarkMode))
+                .background(Color.chatBackground(isDarkMode: isDarkMode, isTemporary: viewModel.isTemporaryMode))
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel(viewModel.chatHydrationError ?? "Loading conversation")
                 .transition(.opacity)
