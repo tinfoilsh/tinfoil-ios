@@ -512,6 +512,7 @@ enum Constants {
         /// dropped, the first at once. Together they outlast a restart of the
         /// chat service, whose new instance takes about a minute to answer.
         static let rejoinDelaysSeconds: [TimeInterval] = [0, 1, 2, 4, 8, 15, 30, 30]
+        static let maxFinishedRuns = 128
         /// The version of the protocol this client was built from, the
         /// info.version of harness-protocol/openapi.yaml. A harness that no
         /// longer serves it asks the user to update the app.

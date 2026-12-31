@@ -207,6 +207,10 @@ final class RunController: ObservableObject {
     /// on a clock that also dates the turns read from the chat.
     private var clock = 0
     private var settingChanges: [String: [String: Int]] = [:]
+    private var finishedRuns: [String] = []
+    private var finishedRunSet: Set<String> = []
+    private var savingRunIds: Set<String> = []
+    private var savingRuns: [String: Task<Bool, Never>] = [:]
     /// Waits the seconds named before an attempt to rejoin a run.
     private let wait: @MainActor (TimeInterval) async throws -> Void
 
@@ -292,12 +296,37 @@ final class RunController: ObservableObject {
         if starting === run { starting = nil }
     }
 
+    func isFinishedRun(_ runId: String?) -> Bool {
+        guard let runId else { return false }
+        return finishedRunSet.contains(runId) || savingRunIds.contains(runId)
+    }
+
+    private func noteFinishedRun(_ runId: String?) {
+        guard let runId else { return }
+        if finishedRunSet.remove(runId) != nil {
+            finishedRuns.removeAll { $0 == runId }
+        }
+        if finishedRuns.count >= Constants.Harness.maxFinishedRuns, let oldest = finishedRuns.first {
+            finishedRuns.removeFirst()
+            finishedRunSet.remove(oldest)
+        }
+        finishedRuns.append(runId)
+        finishedRunSet.insert(runId)
+    }
+
+    func waitForSave(_ threadId: String) async {
+        if let saving = savingRuns[threadId] {
+            _ = await saving.value
+        }
+    }
+
     /// What a run's stream left of the run as it ended or broke.
     private struct Outcome {
         var runId: String?
         var threadId: String
         var started: Bool
         var succeeded = false
+        var ended = false
         var state: ChatState
         var failure: Error?
         /// The stream applied a frame the view did not hold yet.
@@ -308,6 +337,10 @@ final class RunController: ObservableObject {
     /// run finished, uncancelled, while the view still showed its chat.
     @discardableResult
     func run(_ route: HarnessRoute, _ body: RunBody, options: RunOptions = RunOptions()) async -> Bool {
+        if route == .follow, isFinishedRun(body.runId) {
+            await waitForSave(body.threadId)
+            return false
+        }
         let device = options.device
         let widgetRetry = options.widgetRetry
         let follower = UUID()
@@ -370,7 +403,19 @@ final class RunController: ObservableObject {
                         submission.cancelled = false
                     }
                     if case .runFinished(let finished) = event { outcome.succeeded = finished.metadata.cancelled != true }
-                    if replayed { continue }
+                    let ownTerminal = event.isTerminal && !next.isRunning
+                    if ownTerminal, device == nil {
+                        outcome.ended = true
+                        noteFinishedRun(outcome.runId)
+                    }
+                    if replayed {
+                        if ownTerminal, device == nil || device?.saved == true {
+                            outcome.ended = true
+                            noteFinishedRun(outcome.runId)
+                            break
+                        }
+                        continue
+                    }
                     if let device, case .stateDelta(let delta) = event, let queued = delta.runId,
                        delta.delta.contains(where: { patch in
                            if case .case1(let add) = patch { return add.value.queueId == queued }
@@ -378,15 +423,25 @@ final class RunController: ObservableObject {
                        }) {
                         settle(device)
                     }
-                    guard event.isTerminal else { continue }
+                    guard event.isTerminal, ownTerminal else { continue }
                     if let device {
+                        if let runId = outcome.runId { savingRunIds.insert(runId) }
+                        let saving = Task { @MainActor [weak self] in
+                            await self?.delegate?.runSaved(device, event: event, attached: attached()) != false
+                        }
+                        savingRuns[device.threadId] = saving
+                        let saved = await saving.value
+                        if let runId = outcome.runId { savingRunIds.remove(runId) }
+                        if savingRuns[device.threadId] == saving { savingRuns[device.threadId] = nil }
                         // A reply this device could not store keeps the run's
                         // receipt, so the run can be followed again.
-                        guard await delegate?.runSaved(device, event: event, attached: attached()) != false else {
+                        guard saved else {
                             delegate?.runEnded(threadId: outcome.threadId)
                             continue
                         }
                         device.saved = true
+                        outcome.ended = true
+                        noteFinishedRun(outcome.runId)
                     }
                     forgetReceipt(outcome.runId)
                     delegate?.runEnded(threadId: outcome.threadId)
@@ -394,6 +449,7 @@ final class RunController: ObservableObject {
                         pending = nil
                         await delegate?.runGone(threadId: outcome.threadId, applied: false, device: device)
                     }
+                    break
                 }
             } catch {
                 outcome.failure = error
@@ -414,6 +470,7 @@ final class RunController: ObservableObject {
         }
         guard let cause = outcome.failure else { return outcome.succeeded && attached() }
         if task.isCancelled || cause is CancellationError { return false }
+        if outcome.ended || isFinishedRun(outcome.runId) { return outcome.succeeded && attached() }
         // A turn whose connection was lost before the harness answered goes
         // once more with its nonce, which the harness answers with the run
         // the first one started, or by saying it applied it.
