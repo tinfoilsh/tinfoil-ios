@@ -28,7 +28,8 @@ struct SuggestedQuestion: Identifiable, Equatable {
         SuggestedQuestion(id: "code", text: "Can you help me find a bug in my code?", icon: .bug),
     ]
 
-    static func randomSelection() -> [SuggestedQuestion] {
-        Array(all.shuffled().prefix(Constants.SuggestedQuestions.shownCount))
+    static func randomSelection(isOnMac: Bool = ProcessInfo.processInfo.isiOSAppOnMac) -> [SuggestedQuestion] {
+        guard isOnMac else { return [] }
+        return Array(all.shuffled().prefix(Constants.SuggestedQuestions.shownCount))
     }
 }

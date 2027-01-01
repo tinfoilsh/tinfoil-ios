@@ -512,7 +512,8 @@ struct ChatSessionTests {
         let layout = SidebarLayout(sidebar: sidebar, overlaysChat: true, verticalFold: nil)
         sidebar.setOpen(true)
         let panel = ChatSidebar(
-            onClose: sidebar.close, navigationRequest: .constant(nil), isSearchShown: .constant(false),
+            onClose: sidebar.close, onSectionSelected: { _ in },
+            navigationRequest: .constant(nil), isSearchShown: .constant(false),
             overlaysChat: true, viewModel: model, changes: model.sidebarChanges, authManager: auth,
             onSubscribe: {}, onRequestSignIn: {}
         )

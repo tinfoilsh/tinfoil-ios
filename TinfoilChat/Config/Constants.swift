@@ -105,6 +105,7 @@ enum Constants {
             static let spacing: CGFloat = 16
             static let lineWidth: CGFloat = 1
             static let opacity = 0.04
+            static let tintedOpacity = 0.10
         }
 
         enum AutoIntelligenceSlider {
@@ -1250,7 +1251,28 @@ enum Constants {
         }
     }
 
+    enum ChatNavigationBar {
+        static let shortcutLimit = 5
+        static let iconSize: CGFloat = 22
+        static let selectionDiameter: CGFloat = 44
+        static let selectionOpacity: Double = 0.12
+        static let longPressHint = "Touch and hold for shortcuts"
+        static let loadingRecentChats = "Loading recent chats…"
+        static let retryRecentChats = "Retry loading recent chats"
+        static let newChatLabel = "New chat"
+        static let newProjectLabel = "New project"
+        static let allChatsLabel = "All chats"
+        static let allFavoritesLabel = "All favorites"
+        static let allProjectsLabel = "All projects"
+        static let allArtifactsLabel = "All artifacts"
+        static let projectArtifactsLabel = "Project artifacts"
+    }
+
     enum EmptyChatGestures {
+        static let temporarySwipeOnHint = "Swipe left to enter temporary chat"
+        static let temporarySwipeOffHint = "Swipe left to exit temporary chat"
+        static let swipeHintHorizontalPadding: CGFloat = 24
+        static let swipeHintBottomPadding: CGFloat = 20
         static let rubberBandLimit: CGFloat = 26
         static let rubberBandCoefficient: CGFloat = 0.32
         static let voicePullDeadZone: CGFloat = 8

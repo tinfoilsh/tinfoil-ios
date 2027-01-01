@@ -178,7 +178,7 @@ struct ChatListView: View {
                     VoiceDither(status: status, microphoneMuted: call?.microphoneMuted == true) { call?.levels ?? .zero }
                         .transition(VoiceTransition.rise(reduceMotion: reduceMotion))
                 } else if messages.isEmpty && viewModel.voiceStatus == nil {
-                    GridTexture(isDarkMode: isDarkMode)
+                    GridTexture(isDarkMode: isDarkMode, tinted: viewModel.isTemporaryMode)
                         .ignoresSafeArea(edges: .bottom)
                 }
             }
@@ -260,7 +260,7 @@ struct ChatListView: View {
                     .padding(.bottom)
 
                     // None is sent while a message waits for its files.
-                    if !composerHasDraft && viewModel.heldMessage == nil {
+                    if !suggestedQuestions.isEmpty && !composerHasDraft && viewModel.heldMessage == nil {
                         PromptSuggestionsBar(viewModel: viewModel, questions: suggestedQuestions)
                             .transition(.opacity)
                     }
