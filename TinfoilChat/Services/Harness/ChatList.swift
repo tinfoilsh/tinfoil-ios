@@ -206,6 +206,25 @@ final class ChatList: ObservableObject {
         deviceRows.contains { $0.id == threadId }
     }
 
+    struct ActivityPageRequest: Equatable {
+        fileprivate let list: ObjectIdentifier
+        fileprivate let listing: Int
+    }
+
+    /// A partial list by creation date can omit an older chat with new messages.
+    var activityPageRequest: ActivityPageRequest? {
+        guard order == .created, nextCursor != nil, account.cloud, account.keyReady, !account.disposed else { return nil }
+        return ActivityPageRequest(list: ObjectIdentifier(self), listing: listing)
+    }
+
+    func activityPage(for request: ActivityPageRequest) async throws -> [ThreadSummary] {
+        guard activityPageRequest == request else { throw CancellationError() }
+        let page: CloudPage = try await account.post(.list, ListRequest(limit: Self.pageSize, projectId: projectId))
+        try Task.checkCancellation()
+        guard activityPageRequest == request else { throw CancellationError() }
+        return visible(page.threads)
+    }
+
     /// Lists a project's stored chats beside these, or no project's.
     func listProject(_ projectId: String?) {
         guard projectId != project?.projectId else { return }

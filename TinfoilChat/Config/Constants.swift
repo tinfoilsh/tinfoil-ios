@@ -1257,6 +1257,8 @@ enum Constants {
         static let selectionDiameter: CGFloat = 44
         static let selectionOpacity: Double = 0.12
         static let longPressHint = "Touch and hold for shortcuts"
+        static let loadingRecentChats = "Loading recent chats…"
+        static let retryRecentChats = "Retry loading recent chats"
         static let newChatLabel = "New chat"
         static let newProjectLabel = "New project"
         static let allChatsLabel = "All chats"

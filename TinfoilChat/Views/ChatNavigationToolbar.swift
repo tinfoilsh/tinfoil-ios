@@ -32,6 +32,7 @@ struct ChatNavigationToolbar: ToolbarContent {
     private typealias Settings = Constants.ChatNavigationBar
     @Environment(\.accent) private var accent
     @ObservedObject var viewModel: TinfoilChat.ChatViewModel
+    @State private var activityPage: (request: ChatList.ActivityPageRequest, chats: [ChatListSummary]?)?
     let isAuthenticated: Bool
     let cloudSyncEnabled: Bool
     let selected: ChatNavigationSection
@@ -43,6 +44,7 @@ struct ChatNavigationToolbar: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .bottomBar) {
             ForEach(ChatNavigationSection.allCases) { section in
+                let request = section == .chats ? activityRequest : nil
                 Menu {
                     shortcuts(for: section)
                 } label: {
@@ -63,6 +65,9 @@ struct ChatNavigationToolbar: ToolbarContent {
                     onSelect(section)
                 }
                 .id(viewModel.account.map(ObjectIdentifier.init))
+                .task(id: request) {
+                    if section == .chats { await loadActivityPage(request) }
+                }
                 .disabled(!isAvailable(section))
                 .accessibilityLabel(section.rawValue)
                 .accessibilityHint(Settings.longPressHint)
@@ -70,6 +75,42 @@ struct ChatNavigationToolbar: ToolbarContent {
             }
         }
         .staysVisibleLonger()
+    }
+
+    private var showsCloud: Bool {
+        isAuthenticated && cloudSyncEnabled && viewModel.activeStorageTab == .cloud
+    }
+
+    private var activityRequest: ChatList.ActivityPageRequest? {
+        showsCloud ? viewModel.session?.list.activityPageRequest : nil
+    }
+
+    private func loadActivityPage(_ request: ChatList.ActivityPageRequest?) async {
+        guard request == activityRequest else { return }
+        activityPage = nil
+        guard let request, let session = viewModel.session else { return }
+        do {
+            let page = try await session.list.activityPage(for: request)
+            guard request == activityRequest else { return }
+            let chats = viewModel.newestFirst(page.map { ChatViewMapping.chat($0, local: false) }, in: session, by: .activity)
+            activityPage = (request, chats.map(ChatListSummary.init))
+        } catch is CancellationError {
+            return
+        } catch {
+            if request == activityRequest && !Task.isCancelled { activityPage = (request, nil) }
+        }
+    }
+
+    @ViewBuilder
+    private func recentChatButtons(_ chats: [ChatListSummary]) -> some View {
+        ForEach(ChatNavigationSection.recentChats(chats)) { chat in
+            Button {
+                viewModel.openSummaryChat(id: chat.id, projectId: nil, isLocalOnly: chat.isLocalOnly)
+                onOpened()
+            } label: {
+                Label(chat.title.isEmpty ? Chat.defaultTitle : chat.title, tinfoil: .chat)
+            }
+        }
     }
 
     private func isAvailable(_ section: ChatNavigationSection) -> Bool {
@@ -85,15 +126,20 @@ struct ChatNavigationToolbar: ToolbarContent {
     private func shortcuts(for section: ChatNavigationSection) -> some View {
         switch section {
         case .chats:
-            let chats = isAuthenticated && cloudSyncEnabled && viewModel.activeStorageTab == .cloud
-                ? viewModel.cloudSidebarSummaries : viewModel.localSidebarSummaries
-            ForEach(ChatNavigationSection.recentChats(chats)) { chat in
-                Button {
-                    viewModel.openSummaryChat(id: chat.id, projectId: nil, isLocalOnly: chat.isLocalOnly)
-                    onOpened()
-                } label: {
-                    Label(chat.title.isEmpty ? Chat.defaultTitle : chat.title, tinfoil: .chat)
+            if let request = activityRequest {
+                if let page = activityPage, page.request == request {
+                    if let chats = page.chats {
+                        recentChatButtons(chats)
+                    } else {
+                        Button(Settings.retryRecentChats) {
+                            Task { await loadActivityPage(request) }
+                        }
+                    }
+                } else {
+                    Text(Settings.loadingRecentChats)
                 }
+            } else {
+                recentChatButtons(showsCloud ? viewModel.cloudSidebarSummaries : viewModel.localSidebarSummaries)
             }
             Divider()
             Button(action: onNewChat) {

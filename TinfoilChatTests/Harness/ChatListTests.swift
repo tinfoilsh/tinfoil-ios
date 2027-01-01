@@ -356,6 +356,27 @@ struct ChatListTests {
         #expect(shown(list) == ["c", "b", "a"])
     }
 
+    @Test func recentShortcutsReadActivityWithoutChangingTheCreatedOrderOrCursor() async throws {
+        let (list, transport, account) = await makeListAndAccount(order: .created)
+        try await open(account, transport, features: sortingFeatures)
+        await transport.push(ListPage.json(fullPage, next: "created-page-two"))
+        try await list.refresh()
+        let request = try #require(list.activityPageRequest)
+        let active = summary("older-active")
+        await transport.push(ListPage.json([active]))
+        let activity = try await list.activityPage(for: request)
+        #expect(activity == [active])
+        #expect(list.cloudListed == fullPage)
+        #expect(list.order == .created)
+        #expect(list.nextCursor == "created-page-two")
+        await transport.push(ListPage.json([active]))
+        await list.loadMore()?.value
+        let requests = await listRequests(transport)
+        #expect(requests.map { $0.json["sort"] as? String } == ["created", nil, "created"])
+        #expect(requests.map { $0.json["cursor"] as? String } == [nil, nil, "created-page-two"])
+        #expect(list.activityPageRequest == nil)
+    }
+
     @Test func loadMoreContinuesTheCreatedOrderFromItsCursor() async throws {
         let (list, transport, account) = await makeListAndAccount(order: .created)
         try await open(account, transport, features: sortingFeatures)
