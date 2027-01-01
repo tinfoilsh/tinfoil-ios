@@ -218,17 +218,6 @@ struct EmptyChatStageView: View {
                 }
                 .padding(.top, min(topInset, stageSize.height * 0.25))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay(alignment: .bottom) {
-                    if canSwipeTemporary && activeAxis == nil {
-                        Text(viewModel.isTemporaryMode ? Gestures.temporarySwipeOffHint : Gestures.temporarySwipeOnHint)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, Gestures.swipeHintHorizontalPadding)
-                            .padding(.bottom, Gestures.swipeHintBottomPadding)
-                            .allowsHitTesting(false)
-                    }
-                }
 
                 if let targetTemporary = clothTargetTemporary ?? (activeAxis == .horizontalTemporary ? !viewModel.isTemporaryMode : nil) {
                     clothOverlay(targetTemporary: targetTemporary, size: stageSize)
