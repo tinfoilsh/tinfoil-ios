@@ -361,7 +361,7 @@ struct ChatListTests {
         try await open(account, transport, features: sortingFeatures)
         await transport.push(ListPage.json(fullPage, next: "created-page-two"))
         try await list.refresh()
-        let request = try #require(list.activityPageRequest)
+        let request = try #require(list.activityPageRequest(wanted: Constants.ChatNavigationBar.shortcutLimit))
         let active = summary("older-active")
         await transport.push(ListPage.json([active]))
         let activity = try await list.activityPage(for: request)
@@ -374,7 +374,25 @@ struct ChatListTests {
         let requests = await listRequests(transport)
         #expect(requests.map { $0.json["sort"] as? String } == ["created", nil, "created"])
         #expect(requests.map { $0.json["cursor"] as? String } == [nil, nil, "created-page-two"])
-        #expect(list.activityPageRequest == nil)
+        #expect(list.activityPageRequest(wanted: Constants.ChatNavigationBar.shortcutLimit) == nil)
+    }
+
+    @Test func recentShortcutsReadPastProjectChatsAndStopAfterEnoughDistinctRootChats() async throws {
+        let (list, transport) = await makeList()
+        var first = fullPage.map { summary($0.id, projectId: "project") }
+        first[0] = summary("first")
+        await transport.push(ListPage.json(first, next: "more-projects"))
+        try await list.refresh()
+        let request = try #require(list.activityPageRequest(wanted: Constants.ChatNavigationBar.shortcutLimit))
+        await transport.push(ListPage.json([summary("first"), summary("p", projectId: "project")], next: "older"))
+        let rest = ["second", "third", "fourth", "fifth"].map { summary($0) }
+        await transport.push(ListPage.json(rest, next: "unused"))
+        let activity = try await list.activityPage(for: request)
+        #expect(activity.map(\.id) == ["first", "second", "third", "fourth", "fifth"])
+        #expect(list.cloudListed == first)
+        #expect(list.nextCursor == "more-projects")
+        let requests = await listRequests(transport)
+        #expect(requests.map { $0.json["cursor"] as? String } == [nil, "more-projects", "older"])
     }
 
     @Test func loadMoreContinuesTheCreatedOrderFromItsCursor() async throws {

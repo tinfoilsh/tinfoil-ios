@@ -2,6 +2,10 @@ import Combine
 import Foundation
 import OSLog
 
+private extension ThreadSummary {
+    var isRootChatWithMessages: Bool { projectId == nil && messageCount > 0 }
+}
+
 /// A page of stored chats, as the harness lists them.
 private struct CloudPage: Decodable {
     var threads: [ThreadSummary]
@@ -209,20 +213,36 @@ final class ChatList: ObservableObject {
     struct ActivityPageRequest: Equatable {
         fileprivate let list: ObjectIdentifier
         fileprivate let listing: Int
+        fileprivate let after: String?
+        fileprivate let wanted: Int
     }
 
     /// A partial list by creation date can omit an older chat with new messages.
-    var activityPageRequest: ActivityPageRequest? {
-        guard order == .created, nextCursor != nil, account.cloud, account.keyReady, !account.disposed else { return nil }
-        return ActivityPageRequest(list: ObjectIdentifier(self), listing: listing)
+    func activityPageRequest(wanted: Int) -> ActivityPageRequest? {
+        guard projectId == nil, let nextCursor, account.cloud, account.keyReady, !account.disposed else { return nil }
+        if order == .activity && cloudListed.lazy.filter(\.isRootChatWithMessages).prefix(wanted).count == wanted {
+            return nil
+        }
+        return ActivityPageRequest(list: ObjectIdentifier(self), listing: listing,
+                                   after: order == .activity ? nextCursor : nil, wanted: wanted)
     }
 
     func activityPage(for request: ActivityPageRequest) async throws -> [ThreadSummary] {
-        guard activityPageRequest == request else { throw CancellationError() }
-        let page: CloudPage = try await account.post(.list, ListRequest(limit: Self.pageSize, projectId: projectId))
-        try Task.checkCancellation()
-        guard activityPageRequest == request else { throw CancellationError() }
-        return visible(page.threads)
+        guard activityPageRequest(wanted: request.wanted) == request else { throw CancellationError() }
+        var rows = request.after == nil ? [] : cloudListed.filter(\.isRootChatWithMessages)
+        var ids = Set(rows.map(\.id))
+        var cursor = request.after
+        var visited = Set<String?>()
+        repeat {
+            try Task.checkCancellation()
+            let page: CloudPage = try await account.post(.list, ListRequest(cursor: cursor, limit: Self.pageSize))
+            try Task.checkCancellation()
+            guard activityPageRequest(wanted: request.wanted) == request else { throw CancellationError() }
+            visited.insert(cursor)
+            rows.append(contentsOf: visible(page.threads).filter { $0.isRootChatWithMessages && ids.insert($0.id).inserted })
+            cursor = page.next
+        } while rows.count < request.wanted && cursor != nil && !visited.contains(cursor)
+        return rows
     }
 
     /// Lists a project's stored chats beside these, or no project's.
