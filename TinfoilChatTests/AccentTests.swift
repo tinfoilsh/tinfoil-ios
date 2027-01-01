@@ -95,6 +95,23 @@ struct AccentTests {
         #expect(Accent.choices.count == Accent.allCases.count)
     }
 
+    @Test(arguments: [ColorScheme.light, .dark])
+    func onlyTheTintedWelcomeGridFollowsTheChosenAccent(_ scheme: ColorScheme) throws {
+        let side = Constants.UI.TextureGrid.spacing * 2
+        func render(_ accent: Accent, tinted: Bool) throws -> Data {
+            let grid = GridTexture(isDarkMode: scheme == .dark, tinted: tinted)
+                .environment(\.accent, accent)
+                .environment(\.colorScheme, scheme)
+                .frame(width: side, height: side)
+            return try #require(ImageRenderer(content: grid).uiImage?.pngData())
+        }
+        let regular = try render(.teal, tinted: false)
+        let temporary = try render(.teal, tinted: true)
+        #expect(try render(.twilight, tinted: false) == regular)
+        #expect(try render(.twilight, tinted: true) != temporary)
+        #expect(temporary != regular)
+    }
+
     // MARK: - Contrast
 
     @Test(arguments: Accent.allCases, [ColorScheme.light, .dark])
