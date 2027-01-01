@@ -260,7 +260,7 @@ struct ChatListView: View {
                     .padding(.bottom)
 
                     // None is sent while a message waits for its files.
-                    if !composerHasDraft && viewModel.heldMessage == nil {
+                    if !suggestedQuestions.isEmpty && !composerHasDraft && viewModel.heldMessage == nil {
                         PromptSuggestionsBar(viewModel: viewModel, questions: suggestedQuestions)
                             .transition(.opacity)
                     }
