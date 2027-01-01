@@ -1251,6 +1251,10 @@ enum Constants {
     }
 
     enum EmptyChatGestures {
+        static let temporarySwipeOnHint = "Swipe left to turn on temporary chat"
+        static let temporarySwipeOffHint = "Swipe left to turn off temporary chat"
+        static let swipeHintHorizontalPadding: CGFloat = 24
+        static let swipeHintBottomPadding: CGFloat = 20
         static let rubberBandLimit: CGFloat = 26
         static let rubberBandCoefficient: CGFloat = 0.32
         static let voicePullDeadZone: CGFloat = 8

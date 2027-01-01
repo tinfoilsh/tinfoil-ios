@@ -19,6 +19,7 @@ import TinfoilIcons
 /// The primary SwiftUI container that holds the main chat interface and sidebar navigation.
 struct ChatContainer: View {
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.accent) private var accent
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @EnvironmentObject private var authManager: AuthManager
@@ -444,6 +445,7 @@ struct ChatContainer: View {
                             Text(temporaryToggleLabel)
                         } icon: {
                             Image(tinfoil: viewModel.isTemporaryMode ? .ghostFilled : .ghost)
+                                .foregroundStyle(viewModel.isTemporaryMode ? accent.highlight : toolbarContentColor)
                         }
                     }
                     .disabled(!viewModel.canUseCurrentChatActions || viewModel.isSavingTemporaryChat)
@@ -457,7 +459,7 @@ struct ChatContainer: View {
                         } else {
                             Image(tinfoil: viewModel.isTemporaryMode ? .ghostFilled : .ghost)
                                 .font(.system(size: 17, weight: .medium))
-                                .foregroundColor(toolbarContentColor)
+                                .foregroundStyle(viewModel.isTemporaryMode ? accent.highlight : toolbarContentColor)
                         }
                     }
                     .accessibilityLabel(temporaryToggleLabel)
@@ -592,7 +594,7 @@ struct ChatContainer: View {
                     HStack(spacing: 6) {
                         Image(tinfoil: .ghostFilled)
                             .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(toolbarContentColor)
+                            .foregroundStyle(accent.highlight)
                         Text("Temporary")
                             .font(.headline)
                             .lineLimit(1)
