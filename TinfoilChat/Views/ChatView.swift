@@ -36,6 +36,9 @@ struct ChatContainer: View {
     @State private var isVerificationBadgeExpanded = false
     @State private var isVerificationBadgeCollapsed = false
     @State private var sidebarNavigationRequest: ChatNavigationRequest?
+    @State private var sidebarDestination: ChatNavigationDestination = .chat
+    @State private var showNavigationArtifacts = false
+    @State private var navigationArtifactsProjectId: String?
     /// Whether the sidebar shows its search field, which the search button
     /// in a vertical bar shows and hides.
     @State private var isSidebarSearchShown = false
@@ -50,7 +53,7 @@ struct ChatContainer: View {
     @State private var toolbarSlotFrame: CGRect = .zero
 
     private var isAnySheetPresented: Bool {
-        viewModel.voiceSetup != nil || viewModel.sharedAttachmentFile != nil || viewModel.showVerifierSheet || viewModel.showAddSheet || viewModel.showModelSelectorSheet || viewModel.showRateLimitPaywall || viewModel.showDocumentPicker || viewModel.showPhotoPicker || viewModel.showCamera || viewModel.showDocumentScanner || viewModel.showMessageSheet || viewModel.showImageViewer || viewModel.showSidebarSettings || showAuthView || showPremiumModal
+        viewModel.voiceSetup != nil || viewModel.sharedAttachmentFile != nil || viewModel.showVerifierSheet || viewModel.showAddSheet || viewModel.showModelSelectorSheet || viewModel.showRateLimitPaywall || viewModel.showDocumentPicker || viewModel.showPhotoPicker || viewModel.showCamera || viewModel.showDocumentScanner || viewModel.showMessageSheet || viewModel.showImageViewer || viewModel.showSidebarSettings || showAuthView || showPremiumModal || showNavigationArtifacts
     }
     
     // Sidebar constants
@@ -195,6 +198,15 @@ struct ChatContainer: View {
         .onChange(of: viewModel.navigationRequest) { _, request in
             handleNavigationRequest(request)
         }
+        .onChange(of: viewModel.account.map(ObjectIdentifier.init)) { _, _ in
+            showNavigationArtifacts = false
+            navigationArtifactsProjectId = nil
+            sidebarDestination = .chat
+            sidebarNavigationRequest = nil
+        }
+        .onChange(of: viewModel.listsArtifacts) { _, available in
+            if !available { showNavigationArtifacts = false }
+        }
         .onChange(of: viewModel.hasPremiumAccess) { _, hasPremiumAccess in
             if !hasPremiumAccess {
                 viewModel.stopVoice()
@@ -285,6 +297,20 @@ struct ChatContainer: View {
                 .id(viewModel.workspaceOwnerId)
         }
         .shareSheet(for: $viewModel.sharedAttachmentFile)
+        .sheet(isPresented: $showNavigationArtifacts) {
+            NavigationStack {
+                ArtifactsListView(viewModel: viewModel, projectId: navigationArtifactsProjectId)
+                    .id(viewModel.account.map(ObjectIdentifier.init))
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button { showNavigationArtifacts = false } label: {
+                                Label("Close", tinfoil: .xmark)
+                            }
+                        }
+                    }
+            }
+            .environmentObject(viewModel)
+        }
         .sheet(isPresented: $showPremiumModal) {
             GatedPaywallView {
                 showPremiumModal = false
@@ -520,6 +546,62 @@ struct ChatContainer: View {
                 }
             }
         }
+        if usesVerticalBar {
+            if #available(iOS 26, *) {
+                ToolbarSpacer(.flexible, placement: .bottomBar)
+            }
+            ChatNavigationToolbar(
+                viewModel: viewModel,
+                isAuthenticated: authManager.isAuthenticated,
+                cloudSyncEnabled: settings.isCloudSyncEnabled,
+                selected: selectedNavigationSection,
+                onSelect: showNavigationSection,
+                onOpened: sidebar.close,
+                onNewChat: {
+                    guard authManager.isAuthenticated, viewModel.canUseCurrentChatActions else { return }
+                    viewModel.createNewChat()
+                    messageText = ""
+                    sidebar.close()
+                },
+                onProjectArtifacts: {
+                    guard let project = viewModel.activeProject else { return }
+                    navigationArtifactsProjectId = project.id
+                    showNavigationArtifacts = true
+                }
+            )
+        }
+    }
+
+    private var selectedNavigationSection: ChatNavigationSection {
+        if showNavigationArtifacts { return .artifacts }
+        if toolbarSidebarOpen {
+            switch sidebarDestination {
+            case .chat: return .chats
+            case .favorites: return .favorites
+            case .projects: return .projects
+            }
+        }
+        return viewModel.activeProject == nil ? .chats : .projects
+    }
+
+    private func showNavigationSection(_ section: ChatNavigationSection) {
+        if section == .artifacts {
+            guard authManager.isAuthenticated, settings.isCloudSyncEnabled, viewModel.listsArtifacts else { return }
+            navigationArtifactsProjectId = nil
+            showNavigationArtifacts = true
+            return
+        }
+        let destination: ChatNavigationDestination
+        switch section {
+        case .chats: destination = .chat
+        case .favorites: destination = .favorites
+        case .projects: destination = .projects
+        case .artifacts: return
+        }
+        sidebarDestination = destination
+        sidebarNavigationRequest = ChatNavigationRequest(destination: destination, keepsDraft: true)
+        dismissKeyboard()
+        sidebar.setOpen(true)
     }
 
     /// The scrollable chat message area
@@ -738,6 +820,7 @@ struct ChatContainer: View {
             if !request.keepsDraft { messageText = "" }
             sidebar.close()
         case .projects, .favorites:
+            sidebarDestination = request.destination
             sidebarNavigationRequest = request
             if sidebar.isOpen { dismissKeyboard() }
             sidebar.setOpen(true)
@@ -923,7 +1006,12 @@ struct TabbedWelcomeView: View {
         VStack(spacing: 24) {
             // Greeting section
             VStack(spacing: 16) {
-                if authManager.isAuthenticated {
+                if isTemporaryMode {
+                    Text(Constants.Harness.temporaryTitle)
+                        .font(.title)
+                        .fontWeight(.semibold)
+                        .multilineTextAlignment(.center)
+                } else if authManager.isAuthenticated {
                     let displayName = getDisplayName(authManager: authManager)
                     if !displayName.isEmpty {
                         Text("Hello, \(displayName)!")

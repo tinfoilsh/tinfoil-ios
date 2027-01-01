@@ -330,6 +330,12 @@ struct ChatSidebar: View, Equatable {
     ) {
         guard let request else { return }
         guard request.destination != .chat else {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                isChatsExpanded = true
+                isFavoritesExpanded = false
+                isProjectsExpanded = false
+                scrollProxy.scrollTo(Self.chatsSectionId, anchor: .top)
+            }
             navigationRequest = nil
             return
         }

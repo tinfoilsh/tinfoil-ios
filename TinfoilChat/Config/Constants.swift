@@ -1250,6 +1250,21 @@ enum Constants {
         }
     }
 
+    enum ChatNavigationBar {
+        static let shortcutLimit = 5
+        static let iconSize: CGFloat = 22
+        static let selectionDiameter: CGFloat = 44
+        static let selectionOpacity: Double = 0.12
+        static let longPressHint = "Touch and hold for shortcuts"
+        static let newChatLabel = "New chat"
+        static let newProjectLabel = "New project"
+        static let allChatsLabel = "All chats"
+        static let allFavoritesLabel = "All favorites"
+        static let allProjectsLabel = "All projects"
+        static let allArtifactsLabel = "All artifacts"
+        static let projectArtifactsLabel = "Project artifacts"
+    }
+
     enum EmptyChatGestures {
         static let temporarySwipeOnHint = "Swipe left to turn on temporary chat"
         static let temporarySwipeOffHint = "Swipe left to turn off temporary chat"
