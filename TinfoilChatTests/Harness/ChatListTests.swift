@@ -388,11 +388,7 @@ struct ChatListTests {
         first[0] = summary("first")
         await transport.push(ListPage.json(first, next: "more-projects"))
         try await list.refresh()
-        let request = try #require(list.activityPageRequest)
-        let count = await transport.requests.count
-        let activity = try await list.activityPage(for: request)
-        #expect(activity.isEmpty)
-        #expect(await transport.requests.count == count)
+        #expect(list.activityPageRequest == nil)
         #expect(list.cloudListed == first)
         #expect(list.nextCursor == "more-projects")
     }

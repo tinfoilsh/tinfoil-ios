@@ -218,7 +218,8 @@ final class ChatList: ObservableObject {
 
     /// A partial list by creation date can omit an older chat with new messages.
     var activityPageRequest: ActivityPageRequest? {
-        guard projectId == nil, nextCursor != nil, account.cloud, account.keyReady, !account.disposed else { return nil }
+        guard projectId == nil, nextCursor != nil, account.cloud, account.keyReady, !account.disposed,
+              account.session?.features.additionalProperties[Self.recentFeature] == true else { return nil }
         let wanted = Constants.ChatNavigationBar.shortcutLimit
         if order == .activity && cloudListed.lazy.filter(\.isRootChatWithMessages).prefix(wanted).count == wanted {
             return nil
@@ -228,8 +229,6 @@ final class ChatList: ObservableObject {
 
     func activityPage(for request: ActivityPageRequest) async throws -> [ThreadSummary] {
         guard activityPageRequest == request else { throw CancellationError() }
-        let session = try await account.loadedSession()
-        guard session.features.additionalProperties[Self.recentFeature] == true else { return [] }
         try Task.checkCancellation()
         let recent: RecentThreads = try await account.post(.recent)
         try Task.checkCancellation()
