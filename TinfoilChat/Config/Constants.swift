@@ -105,6 +105,7 @@ enum Constants {
             static let spacing: CGFloat = 16
             static let lineWidth: CGFloat = 1
             static let opacity = 0.04
+            static let tintedOpacity = 0.10
         }
 
         enum AutoIntelligenceSlider {

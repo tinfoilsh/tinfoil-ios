@@ -7,6 +7,8 @@ import SwiftUI
 
 struct GridTexture: View {
     let isDarkMode: Bool
+    var tinted = false
+    @Environment(\.accent) private var accent
     @Environment(\.verticalBarEdge) private var verticalBarEdge
     @Environment(\.layoutDirection) private var layoutDirection
 
@@ -14,8 +16,9 @@ struct GridTexture: View {
         Canvas { context, size in
             let spacing = Constants.UI.TextureGrid.spacing
             let lineWidth = Constants.UI.TextureGrid.lineWidth
-            let lineColor = (isDarkMode ? Color.white : Color.black)
-                .opacity(Constants.UI.TextureGrid.opacity)
+            let lineColor = tinted
+                ? accent.highlight.opacity(Constants.UI.TextureGrid.tintedOpacity)
+                : (isDarkMode ? Color.white : Color.black).opacity(Constants.UI.TextureGrid.opacity)
             var path = Path()
 
             var x = firstColumn(width: size.width, spacing: spacing, lineWidth: lineWidth)

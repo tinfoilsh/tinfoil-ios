@@ -178,7 +178,7 @@ struct ChatListView: View {
                     VoiceDither(status: status, microphoneMuted: call?.microphoneMuted == true) { call?.levels ?? .zero }
                         .transition(VoiceTransition.rise(reduceMotion: reduceMotion))
                 } else if messages.isEmpty && viewModel.voiceStatus == nil {
-                    GridTexture(isDarkMode: isDarkMode)
+                    GridTexture(isDarkMode: isDarkMode, tinted: viewModel.isTemporaryMode)
                         .ignoresSafeArea(edges: .bottom)
                 }
             }
