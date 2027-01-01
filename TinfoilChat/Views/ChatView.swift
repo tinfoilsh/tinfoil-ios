@@ -464,6 +464,7 @@ struct ChatContainer: View {
         // Temporary (incognito) chat toggle, shown on a new chat and on a
         // temporary one: a temporary chat with messages is saved by it.
         if showsTemporaryToggle {
+            let ghostColor = viewModel.isTemporaryMode ? accent.highlight : toolbarContentColor
             if usesVerticalBar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(action: toggleTemporaryMode) {
@@ -471,9 +472,10 @@ struct ChatContainer: View {
                             Text(temporaryToggleLabel)
                         } icon: {
                             Image(tinfoil: viewModel.isTemporaryMode ? .ghostFilled : .ghost)
-                                .foregroundStyle(viewModel.isTemporaryMode ? accent.highlight : toolbarContentColor)
+                                .foregroundStyle(ghostColor)
                         }
                     }
+                    .tint(ghostColor)
                     .disabled(!viewModel.canUseCurrentChatActions || viewModel.isSavingTemporaryChat)
                 }
             } else {
@@ -485,9 +487,10 @@ struct ChatContainer: View {
                         } else {
                             Image(tinfoil: viewModel.isTemporaryMode ? .ghostFilled : .ghost)
                                 .font(.system(size: 17, weight: .medium))
-                                .foregroundStyle(viewModel.isTemporaryMode ? accent.highlight : toolbarContentColor)
+                                .foregroundStyle(ghostColor)
                         }
                     }
+                    .tint(ghostColor)
                     .accessibilityLabel(temporaryToggleLabel)
                     .disabled(!viewModel.canUseCurrentChatActions || viewModel.isSavingTemporaryChat)
                     .accessibleHitTarget()

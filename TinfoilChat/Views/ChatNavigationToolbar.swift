@@ -68,6 +68,7 @@ struct ChatNavigationToolbar: ToolbarContent {
                 .task(id: request) {
                     if section == .chats { await loadActivityPage(request) }
                 }
+                .tint(selected == section ? accent.highlight : Color.secondary)
                 .disabled(!isAvailable(section))
                 .accessibilityLabel(section.rawValue)
                 .accessibilityHint(Settings.longPressHint)
