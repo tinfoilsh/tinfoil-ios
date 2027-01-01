@@ -63,9 +63,11 @@ struct ChatSidebar: View, Equatable {
     @ObservedObject private var safeguards: SafeguardsStore
     let onSubscribe: () -> Void
     let onRequestSignIn: () -> Void
+    let onSectionSelected: (ChatNavigationDestination) -> Void
 
     init(
         onClose: @escaping () -> Void,
+        onSectionSelected: @escaping (ChatNavigationDestination) -> Void,
         navigationRequest: Binding<ChatNavigationRequest?>,
         isSearchShown: Binding<Bool>,
         overlaysChat: Bool,
@@ -76,6 +78,7 @@ struct ChatSidebar: View, Equatable {
         onRequestSignIn: @escaping () -> Void
     ) {
         self.onClose = onClose
+        self.onSectionSelected = onSectionSelected
         self._navigationRequest = navigationRequest
         self._isSearchShown = isSearchShown
         self.overlaysChat = overlaysChat
@@ -860,6 +863,7 @@ struct ChatSidebar: View, Equatable {
         Button {
             withAnimation(.easeInOut(duration: 0.2)) {
                 isFavoritesExpanded.toggle()
+                onSectionSelected(.favorites)
             }
         } label: {
             HStack {
@@ -1178,6 +1182,7 @@ struct ChatSidebar: View, Equatable {
         Button {
             withAnimation(.easeInOut(duration: 0.2)) {
                 isProjectsExpanded.toggle()
+                onSectionSelected(.projects)
             }
         } label: {
             HStack {
@@ -1300,6 +1305,7 @@ struct ChatSidebar: View, Equatable {
         Button {
             withAnimation(.easeInOut(duration: 0.2)) {
                 isChatsExpanded.toggle()
+                onSectionSelected(.chat)
             }
         } label: {
             HStack {

@@ -22,7 +22,7 @@ enum ChatNavigationSection: String, CaseIterable, Identifiable {
         Array(chats.filter { isRootSidebarChat($0) && !$0.isBlankChat }
             .sorted {
                 if $0.activityAt != $1.activityAt { return $0.activityAt > $1.activityAt }
-                return $0.id < $1.id
+                return $0.id > $1.id
             }
             .prefix(Constants.ChatNavigationBar.shortcutLimit))
     }
@@ -85,7 +85,7 @@ struct ChatNavigationToolbar: ToolbarContent {
     private func shortcuts(for section: ChatNavigationSection) -> some View {
         switch section {
         case .chats:
-            let chats = cloudSyncEnabled && viewModel.activeStorageTab == .cloud
+            let chats = isAuthenticated && cloudSyncEnabled && viewModel.activeStorageTab == .cloud
                 ? viewModel.cloudSidebarSummaries : viewModel.localSidebarSummaries
             ForEach(ChatNavigationSection.recentChats(chats)) { chat in
                 Button {

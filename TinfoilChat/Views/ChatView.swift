@@ -559,8 +559,11 @@ struct ChatContainer: View {
                 onOpened: sidebar.close,
                 onNewChat: {
                     guard authManager.isAuthenticated, viewModel.canUseCurrentChatActions else { return }
-                    viewModel.createNewChat()
-                    messageText = ""
+                    let hadMessages = !viewModel.messages.isEmpty
+                    if hadMessages || viewModel.activeProject != nil {
+                        viewModel.createNewRootChat()
+                        if hadMessages { messageText = "" }
+                    }
                     sidebar.close()
                 },
                 onProjectArtifacts: {
@@ -767,6 +770,7 @@ struct ChatContainer: View {
     private var activeSidebar: some View {
         ChatSidebar(
             onClose: sidebar.close,
+            onSectionSelected: { sidebarDestination = $0 },
             navigationRequest: $sidebarNavigationRequest,
             isSearchShown: $isSidebarSearchShown,
             overlaysChat: sidebarOverlaysChat,
@@ -816,6 +820,7 @@ struct ChatContainer: View {
 
         switch request.destination {
         case .chat:
+            sidebarDestination = .chat
             sidebarNavigationRequest = nil
             if !request.keepsDraft { messageText = "" }
             sidebar.close()

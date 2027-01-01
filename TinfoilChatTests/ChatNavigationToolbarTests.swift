@@ -25,5 +25,13 @@ struct ChatNavigationToolbarTests {
             "chat-7", "chat-6", "chat-5", "chat-4", "chat-3"
         ])
         #expect(ChatNavigationSection.recentChats(Array(summaries.prefix(3))).isEmpty)
+        let tied = chats.map { chat in
+            var tiedChat = chat
+            tiedChat.activityAt = Date(timeIntervalSince1970: 1)
+            return ChatListSummary(from: tiedChat)
+        }
+        #expect(ChatNavigationSection.recentChats(tied).map(\.id) == [
+            "chat-7", "chat-6", "chat-5", "chat-4", "chat-3"
+        ])
     }
 }
