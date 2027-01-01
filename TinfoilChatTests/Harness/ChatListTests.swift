@@ -358,41 +358,43 @@ struct ChatListTests {
 
     @Test func recentShortcutsReadActivityWithoutChangingTheCreatedOrderOrCursor() async throws {
         let (list, transport, account) = await makeListAndAccount(order: .created)
-        try await open(account, transport, features: sortingFeatures)
+        try await open(account, transport, features: ["threadSort": true, "recentThreads": true])
         await transport.push(ListPage.json(fullPage, next: "created-page-two"))
         try await list.refresh()
-        let request = try #require(list.activityPageRequest(wanted: Constants.ChatNavigationBar.shortcutLimit))
+        let request = try #require(list.activityPageRequest)
         let active = summary("older-active")
-        await transport.push(ListPage.json([active]))
+        let threads = try JSONSerialization.jsonObject(with: JSONEncoder().encode([active]))
+        await transport.push(Answers.json(["threads": threads]))
         let activity = try await list.activityPage(for: request)
         #expect(activity == [active])
+        let recent = await transport.requests.filter { $0.route == .recent }
+        #expect(recent.count == 1)
+        #expect(recent.first.map { Array($0.json.keys) } == ["key"])
         #expect(list.cloudListed == fullPage)
         #expect(list.order == .created)
         #expect(list.nextCursor == "created-page-two")
         await transport.push(ListPage.json([active]))
         await list.loadMore()?.value
         let requests = await listRequests(transport)
-        #expect(requests.map { $0.json["sort"] as? String } == ["created", nil, "created"])
-        #expect(requests.map { $0.json["cursor"] as? String } == [nil, nil, "created-page-two"])
-        #expect(list.activityPageRequest(wanted: Constants.ChatNavigationBar.shortcutLimit) == nil)
+        #expect(requests.map { $0.json["sort"] as? String } == ["created", "created"])
+        #expect(requests.map { $0.json["cursor"] as? String } == [nil, "created-page-two"])
+        #expect(list.activityPageRequest == nil)
     }
 
-    @Test func recentShortcutsReadPastProjectChatsAndStopAfterEnoughDistinctRootChats() async throws {
-        let (list, transport) = await makeList()
+    @Test func aHarnessWithoutRecentShortcutsIsNotAskedToPageThroughProjects() async throws {
+        let (list, transport, account) = await makeListAndAccount()
+        try await open(account, transport, features: sortingFeatures)
         var first = fullPage.map { summary($0.id, projectId: "project") }
         first[0] = summary("first")
         await transport.push(ListPage.json(first, next: "more-projects"))
         try await list.refresh()
-        let request = try #require(list.activityPageRequest(wanted: Constants.ChatNavigationBar.shortcutLimit))
-        await transport.push(ListPage.json([summary("first"), summary("p", projectId: "project")], next: "older"))
-        let rest = ["second", "third", "fourth", "fifth"].map { summary($0) }
-        await transport.push(ListPage.json(rest, next: "unused"))
+        let request = try #require(list.activityPageRequest)
+        let count = await transport.requests.count
         let activity = try await list.activityPage(for: request)
-        #expect(activity.map(\.id) == ["first", "second", "third", "fourth", "fifth"])
+        #expect(activity.isEmpty)
+        #expect(await transport.requests.count == count)
         #expect(list.cloudListed == first)
         #expect(list.nextCursor == "more-projects")
-        let requests = await listRequests(transport)
-        #expect(requests.map { $0.json["cursor"] as? String } == [nil, "more-projects", "older"])
     }
 
     @Test func loadMoreContinuesTheCreatedOrderFromItsCursor() async throws {

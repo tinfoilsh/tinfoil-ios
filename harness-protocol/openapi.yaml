@@ -469,6 +469,25 @@ paths:
                   pinned: {type: [array, "null"], items: {$ref: "#/components/schemas/ThreadSummary"}, description: "The account's pinned chats, with the first page. Null on a page a cursor continues."}
         default: {$ref: "#/components/responses/Error"}
 
+  /v1/threads/recent:
+    post:
+      operationId: recent
+      summary: List recent chats for navigation shortcuts
+      tags: [threads]
+      description: While features.recentThreads is true, returns up to five distinct stored chats with messages outside projects, newest activity first, then descending by ID. Favorites follow the same order.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Keyed"}
+      responses:
+        "200":
+          description: The account's recent chats in the active workspace.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RecentThreads"}
+        default: {$ref: "#/components/responses/Error"}
+
   /v1/threads/search:
     post:
       operationId: search
@@ -2654,6 +2673,7 @@ components:
             projectExport is true while /v1/export accepts format project with a projectId for a signed-in caller.
             projectDocumentMetadata enables metadataOnly on /v1/projects/get and individual reads at /v1/projects/documents/get.
             projectDocumentPromote is true while /v1/projects/documents/promote copies a chat attachment or artifact into a project's documents server-side.
+            recentThreads is true while a signed-in caller can list recent chats with /v1/threads/recent.
             timers is true while a turn with options.timers offers set_timer and cancel_timer so web and browser extension clients can schedule follow-up wake-up turns locally.
             researchSteer is true while /v1/threads/steer accepts live steering updates for an active deep research run.
             bunkerSteer is true while /v1/threads/steer accepts live steering updates for an active Bunker run.
@@ -3516,6 +3536,12 @@ components:
         usedTokens: {type: integer}
         limitTokens: {type: integer}
         percentage: {type: number}
+
+    RecentThreads:
+      type: object
+      required: [threads]
+      properties:
+        threads: {type: array, items: {$ref: "#/components/schemas/ThreadSummary"}}
 
     ThreadSummary:
       description: A chat as a list shows it.

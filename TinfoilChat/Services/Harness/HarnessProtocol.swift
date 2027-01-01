@@ -6,6 +6,7 @@ typealias HarnessEvent = Components.Schemas.HarnessEvent
 typealias HarnessMessage = Components.Schemas.MessageView
 typealias TimelineBlock = Components.Schemas.Block
 typealias ThreadSummary = Components.Schemas.ThreadSummary
+typealias RecentThreads = Components.Schemas.RecentThreads
 typealias QueueItem = Components.Schemas.QueueItem
 typealias HarnessRateLimit = Components.Schemas.RateLimit
 typealias RateLimitKind = Components.Schemas.RateLimitKind.Value1Payload
@@ -65,6 +66,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     case queueSend = "/v1/threads/queue/send"
     case queueRemove = "/v1/threads/queue/remove"
     case list = "/v1/threads/list"
+    case recent = "/v1/threads/recent"
     case search = "/v1/threads/search"
     case get = "/v1/threads/get"
     case update = "/v1/threads/update"
@@ -133,7 +135,7 @@ enum HarnessRoute: String, CaseIterable, Sendable {
     /// run is left to the run's own reconnecting.
     var onlyReads: Bool {
         switch self {
-        case .session, .voiceRuns, .changes, .profileGet, .keysCurrent, .list, .search, .get, .shareStatus, .shareOpen,
+        case .session, .voiceRuns, .changes, .profileGet, .keysCurrent, .list, .recent, .search, .get, .shareStatus, .shareOpen,
              .transcript, .attachmentGet, .attachmentGetPublic, .projectsList, .projectsGet, .projectDocumentGet,
              .projectDocumentDownload, .artifactsList, .artifactGet, .artifactsThread, .connectorsCatalog, .connectorsList, .favicon, .linkMetadata, .remoteImage,
              .importStatus:

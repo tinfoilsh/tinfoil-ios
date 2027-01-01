@@ -83,7 +83,7 @@ struct ChatNavigationToolbar: ToolbarContent {
     }
 
     private var activityRequest: ChatList.ActivityPageRequest? {
-        showsCloud ? viewModel.session?.list.activityPageRequest(wanted: Settings.shortcutLimit) : nil
+        showsCloud ? viewModel.session?.list.activityPageRequest : nil
     }
 
     private func loadActivityPage(_ request: ChatList.ActivityPageRequest?) async {
