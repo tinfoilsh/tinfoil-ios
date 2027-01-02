@@ -532,7 +532,7 @@ extension ChatViewModel {
                   changes == projectDocumentChanges else { return }
             projectDocuments = (loaded.documents ?? []).map(ProjectDocument.init)
         } catch {
-            Self.logger.error("Failed to refresh a project's documents: \(error, privacy: .public)")
+            Self.logger.error("Failed to refresh a project's documents: \(error, privacy: .private)")
         }
     }
 
@@ -583,7 +583,7 @@ extension ChatViewModel {
                 do {
                     try await session.moveToDevice(chatId, original: original)
                 } catch {
-                    Self.logger.error("Failed to return a chat to this device after it failed to join a project: \(error, privacy: .public)")
+                    Self.logger.error("Failed to return a chat to this device after it failed to join a project: \(error, privacy: .private)")
                     // The lists show every copy the failed return left, on
                     // this device and in the cloud.
                     session.list.reloadDevice()

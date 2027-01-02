@@ -411,7 +411,7 @@ enum HarnessTransfers {
         } catch {
             guard isRefusal(error) else { throw error }
             do { try await store.delete(thread.id) } catch {
-                featuresLogger.error("Failed to remove a chat copied to this device: \(error, privacy: .public)")
+                featuresLogger.error("Failed to remove a chat copied to this device: \(error, privacy: .private)")
             }
             throw error
         }
@@ -454,7 +454,7 @@ enum HarnessTransfers {
             do {
                 let _: RawJSON = try await account.post(.delete, DeleteRequest(id: threadId))
             } catch {
-                featuresLogger.error("Failed to remove a chat copied to the cloud: \(error, privacy: .public)")
+                featuresLogger.error("Failed to remove a chat copied to the cloud: \(error, privacy: .private)")
             }
             throw error
         }

@@ -121,7 +121,7 @@ final class ConnectorStore: ObservableObject {
             catalogError = nil
         } catch {
             guard generation == self.catalogGeneration, !(error is CancellationError) else { return }
-            Self.logger.error("Failed to load connector catalog: \(error, privacy: .public)")
+            Self.logger.error("Failed to load connector catalog: \(error, privacy: .private)")
             catalogError = Self.describe(error)
         }
     }
@@ -142,7 +142,7 @@ final class ConnectorStore: ObservableObject {
             errorMessage = nil
         } catch {
             guard generation == self.generation, !(error is CancellationError) else { return }
-            Self.logger.error("Failed to list connectors: \(error, privacy: .public)")
+            Self.logger.error("Failed to list connectors: \(error, privacy: .private)")
             listed = true
             errorMessage = Self.describe(error)
         }

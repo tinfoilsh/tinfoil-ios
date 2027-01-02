@@ -132,7 +132,7 @@ final class FirebasePush: NSObject, PushRegistration, MessagingDelegate {
     }
 
     func apnsRegistrationFailed(_ error: Error) {
-        Self.logger.error("Failed to register for remote notifications: \(error, privacy: .public)")
+        Self.logger.error("Failed to register for remote notifications: \(error, privacy: .private)")
         resumeAPNsWaiters(with: error)
     }
 
@@ -180,7 +180,7 @@ final class FirebasePush: NSObject, PushRegistration, MessagingDelegate {
             do {
                 try await deleteToken()
             } catch {
-                Self.logger.error("Failed to unregister from FCM: \(error, privacy: .public)")
+                Self.logger.error("Failed to unregister from FCM: \(error, privacy: .private)")
             }
         }
     }

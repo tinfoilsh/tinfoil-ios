@@ -85,7 +85,7 @@ final class ConnectorSignInSheet: NSObject, ConnectorSignInPresenting, ASWebAuth
         } catch {
             try Task.checkCancellation()
             if isUserCancellation(error) { return nil }
-            Self.logger.error("Failed to open a connector's sign-in page: \(error, privacy: .public)")
+            Self.logger.error("Failed to open a connector's sign-in page: \(error, privacy: .private)")
             throw HarnessError(code: HarnessErrorCode.connectorSignInFailed, message: "The sign-in page could not be opened.", action: .stop)
         }
     }

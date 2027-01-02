@@ -426,7 +426,7 @@ final class HarnessAccount: ObservableObject {
         do {
             return try Components.Schemas.Profile(jsonObject: fields)
         } catch {
-            Self.logger.error("The profile could not be read: \(error, privacy: .public)")
+            Self.logger.error("The profile could not be read: \(error, privacy: .private)")
             return Components.Schemas.Profile()
         }
     }
@@ -501,7 +501,7 @@ final class HarnessAccount: ObservableObject {
                 keyLocked = true
             }
             if background {
-                Self.logger.error("Failed to refresh the profile: \(error, privacy: .public)")
+                Self.logger.error("Failed to refresh the profile: \(error, privacy: .private)")
                 return false
             }
             profileReady = false
@@ -750,7 +750,7 @@ final class HarnessAccount: ObservableObject {
             if tokens.connectors != connectorRevision { connectorRevision = tokens.connectors }
             syncStatus.reportSynced()
         } catch {
-            if !disposed { Self.logger.error("Failed to refresh remote changes: \(error, privacy: .public)") }
+            if !disposed { Self.logger.error("Failed to refresh remote changes: \(error, privacy: .private)") }
             if !disposed, !(error is CancellationError) { syncStatus.reportFailed() }
         }
     }

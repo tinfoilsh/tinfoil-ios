@@ -261,7 +261,7 @@ actor DeviceThreadStore: LocalThreadStore {
                 do {
                     if let thread = try await entry(id).flatMap({ StoredThread(data: $0.thread) }) { listed[thread.id] = thread.summary }
                 } catch {
-                    Self.logger.error("Failed to read a chat kept on this device: \(error, privacy: .public)")
+                    Self.logger.error("Failed to read a chat kept on this device: \(error, privacy: .private)")
                 }
             }
         } else {

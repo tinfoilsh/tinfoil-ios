@@ -54,7 +54,7 @@ extension ChatViewModel {
                   await ClerkIdentity.userId() == userId else { return }
             listed = try await ChatWorkspaceList.fetch(from: Self.workspaceControlPlane.get(), identity: identity)
         } catch {
-            Self.logger.error("Failed to list the workspaces: \(error, privacy: .public)")
+            Self.logger.error("Failed to list the workspaces: \(error, privacy: .private)")
             // A passkey may wrap the key of a workspace this list would name.
             if currentUserId == userId { passkeyManager.listedWorkspaces = nil }
             return

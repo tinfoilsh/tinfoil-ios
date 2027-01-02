@@ -91,7 +91,7 @@ actor DictationStore {
             } catch is KeychainError {
                 continue
             } catch {
-                Self.logger.warning("Removed dictation that can no longer be opened: \(error, privacy: .public)")
+                Self.logger.warning("Removed dictation that can no longer be opened: \(error, privacy: .private)")
                 try? FileManager.default.removeItem(at: url)
             }
         }

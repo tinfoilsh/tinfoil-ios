@@ -197,7 +197,7 @@ class ProfileManager: ObservableObject {
                 try await account.updateProfile(patch)
             } catch {
                 guard !(error is CancellationError), self.account === account else { return }
-                Self.logger.error("Failed to save the profile: \(error, privacy: .public)")
+                Self.logger.error("Failed to save the profile: \(error, privacy: .private)")
                 saveError = error.localizedDescription
             }
         }
@@ -215,7 +215,7 @@ class ProfileManager: ObservableObject {
                 // An edit refused before the account showed it, as one made
                 // before the settings loaded is, is taken back here.
                 apply(account.effectiveProfile)
-                Self.logger.error("Failed to save the profile: \(error, privacy: .public)")
+                Self.logger.error("Failed to save the profile: \(error, privacy: .private)")
                 saveError = error.localizedDescription
             }
         }

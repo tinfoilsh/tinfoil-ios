@@ -61,7 +61,7 @@ final class DeviceProfileStorage: ProfileStorage {
                 try write(imported)
                 keychain.delete(for: Constants.Harness.Profile.previousProfileKey, service: service)
             } catch {
-                Self.logger.error("Failed to keep the imported settings: \(error, privacy: .public)")
+                Self.logger.error("Failed to keep the imported settings: \(error, privacy: .private)")
             }
         }
         return imported
@@ -121,7 +121,7 @@ final class DeviceProfileStorage: ProfileStorage {
             guard let data = try keychain.load(for: Self.cloudCacheKey(userId), service: service) else { return [:] }
             return Self.object(data) ?? [:]
         } catch {
-            Self.logger.error("Failed to read the cloud settings kept on this device: \(error, privacy: .public)")
+            Self.logger.error("Failed to read the cloud settings kept on this device: \(error, privacy: .private)")
             return [:]
         }
     }
@@ -131,7 +131,7 @@ final class DeviceProfileStorage: ProfileStorage {
         do {
             try keychain.save(data, for: Self.cloudCacheKey(userId), service: service)
         } catch {
-            Self.logger.error("Failed to keep the cloud settings on this device: \(error, privacy: .public)")
+            Self.logger.error("Failed to keep the cloud settings on this device: \(error, privacy: .private)")
         }
     }
 

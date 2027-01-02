@@ -81,7 +81,7 @@ final class SharedImportCoordinator {
         do {
             try storeProvider().removeAllRequests()
         } catch {
-            Self.logger.error("Failed to discard pending shares: \(error, privacy: .public)")
+            Self.logger.error("Failed to discard pending shares: \(error, privacy: .private)")
         }
     }
 }

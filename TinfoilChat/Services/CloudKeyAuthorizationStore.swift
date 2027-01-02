@@ -62,7 +62,7 @@ final class CloudKeyAuthorizationStore {
         do {
             try keys.persistCurrentKeyState(retiringReplaced: resetElsewhere)
         } catch {
-            logger.error("Failed to store the entered key: \(error, privacy: .public)")
+            logger.error("Failed to store the entered key: \(error, privacy: .private)")
         }
     }
 
@@ -243,7 +243,7 @@ final class CloudKeyAuthorizationStore {
         do {
             try keys.persistCurrentKeyState(retiringReplaced: retiringReplaced)
         } catch {
-            logger.error("Failed to store the registered key: \(error, privacy: .public)")
+            logger.error("Failed to store the registered key: \(error, privacy: .private)")
         }
     }
 

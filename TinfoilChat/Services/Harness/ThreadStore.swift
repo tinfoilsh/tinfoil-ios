@@ -493,7 +493,7 @@ final class DeviceThreads: ThreadStore {
             do {
                 let _: RawJSON = try await account.post(.delete, DeleteRequest(id: threadId, local: true), keyless: true)
             } catch {
-                Self.logger.error("Failed to tell the chat service a chat was deleted: \(error, privacy: .public)")
+                Self.logger.error("Failed to tell the chat service a chat was deleted: \(error, privacy: .private)")
             }
         }
     }
@@ -597,7 +597,7 @@ final class DeviceThreads: ThreadStore {
                     saved(threadId)
                 }
             } catch {
-                Self.logger.error("Failed to keep a sent message on this device: \(error, privacy: .public)")
+                Self.logger.error("Failed to keep a sent message on this device: \(error, privacy: .private)")
             }
         }
     }

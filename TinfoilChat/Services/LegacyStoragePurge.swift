@@ -89,7 +89,7 @@ enum LegacyStoragePurge {
                 .map { keychain.delete(for: $0, service: nil) }
                 .allSatisfy { $0 }
         } catch {
-            logger.error("Failed to list the old prompt cache secrets: \(error, privacy: .public)")
+            logger.error("Failed to list the old prompt cache secrets: \(error, privacy: .private)")
             return false
         }
     }
@@ -119,7 +119,7 @@ enum LegacyStoragePurge {
         } catch CocoaError.fileNoSuchFile {
         } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT) {
         } catch {
-            logger.error("Failed to remove the old project cache: \(error, privacy: .public)")
+            logger.error("Failed to remove the old project cache: \(error, privacy: .private)")
             return false
         }
         return true

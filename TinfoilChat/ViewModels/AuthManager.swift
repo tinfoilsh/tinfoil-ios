@@ -99,7 +99,7 @@ struct CachedUserDataStore {
             return stored.map { ($0, false) } ?? previous.map { ($0, true) }
         } catch {
             // The copy older versions kept stays until it can be moved.
-            Self.logger.error("Failed to read the signed-in user's details: \(error, privacy: .public)")
+            Self.logger.error("Failed to read the signed-in user's details: \(error, privacy: .private)")
             return defaults.data(forKey: key).map { ($0, true) }
         }
     }
@@ -109,7 +109,7 @@ struct CachedUserDataStore {
             do {
                 try keychain.save(data, for: key, service: nil)
             } catch {
-                Self.logger.error("Failed to keep the signed-in user's details: \(error, privacy: .public)")
+                Self.logger.error("Failed to keep the signed-in user's details: \(error, privacy: .private)")
             }
         }
     }
