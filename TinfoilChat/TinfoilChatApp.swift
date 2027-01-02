@@ -192,6 +192,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         // Navigation titles, tapped controls, file paths and URLs can all name private content.
         options.enableAutoBreadcrumbTracking = false
         options.enableUserInteractionTracing = false
+        options.enableUIViewControllerTracing = false
         options.enableFileIOTracing = false
         options.enableNetworkTracking = false
         options.enableCoreDataTracing = false

@@ -27,6 +27,7 @@ struct SentrySetupTests {
         let options = Self.configured()
         #expect(!options.enableAutoBreadcrumbTracking)
         #expect(!options.enableUserInteractionTracing)
+        #expect(!options.enableUIViewControllerTracing)
         #expect(!options.enableFileIOTracing)
         #expect(!options.enableNetworkTracking)
         #expect(!options.enableCoreDataTracing)
