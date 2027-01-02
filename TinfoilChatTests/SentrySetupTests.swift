@@ -23,6 +23,58 @@ struct SentrySetupTests {
         #expect(!options.enableMetrics)
     }
 
+    @Test func privateTitlesPathsAndErrorDetailsStayOffReports() throws {
+        let options = Self.configured()
+        #expect(!options.enableAutoBreadcrumbTracking)
+        #expect(!options.enableUserInteractionTracing)
+        #expect(!options.enableFileIOTracing)
+        #expect(!options.enableNetworkTracking)
+        #expect(!options.enableCoreDataTracing)
+
+        let privateName = "Confidential acquisition.pdf"
+        let info = ["NSFilePath": privateName]
+        let navigation = Breadcrumb(level: .info, category: "ui.lifecycle")
+        navigation.setData(value: privateName, key: "title")
+        let recovery = Breadcrumb(level: .error, category: PasskeyDiagnostics.breadcrumbCategory)
+        recovery.message = "unlock: keyCurrent failed"
+        recovery.setData(value: privateName, key: "detail")
+        #expect(options.beforeBreadcrumb?(navigation) == nil)
+        let exception = Exception(value: privateName, type: "NSCocoaErrorDomain")
+        exception.mechanism = Mechanism(type: "NSError")
+        exception.mechanism?.desc = privateName
+        exception.mechanism?.data = info
+        let event = Event(level: .error)
+        event.context = ["user info": info]
+        event.extra = info
+        event.message = SentryMessage(formatted: privateName)
+        event.fingerprint = ["passkey", "ceremony", privateName]
+        event.breadcrumbs = [navigation, recovery]
+        event.exceptions = [exception]
+
+        let sent = try #require(options.beforeSend?(event))
+        #expect(sent.context?["user info"] == nil)
+        #expect(sent.extra == nil)
+        #expect(sent.message == nil)
+        #expect(sent.fingerprint == nil)
+        #expect(sent.breadcrumbs?.count == 1)
+        let crumb = try #require(sent.breadcrumbs?.first)
+        #expect(crumb.message == "unlock: keyCurrent failed")
+        #expect(crumb.data == nil)
+        let reported = try #require(sent.exceptions?.first)
+        #expect(reported.type == "NSCocoaErrorDomain")
+        #expect(reported.value == nil)
+        #expect(reported.mechanism?.desc == nil)
+        #expect(reported.mechanism?.data == nil)
+    }
+
+    @Test func passkeyReportKeepsOnlyTheKnownFailureKind() throws {
+        let event = Event(level: .error)
+        event.fingerprint = ["passkey", "ceremony", PasskeyFlowFailure.timedOut.rawValue]
+        event.message = SentryMessage(formatted: "Private recovery details")
+        let sent = try #require(Self.configured().beforeSend?(event))
+        #expect(sent.message?.formatted == "passkey: ceremony: \(PasskeyFlowFailure.timedOut.rawValue)")
+    }
+
     @Test func anEventGoesWithoutTheInstallationsIDOrTheDevicesHash() throws {
         let event = Event(level: .error)
         event.user = User(userId: Self.installationID)

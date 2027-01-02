@@ -345,6 +345,7 @@ enum Constants {
         static let appContextKey = "app"
         /// The app context's hash of the device's identifier for this vendor.
         static let deviceAppHashKey = "device_app_hash"
+        static let errorUserInfoContextKey = "user info"
         /// The app Tinfoil ships, the only one whose reports Tinfoil reads.
         static let reportingBundleIdentifier = "sh.tinfoil.TinfoilChat"
         /// Whether this build sends crash and performance reports. A debug
