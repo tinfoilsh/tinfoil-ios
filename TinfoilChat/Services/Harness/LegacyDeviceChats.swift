@@ -54,7 +54,7 @@ enum LegacyDeviceChats {
                 try? FileManager.default.removeItem(at: file)
             } catch {
                 kept = true
-                logger.error("Failed to upgrade a chat the previous client kept: \(error, privacy: .public)")
+                logger.error("Failed to upgrade a chat the previous client kept: \(error, privacy: .private)")
             }
         }
         if !kept { try? FileManager.default.removeItem(at: directory) }

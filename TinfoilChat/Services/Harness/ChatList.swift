@@ -342,7 +342,7 @@ final class ChatList: ObservableObject {
     func reload(after cursor: String? = nil) -> Task<Void, Never> {
         Task {
             do { try await refresh(after: cursor) } catch {
-                Self.logger.error("Failed to list chats: \(error, privacy: .public)")
+                Self.logger.error("Failed to list chats: \(error, privacy: .private)")
             }
         }
     }
@@ -375,7 +375,7 @@ final class ChatList: ObservableObject {
                 let listed = try await device.list(order: order)
                 if request == deviceListing { deviceRows = listed }
             } catch {
-                Self.logger.error("Failed to list local chats: \(error, privacy: .public)")
+                Self.logger.error("Failed to list local chats: \(error, privacy: .private)")
             }
         }
     }

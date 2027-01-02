@@ -291,7 +291,7 @@ struct KeychainWorkspaceTokenStore: WorkspaceTokenStore {
             do {
                 try KeychainHelper.shared.save(token, for: key)
             } catch {
-                Self.logger.error("Failed to keep a workspace's chat token: \(error, privacy: .public)")
+                Self.logger.error("Failed to keep a workspace's chat token: \(error, privacy: .private)")
             }
         } else if !KeychainHelper.shared.delete(for: key) {
             Self.logger.error("Failed to remove a workspace's chat token")

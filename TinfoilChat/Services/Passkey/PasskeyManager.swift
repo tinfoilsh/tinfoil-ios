@@ -367,7 +367,7 @@ final class PasskeyManager: ObservableObject {
         guard read.outcome != .none else { return read }
         setCloudSyncWasReset(true)
         guard read.outcome == .retired else { return read }
-        PasskeyDiagnostics.step("reset: retired the held key, replaced by keyId=\(PasskeyDiagnostics.keyIdPrefix(read.state.keyId))")
+        PasskeyDiagnostics.step("reset: retired the held key")
         UserDefaults.standard.removeObject(forKey: workspaceKey(Constants.StorageKeys.Secret.passkeyEnclaveKeyId))
         passkeyActive = false
         passkeySetupAvailable = false
@@ -430,8 +430,8 @@ final class PasskeyManager: ObservableObject {
                 PasskeyDiagnostics.failure("attemptRecovery: recovered key failed validation")
             case .failure(let failure, let message):
                 PasskeyDiagnostics.failure(
-                    "attemptRecovery: silent ceremony failed (\(failure.rawValue))",
-                    detail: message
+                    "attemptRecovery: silent ceremony failed",
+                    detail: message ?? failure.rawValue
                 )
             }
             surfaceRecoveryChoice(for: state)
@@ -507,10 +507,7 @@ final class PasskeyManager: ObservableObject {
         }
         guard canMutateAccountKey else { return .noMismatch }
         guard reset != .retirementFailed else { return .retirementDeferred }
-        PasskeyDiagnostics.step(
-            "launchMismatch: local=\(PasskeyDiagnostics.keyIdPrefix(localKeyId)) "
-            + "remote=\(PasskeyDiagnostics.keyIdPrefix(remoteKeyId)) bundles=\(state.bundles.count)"
-        )
+        PasskeyDiagnostics.step("launchMismatch: the keys differ")
 
         guard !state.bundles.isEmpty else {
             PasskeyDiagnostics.failure("launchMismatch: remote key has no bundles, manual recovery required")
@@ -560,10 +557,7 @@ final class PasskeyManager: ObservableObject {
                   currentUserId: Clerk.shared.user?.id,
                   currentGeneration: accountGeneration
               ) else {
-            PasskeyDiagnostics.failure(
-                "applyRecovery: post-unlock validation failed "
-                + "(key rotated mid-flight, credential removed, or account changed)"
-            )
+            PasskeyDiagnostics.failure("applyRecovery: post-unlock validation failed")
             return false
         }
         do {
@@ -640,9 +634,7 @@ final class PasskeyManager: ObservableObject {
     private func surfaceRecoveryChoice(for state: KeyState) {
         let keyId = state.keyId
         if let keyId, keyId == dismissedRecoveryKeyId {
-            PasskeyDiagnostics.warn(
-                "recoveryChoice: suppressed, user previously skipped keyId=\(PasskeyDiagnostics.keyIdPrefix(keyId))"
-            )
+            PasskeyDiagnostics.warn("recoveryChoice: suppressed, user previously skipped this key")
             return
         }
         // A sheet already shown stays for the key it was shown for: a start
@@ -650,9 +642,7 @@ final class PasskeyManager: ObservableObject {
         // another device changed it since, rather than replacing a key the
         // user never saw.
         guard !showPasskeyRecoveryChoice else { return }
-        PasskeyDiagnostics.step(
-            "recoveryChoice: presenting sheet for keyId=\(PasskeyDiagnostics.keyIdPrefix(keyId))"
-        )
+        PasskeyDiagnostics.step("recoveryChoice: presenting sheet")
         pendingRecoveryKeyId = keyId
         pendingRecoveryEtag = state.etag
         showPasskeyRecoveryChoice = true
@@ -735,9 +725,7 @@ final class PasskeyManager: ObservableObject {
         )
         guard !candidates.credentialIds.isEmpty,
               let recoveryAccount = recoveryAccountSnapshot() else {
-            PasskeyDiagnostics.failure(
-                "retryRecovery: no candidates (bundles=\(state.bundles.count)) or no account"
-            )
+            PasskeyDiagnostics.failure("retryRecovery: no candidates or no account")
             return false
         }
         let result = await PasskeyKeyFlow.recoverFromRegistry(
@@ -823,7 +811,7 @@ final class PasskeyManager: ObservableObject {
                 PasskeyDiagnostics.failure("retrySetup: enclave unavailable")
                 return .temporarilyUnavailable
             case .failure(let failure):
-                PasskeyDiagnostics.failure("retrySetup: backup failed (\(failure.rawValue))")
+                PasskeyDiagnostics.failure("retrySetup: backup failed", detail: failure.rawValue)
                 return .setupFailed(failure)
             }
         }

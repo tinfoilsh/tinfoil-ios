@@ -189,6 +189,14 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         options.enableCaptureFailedRequests = false
         options.enableNetworkBreadcrumbs = false
         options.tracePropagationTargets = []
+        // Navigation titles, tapped controls, file paths and URLs can all name private content.
+        options.enableAutoBreadcrumbTracking = false
+        options.enableUserInteractionTracing = false
+        options.enableUIViewControllerTracing = false
+        options.enableFileIOTracing = false
+        options.enableNetworkTracking = false
+        options.enableCoreDataTracing = false
+        options.beforeBreadcrumb = PasskeyDiagnostics.reportingBreadcrumb
         // Sentry gives an event without a user the installation's ID as one,
         // and its app context a hash of the device's identifier for this
         // vendor: either would identify the device. Sentry 9 runs this for
@@ -196,6 +204,18 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         options.beforeSend = { event in
             event.user = nil
             event.context?[Constants.Observability.appContextKey]?[Constants.Observability.deviceAppHashKey] = nil
+            event.context?[Constants.Observability.errorUserInfoContextKey] = nil
+            event.request = nil
+            event.extra = nil
+            event.error = nil
+            event.fingerprint = PasskeyDiagnostics.reportingFingerprint(event.fingerprint)
+            event.message = event.fingerprint.map { SentryMessage(formatted: $0.joined(separator: ": ")) }
+            event.breadcrumbs = event.breadcrumbs?.compactMap(PasskeyDiagnostics.reportingBreadcrumb)
+            for exception in event.exceptions ?? [] {
+                exception.value = nil
+                exception.mechanism?.desc = nil
+                exception.mechanism?.data = nil
+            }
             return event
         }
 

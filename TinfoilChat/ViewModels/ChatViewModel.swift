@@ -791,7 +791,7 @@ class ChatViewModel: ObservableObject {
             do {
                 _ = try await store.add(copy.thread, originals: copy.originals)
             } catch {
-                Self.logger.error("Failed to keep a signed-out chat for the account: \(error, privacy: .public)")
+                Self.logger.error("Failed to keep a signed-out chat for the account: \(error, privacy: .private)")
             }
         }
         memoryChats = []
@@ -1036,7 +1036,7 @@ class ChatViewModel: ObservableObject {
             do {
                 _ = try await session.update(id, patch)
             } catch {
-                Self.logger.error("Failed to keep a setting with the open chat: \(error, privacy: .public)")
+                Self.logger.error("Failed to keep a setting with the open chat: \(error, privacy: .private)")
             }
         }
     }
@@ -1463,7 +1463,7 @@ class ChatViewModel: ObservableObject {
             do {
                 try await session.older()
             } catch {
-                Self.logger.error("Failed to load earlier messages: \(error, privacy: .public)")
+                Self.logger.error("Failed to load earlier messages: \(error, privacy: .private)")
             }
         }
     }
@@ -1478,7 +1478,7 @@ class ChatViewModel: ObservableObject {
             // The viewer moved off the image before it loaded.
             return nil
         } catch {
-            Self.logger.error("Failed to load an image of the open chat: \(error, privacy: .public)")
+            Self.logger.error("Failed to load an image of the open chat: \(error, privacy: .private)")
             return nil
         }
     }

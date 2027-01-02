@@ -129,7 +129,7 @@ extension ChatViewModel {
         do {
             _ = try await EncryptionService.shared.initialize()
         } catch {
-            Self.logger.error("Failed to load the encryption key: \(error, privacy: .public)")
+            Self.logger.error("Failed to load the encryption key: \(error, privacy: .private)")
         }
         guard isCurrentSignIn(token, userId: userId) else { return }
         // A local key that mismatches the enclave's registered key can never
@@ -319,7 +319,7 @@ extension ChatViewModel {
         do {
             try FileManager.default.removeItem(at: DeviceThreadStore.directory(userId: owner))
         } catch {
-            Self.logger.error("Failed to remove a workspace's chats: \(error, privacy: .public)")
+            Self.logger.error("Failed to remove a workspace's chats: \(error, privacy: .private)")
             wiped = false
         }
         DictationStore.wipe(userId: owner)
@@ -431,7 +431,7 @@ extension ChatViewModel {
                 return
             } catch {
                 guard !(error is CancellationError) else { return }
-                Self.logger.error("Failed to register the held key: \(error, privacy: .public)")
+                Self.logger.error("Failed to register the held key: \(error, privacy: .private)")
             }
             guard isCurrentSignIn(token, userId: userId) else { return }
             await passkeyManager.refreshBundleState()

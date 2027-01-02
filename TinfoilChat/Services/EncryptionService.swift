@@ -151,7 +151,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         do {
             stored = try loadStoredKey(account: boundNames.key)
         } catch {
-            Self.logger.error("Failed to read the encryption key's account: \(error, privacy: .public)")
+            Self.logger.error("Failed to read the encryption key's account: \(error, privacy: .private)")
             return
         }
         guard let stored else {
@@ -183,7 +183,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         do {
             stored = try loadStoredKey(account: keychainKey)
         } catch {
-            Self.logger.error("Failed to read the encryption key's account: \(error, privacy: .public)")
+            Self.logger.error("Failed to read the encryption key's account: \(error, privacy: .private)")
             return
         }
         if let stored, stored.owner == nil {
@@ -355,7 +355,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         do {
             return try loadRetiredKeys()
         } catch {
-            Self.logger.error("Failed to read the retired encryption keys: \(error, privacy: .public)")
+            Self.logger.error("Failed to read the retired encryption keys: \(error, privacy: .private)")
             return []
         }
     }
@@ -367,7 +367,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
             let workspacePrefix = keychainRetiredKey + Constants.Workspaces.storageSeparator
             return try retiredKeyStore.keys(service: keychainService).contains { $0 == keychainRetiredKey || $0.hasPrefix(workspacePrefix) }
         } catch {
-            Self.logger.error("Failed to look for retired encryption keys: \(error, privacy: .public)")
+            Self.logger.error("Failed to look for retired encryption keys: \(error, privacy: .private)")
             return true
         }
     }
@@ -436,7 +436,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
             guard let stored = try loadStoredRetiredKeys(), stored.owner != userId else { return }
             try saveRetiredKeys([])
         } catch {
-            Self.logger.error("Failed to check the retired encryption keys' account: \(error, privacy: .public)")
+            Self.logger.error("Failed to check the retired encryption keys' account: \(error, privacy: .private)")
         }
     }
 
@@ -459,7 +459,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
             try saveRefusedKeyId(keyId)
         } catch {
             // The key is refused all the same, for as long as the app runs.
-            Self.logger.error("Failed to record the refused encryption key: \(error, privacy: .public)")
+            Self.logger.error("Failed to record the refused encryption key: \(error, privacy: .private)")
             sessionRefusedKeyId = keyId
         }
         return true
@@ -472,7 +472,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
         do {
             return try refused(key)
         } catch {
-            Self.logger.error("Failed to read the refused encryption key: \(error, privacy: .public)")
+            Self.logger.error("Failed to read the refused encryption key: \(error, privacy: .private)")
             return true
         }
     }
@@ -549,7 +549,7 @@ class EncryptionService: ObservableObject, @unchecked Sendable {
             try refusedKeys.save(nil, account: slot.refused)
         } catch {
             refusalCleared = false
-            Self.logger.error("Failed to remove the refused encryption key: \(error, privacy: .public)")
+            Self.logger.error("Failed to remove the refused encryption key: \(error, privacy: .private)")
         }
         defaults.removeObject(forKey: slot.setUp)
         let failures = [keyStatus, historyStatus].filter { $0 != errSecSuccess && $0 != errSecItemNotFound }

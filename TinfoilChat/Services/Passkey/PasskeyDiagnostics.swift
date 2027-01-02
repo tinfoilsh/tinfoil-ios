@@ -46,20 +46,37 @@ enum PasskeyDiagnostics {
     }
 
     private static let fingerprintPrefix = "passkey"
-    private static let breadcrumbCategory = "passkey"
-    private static let breadcrumbDetailKey = "detail"
+    static let breadcrumbCategory = "passkey.step"
+
+    static func reportingBreadcrumb(_ breadcrumb: Breadcrumb) -> Breadcrumb? {
+        guard breadcrumb.category == breadcrumbCategory else { return nil }
+        let step = Breadcrumb(level: breadcrumb.level, category: breadcrumbCategory)
+        step.timestamp = breadcrumb.timestamp
+        step.message = breadcrumb.message
+        return step
+    }
+
+    static func reportingFingerprint(_ fingerprint: [String]?) -> [String]? {
+        guard let fingerprint else { return nil }
+        if fingerprint == ReportKind.settingsAlert.fingerprint || fingerprint == ReportKind.recoveredKeyInvalid.fingerprint {
+            return fingerprint
+        }
+        guard let reason = fingerprint.last, let failure = PasskeyFlowFailure(rawValue: reason),
+              fingerprint == ReportKind.ceremony(failure).fingerprint else { return nil }
+        return fingerprint
+    }
 
     /// Log a flow milestone (which path was taken, candidate counts).
-    static func step(_ message: String) {
-        logger.info("\(message, privacy: .public)")
+    static func step(_ message: StaticString) {
+        logger.info("\(message.description, privacy: .public)")
         addBreadcrumb(message, level: .info)
     }
 
     /// Log a non-fatal anomaly worth seeing in a report. The detail is
     /// what a framework or a service said of it, as for `failure`.
-    static func warn(_ message: String, detail: String? = nil) {
-        logger.warning("\(line(message, detail), privacy: .public)")
-        addBreadcrumb(message, level: .warning, detail: detail)
+    static func warn(_ message: StaticString, detail: String? = nil) {
+        logger.warning("\(line(message.description, detail), privacy: .private)")
+        addBreadcrumb(message, level: .warning)
     }
 
     /// Log a step failure. Breadcrumbs accumulate so the terminal
@@ -69,16 +86,16 @@ enum PasskeyDiagnostics {
     /// sensitive words, "auth" among them, which the names of the
     /// frameworks behind a passkey hold. Kept apart, the scrubber takes
     /// only the detail, and the line saying which step failed stays.
-    static func failure(_ message: String, detail: String? = nil) {
-        logger.error("\(line(message, detail), privacy: .public)")
-        addBreadcrumb(message, level: .error, detail: detail)
+    static func failure(_ message: StaticString, detail: String? = nil) {
+        logger.error("\(line(message.description, detail), privacy: .private)")
+        addBreadcrumb(message, level: .error)
     }
 
     /// Capture a terminal, user-visible recovery failure as a Sentry
     /// event so the preceding breadcrumb trail is attached.
     static func report(_ message: String, kind: ReportKind) {
-        logger.fault("\(message, privacy: .public)")
-        SentrySDK.capture(message: message) { scope in
+        logger.fault("\(message, privacy: .private)")
+        SentrySDK.capture(message: kind.fingerprint.joined(separator: ": ")) { scope in
             scope.setLevel(.error)
             scope.setFingerprint(kind.fingerprint)
         }
@@ -113,12 +130,11 @@ enum PasskeyDiagnostics {
         detail.map { "\(message): \($0)" } ?? message
     }
 
-    private static func addBreadcrumb(_ message: String, level: SentryLevel, detail: String? = nil) {
+    private static func addBreadcrumb(_ message: StaticString, level: SentryLevel) {
         // Sentry logs an error for each breadcrumb it is handed while off.
         guard SentrySDK.isEnabled else { return }
         let crumb = Breadcrumb(level: level, category: breadcrumbCategory)
-        crumb.message = message
-        if let detail { crumb.setData(value: detail, key: breadcrumbDetailKey) }
+        crumb.message = message.description
         SentrySDK.addBreadcrumb(crumb)
     }
 }

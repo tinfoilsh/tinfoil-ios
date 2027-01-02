@@ -21,7 +21,7 @@ enum DeviceDataDirectory {
         do {
             try url.setResourceValues(values)
         } catch {
-            logger.error("Failed to keep the app's data out of backups: \(error, privacy: .public)")
+            logger.error("Failed to keep the app's data out of backups: \(error, privacy: .private)")
         }
         return url
     }

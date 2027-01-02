@@ -147,7 +147,7 @@ actor SealedTransport: HarnessTransport {
         } catch {
             let failure = Self.harnessError(for: error, awaitingResponse: awaitingResponse)
             if !(failure is CancellationError) {
-                Self.logger.error("Failed to send a request to the chat service: \(error, privacy: .public)")
+                Self.logger.error("Failed to send a request to the chat service: \(error, privacy: .private)")
             }
             throw failure
         }

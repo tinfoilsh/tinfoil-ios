@@ -666,7 +666,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             }
             return true
         } catch {
-            Self.logger.error("Failed to save a local chat: \(error, privacy: .public)")
+            Self.logger.error("Failed to save a local chat: \(error, privacy: .private)")
             if attached {
                 patch { $0.failure = HarnessErrorBody(code: HarnessErrorCode.localSaveFailed, message: "This chat could not be saved on this device.", action: .stop) }
             }
@@ -689,7 +689,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             guard let saved = try await DeviceRunStorage.storeCutOff(run, state: state, storedRuns: controller.storedRuns) else { return }
             relist(saved, storedBy: run)
         } catch {
-            Self.logger.error("Failed to save a cut-off reply on this device: \(error, privacy: .public)")
+            Self.logger.error("Failed to save a cut-off reply on this device: \(error, privacy: .private)")
         }
     }
 
@@ -1606,7 +1606,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             do {
                 let _: RawJSON = try await account.post(.deleteAll, DeleteAllRequest(local: true), keyless: true)
             } catch {
-                Self.logger.error("Failed to tell the chat service chats were deleted: \(error, privacy: .public)")
+                Self.logger.error("Failed to tell the chat service chats were deleted: \(error, privacy: .private)")
             }
         }
         reset()
@@ -1765,7 +1765,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             } catch {
                 guard !Task.isCancelled, let self, shown(), self.open.id == threadId else { return }
                 self.artifactLookup = .failed
-                Self.logger.error("Failed to read the artifacts of a chat: \(error, privacy: .public)")
+                Self.logger.error("Failed to read the artifacts of a chat: \(error, privacy: .private)")
             }
         }
     }
@@ -1941,7 +1941,7 @@ final class ChatSession: ObservableObject, RunControllerDelegate {
             answerRefusals[threadId] = error
             return true
         } catch {
-            Self.logger.error("Failed to save the answers to a chat's questions: \(error, privacy: .public)")
+            Self.logger.error("Failed to save the answers to a chat's questions: \(error, privacy: .private)")
             answerFailures[threadId] = error
             answerDrafts[threadId]?.failed = true
             return false

@@ -91,7 +91,7 @@ final class ReplyNotifications: ObservableObject {
         do {
             _ = try await push.requestPermission()
         } catch {
-            Self.logger.error("Failed to ask for notification permission: \(error, privacy: .public)")
+            Self.logger.error("Failed to ask for notification permission: \(error, privacy: .private)")
         }
         await refreshPermission()
     }
@@ -136,7 +136,7 @@ final class ReplyNotifications: ObservableObject {
             return .confirmed
         } catch {
             if isCurrent() {
-                Self.logger.error("Failed to set up a reply notification: \(error, privacy: .public)")
+                Self.logger.error("Failed to set up a reply notification: \(error, privacy: .private)")
                 if tag != nil, Self.answerIsUnknown(error) {
                     // A push may still arrive. Keep its route until the tag expires.
                     return .unconfirmed
@@ -163,7 +163,7 @@ final class ReplyNotifications: ObservableObject {
             try await devices.unregister(token: device.token, userId: userId)
             registeredDevice = nil
         } catch {
-            Self.logger.error("Failed to unregister this device for notifications: \(error, privacy: .public)")
+            Self.logger.error("Failed to unregister this device for notifications: \(error, privacy: .private)")
         }
     }
 

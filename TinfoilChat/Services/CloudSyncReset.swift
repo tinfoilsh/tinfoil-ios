@@ -44,7 +44,7 @@ enum CloudSyncReset {
             try keys.retireStoredKeys()
             return (state, .retired)
         } catch {
-            logger.error("Failed to retire the replaced encryption key: \(error, privacy: .public)")
+            logger.error("Failed to retire the replaced encryption key: \(error, privacy: .private)")
             return (state, .retirementFailed)
         }
     }

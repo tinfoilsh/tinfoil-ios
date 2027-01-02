@@ -387,10 +387,7 @@ enum PasskeyKeyFlow {
         }
 
         guard let serverKeyId = state.keyId, !state.bundles.isEmpty else {
-            PasskeyDiagnostics.failure(
-                "unlock: no remote key or bundles "
-                + "(keyId=\(PasskeyDiagnostics.keyIdPrefix(state.keyId)) bundles=\(state.bundles.count))"
-            )
+            PasskeyDiagnostics.failure("unlock: no remote key or bundles")
             return .failure(.noRemoteKey)
         }
 
@@ -403,7 +400,7 @@ enum PasskeyKeyFlow {
         )
         guard case .success(let cek, let derivedKeyIdHex, let credentialId, _) = result else {
             if case .failure(let failure, let message) = result {
-                PasskeyDiagnostics.failure("unlock: failed (\(failure.rawValue))", detail: message)
+                PasskeyDiagnostics.failure("unlock: failed", detail: message ?? failure.rawValue)
             }
             return result
         }
@@ -415,7 +412,7 @@ enum PasskeyKeyFlow {
         guard derivedKeyIdHex == serverKeyId else {
             let mismatch = "keyId \(PasskeyDiagnostics.keyIdPrefix(derivedKeyIdHex)) "
                 + "!= enclave \(PasskeyDiagnostics.keyIdPrefix(serverKeyId))"
-            PasskeyDiagnostics.failure("unlock: key id mismatch \(mismatch)")
+            PasskeyDiagnostics.failure("unlock: key id mismatch", detail: mismatch)
             return .failure(.keyIdMismatch, message: mismatch)
         }
         if let opened, let bundle = state.bundles.values.first(where: { stores($0, opened.wrappedKey) }) {
@@ -446,12 +443,7 @@ enum PasskeyKeyFlow {
             bundles: state.bundles.values.sorted { $0.credentialId < $1.credentialId },
             preferredCredentialId: prefer
         )
-        PasskeyDiagnostics.step(
-            "recovery: keyId=\(PasskeyDiagnostics.keyIdPrefix(state.keyId)) "
-            + "bundles=\(state.bundles.count) "
-            + "candidates=\(candidates.credentialIds.count) "
-            + "preferKnown=\(prefer != nil) silent=\(immediatelyAvailable)"
-        )
+        PasskeyDiagnostics.step("recovery: checking candidate passkeys")
         guard !candidates.credentialIds.isEmpty else {
             PasskeyDiagnostics.failure("recovery: no candidate passkeys")
             return .failure(.noRemoteBundle)
@@ -467,7 +459,7 @@ enum PasskeyKeyFlow {
         } catch let err {
             let failure = failureFromPasskeyError(err)
             PasskeyDiagnostics.failure(
-                "recovery: ceremony failed (\(failure.rawValue))",
+                "recovery: ceremony failed",
                 detail: PasskeyDiagnostics.describe(err)
             )
             return .failure(failure, message: err.localizedDescription)
@@ -478,7 +470,7 @@ enum PasskeyKeyFlow {
         // was in the result, so the report of the failure does too.
         guard let candidate = candidates.current.current(credentialId: evaluated.credentialId) else {
             let reason = "asserted credential resolved no usable bundle"
-            PasskeyDiagnostics.failure("recovery: \(reason)")
+            PasskeyDiagnostics.failure("recovery: asserted credential resolved no usable bundle")
             return .failure(.bundleDecryptFailed, message: reason)
         }
         let cek: Data
@@ -490,7 +482,7 @@ enum PasskeyKeyFlow {
         } catch {
             let reason = "bundle unwrap failed"
             let detail = PasskeyDiagnostics.describe(error)
-            PasskeyDiagnostics.failure("recovery: \(reason)", detail: detail)
+            PasskeyDiagnostics.failure("recovery: bundle unwrap failed", detail: detail)
             return .failure(.bundleDecryptFailed, message: "\(reason): \(detail)")
         }
         guard let keyIdHex = validatedKeyId(cek: cek, enclaveKeyId: state.keyId) else {
@@ -520,10 +512,7 @@ enum PasskeyKeyFlow {
             return nil
         }
         guard keyIdHex == enclaveKeyId else {
-            PasskeyDiagnostics.failure(
-                "recovery: bundle key id mismatch derived=\(PasskeyDiagnostics.keyIdPrefix(keyIdHex)) "
-                + "enclave=\(PasskeyDiagnostics.keyIdPrefix(enclaveKeyId))"
-            )
+            PasskeyDiagnostics.failure("recovery: bundle key id mismatch")
             return nil
         }
         return keyIdHex

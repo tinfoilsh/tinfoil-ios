@@ -326,7 +326,7 @@ final class Dictation {
             do {
                 try await write(store)
             } catch {
-                Dictation.logger.warning("Failed to save dictation: \(error.localizedDescription, privacy: .public)")
+                Dictation.logger.warning("Failed to save dictation: \(error.localizedDescription, privacy: .private)")
             }
         }
     }
